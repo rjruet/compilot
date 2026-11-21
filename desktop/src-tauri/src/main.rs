@@ -1,0 +1,1453 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod assist;
+mod voice;
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use lekhok_core::ai::{self, AiActionRequest, AiConfig, AiError, AiResult};
+use lekhok_core::{Engine, Language, PredictRequest, Prediction, Preferences, Status, Suggestion};
+use serde::{Deserialize, Serialize};
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Emitter, Manager, State, WindowEvent,
+};
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
+#[cfg(windows)]
+use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+const AI_KEY_SERVICE: &str = "app.lekhok.desktop";
+const AI_KEY_ACCOUNT: &str = "ai-api-key";
+
+static QUITTING: AtomicBool = AtomicBool::new(false);
+static BAR_MODE: AtomicBool = AtomicBool::new(false);
+/// The user-chosen accelerator that cycles Auto → English → বাংলা. Kept
+/// separately from Ctrl+Alt+K so the global handler can tell them apart.
+static LANGUAGE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
+const DEFAULT_LANGUAGE_SHORTCUT: &str = "Ctrl+Alt+L";
+/// Why the last Save kept the shortcut that was already active. Settings reads
+/// it once and shows it beside the Save button; a shortcut owned by another
+/// application must never throw the rest of the settings away.
+static SHORTCUT_WARNING: Mutex<Option<String>> = Mutex::new(None);
+/// Window that was in front before the bar opened. Text composed in the bar is
+/// sent there with synthetic Unicode keystrokes.
+static PREVIOUS_FOREGROUND: AtomicIsize = AtomicIsize::new(0);
+
+struct AppState {
+    engine: Mutex<Engine>,
+}
+
+/// Desktop-only shell preferences. Input preferences (timing, length) live in
+/// the core profile; these are things the core does not need to know about.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct DesktopSettings {
+    start_with_windows: bool,
+    start_minimized: bool,
+    theme: String,
+    ui_language: String,
+    suggestion_language: String,
+    language_shortcut: String,
+    /// Type Latin keys as Bengali words (`ami` → আমি) while বাংলা is selected.
+    phonetic_typing: bool,
+    /// How the Latin keyboard is read while বাংলা is selected: "phonetic"
+    /// (Avro-style, `ami` → আমি) or "unibijoy" (positional, `jd` → কি).
+    bengali_input: String,
+    /// Opt-in OS-wide ghost suggestions. Off by default.
+    assist_enabled: bool,
+    /// Let the configured model correct and continue the current line while
+    /// assisting. Only reachable when `assist_enabled` is on.
+    assist_ai: bool,
+}
+
+impl Default for DesktopSettings {
+    fn default() -> Self {
+        Self {
+            // Enabled by default only in an installed release build; running
+            // from `target/` (dev or a local build) must not touch startup.
+            start_with_windows: !cfg!(debug_assertions) && is_installed_build(),
+            start_minimized: false,
+            theme: "dark".into(),
+            ui_language: "en".into(),
+            suggestion_language: "auto".into(),
+            language_shortcut: DEFAULT_LANGUAGE_SHORTCUT.into(),
+            phonetic_typing: true,
+            bengali_input: "phonetic".into(),
+            assist_enabled: false,
+            // Once the user opts into OS-wide assist, let AI refine the line
+            // unless they turn it off. No AI call happens without enabling the
+            // feature and configuring a model.
+            assist_ai: true,
+        }
+    }
+}
+
+fn is_installed_build() -> bool {
+    std::env::current_exe()
+        .map(|path| !path.to_string_lossy().contains("target"))
+        .unwrap_or(false)
+}
+
+struct DesktopState {
+    settings: Mutex<DesktopSettings>,
+}
+
+#[tauri::command]
+fn predict(state: State<'_, AppState>, request: PredictRequest) -> Prediction {
+    state.engine.lock().unwrap().predict(&request)
+}
+
+#[tauri::command]
+fn accept(
+    state: State<'_, AppState>,
+    suggestion: Suggestion,
+    first_word_only: Option<bool>,
+) -> Status {
+    state
+        .engine
+        .lock()
+        .unwrap()
+        .accept(&suggestion, first_word_only.unwrap_or(false))
+}
+
+#[tauri::command]
+fn observe(state: State<'_, AppState>, text: String) {
+    state.engine.lock().unwrap().observe(&text);
+}
+
+#[tauri::command]
+fn record_keystroke(state: State<'_, AppState>) {
+    state.engine.lock().unwrap().record_keystroke();
+}
+
+#[tauri::command]
+fn set_preferences(state: State<'_, AppState>, preferences: Preferences) {
+    state.engine.lock().unwrap().set_preferences(preferences);
+}
+
+#[tauri::command]
+fn pause(state: State<'_, AppState>, minutes: u64) {
+    state.engine.lock().unwrap().pause_minutes(minutes);
+}
+
+#[tauri::command]
+fn resume(state: State<'_, AppState>) {
+    state.engine.lock().unwrap().resume();
+}
+
+#[tauri::command]
+fn forget(state: State<'_, AppState>, word: String) {
+    state.engine.lock().unwrap().forget(&word);
+}
+
+#[tauri::command]
+fn status(state: State<'_, AppState>) -> Status {
+    state.engine.lock().unwrap().status()
+}
+
+// --- BYOK AI actions -------------------------------------------------------
+// The key lives in Windows Credential Manager (or LEKHOK_AI_KEY as a fallback).
+// It is never written to the config file, returned to the webview, or logged.
+
+fn ai_config_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("No app data folder: {error}"))?;
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    Ok(dir.join("ai-config.json"))
+}
+
+fn load_ai_config(app: &tauri::AppHandle) -> AiConfig {
+    let Ok(path) = ai_config_path(app) else {
+        return AiConfig::default();
+    };
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<AiConfig>(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_ai_config(app: &tauri::AppHandle, config: &AiConfig) -> Result<(), String> {
+    let path = ai_config_path(app)?;
+    let text = serde_json::to_string_pretty(config).map_err(|error| error.to_string())?;
+    std::fs::write(path, text).map_err(|error| error.to_string())
+}
+
+fn keyring_entry() -> Result<keyring::Entry, keyring::Error> {
+    keyring::Entry::new(AI_KEY_SERVICE, AI_KEY_ACCOUNT)
+}
+
+/// Credential manager first, environment variable second (handy for CI).
+fn read_ai_key() -> Option<String> {
+    let stored = keyring_entry()
+        .ok()
+        .and_then(|entry| entry.get_password().ok());
+    stored.filter(|key| !key.trim().is_empty()).or_else(|| {
+        std::env::var("LEKHOK_AI_KEY")
+            .ok()
+            .filter(|key| !key.trim().is_empty())
+    })
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+#[tauri::command]
+fn ai_get_config(app: tauri::AppHandle) -> AiConfig {
+    let mut config = load_ai_config(&app);
+    config.key_present = read_ai_key().is_some();
+    config
+}
+
+#[tauri::command]
+fn ai_save_config(
+    app: tauri::AppHandle,
+    mut config: AiConfig,
+    api_key: Option<String>,
+) -> Result<AiConfig, String> {
+    config.normalize();
+
+    if let Some(key) = api_key {
+        let key = key.trim();
+        if !key.is_empty() {
+            let entry = keyring_entry()
+                .map_err(|error| format!("Credential store unavailable: {error}"))?;
+            entry
+                .set_password(key)
+                .map_err(|error| format!("Could not save the key: {error}"))?;
+            config.key_hint = ai::masked_key(key);
+        }
+    }
+
+    config.key_present = read_ai_key().is_some();
+    if !config.key_present {
+        config.key_hint.clear();
+    }
+    save_ai_config(&app, &config)?;
+    Ok(config)
+}
+
+#[tauri::command]
+fn ai_clear_key(app: tauri::AppHandle) -> Result<AiConfig, String> {
+    if let Ok(entry) = keyring_entry() {
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(error) => return Err(format!("Could not remove the key: {error}")),
+        }
+    }
+    let mut config = load_ai_config(&app);
+    config.key_present = read_ai_key().is_some();
+    if !config.key_present {
+        config.key_hint.clear();
+    }
+    save_ai_config(&app, &config)?;
+    Ok(config)
+}
+
+/// Ask the configured endpoint which models it serves. Works without a key for
+/// local servers, so local model setup is one click plus one pick.
+#[tauri::command]
+async fn ai_list_models(app: tauri::AppHandle) -> Result<Vec<ai::ModelInfo>, String> {
+    let config = load_ai_config(&app);
+    let key = read_ai_key().unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || ai::list_models(&config, &key))
+        .await
+        .map_err(|error| format!("Model lookup failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn ai_run(app: tauri::AppHandle, request: AiActionRequest) -> Result<AiResult, String> {
+    let mut config = load_ai_config(&app);
+    if !config.enabled {
+        return Err(AiError::Disabled.to_string());
+    }
+    let key = read_ai_key().unwrap_or_default();
+
+    // Validate before spending budget.
+    ai::prepare(&config, &key, &request).map_err(|error| error.to_string())?;
+    config
+        .begin_request(unix_now())
+        .map_err(|error| error.to_string())?;
+
+    let config_for_call = config.clone();
+    let result =
+        tauri::async_runtime::spawn_blocking(move || ai::execute(&config_for_call, &key, &request))
+            .await
+            .map_err(|error| format!("AI task failed: {error}"))?;
+
+    // Persist the request count whether the call succeeded or not.
+    save_ai_config(&app, &config)?;
+    result.map_err(|error| error.to_string())
+}
+
+// --- Desktop shell: settings, tray, autostart, window modes -----------------
+
+const BAR_WIDTH: f64 = 420.0;
+const BAR_HEIGHT: f64 = 84.0;
+
+fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("No app data folder: {error}"))?;
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    Ok(dir.join("desktop-settings.json"))
+}
+
+fn load_desktop_settings(app: &tauri::AppHandle) -> DesktopSettings {
+    let Ok(path) = settings_path(app) else {
+        return DesktopSettings::default();
+    };
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<DesktopSettings>(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_desktop_settings(app: &tauri::AppHandle, settings: &DesktopSettings) -> Result<(), String> {
+    let path = settings_path(app)?;
+    let text = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())?;
+    std::fs::write(path, text).map_err(|error| error.to_string())
+}
+
+fn language_from(value: &str) -> Language {
+    match value {
+        "english" | "en" => Language::English,
+        "bengali" | "bn" => Language::Bengali,
+        _ => Language::Auto,
+    }
+}
+
+/// Parse the user's accelerator into a global-hotkey entry. At least one
+/// modifier is required, and the floating-bar shortcut is reserved.
+fn parse_language_shortcut(value: &str) -> Result<Shortcut, String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err("Choose a shortcut such as Ctrl+Alt+L.".into());
+    }
+    let parsed: Shortcut = trimmed.parse().map_err(|_| {
+        format!("“{trimmed}” is not a shortcut. Use a key plus Ctrl, Alt, Shift or Win.")
+    })?;
+    let mods = parsed.mods;
+    let has_modifier = mods.contains(Modifiers::CONTROL)
+        || mods.contains(Modifiers::ALT)
+        || mods.contains(Modifiers::SHIFT)
+        || mods.contains(Modifiers::SUPER);
+    if !has_modifier {
+        return Err("Include Ctrl, Alt, Shift or Win so normal typing is not captured.".into());
+    }
+    let toggle = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK);
+    if parsed.mods == toggle.mods && parsed.key == toggle.key {
+        return Err("Ctrl+Alt+K already opens the floating bar. Pick another combination.".into());
+    }
+    if parsed.mods == toggle.mods && parsed.key == Code::KeyP {
+        return Err("Ctrl+Alt+P already pauses the ghost line. Pick another combination.".into());
+    }
+    Ok(parsed)
+}
+
+/// Human-readable accelerator label ("Ctrl+Alt+L"), independent of the
+/// library's lower-case serialization.
+fn accelerator_label(shortcut: Shortcut) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if shortcut.mods.contains(Modifiers::CONTROL) {
+        parts.push("Ctrl".into());
+    }
+    if shortcut.mods.contains(Modifiers::ALT) {
+        parts.push("Alt".into());
+    }
+    if shortcut.mods.contains(Modifiers::SHIFT) {
+        parts.push("Shift".into());
+    }
+    if shortcut.mods.contains(Modifiers::SUPER) {
+        parts.push("Win".into());
+    }
+    let raw = format!("{:?}", shortcut.key);
+    let key = raw
+        .strip_prefix("Key")
+        .or_else(|| raw.strip_prefix("Digit"))
+        .unwrap_or(&raw)
+        .to_string();
+    parts.push(key);
+    parts.join("+")
+}
+
+fn register_language_shortcut(app: &tauri::AppHandle, value: &str) -> Result<String, String> {
+    let parsed = parse_language_shortcut(value)?;
+    let label = accelerator_label(parsed);
+    let previous = LANGUAGE_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None);
+    if previous == Some(parsed) {
+        return Ok(label);
+    }
+    if app.global_shortcut().register(parsed).is_err() {
+        // The plugin's own map is the source of truth. When this process
+        // already owns the accelerator (a repeated save, or the startup
+        // fallback racing the sheet) adopt it instead of calling it taken.
+        if !app.global_shortcut().is_registered(parsed) {
+            return Err(format!(
+                "{label} is already in use by another application. Quit that app, or choose a different combination."
+            ));
+        }
+    }
+    if let Some(old) = previous {
+        if old != parsed {
+            let _ = app.global_shortcut().unregister(old);
+        }
+    }
+    if let Ok(mut slot) = LANGUAGE_SHORTCUT.lock() {
+        *slot = Some(parsed);
+    }
+    Ok(label)
+}
+
+fn remember_shortcut_warning(message: String) {
+    if let Ok(mut slot) = SHORTCUT_WARNING.lock() {
+        *slot = Some(message);
+    }
+}
+
+/// Apply and persist a writing-language change coming from the floating bar,
+/// settings or the language shortcut, and let every window follow it.
+fn apply_suggestion_language(app: &tauri::AppHandle, value: &str) -> String {
+    let next = match value {
+        "english" => "english",
+        "bengali" => "bengali",
+        _ => "auto",
+    }
+    .to_string();
+
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(mut engine) = state.engine.lock() {
+            let mut preferences = engine.preferences().clone();
+            preferences.language = language_from(&next);
+            engine.set_preferences(preferences);
+        }
+    }
+
+    let snapshot = app.try_state::<DesktopState>().and_then(|desktop| {
+        let mut settings = desktop.settings.lock().ok()?;
+        settings.suggestion_language = next.clone();
+        Some(settings.clone())
+    });
+    if let Some(settings) = snapshot {
+        let _ = save_desktop_settings(app, &settings);
+    }
+
+    let _ = app.emit("lekhok-language", next.clone());
+    next
+}
+
+/// Toggle the OS-wide ghost line from anywhere, without opening Settings.
+/// Ctrl+Alt+P is the pause switch the writer can hit mid-sentence.
+fn toggle_assist(app: &tauri::AppHandle) {
+    let Some(desktop) = app.try_state::<DesktopState>() else {
+        return;
+    };
+    let snapshot = {
+        let Ok(mut settings) = desktop.settings.lock() else {
+            return;
+        };
+        settings.assist_enabled = !settings.assist_enabled;
+        settings.clone()
+    };
+    let _ = save_desktop_settings(app, &snapshot);
+    let _ = app.emit("lekhok-assist-enabled", snapshot.assist_enabled);
+    assist::refresh(app);
+}
+
+fn cycle_language(app: &tauri::AppHandle) {
+    let current = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| settings.suggestion_language.clone())
+        })
+        .unwrap_or_else(|| "auto".into());
+    let next = match current.as_str() {
+        "auto" => "english",
+        "english" => "bengali",
+        _ => "auto",
+    };
+    apply_suggestion_language(app, next);
+}
+
+fn apply_window_mode(app: &tauri::AppHandle, mode: &str) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window not found".to_string())?;
+
+    match mode {
+        "bar" => {
+            #[cfg(windows)]
+            {
+                let was_visible = window.is_visible().unwrap_or(false);
+                if !was_visible {
+                    let foreground = unsafe { GetForegroundWindow() };
+                    if !foreground.is_null() {
+                        PREVIOUS_FOREGROUND.store(foreground as isize, Ordering::SeqCst);
+                    }
+                }
+            }
+            window
+                .set_decorations(false)
+                .map_err(|error| error.to_string())?;
+            window
+                .set_always_on_top(true)
+                .map_err(|error| error.to_string())?;
+            window
+                .set_resizable(false)
+                .map_err(|error| error.to_string())?;
+            window
+                .set_skip_taskbar(true)
+                .map_err(|error| error.to_string())?;
+            window
+                .set_size(tauri::LogicalSize::new(BAR_WIDTH, BAR_HEIGHT))
+                .map_err(|error| error.to_string())?;
+
+            if let Some(monitor) = window
+                .current_monitor()
+                .map_err(|error| error.to_string())?
+            {
+                let scale = monitor.scale_factor();
+                let position = monitor.position();
+                let size = monitor.size();
+                let width = (BAR_WIDTH * scale) as i32;
+                let height = (BAR_HEIGHT * scale) as i32;
+                let x = position.x + (size.width as i32 - width) / 2;
+                let y = position.y + size.height as i32 - height - (32.0 * scale) as i32;
+                window
+                    .set_position(tauri::PhysicalPosition::new(x, y))
+                    .map_err(|error| error.to_string())?;
+            }
+
+            window.show().map_err(|error| error.to_string())?;
+            window.set_focus().map_err(|error| error.to_string())?;
+            BAR_MODE.store(true, Ordering::SeqCst);
+        }
+        "full" => {
+            window
+                .set_decorations(true)
+                .map_err(|error| error.to_string())?;
+            window
+                .set_always_on_top(false)
+                .map_err(|error| error.to_string())?;
+            window
+                .set_resizable(true)
+                .map_err(|error| error.to_string())?;
+            window
+                .set_skip_taskbar(false)
+                .map_err(|error| error.to_string())?;
+            window
+                .set_size(tauri::LogicalSize::new(1120.0, 800.0))
+                .map_err(|error| error.to_string())?;
+            window.center().map_err(|error| error.to_string())?;
+            window.show().map_err(|error| error.to_string())?;
+            window.set_focus().map_err(|error| error.to_string())?;
+            BAR_MODE.store(false, Ordering::SeqCst);
+        }
+        "tray" => {
+            window.hide().map_err(|error| error.to_string())?;
+        }
+        other => return Err(format!("Unknown window mode: {other}")),
+    }
+
+    let _ = app.emit("lekhok-window-mode", mode);
+    Ok(())
+}
+
+fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Lekhok", true, None::<&str>)?;
+    let bar = MenuItem::with_id(app, "bar", "Floating bar", true, None::<&str>)?;
+    let pause = MenuItem::with_id(app, "pause", "Pause for 30 minutes", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Lekhok", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&open, &bar, &separator, &pause, &quit])?;
+
+    let mut builder = TrayIconBuilder::with_id("lekhok-tray")
+        .tooltip("Lekhok — click for the floating bar")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => {
+                let _ = apply_window_mode(app, "full");
+            }
+            "bar" => {
+                let _ = apply_window_mode(app, "bar");
+            }
+            "pause" => {
+                if let Ok(mut engine) = app.state::<AppState>().engine.lock() {
+                    engine.pause_minutes(30);
+                }
+                let _ = app.emit("lekhok-refresh", ());
+            }
+            "quit" => {
+                QUITTING.store(true, Ordering::SeqCst);
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let app = tray.app_handle();
+                let visible = app
+                    .get_webview_window("main")
+                    .and_then(|window| window.is_visible().ok())
+                    .unwrap_or(false);
+                let mode = if visible && BAR_MODE.load(Ordering::SeqCst) {
+                    "full"
+                } else {
+                    "bar"
+                };
+                let _ = apply_window_mode(app, mode);
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
+/// Apps the writer has switched suggestions off for. Enforced by the OS-wide
+/// assist path through `PredictRequest.app_id`, not only by the editor.
+#[tauri::command]
+fn disabled_apps(state: State<'_, AppState>) -> Vec<String> {
+    state
+        .engine
+        .lock()
+        .map(|engine| engine.disabled_apps())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_app_enabled(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    app_id: String,
+    enabled: bool,
+) -> Vec<String> {
+    let Ok(mut engine) = state.engine.lock() else {
+        return Vec::new();
+    };
+    engine.set_app_enabled(&app_id, enabled);
+    let apps = engine.disabled_apps();
+    drop(engine);
+    assist::refresh(&app);
+    apps
+}
+
+/// What the floating bar should say about the surface it is reading.
+#[tauri::command]
+fn assist_current_context() -> Option<assist::AssistContext> {
+    assist::current_context()
+}
+
+#[tauri::command]
+fn desktop_get_settings(app: tauri::AppHandle, state: State<'_, DesktopState>) -> DesktopSettings {
+    let mut settings = state
+        .settings
+        .lock()
+        .map(|settings| settings.clone())
+        .unwrap_or_default();
+    // The registry is the source of truth for whether startup is registered.
+    if let Ok(enabled) = app.autolaunch().is_enabled() {
+        settings.start_with_windows = enabled;
+    }
+    settings
+}
+
+#[tauri::command]
+fn desktop_save_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    desktop: State<'_, DesktopState>,
+    settings: DesktopSettings,
+) -> Result<DesktopSettings, String> {
+    let mut settings = settings;
+    settings.theme = match settings.theme.as_str() {
+        "light" => "light".into(),
+        "colorful" => "colorful".into(),
+        _ => "dark".into(),
+    };
+    settings.ui_language = match settings.ui_language.as_str() {
+        "bn" | "bengali" => "bn".into(),
+        _ => "en".into(),
+    };
+    settings.suggestion_language = match settings.suggestion_language.as_str() {
+        "english" | "bengali" => settings.suggestion_language.clone(),
+        _ => "auto".into(),
+    };
+    settings.bengali_input = match settings.bengali_input.as_str() {
+        "unibijoy" => "unibijoy".into(),
+        _ => "phonetic".into(),
+    };
+    // A taken accelerator must not throw away the other settings the writer
+    // just changed. Keep whichever shortcut is actually live, finish the save,
+    // and let Settings explain what happened.
+    match register_language_shortcut(&app, &settings.language_shortcut) {
+        Ok(label) => settings.language_shortcut = label,
+        Err(error) => {
+            let active = LANGUAGE_SHORTCUT.lock().ok().and_then(|slot| *slot);
+            settings.language_shortcut = active
+                .map(accelerator_label)
+                .unwrap_or_else(|| DEFAULT_LANGUAGE_SHORTCUT.to_string());
+            remember_shortcut_warning(match active {
+                Some(shortcut) => format!(
+                    "{error} {} is still active.",
+                    accelerator_label(shortcut)
+                ),
+                None => format!(
+                    "{error} No language shortcut is active — pick a free combination and save again."
+                ),
+            });
+        }
+    }
+
+    let previous = desktop
+        .settings
+        .lock()
+        .map(|current| current.start_with_windows)
+        .unwrap_or(false);
+    if settings.start_with_windows != previous {
+        let autolaunch = app.autolaunch();
+        if settings.start_with_windows {
+            autolaunch
+                .enable()
+                .map_err(|error| format!("Could not enable startup: {error}"))?;
+        } else {
+            autolaunch
+                .disable()
+                .map_err(|error| format!("Could not disable startup: {error}"))?;
+        }
+    }
+
+    if let Ok(mut engine) = state.engine.lock() {
+        let mut preferences = engine.preferences().clone();
+        preferences.language = language_from(&settings.suggestion_language);
+        engine.set_preferences(preferences);
+    }
+
+    if let Ok(mut current) = desktop.settings.lock() {
+        *current = settings.clone();
+    }
+    save_desktop_settings(&app, &settings)?;
+    let _ = app.emit("lekhok-language", settings.suggestion_language.clone());
+    assist::refresh(&app);
+    Ok(settings)
+}
+
+/// Bengali phonetic typing for a Latin keyboard: `ami` → আমি. Pure and local.
+#[tauri::command]
+fn desktop_transliterate(text: String) -> String {
+    lekhok_core::transliterate(&text)
+}
+
+/// Bengali for a finished Latin word under the chosen input scheme:
+/// `ami` → আমি phonetically, `jd` → কি in UniBijoy. Pure and local.
+#[tauri::command]
+fn desktop_bengali_convert(text: String, scheme: String) -> String {
+    if scheme == "unibijoy" {
+        lekhok_core::layout::convert(&text)
+    } else {
+        lekhok_core::transliterate(&text)
+    }
+}
+
+/// The whole UniBijoy key table, fetched once at startup so the editor can
+/// type Bengali without a round-trip on every keystroke. Rows are
+/// `[key, normal, shift, altgr, altgrShift]`.
+#[tauri::command]
+fn desktop_bengali_layout() -> Vec<(String, String, String, String, String)> {
+    "`1234567890-=qwertyuiop[]\\asdfghjkl;'zxcvbnm,./"
+        .chars()
+        .filter_map(|key| {
+            lekhok_core::layout::lookup(key).map(|entry| {
+                (
+                    key.to_string(),
+                    entry.normal.to_string(),
+                    entry.shift.to_string(),
+                    entry.altgr.to_string(),
+                    entry.altgr_shift.to_string(),
+                )
+            })
+        })
+        .collect()
+}
+
+/// The composition rules (`্` + `া` → আ, র + ্য → র‍্য), in forcing order.
+#[tauri::command]
+fn desktop_bengali_compose() -> Vec<(String, String)> {
+    lekhok_core::layout::compose_rules()
+        .iter()
+        .map(|(sequence, replacement)| (sequence.to_string(), replacement.to_string()))
+        .collect()
+}
+
+/// One-shot read of why the last Save kept the previous language shortcut.
+/// Settings shows it beside the Save button, then it is gone.
+#[tauri::command]
+fn desktop_take_shortcut_warning() -> Option<String> {
+    SHORTCUT_WARNING
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take())
+}
+
+#[tauri::command]
+fn desktop_set_window_mode(app: tauri::AppHandle, mode: String) -> Result<(), String> {
+    apply_window_mode(&app, &mode)
+}
+
+#[tauri::command]
+fn desktop_quit(app: tauri::AppHandle) {
+    QUITTING.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
+// --- System-wide text entry -------------------------------------------------
+// The bar composes text locally (with on-device suggestions and ghost text),
+// then types it into the application that was in front before the bar opened.
+// No other application's content is read, and nothing is injected unless the
+// user explicitly presses Send.
+
+#[cfg(windows)]
+pub(crate) fn send_unicode(text: &str) -> Result<(), String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
+    };
+
+    if text.is_empty() {
+        return Ok(());
+    }
+
+    let mut events: Vec<INPUT> = Vec::with_capacity(text.encode_utf16().count() * 2);
+    for unit in text.encode_utf16() {
+        let mut down: INPUT = unsafe { std::mem::zeroed() };
+        down.r#type = INPUT_KEYBOARD;
+        down.Anonymous.ki = KEYBDINPUT {
+            wVk: 0,
+            wScan: unit,
+            dwFlags: KEYEVENTF_UNICODE,
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        events.push(down);
+
+        let mut up: INPUT = unsafe { std::mem::zeroed() };
+        up.r#type = INPUT_KEYBOARD;
+        up.Anonymous.ki = KEYBDINPUT {
+            wVk: 0,
+            wScan: unit,
+            dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        events.push(up);
+    }
+
+    // SendInput can accept only part of a batch while the desktop is switching
+    // (lock screen, secure desktop). The accepted events stay in the input
+    // stream, so continue from the first refused one instead of giving up and
+    // leaving half a word behind.
+    let mut offset = 0usize;
+    while offset < events.len() {
+        let remaining = &events[offset..];
+        let sent = unsafe {
+            SendInput(
+                remaining.len() as u32,
+                remaining.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            )
+        } as usize;
+        if sent == 0 {
+            return Err("Windows refused the synthetic keystrokes.".to_string());
+        }
+        offset += sent;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn send_unicode(_text: &str) -> Result<(), String> {
+    Err("Sending text to another app is implemented on Windows only.".to_string())
+}
+
+/// Begin a native window drag from the floating bar's grab areas. Called from
+/// the UI because plain drag regions are unreliable over the bar's controls.
+#[tauri::command]
+fn desktop_start_drag(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.start_dragging().map_err(|error| error.to_string())
+}
+
+/// Bring back the document that was in front before the floating bar opened.
+/// Used before typing into another app, both when sending bar text and when a
+/// voice sentence is finished.
+pub(crate) fn focus_previous_app() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindow, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+            SetForegroundWindow, GW_HWNDNEXT,
+        };
+
+        unsafe {
+            let mut target = PREVIOUS_FOREGROUND.load(Ordering::SeqCst) as *mut core::ffi::c_void;
+            if target.is_null() || IsWindow(target) == 0 {
+                target = GetForegroundWindow();
+            }
+            if !target.is_null() {
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(target, &mut pid);
+                if pid == GetCurrentProcessId() {
+                    // The bar itself is in front. Hand focus to the first
+                    // visible top-level window underneath it rather than
+                    // typing the sentence into Lekhok.
+                    let mut next = GetWindow(target, GW_HWNDNEXT);
+                    while !next.is_null() {
+                        let mut next_pid = 0u32;
+                        GetWindowThreadProcessId(next, &mut next_pid);
+                        if IsWindowVisible(next) != 0 && next_pid != GetCurrentProcessId() {
+                            target = next;
+                            break;
+                        }
+                        next = GetWindow(next, GW_HWNDNEXT);
+                    }
+                }
+                if target != GetForegroundWindow() {
+                    SetForegroundWindow(target);
+                }
+            }
+        }
+    }
+
+    // Give Windows a moment to hand focus back before typing into it.
+    std::thread::sleep(Duration::from_millis(160));
+}
+
+#[tauri::command]
+fn desktop_insert_text(text: String) -> Result<(), String> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    focus_previous_app();
+    send_unicode(&text)
+}
+
+// --- Free on-device models -------------------------------------------------
+// Ollama is the runtime: it is free, runs these open models on the CPU, and
+// serves an OpenAI-compatible endpoint on localhost. Lekhok only ever asks it
+// to pull a model the user picked from this curated list, so no arbitrary
+// command can be smuggled through the model id.
+
+#[derive(Debug, Clone, Copy)]
+struct LocalModelSpec {
+    id: &'static str,
+    name: &'static str,
+    size: &'static str,
+    note: &'static str,
+}
+
+const LOCAL_MODELS: &[LocalModelSpec] = &[
+    LocalModelSpec {
+        id: "qwen2.5:0.5b",
+        name: "Qwen2.5 0.5B",
+        size: "~400 MB",
+        note: "Fastest on CPU. Good for short rewrites, grammar and completion.",
+    },
+    LocalModelSpec {
+        id: "llama3.2:1b",
+        name: "Llama 3.2 1B",
+        size: "~1.3 GB",
+        note: "Small English writer with a good balance of speed and quality.",
+    },
+    LocalModelSpec {
+        id: "qwen2.5:1.5b",
+        name: "Qwen2.5 1.5B",
+        size: "~1.0 GB",
+        note: "Stronger multilingual output; still comfortable on a modern CPU.",
+    },
+    LocalModelSpec {
+        id: "gemma3:1b",
+        name: "Gemma 3 1B",
+        size: "~800 MB",
+        note: "Compact general model. English-first; Bengali is limited.",
+    },
+];
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalModelInfo {
+    id: String,
+    name: String,
+    size: String,
+    note: String,
+    downloaded: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalRuntimeStatus {
+    installed: bool,
+    running: bool,
+    path: Option<String>,
+    version: Option<String>,
+    models: Vec<LocalModelInfo>,
+}
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+fn hidden_command(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
+fn ollama_path() -> Option<PathBuf> {
+    if let Some(explicit) = std::env::var_os("OLLAMA_EXE") {
+        let path = PathBuf::from(explicit);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let path = PathBuf::from(local)
+            .join("Programs")
+            .join("Ollama")
+            .join("ollama.exe");
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    if let Some(programs) = std::env::var_os("ProgramFiles") {
+        let path = PathBuf::from(programs).join("Ollama").join("ollama.exe");
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let output = hidden_command(Path::new("where.exe"))
+        .arg("ollama")
+        .output()
+        .ok()?;
+    let first = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .next()?
+        .trim()
+        .to_string();
+    if first.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(first);
+    path.is_file().then_some(path)
+}
+
+fn ollama_running() -> bool {
+    let Ok(address) = "127.0.0.1:11434".parse() else {
+        return false;
+    };
+    std::net::TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_ok()
+}
+
+fn ensure_ollama_running(path: &Path) -> Result<(), String> {
+    if ollama_running() {
+        return Ok(());
+    }
+    hidden_command(path)
+        .arg("serve")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("Could not start Ollama: {error}"))?;
+    for _ in 0..40 {
+        if ollama_running() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Err("Ollama was installed but did not start. Open Ollama once, then try again.".into())
+}
+
+fn installed_models(path: &Path) -> Vec<String> {
+    let Ok(output) = hidden_command(path).arg("list").output() else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+#[tauri::command]
+fn local_models_list() -> LocalRuntimeStatus {
+    let path = ollama_path();
+    let installed_names = path.as_deref().map(installed_models).unwrap_or_default();
+    let version = path.as_deref().and_then(|path| {
+        hidden_command(path)
+            .arg("--version")
+            .output()
+            .ok()
+            .map(|output| {
+                String::from_utf8_lossy(&output.stdout)
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            })
+            .filter(|line| !line.is_empty())
+    });
+    let models = LOCAL_MODELS
+        .iter()
+        .map(|model| LocalModelInfo {
+            id: model.id.to_string(),
+            name: model.name.to_string(),
+            size: model.size.to_string(),
+            note: model.note.to_string(),
+            downloaded: installed_names.iter().any(|name| name == model.id),
+        })
+        .collect();
+    LocalRuntimeStatus {
+        installed: path.is_some(),
+        running: path.is_some() && ollama_running(),
+        path: path.map(|path| path.to_string_lossy().into_owned()),
+        version,
+        models,
+    }
+}
+
+fn strip_ansi(input: &str) -> String {
+    let mut output = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(character) = chars.next() {
+        if character == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for next in chars.by_ref() {
+                    if next.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+                continue;
+            }
+        }
+        output.push(character);
+    }
+    output
+}
+
+fn pump_model_output<R: Read>(app: &tauri::AppHandle, id: &str, mut reader: R) {
+    let mut buffer = [0u8; 2048];
+    let mut pending = String::new();
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => {
+                pending.push_str(&String::from_utf8_lossy(&buffer[..count]));
+                while let Some(index) = pending.find(['\r', '\n']) {
+                    let line = strip_ansi(pending[..index].trim());
+                    pending.drain(..=index);
+                    if !line.is_empty() {
+                        let _ = app.emit(
+                            "lekhok-model-progress",
+                            serde_json::json!({ "id": id, "line": line }),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    let line = strip_ansi(pending.trim());
+    if !line.is_empty() {
+        let _ = app.emit(
+            "lekhok-model-progress",
+            serde_json::json!({ "id": id, "line": line }),
+        );
+    }
+}
+
+/// Download one curated model through Ollama. The command returns at once;
+/// progress and completion arrive as `lekhok-model-progress` and
+/// `lekhok-model-complete` events.
+#[tauri::command]
+fn local_model_pull(app: tauri::AppHandle, model: String) -> Result<(), String> {
+    let spec = LOCAL_MODELS
+        .iter()
+        .find(|spec| spec.id == model)
+        .ok_or_else(|| "Unknown model. Choose one from the list.".to_string())?;
+    let path = ollama_path().ok_or_else(|| {
+        "Ollama is not installed. Install it once, then press Check again.".to_string()
+    })?;
+    ensure_ollama_running(&path)?;
+
+    let model_id = spec.id.to_string();
+    std::thread::spawn(move || {
+        let mut child = match hidden_command(&path)
+            .arg("pull")
+            .arg(&model_id)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(error) => {
+                let _ = app.emit(
+                    "lekhok-model-complete",
+                    serde_json::json!({
+                        "id": model_id,
+                        "success": false,
+                        "error": error.to_string(),
+                    }),
+                );
+                return;
+            }
+        };
+
+        let stdout_handle = child.stdout.take().map(|stdout| {
+            let app = app.clone();
+            let id = model_id.clone();
+            std::thread::spawn(move || pump_model_output(&app, &id, stdout))
+        });
+        let stderr_handle = child.stderr.take().map(|stderr| {
+            let app = app.clone();
+            let id = model_id.clone();
+            std::thread::spawn(move || pump_model_output(&app, &id, stderr))
+        });
+        let status = child.wait();
+        if let Some(handle) = stdout_handle {
+            let _ = handle.join();
+        }
+        if let Some(handle) = stderr_handle {
+            let _ = handle.join();
+        }
+
+        let success = status.map(|status| status.success()).unwrap_or(false);
+        let error = if success {
+            None
+        } else {
+            Some("The download did not finish. Check your connection and try again.".to_string())
+        };
+        let _ = app.emit(
+            "lekhok-model-complete",
+            serde_json::json!({ "id": model_id, "success": success, "error": error }),
+        );
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn local_runtime_open_download() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        hidden_command(Path::new("cmd.exe"))
+            .args(["/C", "start", "", "https://ollama.com/download"])
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Could not open the download page: {error}"))
+    }
+    #[cfg(not(windows))]
+    {
+        Command::new("xdg-open")
+            .arg("https://ollama.com/download")
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Could not open the download page: {error}"))
+    }
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state() != tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        return;
+                    }
+                    let is_language = LANGUAGE_SHORTCUT
+                        .lock()
+                        .map(|slot| *slot == Some(*shortcut))
+                        .unwrap_or(false);
+                    if is_language {
+                        cycle_language(app);
+                        return;
+                    }
+                    let is_assist =
+                        Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP);
+                    if *shortcut == is_assist {
+                        toggle_assist(app);
+                        return;
+                    }
+                    // Ctrl+Alt+F: check the focused line right now — spelling,
+                    // grammar, and (when enabled) an AI continuation.
+                    let is_review =
+                        Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyF);
+                    if *shortcut == is_review {
+                        assist::force_review(app);
+                        return;
+                    }
+                    let visible = app
+                        .get_webview_window("main")
+                        .and_then(|window| window.is_visible().ok())
+                        .unwrap_or(false);
+                    let mode = if visible && BAR_MODE.load(Ordering::SeqCst) {
+                        "tray"
+                    } else {
+                        "bar"
+                    };
+                    let _ = apply_window_mode(app, mode);
+                })
+                .build(),
+        )
+        .setup(|app| {
+            let profile_path = app
+                .path()
+                .app_data_dir()
+                .ok()
+                .map(|dir| dir.join("lekhok-profile.json"));
+            let settings = load_desktop_settings(app.handle());
+
+            let mut engine = Engine::with_profile(profile_path);
+            let mut preferences = engine.preferences().clone();
+            preferences.language = language_from(&settings.suggestion_language);
+            engine.set_preferences(preferences);
+            app.manage(AppState {
+                engine: Mutex::new(engine),
+            });
+
+            // Keep the login item in step with the saved preference.
+            let autolaunch = app.autolaunch();
+            if settings.start_with_windows {
+                let _ = autolaunch.enable();
+            } else if autolaunch.is_enabled().unwrap_or(false) {
+                let _ = autolaunch.disable();
+            }
+
+            app.manage(DesktopState {
+                settings: Mutex::new(settings.clone()),
+            });
+            build_tray(app.handle())?;
+
+            // The ghost-suggestion overlay is created once and stays hidden.
+            // Its reader thread only runs while the user enables assist.
+            if let Err(error) = assist::create_window(app.handle()) {
+                eprintln!("assist window unavailable: {error}");
+            }
+            assist::start(app.handle());
+
+            // Ctrl+Alt+K opens or hides the floating typing bar from anywhere.
+            let toggle = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK);
+            let _ = app.global_shortcut().register(toggle);
+
+            // Ctrl+Alt+P pauses or resumes the ghost line from anywhere.
+            let assist_toggle =
+                Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP);
+            let _ = app.global_shortcut().register(assist_toggle);
+
+            // Ctrl+Alt+F checks the focused line on demand: spelling, grammar,
+            // and an AI continuation when AI is enabled and the line is clean.
+            let review = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyF);
+            let _ = app.global_shortcut().register(review);
+
+            // The user's language shortcut (Ctrl+Alt+L by default) cycles
+            // Auto → English → বাংলা. If a saved combination can no longer be
+            // registered, fall back to the default without blocking startup
+            // and leave a note for Settings.
+            if let Err(error) =
+                register_language_shortcut(app.handle(), &settings.language_shortcut)
+            {
+                remember_shortcut_warning(
+                    match register_language_shortcut(app.handle(), DEFAULT_LANGUAGE_SHORTCUT) {
+                        Ok(_) => format!("{error} {DEFAULT_LANGUAGE_SHORTCUT} is active instead."),
+                        Err(fallback) => fallback,
+                    },
+                );
+            }
+
+            let started_minimized = settings.start_minimized
+                || std::env::args().any(|argument| argument == "--minimized");
+            if !started_minimized {
+                if let Some(window) = app.get_webview_window("main") {
+                    window.show()?;
+                    window.set_focus()?;
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if !QUITTING.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            predict,
+            accept,
+            observe,
+            record_keystroke,
+            set_preferences,
+            pause,
+            resume,
+            forget,
+            status,
+            ai_get_config,
+            ai_save_config,
+            ai_clear_key,
+            ai_list_models,
+            ai_run,
+            local_models_list,
+            local_model_pull,
+            local_runtime_open_download,
+            disabled_apps,
+            set_app_enabled,
+            assist_current_context,
+            desktop_get_settings,
+            desktop_save_settings,
+            desktop_take_shortcut_warning,
+            desktop_transliterate,
+            desktop_bengali_convert,
+            desktop_bengali_layout,
+            desktop_bengali_compose,
+            desktop_set_window_mode,
+            desktop_quit,
+            desktop_start_drag,
+            desktop_insert_text,
+            voice::desktop_voice_start,
+            voice::desktop_voice_stop
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Lekhok");
+}

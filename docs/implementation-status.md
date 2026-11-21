@@ -1,0 +1,156 @@
+# Lekhok implementation status
+
+**Snapshot date:** 2026-11-21
+**Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), measured against [gaps.md](../gaps.md).
+**Build:** desktop v0.1.0 (Tauri v2, Windows), Android IME v0.1.0.
+
+Status vocabulary (same as `gaps.md`):
+
+- **Verified** — passed the `gaps.md` §2.5 UI checks in the named app.
+- **Partial** — implemented, with a specific known limitation or missing verification.
+- **Untested** — not exercised at all yet.
+
+A passing build or unit test is **not** a compatibility result. Nothing is marked Verified
+without a real UI check.
+
+The repository is not a git repository at this snapshot, so
+`.github/workflows/ci.yml` is forward-looking and has never run on a hosted runner.
+
+## Test results
+
+Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
+
+| Suite | Command | Result |
+|---|---|---|
+| Core | `cargo test` in `core` | **90 passed, 0 failed, 1 ignored** |
+| Desktop shell | `cargo test` in `desktop/src-tauri` | **15 passed, 0 failed** |
+| Web build | `npm run build` in `desktop` | **exit 0, no TypeScript errors** |
+| Desktop build | `cargo build --target-dir target-verify` in `desktop/src-tauri` | **exit 0** |
+| Android build | `:app:assembleDebug` in `android` | **exit 0; debug APK produced** |
+
+`core/examples/predict_bench.rs`, release, 640 calls:
+
+```
+non-empty predictions: 190 (29.7%)
+blocked: 0
+p50_ms: 0.2661
+p95_ms: 0.3317
+mean_ms: 0.2306
+```
+
+These counts and timings are automated evidence only. They do not establish editor
+compatibility, external paint latency, or Bengali input in other apps.
+
+## What is implemented today
+
+| Capability | Status | Notes |
+|---|---|---|
+| Local prediction engine | **Partial** | N-gram over small seed corpora, 18-word phrases, EN + BN. 90 core tests; benchmark above. |
+| English/Bengali language handling | **Partial** | `Auto` keeps the caret script first and can return the other script as an alternative. Explicit English/Bengali locks still filter. Unit-tested; no UI check. |
+| Avro phonetic + UniBijoy in the playground | **Partial** | Mapping and per-word conversion work in Lekhok's own editor. External apps still type Latin and replace on `Tab`. |
+| OS-wide UIA ghost line (opt-in) | **Partial** | Settings → Write anywhere; reads before-caret text, the suffix, and a 600-character backward context window where UIA supports character ranges (plus value/Scintilla fallbacks). Semantic field roles now distinguish password, email headers, URL, number/OTP and code surfaces. Draws an overlay at the caret and an exact `old → new` label for fixes. `Ctrl+Alt+F` forces a line review. Implemented and unit-tested; never verified in a named editor. |
+| Mid-line acceptance | **Implemented, unverified** | The reader no longer refuses a caret with text after it; accept compares the suffix and leaves it untouched; a mid-word append is refused. |
+| Per-app controls and privacy | **Implemented, unverified** | PID → process name → `app_id`; `disabled_apps` / `set_app_enabled` commands; Settings Apps section; engine gate before prediction; privacy block list now applies to the external path. |
+| BYOK AI | **Partial** | Opt-in, OpenAI-compatible/Anthropic/Google endpoints, key in Windows Credential Manager, secret refusal and review-before-replace. Assist now receives read-only surrounding context, supports mixed English/Bengali, starts after a 520 ms idle gate, and preserves a mid-line suffix. Live endpoint/UI verification pending. |
+| Floating bar | **Partial** | Solid palette in dark/light/colorful, live `App · mode · support` header, per-app switches. Still missing selection-aware actions, bar-level undo, and a command palette. |
+| Android IME | **Partial** | Offline keyboard, no `INTERNET` permission, local completion/spellfix plus high-confidence English/Bengali grammar suggestions, debug APK builds. Not device-tested; no release signing or minification. |
+
+## Phase 1 slice — implemented, verification pending
+
+| Workstream | Item | Status |
+|---|---|---|
+| 1A | Latency reduction (80 ms poll, one stable tick, bounded 600-character focus context, 520 ms AI idle gate) | **Implemented — external p95 trace pending** |
+| 1B | Mid-line acceptance (before/after caret, suffix preserved) | **Implemented — UI check pending** |
+| 1C | Exact preview/accept (offer carries base + replacement + suffix, `old → new` label) | **Implemented — UI check pending** |
+| 1D | Focused grammar (caret-scoped edits; whole-line `check` kept for compatibility) | **Implemented — typo quality still partial** |
+| 1E | Per-app policy and privacy (real `app_id`, disabled apps, block list) | **Implemented — UI check pending** |
+| 1F | Forgotten seed words re-applied after `merge_seed` | **Implemented, regression test passing** |
+| 1G | Solid palette (no gradients in the bar or primary controls) | **Implemented — theme UI check pending** |
+| 1H | Editor accept integrity (code-point slicing, no stray space) | **Implemented, build passing** |
+| 1I | CI (`.github/workflows/ci.yml` for core, desktop, Android) | **Added — never run on a hosted runner** |
+
+CI has never run: the checkout is not a git repository. The workflow invokes
+`core/examples/predict_bench.rs`, which now exists.
+
+## Compatibility matrix
+
+Per `gaps.md` §2.5. No row is Verified, so the v0.2 release gate (three Verified
+workflows) is not met.
+
+| Workflow | Status | Next check |
+|---|---|---|
+| Notepad — document body | **Untested** | Run the ten manual checks; verify mid-sentence accept and `Ctrl+Z` undo. |
+| Gmail in Chrome — compose body | **Untested** | Verify the site rule does not leak into Search/To/Subject or the contenteditable caret box. |
+| Word — document body | **Untested** | Verify caret/line behaviour, font size/position, and undo grouping. |
+| Edge + Gmail — deferred | **Untested** | Same checks as Chrome; do not assume Chromium parity. |
+| WhatsApp Desktop — deferred | **Untested** | Electron UIA exposure varies; verify caret and suffix preservation. |
+| Slack — deferred | **Untested** | Electron; verify line/paragraph exposure. |
+| Teams — deferred | **Untested** | Electron; verify focus and caret. |
+| VS Code — deferred | **Untested** | Verify UIA text range; code buffers are opt-in elsewhere. |
+| Notepad++ — deferred | **Untested** | Scintilla code path exists in `assist.rs`; no UI verification. |
+
+Deferred rows ship off by default. Record Windows and app/browser versions with
+every result.
+
+## Known limitations
+
+- **UIA value-only fields are append-only.** Without a caret range, Lekhok cannot
+  replace mid-field text safely; it appends or offers nothing.
+- **No direct Bengali input outside Lekhok's own editor.** External apps type
+  Latin first; `Tab` replaces the finished word. That is transliteration, not
+  UniBijoy, and the UI must not call it UniBijoy typing until the key-level input
+  track (Phase 2) lands.
+- **No site-level Gmail rule yet.** Support is intended to be host
+  `mail.google.com` + compose body only; Search, To, Cc, Bcc and Subject are out
+  of scope but not yet enforced.
+- **Browser site identity is still app-level only.** `app_id` is the process
+  name, so disabling Chrome disables every Chrome surface. Semantic labels now
+  block common To/Subject/email/URL/number/code roles, but `mail.google.com` +
+  compose-body host scoping is not implemented and the classifier needs live UIA
+  verification.
+- **No signing or auto-update yet.** CI does not build an installer, and no
+  Authenticode/NSIS signing configuration exists.
+- **Only core prediction is benchmarked.** External ghost paint, editor paint, and
+  correction precision/recall remain unmeasured.
+- **CSP is disabled** (`"csp": null` in `tauri.conf.json`).
+
+## How to verify
+
+PowerShell, from a checkout at `C:\My_Java_Home\keyboard\compilot`:
+
+```powershell
+# Core tests
+cd C:\My_Java_Home\keyboard\compilot\core
+cargo test
+
+# Prediction benchmark
+cargo run --release --example predict_bench
+
+# Web UI build
+cd ..\desktop
+npm run build
+
+# Desktop shell tests
+cd src-tauri
+cargo test
+```
+
+If `cargo` is not on the default PATH on this machine, use
+`& "$env:USERPROFILE\.cargo\bin\cargo.exe" test` instead.
+
+Manual workflow checks from `implementation-plan.md` §7 (record pass/fail and
+notes in `gaps.md` §2.5):
+
+1. Notepad: type a sentence, pause, confirm ghost text, `Tab`, `Ctrl+Z`.
+2. Notepad: type `hel` in the middle of `hello world`, accept, confirm the suffix.
+3. Chrome/Gmail: compose body, ghost text, `Tab`, dismiss with `Esc`, stale test by typing.
+4. Word: body text, ghost text, `Tab`, `Ctrl+Z`; check font size/position.
+5. Disable Chrome in Settings, confirm no offer in Gmail.
+6. Open a password field, confirm no offer and no learning.
+7. Switch apps with a pending offer, confirm it disappears.
+8. Type in a value-only field, confirm no destructive offer.
+9. Bengali: confirm the current path is labelled transliteration, not UniBijoy.
+10. Themes: dark/light/colorful, confirm solid colours and AA contrast.
+
+Only a UI check can move a row to **Verified**. Update this page and
+`implementation-plan.md` §8 after each slice.

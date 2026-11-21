@@ -1,0 +1,750 @@
+# Gap Analysis — Lekhok vs Lightkey & Typeahead
+
+**Date:** 2026-11-21
+**Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
+**Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
+**Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
+
+**Revision 2 (2026-11-21, after the Phase 1 build):** the P0 correctness slice in
+[implementation-plan.md](implementation-plan.md) has landed. Mid-line acceptance, exact
+preview/accept parity, caret-scoped grammar, app identity with per-app disable, the
+forgotten-seed fix, the solid-colour bar, code-point-safe acceptance, lower latency
+constants, a benchmark, CI, and a test for each invariant are now in the code. Test and
+benchmark evidence is in [docs/implementation-status.md](docs/implementation-status.md).
+The three launch workflows are still **Untested** under §2.5, because no real UI pass
+has been recorded: a green build is not a compatibility result. Bengali direct input in
+other apps, language packs, signing/auto-update, and the accessibility work remain open.
+
+**Revision 3 (2026-11-21, first live UI trial):** the focused-line pass and the writer's
+feedback exposed three real defects, now fixed in code:
+
+- **Destructive mid-word "fixes" removed.** The live predictor used to spellfix the word
+  being typed, which offered `sho → so` and `show → how` — deleting characters the writer
+  had just typed. A mid-word correction must now *extend* the word (`markt → market`) or
+  keep its first letter at 4+ characters (`recieve → receive`); finished words are still
+  corrected after a space, and same-length slips go through `fix_word` / the review
+  shortcut. Grammar edits also run without a trailing space now, so `he dont` → `doesn't`
+  appears while the word is complete.
+- **Whole-field context, not one line.** The UIA reader now returns up to 600
+  characters of earlier text in the same field (bounded by the editor/field
+  range), with value-only and Scintilla fallbacks. `PredictRequest.context`
+  feeds next-word, phrase-chain and spelling ranking, so a continuation can follow the
+  paragraph instead of the last four words. Correction targeting stays on the current
+  line so an accepted fix never retypes earlier text. `PredictRequest` wire compat is
+  preserved (`context` is optional and defaults to empty).
+- **A forced review shortcut.** `Ctrl+Alt+F` checks the focused line on demand: every
+  grammar edit plus the spelling fix for the last word, even mid-word; if the line is
+  clean and AI assist is on, it asks for a continuation instead.
+- **A usable base vocabulary.** ~450 common English words and ~30 natural continuation
+  lines were added, so spell-check has real candidates on a fresh profile instead of
+  only the business/email seed.
+
+Evidence: 90 core tests and 15 desktop tests pass; `predict_bench` (release, 640 EN/BN
+calls, Auto ranking) is p50 0.2661 ms, p95 0.3317 ms, mean 0.2306 ms, 0 blocked, 190 non-empty. That
+benchmark does not yet pass `context`, so the whole-field path adds only the UIA read
+in the overlay. The three launch workflows remain **Untested** under §2.5 until the
+writer's UI pass is recorded.
+
+Status key: **✅ parity · ◐ partial · ✗ missing**
+Priority key: **P0** = blocks the niche-first release · **P1** = required for competitive parity · **P2** = later / optional.
+
+This revision incorporates the product direction supplied on 2026-11-21:
+
+- **Multilingual by architecture, launching with two languages** (English + Bengali).
+- **Free to use** — no trial, licence key, subscription, paywall, ads, or account.
+- **Bengali must appear at the caret as the key is pressed**, not as Latin text that is replaced after `Tab`.
+- **A super-smart, attractive floating bar with solid colours and no gradients.**
+- **Fast suggestions, exact preview/accept parity, focused typo/grammar correction, and peak measurable KPIs.**
+- **A niche-first release** limited to two or three verified workflows before expanding.
+
+---
+
+## 0. Product direction (decided inputs)
+
+| Decision | What it means for this document |
+|---|---|
+| Multilingual architecture, two launch languages | Stop treating "English + Bengali" as a hard-coded pair. Introduce a language-pack layer now; ship EN + BN; add the third language only after the interface is proven. |
+| Free to use | Remove pricing, trial, licensing, and payment from the critical path. Keep the trust surface (signing, privacy policy, updates, support) because free software still has to be safe to install. |
+| Bengali glyphs at the caret | The current desktop design is a prediction overlay that types Latin first and fixes it on `Tab`. That is not a Bengali keyboard. A key-level input path (hook or IME/TSF) is required for UniBijoy/Avro in other apps. |
+| Smart floating bar | The bar becomes the command surface: app/field/language status, selection-aware actions, voice, preview/accept/undo, per-app controls, solid-colour themes. |
+| Speed and correctness | Set measurable latency and correction targets, then build a benchmark harness. "Feels fast" is not a release criterion. |
+| Niche-first | Verify two or three named workflows end-to-end before claiming system-wide support. Everything else is explicitly Untested. |
+
+---
+
+## 1. Quality bar and KPIs
+
+These are release targets, not current measurements. The Phase 1 build added
+`core/examples/predict_bench.rs`; its release result over 640 calls is p50 0.2661 ms,
+p95 0.3317 ms, mean 0.2306 ms, 0 blocked, 190 non-empty (29.7%). The benchmark
+does not yet feed `context`, so the whole-field path is not measured here.
+External ghost paint, editor paint, and correction precision/recall are still
+unmeasured.
+
+| KPI | Target | How it is measured |
+|---|---|---|
+| Local prediction CPU time | p50 ≤ 25 ms, p95 ≤ 50 ms for a profile of ≤ 5,000 words | Rust benchmark over a fixed 500-line corpus |
+| Editor keystroke → suggestion paint | p95 ≤ 100 ms | Front-end performance marks around `predict` + render |
+| External app keystroke → ghost paint | p95 ≤ 250 ms after the last keystroke | Timestamped trace in `assist.rs`; the poll is now 80 ms with one stable tick, but the end-to-end paint is not yet traced |
+| Preview/accept integrity | 100%: accepted text equals the previewed continuation | Automated offer/apply tests plus UI checks |
+| Stale insertion rate | 0 in the test suite | Type, move caret, switch fields with a pending preview |
+| Typo-correction precision | ≥ 95% on a curated 500-case set | Precision/recall report; no corrections in URLs, code, names, or secrets |
+| Typo-correction recall | ≥ 80% on the same set | Same report |
+| Grammar-correction precision | ≥ 98% for hard rules; ≥ 90% overall | Curated EN/BN grammar set; every fix individually previewable |
+| Grammar-correction recall | ≥ 70% for hard rules | Same set |
+| Bengali key → glyph | p95 ≤ 50 ms; 100% of mapped keys; zero Latin leak | Hook/IME integration test in Word, Chrome, Notepad |
+| Undo after accept | 100% one-step `Ctrl+Z` | Per-workflow UI check |
+| Crash-free sessions | ≥ 99.5% | Local crash log count; no telemetry upload |
+| Idle CPU / memory | ≤ 1% idle CPU; ≤ 300 MB resident | Task Manager / ETW trace |
+| Accessibility | WCAG 2.2 AA for the app surface | Audit checklist and screen-reader pass |
+| Workflow compatibility | 3 workflows **Verified** before public release | Compatibility matrix in §3.5 |
+
+**Rule:** never trade correctness for speed. A slow correct suggestion is better than a fast wrong one, but neither is acceptable at the targets above.
+
+---
+
+## 2. Niche-first release plan (v0.2)
+
+### 2.1 Launch workflows
+
+Choose two or three workflows the current integration can support well. The repository provides no analytics, so the choice is based on (a) what `assist.rs` already handles, (b) what the README claims, and (c) the writing contexts both competitors emphasise: email and documents.
+
+**Confirmed launch workflows:**
+
+1. **Notepad document body on Windows 11** — baseline. UIA `TextPattern` on a plain edit control; the least ambiguous place to prove preview, accept, dismiss, undo, and stale protection.
+2. **Gmail message body in Chrome on Windows 11** — the highest-value everyday writing surface and the clearest browser test. Contenteditable exposes a `TextPattern`; support is scoped to `mail.google.com`, the compose body only.
+3. **Microsoft Word document body on Windows 11** — the highest-value document surface. Word exposes a `Document`/`TextPattern`; it exercises richer text runs and font metrics.
+
+**Why these three:** they are the smallest set that covers plain text (Notepad), a browser web app (Gmail/Chrome), and a rich desktop editor (Word). All three are named in the current README as expected to work. They give a deterministic regression baseline before touching Electron apps, terminals, or canvas-rendered editors.
+
+**Confirmed (2026-11-21):** Notepad, Gmail in Chrome, and Word are the three v0.2 launch workflows. The repository has no usage analytics, so the ranking is based on code support, the README, and competitor positioning, and the user confirmed the set. The contract, controls, and checks stay the same if the set changes later.
+
+**Deferred and marked Untested:** WhatsApp Desktop, Slack, Teams, VS Code, Edge, Notepad++. They are Electron, canvas, or terminal surfaces with variable UIA exposure. The Scintilla special case in `assist.rs` is promising for Notepad++ but is not verified. Do not enable them by default until they pass the checks in §2.3 and §2.5.
+
+### 2.2 Workflow definitions
+
+Each workflow is defined at the site/editor level, not merely "Chrome" or "Word".
+
+| Workflow | Exact surface | Preview type | Accept | Dismiss | Undo | Support rule |
+|---|---|---|---|---|---|---|
+| W1 — Notepad | Windows 11 Notepad, document body, English and Bengali text | Overlay at caret (Lekhok has no in-app rendering in Notepad) | `Tab` | `Esc` | `Ctrl+Z` | App-level: `notepad.exe` |
+| W2 — Gmail in Chrome | Chrome on Windows 11, `mail.google.com`, standard compose window, message body only | Overlay at caret | `Tab` | `Esc` | `Ctrl+Z` | Site + editor: host `mail.google.com`, compose body; not Search, To, Cc, Bcc, or Subject |
+| W3 — Word | Microsoft 365 Word desktop on Windows 11, document body | Overlay at caret | `Tab` | `Esc` | `Ctrl+Z` | App-level: `WINWORD.EXE`; document body only, not headers/footers/comments until verified |
+
+**Preview visibility:** every workflow must show whether the preview is inline or an overlay. Lekhok's own editor is inline; external apps are overlays. The bar and the settings sheet should state this plainly, and the overlay should sit at the caret with the matched font size.
+
+**Bengali note:** these three workflows first ship **prediction**. Direct Bengali keying is a separate track (§2.6 and §3.1). A Bengali workflow is not Verified until `j` `d` produces **কি at the caret**, with no Latin glyph appearing.
+
+### 2.3 Predictable suggestion contract
+
+For each selected workflow, all of the following must be true.
+
+| # | Requirement | Current state | Action |
+|---|---|---|---|
+| 2.3.1 | **Preview tells the user inline vs overlay.** | ◐ **Implemented:** the bar shows `App · caret/value · Launch workflow` from the live `lekhok-assist-context` event; the overlay is still visually a caret overlay. | UI check that the header follows focus across the three workflows. |
+| 2.3.2 | **Accept at the caret, including the middle of a sentence, preserving the suffix.** | ✅ **Implemented:** `line_from_text_pattern` returns before-caret text **and** suffix; offers carry both; `apply_offer` rejects a changed suffix. A mid-word append is refused rather than corrupting the word. | UI checks in Notepad, Gmail, Word; `hel` in `hel\| world` must accept to `hello world`. |
+| 2.3.3 | **Dismiss without changing text.** | ✅ `Esc` hides the offer and uninstalls the hook. | Keep; add a UI check. |
+| 2.3.4 | **Undo an accepted suggestion in one action using the editor's normal Undo.** | ◐ Synthetic backspaces + Unicode insert usually undo in one step, but this is untested per app. | Verify `Ctrl+Z` in all three; if a target app groups events differently, send the insertion as one undo unit where possible. |
+| 2.3.5 | **Continue typing, move the caret, or switch fields while a preview is pending without stale text.** | ✅ **Implemented:** the loop resets on line **or suffix** change, compares both on accept, and the generation counter discards an in-flight AI result. | UI check for focus switch and caret movement. |
+| 2.3.6 | **Accepted text exactly equals the previewed text.** | ✅ **Implemented:** a fix shows `old → new` built from the same `base`/`replacement` pair that `replacement_plan` types; grammar now returns caret-scoped edits instead of the whole line; AI offers carry the same suffix-safe contract. | UI check per offer type. |
+| 2.3.7 | **Bengali direct input at the caret.** | ✗ In external apps the path types Latin, then replaces on `Tab`. | Implement the key-level input track in §2.6 and §3.1. |
+
+### 2.4 Controls
+
+- **On by default only in Verified workflows.** Until a row is Verified, it ships off by default; the release gate is three Verified rows. All other apps say "Untested — suggestions are off here".
+- **Persistent per-app disable.** ✅ Implemented: Settings → Apps has a switch per app, backed by `disabled_apps` / `set_app_enabled`; the assist loop passes the real process name as `app_id`, and the core refuses before prediction. The policy is persisted in the profile.
+- **Browser rules at site + editor level.** ◐ Still open. For Chrome, support is `mail.google.com` + compose body. A rule for `mail.google.com` must not enable suggestions in the search box or the To/Subject fields. The current implementation is app-level only.
+- **Turning suggestions off must dismiss any pending preview.** ✅ The offer is cleared and the window hidden when assist is disabled, the app is disabled, or focus leaves a text field.
+- **Password fields are always excluded.** ✅ `CurrentIsPassword` is checked, and the process name now reaches `core/src/privacy.rs`, so password-manager and finance process patterns apply to the external path too.
+- **Visible status.** ✅ The bar shows the focused app, caret/value mode, and whether it is one of the three launch workflows; Settings lists every app switch.
+
+### 2.5 Compatibility matrix and test record
+
+Statuses are defined exactly as required:
+
+- **Verified** — all checks in §2.3 passed in the named editor.
+- **Partial** — testing confirmed a specific limitation; describe the user-visible effect.
+- **Untested** — still requires verification.
+
+No workflow is Verified yet. This table is the release gate, not a claim. The Phase 1
+code paths for W1–W3 are implemented and unit-tested; their status stays **Untested**
+until the ten checks below are run in each app and the versions are recorded.
+
+| Workflow | Windows | App/browser version | Editor tested | Preview type | Status | Known limitation / next check |
+|---|---|---|---|---|---|---|
+| W1 — Notepad | Windows 11 Pro 10.0.26200 | Record at test time | Notepad document body | Overlay at caret | **Untested** | Run the §2.5 checklist; confirm mid-sentence accept and one-step `Ctrl+Z` |
+| W2 — Gmail in Chrome | Windows 11 Pro 10.0.26200 | Record Chrome version | Gmail standard compose body | Overlay at caret | **Untested** | Verify contenteditable caret box, suffix preservation, and that the app-level switch does not imply Search/To/Subject support |
+| W3 — Word | Windows 11 Pro 10.0.26200 | Record Microsoft 365 version | Word document body | Overlay at caret | **Untested** | Verify Word's caret/line behaviour, overlay font size, and undo grouping |
+| Edge + Gmail | Windows 11 | Record Edge version | Gmail compose | Overlay | **Untested** | Same checks as W2; do not assume Chromium parity |
+| WhatsApp Desktop | Windows 11 | Record version | Message composer | Overlay | **Untested** | Electron UIA exposure varies; verify caret and suffix preservation |
+| Slack | Windows 11 | Record version | Message composer | Overlay | **Untested** | Electron; verify line/paragraph exposure |
+| Teams | Windows 11 | Record version | Chat composer | Overlay | **Untested** | Electron; verify focus and caret |
+| VS Code | Windows 11 | Record version | Editor buffer | Overlay | **Untested** | Code buffer is opt-in elsewhere; verify UIA text range |
+| Notepad++ | Windows 11 | Record version | Scintilla editor | Overlay | **Untested** | Scintilla code path exists (`assist.rs`), but no UI verification |
+| 1Password / Bitwarden | Windows 11 | Record version | Password field | None expected | **Untested** | Must produce no preview, no learning, no network |
+| Lekhok editor | Windows 11 | Build version | Internal textarea | Inline | **Untested** | Verify Tab/→/Esc, undo, and Bengali direct input |
+
+**Manual checks for every row (record pass/fail and notes):**
+
+1. Focus the exact editor; type at least 10 characters; pause.
+2. Record whether the preview is inline or overlay, its position, and its font size.
+3. Place the caret in the middle of a sentence; type; accept with `Tab`; confirm the suffix after the caret is unchanged.
+4. Press `Esc`; confirm no text changed.
+5. Accept a suggestion; press `Ctrl+Z` once; confirm the whole suggestion is undone.
+6. Type while a preview is pending; move the caret; switch fields; confirm no stale text appears.
+7. Disable the app in settings; confirm the pending preview disappears and no new preview appears.
+8. Focus a password field; confirm no preview and no learning.
+9. With বাংলা + UniBijoy, press `j` `d`; confirm **কি** appears at the caret without a Latin glyph (after the input track lands).
+10. Record Windows version, app/browser version, editor, preview type, and every limitation in this table.
+
+A passing build or unit test does **not** establish app compatibility. Only the UI checks do.
+
+### 2.6 Scope guard and architectural blockers
+
+The brief says to defer a system-wide TSF/IME rewrite unless a reproducible blocker justifies it. Four blockers were found:
+
+| Blocker | Reproducible? | Can the niche-first overlay fix it? | Decision |
+|---|---|---|---|
+| **Bengali key → Bengali glyph at the caret in other apps** | Yes: `build_local_offer` returns `finished_word_offer`; Latin is typed first, `Tab` replaces it | **No.** The overlay reads text after the fact; it cannot consume the key before the Latin glyph is written | **Justified architectural change.** Build a key-level input track (§2.6 and §3.1). Keep the overlay for prediction. |
+| **Mid-sentence acceptance** | Was yes; **fixed** in the Phase 1 build: the reader now returns before-caret text and suffix separately | Yes: read before/after caret ranges and apply only the before-caret span | Fixed inside the existing UIA integration; no TSF. UI check still pending. |
+| **Preview/accept mismatch** | Was yes; **fixed** for local and AI offers: grammar returns caret-scoped edits, the overlay shows `old → new`, and accept applies the same `base`/`replacement` pair while preserving the suffix | Yes: make the offer carry the exact previewed span and apply only that span | Fixed inside the offer contract. UI check still pending. |
+| **Latency** | Was yes: 200 ms poll + 2 stable ticks + 120/400 ms timing delay; now 80 ms + 1 tick and 45 ms Balanced debounce | Yes: event-driven change notifications, fewer stable ticks, worker thread, cached candidates | Partly fixed. Event-driven UIA changes and worker-thread prediction remain open. |
+
+**Release split:**
+
+- **v0.2 (niche-first, English prediction in W1–W3)** — no TSF rewrite. Fix mid-sentence acceptance, preview integrity, latency, per-app controls, and the three workflows.
+- **v0.2-B (Bengali input track)** — a dedicated key-level input path for UniBijoy and Avro. If it is not ready, Bengali remains prediction-only in external apps, and the release notes must say so. Do not claim Bengali typing in other apps until the glyph appears at the caret.
+- **v0.3** — decide whether the key-level hook is sufficient or a TSF text service is needed for Word/Chrome/elevated apps. Document the decision before expanding to more apps.
+
+---
+
+## 3. Detailed gaps
+
+### 3.1 Bengali input and multilingual architecture
+
+This is now a headline gap, not a language-count footnote.
+
+| # | Gap | Lightkey | Typeahead | Lekhok today | Priority |
+|---|---|---|---|---|---|
+| 3.1.1 | **UniBijoy types Bengali directly at the caret in other apps** | n/a | n/a | ✗ Types Latin; `Tab` replaces the finished word with Bengali (`assist.rs:433-468`, `471-479`) | P0 |
+| 3.1.2 | **Avro phonetic types Bengali directly at the caret in other apps** | n/a | n/a | ✗ Same post-hoc replacement path | P0 |
+| 3.1.3 | **No Latin ghost while composing Bengali** | n/a | n/a | ◐ Latin is visible until `Tab`; the overlay deliberately never draws a Latin ghost, but the writer still sees Latin text in the field | P0 |
+| 3.1.4 | **Key-level input path (hook/IME/TSF)** | n/a | n/a | ✗ Direct mapping exists only inside Lekhok's editor (`main.js:319-406`) | P0 |
+| 3.1.5 | **Multilingual architecture, not a hard-coded pair** | ✅ 80+ languages | ✅ 16 languages | ✗ `Language` is English/Bengali; `script_of` is Bengali/Latin/Other; seeds and grammar rules are EN/BN | P1 |
+| 3.1.6 | **Language auto-detection beyond script** | ✅ | ✅ | ◐ script switching only; no word-frequency/locale detection | P1 |
+| 3.1.7 | **Per-language dictionary, spellfix, grammar, and profile** | ✅ | ✅ | ◐ EN/BN only, mostly shared code | P1 |
+| 3.1.8 | **UI localization** | ◐ | ✅ 16 UI languages | ✗ English UI | P2 |
+| 3.1.9 | **Font fallback, RTL, and complex-script shaping** | ✅ | ✅ | ◐ Bengali font availability depends on Windows; no RTL framework | P2 |
+| 3.1.10 | **Bengali spelling dictionary and evaluation** | n/a | n/a | ✗ no Bengali spellfix corpus; quality unmeasured | P1 |
+
+**What "direct Bengali at the caret" requires:**
+
+1. **Consume the physical key before the Latin character reaches the app.** A low-level keyboard hook or an IME/TSF service maps `j` + `d` to `কি` and emits Unicode into the focused field.
+2. **Maintain composition state** for matras, hasant, conjuncts, and the Shift/AltGr layers in `core/src/layout.rs`.
+3. **Never show Latin ghost text**; show the composed Bengali in the field as it is typed.
+4. **Handle Backspace at the glyph level**, not the Latin character level.
+5. **Respect per-app exclusions**; never engage in password fields.
+6. **Have a fallback** when a hook is refused (elevated apps, protected fields, remote desktop): explain that direct Bengali input is unavailable there and do not type Latin silently.
+
+**Recommended implementation order:**
+
+- **Spike A (1–2 weeks):** low-level `WH_KEYBOARD_LL` hook + `SendInput` Unicode, reusing `core/src/layout.rs` and `core/src/translit.rs`. Test in Notepad, Chrome, and Word. Measure key-to-glyph latency and missed keys.
+- **Spike B (1–2 weeks):** TSF text service or Windows IME path if the hook is unreliable in Word/Chrome or blocked in common configurations.
+- **Decision gate:** pick one path based on measured reliability in W1–W3. Document limitations (elevated apps, games, remote desktops) before expanding.
+- **Do not** ship the current "Latin then Tab" behavior as "UniBijoy typing". It is a transliteration fix, not a keyboard.
+
+**Multilingual architecture (start with two, design for N):**
+
+- Replace the `Language` enum with a `LanguagePack` registry:
+  - `id`, display name, script, direction, locale variants.
+  - tokenizer, word/bigram/trigram dictionaries, spellfix model, grammar rules.
+  - input methods (direct layout, phonetic, IME), composition rules, font fallback.
+  - UI strings and pluralization.
+- Keep EN + BN as the only packs at launch. Add a third pack (for example Hindi or Arabic) as the proof that the interface is real, not just a refactor.
+- Store profiles per language; keep the existing bounded maps and atomic JSON write.
+- Auto-detect by script first, then by word-frequency confidence; always show the detected language and let the user override.
+- Make every language pack free; no per-language licensing.
+
+### 3.2 Prediction quality and latency
+
+| # | Gap | Lightkey | Typeahead | Lekhok today | Priority |
+|---|---|---|---|---|---|
+| 3.2.1 | **Out-of-box English quality** | ✅ trained engine | ✅ local LLM | ◐ n-gram over a small seed corpus | P1 |
+| 3.2.2 | **Bengali quality** | n/a | n/a | ◐ works, no corpus/eval | P1 |
+| 3.2.3 | **Suggestion latency** | ✅ instant | ✅ instant/balanced | ◐ **Improved:** 80 ms poll + one stable tick, so the local offer starts after ~80–160 ms plus UIA read; Balanced editor debounce is 45 ms. Still timer-driven, so the p95 target needs a UI trace. | P0 |
+| 3.2.4 | **Semantic/sentence completion** | ◐ 18 words | ✅ sentence + next sentence | ◐ 18-word phrase chains | P2 |
+| 3.2.5 | **Steering/frequency controls** | ◐ | ✅ | ◐ timing + shown count | P2 |
+| 3.2.6 | **Domain tuning** | ✅ 68 domains | ✗ | ✗ | P2 |
+| 3.2.7 | **Local model option** | ✗ | ✅ Gemma/Qwen/GGUF | ◐ Ollama/LM Studio, no bundled model | P2 |
+| 3.2.8 | **Benchmark harness** | ✅ | ✅ | ✅ **`core/examples/predict_bench.rs`**, 640 calls: release p50 0.2661 ms, p95 0.3317 ms, mean 0.2306 ms, 0 blocked, 190 non-empty | P0 |
+
+**Why the external path is slow (exact causes, updated):**
+
+- `assist.rs` now polls every **80 ms** (`TICK`) and requires **one stable tick** (`STABLE_TICKS = 1`). The old 200 ms × 2 pacing was ~400 ms before anything appeared.
+- The engine itself measures **p95 0.3317 ms** over 640 calls in release with bilingual Auto ranking, so prediction is not the bottleneck; UIA reads (now up to 600 characters of earlier field text per tick), the Tauri IPC round trip, and rendering dominate.
+- `Adaptive::delay_ms` still adds **120 ms** in Balanced mode (0 above 70 WPM) and **400 ms** in OnPause mode; the desktop editor now uses a 45 ms Balanced debounce for its own `predict` call.
+- The AI pass now waits for a **520 ms idle gate**, allows at most one distinct request per 1.1 s, receives read-only context, and preserves a mid-line suffix.
+- There is still no event-driven text-change subscription; the loop is a timer.
+
+**Fix plan:**
+
+1. Subscribe to UIA text-change/focus events instead of polling; debounce only for the user's chosen timing.
+2. ✅ **Done:** one stable tick at 80 ms.
+3. Move prediction to a worker thread; keep the overlay paint on the UI thread; cache candidates for the current prefix.
+4. Paint the short completion immediately, then replace it with the longer phrase when ready. Never blank the preview.
+5. Keep AI out of the keystroke path; if enabled, update the preview asynchronously and never block acceptance.
+6. ✅ **Done:** the benchmark harness exists; publish its numbers in the release notes and add an external ghost-paint trace.
+
+**Quality plan:** measure first, then expand the seed corpus, add a Bengali dictionary, add trigram back-off and punctuation/capitalisation modelling. A local LLM completion mode is the only realistic path to Typeahead-level sentence quality without sending text to a cloud; keep it opt-in, local-only, and debounced.
+
+### 3.3 Preview/accept integrity, typo correction, grammar correction
+
+This is the "Tab accepts the mess sentence" cluster.
+
+| # | Gap | Typeahead | Lightkey | Lekhok today | Priority |
+|---|---|---|---|---|---|
+| 3.3.1 | **Accepted text equals previewed text** | ✅ | ✅ | ✅ **Fixed for local offers:** the overlay label (`old → new`) and the typed text come from the same `base`/`replacement`; mid-line AI is skipped; tests cover ghost, fix, and suffix cases | P0 |
+| 3.3.2 | **Accept mid-sentence** | ✅ | ✅ | ✅ **Fixed:** the reader returns before-caret text and suffix; accept replaces only the before-caret plan and never touches the suffix | P0 |
+| 3.3.3 | **Correction scoped to the current focus** | ✅ | ✅ | ✅ **Fixed for grammar:** `grammar::local_edits` returns byte spans; the engine suggests the edit nearest the caret with `replace_chars` from the edit start, so the prefix is preserved. `fix_previous_word` still only runs for a finished word at the caret | P0 |
+| 3.3.4 | **Typo correction quality** | ✅ | ✅ | ◐ edit distance ≤ 1; no keyboard-adjacency, phonetic matching, or Bengali dictionary; no accept/reject learning | P0 |
+| 3.3.5 | **Grammar correction quality** | ◐ styles, not grammar | ✅ | ◐ a small set of hand-written rules; Bengali rules are limited; no parser or model | P0 |
+| 3.3.6 | **Every correction individually previewable/accepted** | ✅ | ✅ | ✅ **Fixed:** each local correction is a caret-scoped offer and the overlay shows its exact change; accepting applies only that edit | P0 |
+| 3.3.7 | **No corrections in URLs, code, names, secrets** | ✅ | ✅ | ◐ secret screen only; no URL/code/name guard | P1 |
+| 3.3.8 | **User feedback learning** | ✅ | ✅ | ✗ accepted/rejected fixes are not learned | P1 |
+
+**Why "accept" inserted a different sentence (root cause, now fixed):**
+
+- `core/src/grammar.rs` returned the **whole corrected line**, because the old suggestion contract replaced text backwards from the caret.
+- The engine turned that into a suggestion whose `replace_chars` was the line length. In the OS-wide path, `apply_offer` computed a prefix diff and rewrote from the first difference, so `Tab` could change words before the caret.
+- The AI "fix grammar and continue" path merged the model's output into the line; if the model rewrote the sentence, `Tab` inserted the rewrite.
+- The ghost could show only the tail (or a "fix" key) while the accepted offer carried a larger replacement.
+
+**What changed:** `grammar::local_edits` returns hard edits as `LocalEdit { start, end, replacement }`. The engine emits a suggestion per edit, nearest the caret first, with `replace_chars = total_chars − start_chars` and text `replacement + tail`, so the prefix is untouched. The assist overlay shows `change_label(base, replacement)` — the same two strings that `replacement_plan` types — and `apply_offer` compares both the before-caret text and the suffix before sending anything. AI is not called when text follows the caret.
+
+**Required contract:**
+
+- The offer must carry the **exact span** that will be replaced and the **exact text** that will be inserted.
+- The preview must render that same span, in place, with the same text.
+- A correction that touches earlier text must be shown in place and accepted individually; never silently rewrite the line.
+- A prediction that only appends must never delete anything.
+- An in-flight suggestion that no longer matches the field must be discarded, not applied.
+- Add a test invariant: `previewed_replacement == applied_replacement` for every offer type.
+
+**Typo correction plan:**
+
+- Check the **current word or the word just finished at the caret**, not arbitrary earlier text.
+- Add Damerau–Levenshtein, keyboard-adjacency, phonetic matching for Bengali, and confusion sets.
+- Require a minimum frequency and context confidence; never correct names, URLs, code, or secrets.
+- Show an inline underline or a one-word chip; accept one word; learn from accept/reject.
+- Target precision ≥ 95%, recall ≥ 80% on the curated set.
+
+**Grammar correction plan:**
+
+- Precision first. A false correction is worse than a missed one.
+- Expand the rule set for English and Bengali; add agreement, articles, prepositions, verb forms, punctuation, and common Bengali morphology.
+- Show each fix inline; accept individually; no whole-line replacement.
+- Keep the optional local-model grammar pass, but make it explicit and off by default.
+- Target hard-rule precision ≥ 98%, overall precision ≥ 90%, recall ≥ 70%.
+
+### 3.4 Floating bar and system-wide UX
+
+The floating bar is a control strip (`Ctrl+Alt+K`) with mic, language pill, send, AI, full window, settings, and hide. It has no text field of its own; it sends into the app behind it. The Phase 1 build added a live context line and an Apps section, and replaced every gradient with a solid theme-aware palette. It is still not fully "smart": selection-aware actions, a command palette, and bar-level undo are missing.
+
+| # | Gap | Lightkey | Typeahead | Lekhok today | Priority |
+|---|---|---|---|---|---|
+| 3.4.1 | **Context header** (app, field, language, privacy state) | ✅ Control Center | ✅ menu bar | ◐ **Implemented:** the bar shows `App · caret/value · Launch workflow` from a live event; language and a privacy chip are still missing | P1 |
+| 3.4.2 | **Selection-aware actions** | ✗ | ◐ styles | ◐ AI actions only in the desktop card | P1 |
+| 3.4.3 | **One-tap best next action** | ✗ | ◐ suggested style | ✗ | P2 |
+| 3.4.4 | **Command palette / keyboard-first actions** | ◐ | ✅ | ✗ | P2 |
+| 3.4.5 | **Voice with live partials** | ✗ | ✗ | ◐ Windows speech, status only | P1 |
+| 3.4.6 | **Preview/accept/undo controls in the bar** | ✅ | ✅ | ✗ | P1 |
+| 3.4.7 | **Per-app on/off and "why off" status** | ✅ | ✅ | ✅ **Implemented:** an Apps section with a switch per app, persisted through `disabled_apps` / `set_app_enabled` and enforced before prediction | P0 |
+| 3.4.8 | **Solid-colour visual system, no gradients** | ✅ | ✅ | ✅ **Implemented:** every gradient token replaced with a solid palette in dark, light, and colorful; `grep -in gradient desktop/web/styles.css` finds none | P0 |
+
+**Smart-bar feature set (concrete):**
+
+- **Status row:** app name, editor, detected language, "Overlay at caret", and whether suggestions are on for this app. If off, one tap explains why and offers "Enable here".
+- **Selection row:** show only the actions that make sense for the selection — Fix, Rewrite, Shorten, Expand, Translate EN↔BN, Tone, Summarize, Continue.
+- **One-tap action:** predict the most likely action from the field and selection (for example, a selected email → "Shorten"; a half-written sentence → "Continue").
+- **Command palette:** `Ctrl+K` for actions, language, per-app settings, and "forget this word".
+- **Voice:** live partial text, language auto, stop/cancel, never type a discarded sentence.
+- **Suggestion controls:** accept all, accept one word, dismiss, undo, and "show me another".
+- **Privacy:** a lock/status chip that says what is local and what would leave the device; no hidden network.
+- **Accessibility:** keyboard-only operation, visible focus, screen-reader labels, reduced motion.
+
+**Visual direction — solid, no gradients:**
+
+- ✅ Removed every gradient token in `desktop/web/styles.css` (`--bar-grad`, `--primary-grad`, `--logo-grad`, `--sug-bg`, and the gradient card backgrounds) and replaced them with `--bar-bg`, `--logo-bg`, `--primary`, and a solid `--sug-bg`.
+- Use solid fills, 1 px borders, 12–16 px radii, subtle shadows, 8 pt spacing, and 44 px targets.
+- Suggested palettes (pick one, keep it consistent):
+  - **Ink** — background `#0F172A`, surface `#1E293B`, text `#F8FAFC`, accent `#38BDF8`, success `#22C55E`.
+  - **Paper** — background `#FAFAF9`, surface `#FFFFFF`, text `#1C1917`, accent `#2563EB`, success `#059669`, warning `#D97706`.
+  - **Citrus** — background `#111827`, surface `#1F2937`, text `#FEF3C7`, accent `#F59E0B`, focus `#FBBF24`.
+  - **Rose** — background `#1F2937`, surface `#FFFFFF`, text `#111827`, accent `#E11D48`, soft surface `#FFF1F2`.
+  - **Teal** — background `#042F2E`, surface `#0F766E`, text `#F0FDFA`, accent `#2DD4BF`, success `#34D399`.
+- Contrast ≥ 4.5:1 for text, ≥ 3:1 for large text and controls.
+- Motion ≤ 150 ms, with a reduced-motion setting.
+- Acceptance: no `linear-gradient`/`radial-gradient` in the bar or primary controls; the bar shows context in one line; any action is reachable in ≤ 3 actions; 60 fps while typing.
+
+### 3.5 Context, styles, learning, and insights
+
+These remain real gaps versus the competitors, but they come after the niche-first correctness work.
+
+| Area | Gap | Lightkey | Typeahead | Lekhok today | Priority |
+|---|---|---|---|---|---|
+| Context | Window/paragraph context | ✗ | ✅ ~1,400 chars | ◐ up to 600 characters of preceding field text (1,200 for value fields) feed next-word and spelling; corrections stay line-scoped | P1 |
+| Context | Clipboard context, opt-in, secret-filtered | ✗ | ✅ ~400 chars | ✗ | P1 |
+| Context | UI-chrome filtering and app-specific cleanup | n/a | ✅ | ✗ | P2 |
+| Styles | Built-in styles (Professional, Friendly, Concise) | ✗ | ✅ | ✗ | P1 |
+| Styles | Plain-English custom styles | ✗ | ✅ | ◐ custom AI instruction on selection | P1 |
+| Styles | Per-app style and instructions | ✗ | ✅ | ✗ | P2 |
+| Learning | Search/filter/forget-all | ✅ | ✅ | ◐ one list, one-word Forget | P1 |
+| Learning | Vocabulary import | ✅ | ✗ | ✗ | P1 |
+| Learning | Profile backup/restore/transfer | ✅ | ◐ | ✗ | P1 |
+| Learning | Per-app learning toggle and clear | ✗ | ✅ | ✗ backend exists but is dead | P1 |
+| Learning | Team lexicon | ✅ Business | ✗ | ✗ | P2 |
+| Insights | Time saved, weekly and per-app | ✅ | ✅ | ✗ | P1 |
+| Insights | History and export | ✅ | ◐ | ✗ | P2 |
+
+**Context:** read the current paragraph or visible thread only, opt-in, never store it, and filter secrets/URLs. Do not copy Typeahead's full-window read by default.
+
+**Styles:** because Lekhok keeps AI out of the keystroke path, implement a **local rule-based style layer** (tone substitutions, greeting/closing templates, brevity rules) for the typing path, or an explicit **assisted mode** with a local model. Do not pretend the existing AI-actions card is a style feature.
+
+**Learning:** finish the dead per-app controls, add search/filter/forget-all, import/export, backup/restore, and per-language profiles. The engine already has atomic JSON writes, bounded maps, and a persisted `forgotten` set; the missing piece is the management UI and the seed-word bug below.
+
+**Insights:** the data is mostly in `Stats`; add weekly, per-app, per-language, and time-saved views, all local and exportable. Free to use means no telemetry — keep it that way.
+
+### 3.6 Accessibility
+
+| # | Gap | Lightkey | Typeahead | Lekhok today | Priority |
+|---|---|---|---|---|---|
+| 3.6.1 | **Read-aloud predictions/corrections** | ✅ AT edition | ✗ | ✗ | P1 |
+| 3.6.2 | **Dyslexia/SpLD/ADHD mode** | ✅ AT | ✗ | ✗ | P1 |
+| 3.6.3 | **Screen-reader-compatible onboarding/dashboard** | ✅ AT | ◐ | ✗ not audited | P1 |
+| 3.6.4 | **Color-blind-safe palettes / custom** | ✅ AT | ✅ 7 + custom | ✗ three fixed themes | P1 |
+| 3.6.5 | **Suggestion opacity/bold** | ◐ | ✅ | ✗ | P2 |
+| 3.6.6 | **Honor OS contrast/transparency** | ◐ | ✅ | ✗ | P2 |
+| 3.6.7 | **Sound assistance** | ✅ | ✗ | ✗ | P2 |
+| 3.6.8 | **WCAG 2.2 AA audit** | ✅ | ◐ | ✗ | P1 |
+
+**Opportunity:** Lightkey sells its accessibility edition separately. A free Lekhok with Bengali support, read-aloud, high-contrast palettes, and reduced-keystroke prediction is a strong niche differentiator. Do the baseline audit before claiming it.
+
+### 3.7 Free distribution and trust surface
+
+Being free removes the pricing/licensing gaps but does not remove the distribution gaps.
+
+| # | Gap | Lightkey | Typeahead | Lekhok today | Priority |
+|---|---|---|---|---|---|
+| 3.7.1 | **Free to use** | ✗ paid Pro/Business/AT | ✗ paid trial/subscription/lifetime | ✅ intended | ✅ |
+| 3.7.2 | **Signed Windows installer** | ✅ | n/a | ✗ no signing configuration | P0 |
+| 3.7.3 | **Signed Android release** | n/a | n/a | ✗ no signing config; minify off | P0 |
+| 3.7.4 | **Auto-update and release notes** | ✅ | ✅ | ✗ Tauri updater not configured | P0 |
+| 3.7.5 | **Privacy policy and terms** | ✅ | ✅ | ✗ none in the repo | P0 |
+| 3.7.6 | **Support channel** | ✅ email/phone | ✅ | ✗ | P1 |
+| 3.7.7 | **Docs/changelog site** | ✅ | ✅ | ◐ README + `docs/` | P1 |
+| 3.7.8 | **Store presence / SmartScreen reputation** | ✅ | ✅ | ✗ | P1 |
+| 3.7.9 | **Local diagnostics export** | ✅ | ✅ | ✗ no crash/diagnostic export | P2 |
+| 3.7.10 | **No account, no ads, no telemetry** | ✗ account/licence | ✅ | ✅ | ✅ |
+
+**Free-release package:** signed installer, signed APK/AAB, auto-update with a privacy-preserving update check, privacy policy, terms, a support email, a changelog, and a "no account, no ads, no telemetry" statement. Optional donations are fine; do not add ads or data monetisation.
+
+### 3.8 Engineering quality
+
+| # | Gap | Evidence | Priority |
+|---|---|---|---|
+| 3.8.1 | **Docs contradict the product** | ◐ README counts corrected and `docs/implementation-status.md` added; `docs/architecture.md` and `docs/mvp-scope.md` still need the same truth pass | P0 |
+| 3.8.2 | **No CI** | ✅ **Added** `.github/workflows/ci.yml` for core (tests + benchmark), desktop (web build + Rust tests), and Android (debug assemble). It has not run on a hosted runner because the checkout is not a git repository | P0 |
+| 3.8.3 | **No latency benchmark** | ✅ `core/examples/predict_bench.rs`; release p50 0.2661 ms, p95 0.3317 ms over 640 Auto-language calls. It does not yet pass `context`. The external ghost-paint trace is still unmeasured | P0 |
+| 3.8.4 | **No Android tests** | Kotlin engine/IME untested | P1 |
+| 3.8.5 | **No end-to-end UI checks** | ◐ The checks are written in §2.5 and `docs/implementation-status.md`; none has been executed | P0 |
+| 3.8.6 | **App block list bypassed in assist** | ✅ Fixed: PID → process image name becomes `app_id`, which reaches `Privacy::check`; a blocked process gets no offer | P0 |
+| 3.8.7 | **Mid-line refusal** | ✅ Fixed: `line_from_text_pattern` returns before-caret text and suffix | P0 |
+| 3.8.8 | **Whole-line grammar offers** | ✅ Fixed: `grammar::local_edits` + caret-scoped engine suggestions; `check()` remains for compatibility | P0 |
+| 3.8.9 | **Forgotten seed words can return** | ✅ Fixed: `apply_profile` re-applies `forgotten` after `merge_seed`; test added | P2 |
+| 3.8.10 | **Dead per-app disable** | ✅ Fixed: Tauri commands, Settings UI, assist `app_id`, engine gate, tests | P1 |
+| 3.8.11 | **CSP disabled** | ✗ `desktop/src-tauri/tauri.conf.json` still has `"csp": null` | P1 |
+| 3.8.12 | **Android release hardening** | ✗ `android/app/build.gradle.kts`: no signing config, `isMinifyEnabled = false` | P1 |
+| 3.8.13 | **Engine duplication** | Rust core and Kotlin `BilingualEngine` drift until UniFFI | P2 |
+| 3.8.14 | **Test-count inconsistency** | ✅ README, `docs/implementation-status.md`, and this file all state 90 core + 15 desktop | P1 |
+| 3.8.15 | **No i18n framework** | UI strings hard-coded English | P2 |
+
+---
+
+## 4. At a glance (updated)
+
+| Dimension | Lightkey | Typeahead | Lekhok today |
+|---|---|---|---|
+| Platforms | Windows desktop + Chrome/Edge extensions | macOS 14+ native app | Windows desktop (Tauri v2) + Android 8+ IME |
+| System-wide | Virtually every Windows app | Standard macOS text fields | ◐ UIA overlay; current line + up to 1200 chars of earlier field text; no TSF/extension |
+| Prediction | Proprietary, 18 words, 80+ languages | Local LLM, sentence/multi-sentence, 16 languages | N-gram, 18-word phrases, EN/BN only |
+| Bengali input | None | None | ✅ Android IME; ◐ desktop editor; ✗ direct input in other apps |
+| Latency | Instant | Instant/balanced | ◐ 80 ms poll + 1 tick; engine p95 0.18 ms; external paint still timer-driven and unmeasured |
+| Preview/accept | Predictable | Predictable | ✅ Local offers: exact `old → new` label, suffix preserved, stale suffix rejected |
+| Typo/grammar | Strong spelling | Strong completion | ◐ caret-scoped fixes; small rule set, no Bengali dictionary or learning from accept/reject |
+| Floating bar | Control Center | Menu bar | ✅ unique bar; solid palette, live app/mode header, per-app switches; no selection actions or bar-level undo |
+| Context/styles | App-aware, team tone | Window/clipboard context, per-app styles | ◐ same-field earlier text only; no cross-field, clipboard, or styles |
+| Learning | Import, backup, team lexicon | Search/filter/per-app | ◐ list + one-word Forget |
+| Accessibility | AT edition | Color-blind palette | ✗ |
+| Price | Paid | Paid | ✅ free to use |
+| Distribution | Installer, extensions, updates | Signed app, updates | ✗ manual NSIS/APK |
+
+---
+
+## 5. Where Lekhok already matches or leads
+
+1. **Bengali input is unique.** Neither competitor offers Avro phonetic or UniBijoy. Once direct input lands in other apps, this is a category-of-one feature.
+2. **Script-separated bilingual prediction.** English context never proposes Bengali and vice versa (`core/src/tokenizer.rs`).
+3. **Android IME with no `INTERNET` permission.** A fully offline mobile keyboard is a strong privacy story and a platform neither competitor covers.
+4. **Voice dictation in English and Bengali.** Windows' on-device recogniser. Neither competitor offers dictation.
+5. **BYOK AI with local or cloud endpoints.** Rewrite/expand/shorten/grammar/translate/custom on selected text, with Credential Manager storage, a rolling budget, secret refusal, and review-before-replace.
+6. **Privacy architecture.** No telemetry, no account, no network on Android, credential-manager key storage, secret scanning, and password/finance app patterns.
+7. **Free.** Lightkey and Typeahead are paid. Free + local + Bengali is a clear position.
+8. **Core interaction.** `Tab` accepts, `→` takes one word, `Esc` dismisses, 18-word phrases are configurable.
+9. **Small, understandable build.** 2.7 MB NSIS installer, no runtime dependencies, a Rust core with 90 tests plus 15 desktop shell tests, and a dependency-free Kotlin IME.
+
+---
+
+## 6. Prioritized backlog
+
+### P0 — required for the niche-first release
+
+1. **Bengali direct-input spike.** ⏳ Open. A key-level hook + `SendInput` Unicode reusing `core/src/layout.rs`; test in Notepad, Chrome/Gmail, and Word. If the hook is unreliable, spike a TSF/IME path. Do not call Latin-then-Tab "UniBijoy typing".
+2. **Preview/accept integrity.** ✅ Implemented for local and AI offers (exact `base`/`replacement`, `old → new` label, same plan typed, suffix preserved mid-line).
+3. **Mid-sentence acceptance.** ✅ Implemented (before/suffix read, suffix compared on accept, suffix never touched).
+4. **Focused typo/grammar correction.** ◐ Grammar is caret-scoped; typo quality (adjacency, Bengali dictionary, accept/reject learning) is still open.
+5. **Latency work.** ◐ 80 ms + 1 tick shipped; local engine p95 is 0.33 ms. Each tick can read up to 600 characters of earlier field text, and AI refinement starts after a 520 ms idle gate. Event-driven UIA changes, worker-thread prediction, cached candidates and external eye-to-screen p95 are still open.
+6. **Niche-first workflows.** ◐ Per-app disable, process/app block enforcement, and password exclusion are implemented; the §2.5 UI verification and site/editor rules are open.
+7. **Floating bar redesign.** ◐ Solid palette, context header, and per-app switches shipped; selection-aware actions, preview/accept/undo in the bar, and a command palette remain.
+8. **Free-release trust surface.** ⏳ Open. Signing, auto-update, privacy policy, terms, support email, changelog, signed Android release.
+9. **Multilingual language-pack architecture.** ⏳ Open. Start EN + BN; registry, per-language profiles, UI strings, fonts; no hard-coded `Language` pair.
+10. **CI, benchmarks, docs truth.** ◐ CI workflow and benchmark added; README counts corrected; the remaining doc truth pass and a hosted CI run are open.
+
+### P1 — parity after the niche release
+
+11. Prediction quality: evaluation corpus, larger EN/BN dictionaries, Bengali spellfix, optional local-model completion.
+12. Context: paragraph/thread read, opt-in clipboard, secret/URL filtering.
+13. Learning management: search/filter/forget-all, import/export, backup/restore, per-app learning controls.
+14. Insights: weekly, per-app, per-language, time saved, local export.
+15. Styles: local rule-based styles or explicit assisted mode.
+16. Accessibility baseline: screen-reader labels, keyboard-only operation, contrast, color-blind palette, read-aloud.
+17. Third language pack + UI localization proof.
+18. Android: emoji row, Avro layout, word-level learning controls, release signing/minify.
+19. macOS system-wide app, if the market warrants it.
+
+### P2 — later
+
+20. More language packs and domain tuning.
+21. Custom GGUF/bundled local model, model sleep/memory management.
+22. Team dictionary and silent deployment — only if they remain free; otherwise defer.
+23. iOS keyboard.
+24. Long-text repetition completion, advanced grammar.
+25. Marketing/docs site, support desk, diagnostics export.
+
+---
+
+## 7. Fix now: small, high-leverage corrections
+
+1. **Docs truth pass.** ◐ README counts and `docs/implementation-status.md` are fixed; `docs/architecture.md` and `docs/mvp-scope.md` still need the same description of the UIA implementation and its limits.
+2. **Test count.** ✅ README, `docs/implementation-status.md`, and this file state 90 core and 15 desktop tests.
+3. **App block list in the assist path.** ✅ PID → process name, `app_id` passed to the engine and `Privacy::check`; disabled-app test added.
+4. **Mid-line refusal.** ✅ Removed; before-caret text and suffix are read separately and the suffix is compared on accept.
+5. **Whole-line grammar offers.** ✅ `grammar::local_edits` returns spans; the engine emits caret-scoped suggestions; the overlay shows the exact change.
+6. **Forgotten seed words.** ✅ `apply_profile` re-applies `forgotten` after `merge_seed`; regression test added.
+7. **Dead per-app feature.** ✅ Commands, Settings Apps section, `app_id` from the assist loop, engine gate.
+8. **CSP.** ⏳ Open. Replace `"csp": null` with a restrictive policy; keep `withGlobalTauri` only if the UI needs it.
+9. **Android release config.** ⏳ Open. Add a signing config, enable minification/shrinking, and document the Play Store data-safety answers.
+10. **Remove gradients.** ✅ Replaced with a solid palette in all three themes; `styles.css` contains no `gradient`.
+11. **Bengali wording in the UI.** ◐ The README and this document describe the current path as transliteration; the in-app wording still needs the same pass.
+12. **Locale honesty.** ◐ Still to document: Android BN-BD versus the Windows voice path's BN-IN.
+
+---
+
+## 8. Sources
+
+### Lightkey
+- [Lightkey home](https://www.lightkey.io/) — Windows app + Chrome/Edge extensions, 18-word predictions, 80+ languages, on-device/offline, AT and Business overview.
+- [Lightkey editions and pricing](https://www.lightkey.io/editions) — Pro $49.95/yr or $229.95 lifetime; Business $69.95/yr or $299.95 lifetime; AT via distributors; 30-day no-card trial; vocabulary import, profile backup/restore, team terminology, silent deployment, phone support.
+
+### Typeahead
+- [Typeahead home](https://www.typeahead.ai/) — macOS 14+, local Gemma/Qwen, custom GGUF, ghost text, Tab/→/Esc, context, styles, privacy, pricing.
+- [Typeahead features](https://www.typeahead.ai/features) — window/clipboard context, per-app learning, styles, insights, 16 languages, 7 color-blind colors, model sleep/memory behaviour.
+- [Typeahead compatibility](https://www.typeahead.ai/compatibility) — supported apps, opt-in terminals/code editors, excluded password managers/finance apps, Accessibility limitations.
+
+### Repository
+- `README.md` — current feature claims and roadmap.
+- `docs/architecture.md`, `docs/mvp-scope.md`, `docs/ai-byok.md` — architecture, scope status, AI guardrails.
+- `core/src/predictor.rs`, `core/src/engine.rs`, `core/src/grammar.rs`, `core/src/privacy.rs`, `core/src/layout.rs`, `core/src/translit.rs`, `core/src/adaptive.rs` — engine, learning, grammar, privacy, Bengali layouts, timing.
+- `desktop/src-tauri/src/assist.rs` — OS-wide UIA overlay, line reader, offers, accept/apply, latency constants.
+- `desktop/src-tauri/src/main.rs`, `desktop/src-tauri/tauri.conf.json` — commands, settings, bundle config.
+- `desktop/web/index.html`, `desktop/web/main.js`, `desktop/web/styles.css` — desktop UI, UniBijoy editor handling, solid theme palette, context header, per-app switches.
+- `android/app/src/main/java/com/lekhok/keyboard/*.kt`, `android/app/src/main/AndroidManifest.xml`, `android/app/build.gradle.kts` — Android IME, privacy gate, release config.
+- `lightkey-typeahead-feature-plan-bn.md` — source feature matrix and roadmap.
+
+---
+
+*Competitor features and prices change; re-check the linked pages before roadmap or pricing decisions. This document describes the code as of 2026-11-21 and marks unverified app compatibility as Untested rather than assuming it works.*
+
+---
+
+## Appendix A — Supplemental gap audit: expanded competitor set
+
+**Added:** 2026-11-21. No existing gap was removed or reclassified.
+
+This appendix adds only gaps that were not already explicit in the audit above. It was produced by re-reading the Lightkey and Typeahead product pages, checking TypeSeer, Foretype, Keystroke, Microsoft SwiftKey and Gboard as additional comparators, and then verifying each claim against the repository. Competitor statements are their published claims, not independent benchmarks.
+
+**Verification performed for this appendix**
+
+- `core`: `cargo test` — **90 passed, 0 failed, 1 ignored**.
+- `desktop/src-tauri`: `cargo test` — **15 passed, 0 failed**.
+- The passing tests do not establish UI compatibility, operating-system coverage or competitor parity.
+- The Android IME was source-reviewed, not device-tested for this appendix.
+
+### A.1 Desktop integration and overlay
+
+| # | New gap | Competitor / evidence | Lekhok today | Priority |
+|---|---|---|---|---|
+| A.1.1 | **Semantic field and site identity beyond “password or not”** | Typeahead leaves email To/Subject lines alone and supports per-app behaviour; Lightkey uses Chrome/Edge integrations for web-app scope. | ◐ `read_focused_field` resolves PID → process image name and now classifies common password, email-header, URL, number/OTP and code-editor roles before prediction. It still does not resolve browser host or editor role, and the metadata classifier needs live UIA verification. Browser site scoping remains open. | P1 |
+| A.1.2 | **Configurable accept, word-accept, dismiss and force-suggestion keys** | Typeahead: “Your own keys”; TypeSeer/Foretype: rebindable shortcuts; Keystroke advertises a different accept-word chord. | ✗ Desktop behaviour is hard-coded to `Tab`, `→` and `Esc` (`desktop/web/main.js:773-792`); only the global language shortcut is configurable. | P1 |
+| A.1.3 | **Pixel-perfect overlay typography and a bubble fallback for an unknown caret** | Typeahead claims font family, size, weight and zoom matching, and a floating bubble when inline position is unreliable. | ◐ The overlay receives only an approximate font size and a dark/light flag (`assist.rs:1196-1205`); family, weight and zoom are not matched. If `caret` is `None`, `show_offer` still shows the window without repositioning it (`assist.rs:309-336`) instead of using a deliberate bubble or suppressing the preview. | P1 |
+| A.1.4 | **Mixed-DPI, multi-monitor, zoom and RTL placement QA** | Lightkey publicly documents mixed-scaling misalignment; Typeahead explicitly claims zoom-aware placement. | ✗ No automated or documented UI test covers 100/125/150/200% scaling, mixed-DPI monitors, display changes while a preview is pending, browser zoom, or RTL fields. The implementation reads one caret rectangle and one monitor work area (`assist.rs:1234-1278`). | P1 |
+| A.1.5 | **Explicit state for elevated, protected, remote-desktop and UIA-invisible surfaces** | TypeSeer states that administrator windows are unreachable; Typeahead states that remote desktops expose pixels rather than text fields. | ✗ UIA failures are trace-only. The user gets no persistent “unavailable here because …” status and no explanation of why a field will never work. | P1 |
+| A.1.6 | **Guided first-run setup and self-diagnostics** | Typeahead, TypeSeer and Lightkey publish guided setup/compatibility paths; TypeSeer has a dedicated “If no suggestion appears” help flow. | ✗ Setup is documented in README/docs only. There is no desktop onboarding that checks UIA access, explains the opt-in Write-anywhere switch, tests a safe field, verifies Bengali fonts, or reports unsupported apps. | P1 |
+| A.1.7 | **Public Windows requirements and support matrix** | TypeSeer publishes Windows 10/11; Foretype publishes Windows 10 22H2/11, x64/ARM64, RAM and disk requirements. | ◐ Only Windows 11 Pro 10.0.26200 is recorded as verified in `docs/environment.md`. There is no public minimum Windows build, architecture, RAM, disk, GPU, display-scaling or supported-locale matrix. | P1 |
+| A.1.8 | **Chrome/Edge extension path for web apps** | Lightkey ships Chrome and Edge extensions that work alongside its desktop app. | ✗ No browser extension or content script exists; web support depends entirely on the source app exposing UIA text patterns. | P2 |
+| A.1.9 | **On-demand “suggest now” command** | Foretype provides a force-activation shortcut that bypasses the debounce. | ✅ `Ctrl+Alt+F` now forces a focused-text review for spelling/grammar and falls back to AI continuation when enabled. | P2 |
+| A.1.10 | **Linux support** | Foretype lists Linux as in testing. | ✗ Windows desktop plus Android only; the public roadmap names macOS but not Linux. | P2 |
+
+### A.2 Privacy, secrets and user control
+
+| # | New gap | Competitor / evidence | Lekhok today | Priority |
+|---|---|---|---|---|
+| A.2.1 | **Encrypted-at-rest learning profile** | Keystroke uses DPAPI for secrets; TypeSeer publishes that its settings and learned data are plain files. Competitor practice is mixed, but `profile.rs` itself names SQLite + SQLCipher as the production target. | ✗ Desktop learning data is pretty-printed JSON (`profile.rs:10-11`, `59-69`); Android learning data is JSON in ordinary `SharedPreferences` (`BilingualEngine.kt:22`, `219-231`). Encryption, key rotation, migration and a documented threat model are absent. | P1 |
+| A.2.2 | **Broad PII/secret detector coverage** | Keystroke advertises 16 detectors: cards, SSNs, emails, phones, IPv4/6, JWTs, bearer tokens, API keys, AWS secrets, private keys, OAuth tokens, IBANs, passwords, street addresses and custom regex. | ◐ `contains_secret` detects only a 13+ digit run or a 28+ character mixed digit token (`privacy.rs:45-77`). It does not cover most of the list above, including email addresses, phone numbers, OTPs, SSNs, IBANs, JWTs, bearer/API/OAuth tokens and private-key blocks. | P1 |
+| A.2.3 | **Custom privacy rules and a live outbound-payload inspector** | Keystroke ships a user-editable `privacy-rules.json` plus a settings inspector showing exactly what would leave the machine. | ✗ Privacy patterns are fixed in source. The AI review panel shows the result, but there is no “show the exact prompt/request that would be sent” inspector or user-defined redaction rule editor. | P2 |
+| A.2.4 | **Temporary incognito / never-learn session** | SwiftKey has an explicit Incognito mode that turns learning off and changes the keyboard theme; Typeahead supports per-app learning controls. | ◐ Sensitive fields are blocked automatically and per-app learning is planned, but there is no user-controlled temporary “do not learn anything” mode on desktop or Android. | P1 |
+| A.2.5 | **Clear disclosure of plaintext profile consequences and encrypted export** | TypeSeer documents exactly where its local files live; Keystroke documents its local data path and DPAPI use. | ✗ The app does not explain that the learned profile is plaintext, nor whether a future backup/export will contain typed phrases in the clear. Any export feature should default to an encrypted archive or clearly warn before writing plaintext. | P1 |
+
+### A.3 Reusable text, snippets and clipboard
+
+| # | New gap | Competitor / evidence | Lekhok today | Priority |
+|---|---|---|---|---|
+| A.3.1 | **Snippet / text-expander engine with triggers** | TypeSeer types an address, sign-off or whole reply from a trigger; SwiftKey supports clipboard shortcuts. | ✗ No snippet model, storage, trigger expansion, management UI or insertion path exists. Prediction learns words/phrases but cannot store a user-authored reusable block. | P1 |
+| A.3.2 | **Dynamic snippet placeholders and fill-in forms** | TypeSeer supports `{date}`, `{time}`, `{clipboard}`, `{input:Name}` and `{cursor}`. | ✗ None. | P2 |
+| A.3.3 | **Snippet import, export, and encrypted cross-device sync** | TypeSeer imports from TextExpander/Raycast/Espanso/macOS replacements and syncs through a user-chosen encrypted folder. | ✗ No snippet import/export or user-chosen sync folder. The learned profile is also local-only without a portable encrypted format. | P2 |
+| A.3.4 | **Clipboard history and quick paste** | SwiftKey provides a managed clipboard with saved clips and shortcuts; Gboard/SwiftKey expose clipboard actions from the keyboard. | ✗ There is no clipboard manager. `clipboard_context` is a preference field only and is not wired into prediction. This is distinct from the existing opt-in clipboard-as-context gap in §3.5. | P2 |
+| A.3.5 | **Suggest a repeated sentence as a new snippet** | TypeSeer offers text you type often as a new snippet. | ✗ Lekhok learns bounded words/bigrams/trigrams/phrases but has no review flow that turns a repeated sentence into an editable snippet. | P2 |
+
+### A.4 Android keyboard parity
+
+| # | New gap | Competitor / evidence | Lekhok today | Priority |
+|---|---|---|---|---|
+| A.4.1 | **Glide / gesture typing** | Gboard and SwiftKey both offer swipe typing. | ✗ Every key is a clickable `TextView`; there is no touch-path decoder or candidate ranking for glide input. | P2 |
+| A.4.2 | **Mobile voice typing with live partials, punctuation and voice commands** | Gboard adds punctuation while speaking, supports voice editing/commands and keeps the mic on across messages; SwiftKey offers voice typing from the keyboard. | ✗ The Android IME has no microphone button or speech path. Desktop Windows dictation does not cover the mobile keyboard. | P1 |
+| A.4.3 | **Keyboard toolbar: emoji, GIF, stickers, translation, clipboard** | SwiftKey’s customizable toolbar includes GIFs, clipboard, translator and stickers; Gboard includes emoji and GIF panels. | ✗ Android has a fixed suggestion strip plus the key area. The roadmap names an emoji row, but there is no toolbar shell, GIF/sticker picker, translator action, or clipboard menu. | P1 |
+| A.4.4 | **One-handed, floating, split and resizable keyboard layouts** | SwiftKey supports keyboard resizing; mainstream Android keyboards offer one-handed and floating modes. | ✗ The IME renders a fixed full-width four-row layout and has no resize, one-hand, split or floating mode. | P2 |
+| A.4.5 | **Android keyboard accessibility and themes** | SwiftKey publishes a WCAG AAA high-contrast theme, resize options, TalkBack and Explore-by-Touch support. | ✗ Colours are hard-coded in `LekhokImeService.kt`; there is no high-contrast/custom theme, keyboard-size control, dedicated content descriptions, TalkBack/Explore-by-Touch test, or magnification check. | P1 |
+
+### A.5 Accessibility and interaction polish
+
+| # | New gap | Competitor / evidence | Lekhok today | Priority |
+|---|---|---|---|---|
+| A.5.1 | **Focus visibility, live-region announcements and reduced motion** | Typeahead exposes color-blind-safe colours and display controls; Lightkey sells an accessibility edition. | ✗ No `prefers-reduced-motion` rule exists, only one `focus-visible` rule was found in `styles.css`, and no live-region/status announcement pattern was found for changing suggestions or errors. This is more concrete than the general WCAG audit row in §3.6.8. | P1 |
+| A.5.2 | **Emoji suggestions from typed context** | Foretype lists emoji suggestions; SwiftKey learns words, phrases and emoji. | ✗ No emoji candidate model or emoji picker on desktop; Android also lacks the emoji row listed in the backlog. | P2 |
+| A.5.3 | **Keyboard sound, vibration and key-preview customization** | Gboard/SwiftKey expose keyboard theme, sound and vibration settings. | ◐ Android requests a fixed haptic constant; there is no app-level sound or vibration setting, and no per-key preview/popup. | P2 |
+
+### A.6 Newly verified release actions
+
+These are additions to, not replacements for, the existing backlog.
+
+1. **Make external app/site/field identity real.** ◐ PID → app ID and semantic UIA field classification are done; the field kind reaches the engine/privacy gate. Still open: browser host, editor role, and live verification on real web/mail/code surfaces.
+2. **Harden learned-data storage.** Encrypt the profile at rest or explicitly document that it is plaintext; add encrypted export/import and a delete-all path with tests.
+3. **Expand PII detection and add Incognito.** Cover the Keystroke-style detector set and provide a one-click temporary no-learn mode.
+4. **Fix overlay robustness.** Add font-family/weight/zoom matching, a caret-unknown bubble or suppression rule, and mixed-DPI/multi-monitor tests.
+5. **Add configurable keys and force-suggestion.** Make accept, accept-word, dismiss and suggest-now rebindable and detect collisions.
+6. **Ship snippet support before calling the writer feature-complete.** Trigger expansion, variables, import/export and an encrypted sync folder are now table stakes among this comparison set.
+7. **Raise Android parity.** Voice input, toolbar actions, emoji/GIF, resizing and accessible themes are the largest user-visible gaps.
+8. **Add onboarding and published requirements.** A guided setup/self-test and a public Windows/Android support matrix should precede release.
+
+### A.7 Additional sources checked
+
+- [Lightkey home](https://www.lightkey.io/) — Windows app, Chrome/Edge extensions, 18-word predictions, 80+ languages, offline/private claims, accessibility, sound assistance and metrics.
+- [Lightkey integrations](https://www.lightkey.io/integrations) — native Windows apps plus Chrome/Edge web-app coverage.
+- [Lightkey technical support PDF](https://lightkey.blob.core.windows.net/documents/Lightkey.TechnicalSupport.pdf) — documents mixed display-scaling alignment limitations.
+- [Typeahead features](https://www.typeahead.ai/features) — configurable keys, app-font/zoom matching, bubble fallback, per-app learning, styles and next-sentence behaviour.
+- [Typeahead compatibility](https://www.typeahead.ai/compatibility) — email To/Subject exclusions, opt-in code/terminal surfaces, password-manager/finance exclusions and remote-desktop limitations.
+- [TypeSeer](https://typeseer.com/) — snippets, dynamic placeholders, import/export, encrypted folder sync, offline dictation/translation and local storage wording.
+- [TypeSeer for Windows](https://typeseer.com/windows/) — snippets, app exclusions, spelling corrections and administrator-window limitation.
+- [Foretype](https://foretype.app/) — rebindable/force shortcuts, per-app or per-domain controls, mid-line completions, emoji suggestions, bring-your-own GGUF, Windows requirements and Linux testing status.
+- [Keystroke](https://www.keystroke-app.com/) — 16 PII detectors, custom privacy rules, live privacy inspector, DPAPI use, per-app learning and sub-300 ms claim.
+- [Microsoft SwiftKey](https://www.microsoft.com/en-us/swiftkey/) — toolbar, GIFs, clipboard, translator, stickers, voice, Flow/glide typing and multi-language typing.
+- [SwiftKey clipboard](https://support.microsoft.com/en-us/swiftkey-keyboard/how-does-the-clipboard-work-with-microsoft-swiftkey-keyboard) — saved clips and clipboard shortcuts.
+- [SwiftKey Incognito](https://support.microsoft.com/en-au/swiftkey-keyboard/how-does-incognito-mode-work-on-your-microsoft-swiftkey-keyboard) — temporary no-learning mode and automatic private-field handling.
+- [SwiftKey accessibility](https://support.microsoft.com/en-gb/swiftkey-keyboard/accessibility-in-microsoft-swiftkey-keyboard) — high-contrast theme, resizing, TalkBack and Explore-by-Touch.
+- [Gboard setup](https://support.google.com/gboard/answer/6380730?hl=en) — glide typing, text correction, voice typing and language/layout selection.
+- [Gboard keyboard guide](https://support.google.com/gboard/answer/2842292?hl=en) — emoji/GIF panels, handwriting and key-hold options.
+- [Gboard advanced voice typing](https://support.google.com/gboard/answer/11197787?hl=en) — live dictation, punctuation, voice commands and voice editing.
+- [Gboard glide typing](https://support.google.com/gboard/answer/2811346?hl=en) — swipe-to-type behaviour.
+- Repository evidence re-checked: `desktop/src-tauri/src/assist.rs`, `desktop/web/main.js`, `desktop/web/styles.css`, `core/src/privacy.rs`, `core/src/profile.rs`, `android/app/src/main/java/com/lekhok/keyboard/LekhokImeService.kt`, `BilingualEngine.kt` and `docs/environment.md`.
+
+---
+
+## Appendix B — Implementation audit after the bilingual assist pass
+
+**Audit date:** 2026-11-21. Existing gap entries are preserved. This appendix records what is now implemented, what remains, and the evidence used to verify the change.
+
+### B.1 Requirements implemented in this pass
+
+| Requirement | Status | Implementation evidence |
+|---|---|---|
+| **English + Bengali suggestions without hard-locking one language** | ✅ Implemented in the core; ◐ one ghost/primary suggestion is shown in the external overlay | `Predictor::next_bilingual` now keeps the caret language first and returns candidates from the other script with a score penalty. `Engine::predict` uses it when `Language::Auto` is selected. The external assist path now requests `Language::Auto` instead of locking the whole mixed document to the first script found. |
+| **Ghost suggestion from the focused text, not just a short word** | ✅ Implemented | The UIA reader keeps the current line plus a 600-character backward context window where the provider exposes character ranges, with a word-range fallback. Value-only fields and Scintilla also retain preceding context. |
+| **At least 100 characters of current-focus context** | ✅ Implemented where the field exposes text | `FOCUS_CONTEXT_CHARS = 600`; UIA uses `TextUnit_Character` with `-600` first. Value controls retain up to 1,200 preceding characters. The internal editor sends a bounded 600-character focus window plus 1,200 characters of earlier context. |
+| **English/Bengali spelling correction** | ✅ Local spelling path extended | Added high-confidence English and Bengali typo pairs, context-aware bigram scoring for spelling candidates, and the existing edit-distance pass. The internal editor and Android IME both use local spell correction. |
+| **English/Bengali grammar correction** | ✅ Local path extended; ◐ rule-based, not a full parser | Added pronoun `i → I` correction, `they/we/you is → are`, `he/she/it are → is`, context-scored spelling, and Android grammar rules for contractions, repeated words, agreement, `your welcome`, `their is`, `should of`, `alot`, and Bengali case-marker slips. |
+| **Skip private field roles outside the editor** | ✅ Implemented with conservative metadata classification | `classify_field_text` now identifies password, email/recipient/To/CC/BCC/Subject, URL/address bar, number/phone/card/OTP, code-editor and chat/message roles. The detected field kind reaches `Engine::predict` and the AI privacy gate instead of passing `Normal` unconditionally. |
+| **Use local or BYOK AI for correction and continuation** | ✅ Implemented | The optional assist path sends the current text plus read-only surrounding context to the configured local or BYOK endpoint. The prompt explicitly supports English, Bengali and mixed-language text. |
+| **AI should not wait eight seconds** | ✅ Implemented | Replaced the global eight-second cooldown with a 520 ms idle gate and a 1.1 s minimum interval between distinct snapshots. Local prediction still paints immediately; AI refines asynchronously. |
+| **AI must receive useful context without repeating/rewriting it** | ✅ Implemented | `AiActionRequest` now carries optional read-only `context`. The request checks both text and context for secrets, includes context in the prompt, and instructs the model not to repeat it. |
+| **Mid-line completion must preserve the suffix** | ✅ Implemented for local and AI offers | Existing suffix checks remain, and AI offers now carry the same suffix and `allow_replace` state as local offers. A changed or stale suffix prevents application. |
+| **Privacy gate must cover context and AI** | ✅ Implemented | `Engine::predict` privacy-checks the surrounding context as well as the text before the caret. The assist AI path independently checks the app, semantic field kind, app disable state and combined context/text before making a request. |
+| **Android should not be limited to raw completion** | ✅ Local grammar suggestions added | `BilingualEngine` emits a nearest grammar correction ahead of next-word candidates; acceptance replaces only the corrected tail and avoids adding an unnecessary extra space after punctuation or an existing trailing space. |
+| **Internal editor performance on long documents** | ✅ Implemented | The editor now sends a bounded focus window and prior context instead of the entire document before the caret on every prediction. |
+
+### B.2 Still open after this pass
+
+These are not removed from the gap analysis; they remain real gaps or unverified areas.
+
+1. **Direct Bengali key-to-glyph input in other Windows apps.** The TSF/IME/hook track in §3.1 is still not implemented. This pass improves prediction, correction and AI continuation, not direct Bengali composition at the caret.
+2. **External overlay shows one primary candidate.** The core now produces bilingual alternatives, but the OS-wide ghost window still displays one offer at a time. The internal editor can show alternatives; the external overlay needs an alternative/cycle UI if both languages must be visible simultaneously.
+3. **Spelling/grammar quality is still not benchmarked.** Local corrections are high-confidence rules plus a small learned dictionary. No 500-case precision/recall corpus or p95 correction benchmark exists yet.
+4. **PII coverage is still narrower than Keystroke’s published 16 detectors.** Context and field-role checks help, but emails, phone numbers, OTPs, SSNs, IBANs, JWTs, bearer tokens, API keys and private-key blocks are not all detected by `contains_secret`.
+5. **Profiles remain plaintext JSON / Android SharedPreferences.** Encryption, migration and secure export are still open.
+6. **Snippets, clipboard history, browser extensions, per-app management UI and accessibility work remain open.** See §A.1–A.5.
+7. **Real-surface compatibility is still unverified.** The new field classifier and 600-character UIA context were unit-tested, but not live-tested in Word, Gmail, Notepad, Slack, Teams, VS Code, remote desktops or mixed-DPI monitors.
+8. **Android has no true inline ghost line in other apps.** It now has local grammar/spell candidates in the suggestion bar, but not desktop-style ghost text inside arbitrary Android fields.
+9. **Android voice, toolbar, glide typing and accessible themes remain open.** See §A.4.
+10. **No end-to-end or soak test exists for the new AI timing path.** AI requests are tested at the request-shaping level, not against a live local/cloud endpoint under typing load.
+
+### B.3 Verification record
+
+| Check | Result |
+|---|---|
+| `core` tests | **90 passed, 0 failed, 1 ignored** |
+| `desktop/src-tauri` tests | **15 passed, 0 failed** |
+| TypeScript build (`npm run build`) | **passed** |
+| Android debug APK (`:app:assembleDebug`) | **passed**; APK produced at `android/app/build/outputs/apk/debug/app-debug.apk` |
+| Desktop debug build in an isolated target directory | **passed** |
+| Live Word/Gmail/Notepad UI compatibility | **not performed in this pass** |
+| Android physical-device/IME interaction test | **not performed in this pass** |
+
+### B.4 Main files changed in this pass
+
+- `core/src/predictor.rs` — bilingual candidate generation, script scoring and context-aware spelling.
+- `core/src/engine.rs` — Auto bilingual prediction, context privacy gating, correction ordering and app-disable helper.
+- `core/src/grammar.rs` — additional high-confidence English grammar rules.
+- `core/src/ai.rs` — read-only context in AI requests, bilingual/mixed-language assist prompt and context secret checks.
+- `desktop/src-tauri/src/assist.rs` — semantic field classification, 600-character focus context, context-aware AI refinement, faster AI timing, suffix-safe AI offers and AppDisable/privacy checks.
+- `desktop/src/main.ts` — bounded editor focus/context windows.
+- `desktop/web/index.html` — updated Write-anywhere and AI setup wording.
+- `android/app/src/main/java/com/lekhok/keyboard/BilingualEngine.kt` — local grammar corrections for English and Bengali.
+- `android/app/src/main/java/com/lekhok/keyboard/LekhokImeService.kt` — correction-aware acceptance spacing.

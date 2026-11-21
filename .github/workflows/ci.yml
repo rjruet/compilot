@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# Cancel superseded runs on the same ref.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core (tests + benchmark)
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+
+      - name: Run core tests
+        run: cargo test --manifest-path core/Cargo.toml --all-targets
+
+      # Report-only: the numbers are for the release notes, and a slow runner
+      # must not fail the correctness job above.
+      - name: Run prediction benchmark
+        run: cargo run --release --manifest-path core/Cargo.toml --example predict_bench
+
+  desktop:
+    name: Desktop (web build + Tauri tests)
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      # desktop/package-lock.json is committed, so npm ci is reproducible.
+      - name: Install web dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Build web UI
+        working-directory: desktop
+        run: npm run build
+
+      # Tests only: no `tauri build`, so no WebView2 SDK or signing is required.
+      - name: Run desktop tests
+        run: cargo test --manifest-path desktop/src-tauri/Cargo.toml
+
+  android:
+    name: Android (debug APK)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # setup-java exports JAVA_HOME for all later steps.
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        working-directory: android
+        run: chmod +x gradlew
+
+      # Debug APK only: no signing secrets are required or configured.
+      - name: Assemble debug APK
+        working-directory: android
+        run: ./gradlew :app:assembleDebug

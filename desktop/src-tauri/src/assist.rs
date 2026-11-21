@@ -1,0 +1,2397 @@
+//! OS-wide ghost suggestions, opt-in only.
+//!
+//! While **Write anywhere** is enabled, a background thread reads the focused
+//! editable field through Windows UI Automation at a gentle two-ticks-per-second
+//! pace. It keeps only the current line, in memory, long enough to build a
+//! suggestion. Nothing is stored, logged or learned from another application.
+//!
+//! Password fields and Lekhok's own windows are skipped. A keyboard hook is
+//! installed only while a suggestion is on screen, and only to catch Tab
+//! (accept) and Esc (dismiss); it never records keystrokes.
+//!
+//! Layer A suggests instantly. If the user opted in and configured a model,
+//! the same line is sent to that model for a grammar correction plus a short
+//! continuation. A local Ollama model keeps that on the machine; the settings
+//! sheet says plainly when a remote endpoint will receive text.
+
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use lekhok_core::ai::{self, AiAction, AiActionRequest};
+use lekhok_core::{FieldKind, Language, PredictRequest, PrivacyPolicy};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::{read_ai_key, save_ai_config, unix_now, AppState, DesktopState};
+
+const TICK: Duration = Duration::from_millis(80);
+/// One stable tick (about 80 ms) before anything is offered. The old 2 × 200 ms
+/// pacing put the earliest ghost at roughly 0.4 s, which read as lag. The loop
+/// is read-only and backs off as soon as no editable field is focused.
+const STABLE_TICKS: u32 = 1;
+const MIN_CHARS: usize = 6;
+const MAX_LINE_CHARS: usize = 600;
+/// Earlier text kept for statistical context. Long enough for every n-gram the
+/// predictor can match, short enough to stay cheap on every poll.
+const MAX_CONTEXT_CHARS: usize = 1200;
+/// Explicitly move the UIA reading window back by this many characters. A
+/// whole-line read alone can be shorter than the useful focus context; this
+/// guarantees at least 100 characters whenever the document has them.
+const FOCUS_CONTEXT_CHARS: i32 = 600;
+/// Let local prediction paint immediately, then give the writer a short pause
+/// before asking a model. One second between distinct requests prevents a
+/// cloud endpoint from being called on every keystroke while still feeling
+/// responsive on a local model.
+const AI_IDLE: Duration = Duration::from_millis(520);
+const AI_MIN_INTERVAL: Duration = Duration::from_millis(1_100);
+const AI_MIN_CHARS: usize = 12;
+const ASSIST_WIDTH: f64 = 450.0;
+const ASSIST_HEIGHT: f64 = 72.0;
+
+#[derive(Clone)]
+struct Offer {
+    base: String,
+    replacement: String,
+    /// Text after the caret when the offer was built. Accepting must leave it
+    /// untouched, so a changed suffix makes the offer stale.
+    suffix: String,
+    /// True when the caret index is known (UI Automation Text pattern) and the
+    /// suggestion may replace the line. Value-only fields are append-only.
+    allow_replace: bool,
+}
+
+struct AssistState {
+    offer: Mutex<Option<Offer>>,
+    last_ai: Mutex<Option<AiMemo>>,
+    ai_busy: AtomicBool,
+    generation: AtomicU64,
+}
+
+struct AiMemo {
+    at: Instant,
+    key: String,
+}
+
+static STATE: OnceLock<AssistState> = OnceLock::new();
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// Debug-build diagnostics only; release builds compile this to nothing.
+fn trace(message: impl AsRef<str>) {
+    #[cfg(debug_assertions)]
+    {
+        use std::io::Write;
+        let path = std::env::temp_dir().join("lekhok-debug.log");
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = writeln!(file, "[assist] {}", message.as_ref());
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = message;
+}
+
+fn state() -> &'static AssistState {
+    STATE.get_or_init(|| AssistState {
+        offer: Mutex::new(None),
+        last_ai: Mutex::new(None),
+        ai_busy: AtomicBool::new(false),
+        generation: AtomicU64::new(0),
+    })
+}
+
+/// Inline ghost line payload: only the continuation text and enough type
+/// information to sit on the writer's caret as if it were part of the text.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssistPayload {
+    text: String,
+    font_px: f64,
+    dark: bool,
+    /// True when the suggestion rewrites text before the caret. A ghost line
+    /// cannot show that honestly, so the overlay shows the exact change.
+    fix: bool,
+    /// For a fix: the changed text (`dont → doesn't`, or `hello`). Empty for a
+    /// pure continuation ghost.
+    label: String,
+}
+
+/// What the floating bar shows about the surface the ghost line is reading.
+/// It is deliberately small: app name, whether a caret was exposed, and whether
+/// the app is one of the three workflows this release verifies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistContext {
+    pub app_id: String,
+    pub app_name: String,
+    pub support: String,
+    pub mode: String,
+}
+
+static CONTEXT: Mutex<Option<AssistContext>> = Mutex::new(None);
+
+pub fn current_context() -> Option<AssistContext> {
+    CONTEXT.lock().ok().and_then(|slot| slot.clone())
+}
+
+fn app_name(app_id: &str) -> String {
+    match app_id {
+        "notepad" => "Notepad",
+        "winword" => "Microsoft Word",
+        "chrome" => "Google Chrome",
+        "msedge" => "Microsoft Edge",
+        "code" => "VS Code",
+        "slack" => "Slack",
+        "ms-teams" => "Microsoft Teams",
+        "whatsapp" => "WhatsApp",
+        "" => "No field",
+        other => other,
+    }
+    .to_string()
+}
+
+fn context_for(field: &FocusedField) -> AssistContext {
+    let support = if matches!(field.app_id.as_str(), "notepad" | "winword" | "chrome") {
+        "Launch workflow"
+    } else {
+        "Untested"
+    };
+    AssistContext {
+        app_id: field.app_id.clone(),
+        app_name: app_name(&field.app_id),
+        support: support.to_string(),
+        mode: if field.exact { "caret" } else { "value" }.to_string(),
+    }
+}
+
+/// Publish the focused surface to the bar when it changes. This is metadata
+/// about the app and the field kind, never its text.
+fn publish_context(app: &AppHandle, field: &FocusedField) {
+    let next = context_for(field);
+    let changed = CONTEXT
+        .lock()
+        .map(|mut slot| {
+            if slot.as_ref() == Some(&next) {
+                false
+            } else {
+                *slot = Some(next.clone());
+                true
+            }
+        })
+        .unwrap_or(false);
+    if changed {
+        let _ = app.emit("lekhok-assist-context", next);
+    }
+}
+
+fn clear_context(app: &AppHandle) {
+    let changed = CONTEXT
+        .lock()
+        .map(|mut slot| slot.take().is_some())
+        .unwrap_or(false);
+    if changed {
+        let _ = app.emit("lekhok-assist-context", Option::<AssistContext>::None);
+    }
+}
+
+fn settings_snapshot(app: &AppHandle) -> (bool, bool, String) {
+    let (enabled, ai_on, language) = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop.settings.lock().ok().map(|settings| {
+                (
+                    settings.assist_enabled,
+                    settings.assist_ai,
+                    settings.suggestion_language.clone(),
+                )
+            })
+        })
+        .unwrap_or((false, false, "auto".into()));
+    (enabled, ai_on, language)
+}
+
+fn assist_enabled(app: &AppHandle) -> bool {
+    settings_snapshot(app).0
+}
+
+/// Called after settings are saved and once at startup.
+pub fn refresh(app: &AppHandle) {
+    if !assist_enabled(app) {
+        hide(app);
+    }
+}
+
+/// Create the always-on-top, never-focused overlay window.
+pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
+    if app.get_webview_window("assist").is_some() {
+        return Ok(());
+    }
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        "assist",
+        tauri::WebviewUrl::App("assist.html".into()),
+    )
+    .title("Lekhok suggestion")
+    .inner_size(ASSIST_WIDTH, ASSIST_HEIGHT)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(false)
+    .visible(false)
+    .build()?;
+
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        };
+        let hwnd = window.hwnd()?;
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(
+            hwnd,
+            GWL_EXSTYLE,
+            style | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize,
+        );
+    }
+    // No mouse interaction: Tab accepts, Esc dismisses, and a click should reach
+    // the document underneath instead of pulling focus out of the field.
+    let _ = window.set_ignore_cursor_events(true);
+    Ok(())
+}
+
+/// Start the read-only assist loop. It does nothing until the user enables the
+/// feature in Settings.
+pub fn start(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let (enabled, ai_on, language) = settings_snapshot(&handle);
+        trace(format!(
+            "assist start: enabled={enabled} ai={ai_on} language={language:?} phonetic={}",
+            phonetic_active(&handle)
+        ));
+        let mut last_target: isize = 0;
+        let mut last_line = String::new();
+        let mut last_suffix = String::new();
+        let mut last_context = String::new();
+        let mut last_change = Instant::now();
+        let mut stable: u32 = 0;
+        loop {
+            std::thread::sleep(TICK);
+            if !assist_enabled(&handle) {
+                if current_offer().is_some() {
+                    hide(&handle);
+                }
+                clear_context(&handle);
+                last_target = 0;
+                last_line.clear();
+                last_suffix.clear();
+                last_context.clear();
+                stable = 0;
+                continue;
+            }
+            let Some(field) = read_focused_field() else {
+                if current_offer().is_some() {
+                    hide(&handle);
+                }
+                clear_context(&handle);
+                last_target = 0;
+                last_line.clear();
+                last_suffix.clear();
+                last_context.clear();
+                stable = 0;
+                continue;
+            };
+            publish_context(&handle, &field);
+            // Keep trailing spaces: they are what tell the engine the writer
+            // finished a word and wants the next one. Trimming them turned
+            // every pause into a "complete this word" request that usually
+            // had no answer.
+            let line = field.line.trim_end_matches(['\r', '\n']).to_string();
+            let suffix = field.suffix.trim_end_matches(['\r', '\n']).to_string();
+            // A phonetic word is worth converting even when the whole line is
+            // still short: "ami " is four characters and must become আমি.
+            let phonetic = phonetic_latin(&handle, &line);
+            if line.chars().count() < MIN_CHARS && !phonetic {
+                if current_offer().is_some() {
+                    hide(&handle);
+                }
+                last_target = field.target;
+                last_line = line;
+                last_suffix = suffix;
+                last_context = field.context.clone();
+                last_change = Instant::now();
+                stable = 0;
+                continue;
+            }
+            if field.target != last_target
+                || line != last_line
+                || suffix != last_suffix
+                || field.context != last_context
+            {
+                trace(format!(
+                    "field target={} chars={} after={} caret={} exact={} app={}",
+                    field.target,
+                    line.chars().count(),
+                    suffix.chars().count(),
+                    field.caret.is_some(),
+                    field.exact,
+                    field.app_id
+                ));
+                last_target = field.target;
+                last_line = line.clone();
+                last_suffix = suffix.clone();
+                last_context = field.context.clone();
+                last_change = Instant::now();
+                stable = 0;
+                let stale = current_offer()
+                    .map(|offer| offer.base.trim_end() != line || offer.suffix != suffix)
+                    .unwrap_or(false);
+                if stale {
+                    hide(&handle);
+                }
+                continue;
+            }
+            stable = stable.saturating_add(1);
+            if stable < STABLE_TICKS {
+                continue;
+            }
+            let missing = current_offer()
+                .map(|offer| offer.base.trim_end() != line || offer.suffix != suffix)
+                .unwrap_or(true);
+            if missing {
+                if !show_local(
+                    &handle,
+                    &line,
+                    &suffix,
+                    field.caret,
+                    field.font_px,
+                    field.dark,
+                    field.exact,
+                    &field.app_id,
+                    &field.context,
+                    field.field_kind,
+                ) {
+                    hide(&handle);
+                }
+            }
+            // A phonetic Latin line is unfinished Bengali. Sending it to a
+            // model would put English words back at the caret, which is the
+            // one thing phonetic mode must never show.
+            if !phonetic {
+                maybe_ai(&handle, &field, last_change.elapsed());
+            }
+        }
+    });
+}
+
+fn current_offer() -> Option<Offer> {
+    state().offer.lock().ok().and_then(|slot| slot.clone())
+}
+
+fn take_offer() -> Option<Offer> {
+    state().offer.lock().ok().and_then(|mut slot| slot.take())
+}
+
+fn hide(app: &AppHandle) {
+    if let Ok(mut slot) = state().offer.lock() {
+        *slot = None;
+    }
+    state().generation.fetch_add(1, Ordering::SeqCst);
+    if let Some(window) = app.get_webview_window("assist") {
+        let _ = window.emit("lekhok-assist-hide", ());
+        let _ = window.hide();
+    }
+    uninstall_hook();
+}
+
+/// The inline ghost line: the text that would be added after the caret.
+/// It only exists when the suggestion keeps everything already typed, so the
+/// grey text can sit exactly where the next character would go. A suggestion
+/// that rewrites earlier words returns no ghost and is offered as a fix key.
+fn ghost_text(offer: &Offer) -> (String, bool) {
+    // At a mid-line caret the real text after the caret already occupies the
+    // space a ghost would paint. Show the exact change instead, so accepting
+    // is never a surprise.
+    if !offer.suffix.trim().is_empty() {
+        return (String::new(), true);
+    }
+    let base = offer.base.trim_end();
+    let replacement = offer.replacement.trim_end();
+    let base_chars = base.chars().count();
+    let replaced: Vec<char> = replacement.chars().collect();
+    if replaced.len() > base_chars {
+        let head: String = replaced[..base_chars].iter().collect();
+        if head == base || head.eq_ignore_ascii_case(base) {
+            let tail: String = replaced[base_chars..].iter().collect();
+            if !tail.trim().is_empty() {
+                // A sentence, not just the next word: the ghost may run the
+                // rest of the line, up to what the field itself can hold.
+                return (tail.chars().take(480).collect(), false);
+            }
+        }
+    }
+    (String::new(), true)
+}
+
+/// One short, human-readable summary of what accepting will change, e.g.
+/// `dont → doesn't` or `+ back to you`. It is built from the same two strings
+/// that `replacement_plan` uses to type, so the preview cannot disagree with
+/// the result.
+fn change_label(base: &str, replacement: &str) -> String {
+    let before: Vec<&str> = base.split_whitespace().collect();
+    let after: Vec<&str> = replacement.split_whitespace().collect();
+    if before == after {
+        return String::new();
+    }
+    let cap = |text: &str| -> String { text.chars().take(32).collect() };
+    // The last changed token is the one nearest the caret, which is the change
+    // the writer just made or asked for. Naming it avoids a whole-line label
+    // when only one word differs.
+    let common = before.len().min(after.len());
+    let mut changed = None;
+    for index in 0..common {
+        if before[index] != after[index] {
+            changed = Some(index);
+        }
+    }
+    if let Some(index) = changed {
+        return format!("{} → {}", cap(before[index]), cap(after[index]));
+    }
+    if after.len() > before.len() {
+        return format!("+ {}", cap(&after[before.len()..].join(" ")));
+    }
+    if before.len() > after.len() {
+        return format!("− {}", cap(&before[after.len()..].join(" ")));
+    }
+    String::new()
+}
+
+fn show_offer(app: &AppHandle, offer: Offer, caret: Option<RECT>, font_px: f64, dark: bool) {
+    let (text, fix) = ghost_text(&offer);
+    if !fix && text.is_empty() {
+        return;
+    }
+    let label = change_label(&offer.base, &offer.replacement);
+    trace(format!(
+        "show base={:?} ghost={:?} label={:?} fix={fix}",
+        offer.base, text, label
+    ));
+    if let Some(mut slot) = state().offer.lock().ok() {
+        *slot = Some(offer);
+    }
+    if let Some(window) = app.get_webview_window("assist") {
+        // UI Automation reports physical pixels; the webview styles in CSS
+        // pixels, so the font is divided by the window scale once here.
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let payload = AssistPayload {
+            text,
+            label,
+            font_px: font_px / scale,
+            dark,
+            fix,
+        };
+        if let Some(caret) = caret {
+            place_window(&window, caret, &payload);
+        }
+        let _ = window.emit("lekhok-assist-show", payload);
+        let _ = window.show();
+        install_hook(app.clone());
+    }
+}
+
+fn show_local(
+    app: &AppHandle,
+    line: &str,
+    suffix: &str,
+    caret: Option<RECT>,
+    font_px: f64,
+    dark: bool,
+    exact: bool,
+    app_id: &str,
+    context: &str,
+    field_kind: FieldKind,
+) -> bool {
+    let Some(mut offer) = build_local_offer(app, line, context, exact, app_id, field_kind) else {
+        return false;
+    };
+    offer.suffix = suffix.to_string();
+    // A caret inside a word must not append: accepting `hel` → `hello` before
+    // `lo world` would produce `hellolo world`. Only a change that replaces
+    // typed text there is safe.
+    if suffix.chars().next().is_some_and(char::is_alphanumeric)
+        && replacement_plan(line, &offer.replacement).0 == 0
+        && offer.replacement != line
+    {
+        trace("mid-word append offer refused");
+        return false;
+    }
+    show_offer(app, offer, caret, font_px, dark);
+    true
+}
+
+/// The writer pressed the review shortcut: fix the focused line on demand,
+/// even in the middle of a word, and fall back to an AI continuation when the
+/// line is already clean and AI is enabled.
+pub fn force_review(app: &AppHandle) {
+    let (enabled, ai_on, _) = settings_snapshot(app);
+    if !enabled {
+        trace("force review ignored: assist is off");
+        return;
+    }
+    let Some(field) = read_focused_field() else {
+        trace("force review ignored: no focused text field");
+        return;
+    };
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let request = PredictRequest {
+        text_before: field.line.clone(),
+        context: Some(field.context.clone()),
+        app_id: Some(field.app_id.clone()),
+        field_kind: field.field_kind,
+        max_words: None,
+        language: Some(Language::Auto),
+    };
+    let reviewed = {
+        let Ok(mut engine) = state.engine.lock() else {
+            return;
+        };
+        let gate = engine.predict(&request);
+        if gate.blocked.is_some() {
+            trace(format!("force review blocked: {:?}", gate.blocked));
+            return;
+        }
+        engine.review_line(&field.line, Some(&field.context))
+    };
+    if let Some(corrected) = reviewed {
+        trace(format!(
+            "force review app={} base={:?} corrected={:?}",
+            field.app_id, field.line, corrected
+        ));
+        show_offer(
+            app,
+            Offer {
+                base: field.line.clone(),
+                replacement: corrected,
+                suffix: field.suffix.clone(),
+                allow_replace: field.exact,
+            },
+            field.caret,
+            field.font_px,
+            field.dark,
+        );
+        return;
+    }
+    trace(format!(
+        "force review found nothing app={} line={:?}",
+        field.app_id, field.line
+    ));
+    if ai_on {
+        maybe_ai(app, &field, AI_IDLE);
+    }
+}
+
+/// True when the writer chose বাংলা and phonetic typing. In that mode the
+/// Latin line is a transliteration in progress, so no Latin word may be shown
+/// at the caret: only the Bengali spelling of the finished word is offered.
+fn phonetic_active(app: &AppHandle) -> bool {
+    let Some(state) = app.try_state::<DesktopState>() else {
+        return false;
+    };
+    let Ok(settings) = state.settings.lock() else {
+        return false;
+    };
+    settings.suggestion_language == "bengali" && settings.phonetic_typing
+}
+
+fn line_has_latin(line: &str) -> bool {
+    line.chars().any(|ch| ch.is_ascii_alphabetic())
+}
+
+fn line_has_bengali(line: &str) -> bool {
+    line.chars()
+        .any(|ch| ('\u{0980}'..='\u{09FF}').contains(&ch))
+}
+
+fn phonetic_latin(app: &AppHandle, line: &str) -> bool {
+    phonetic_active(app) && !line_has_bengali(line) && line_has_latin(line)
+}
+
+/// The Bengali input scheme the writer picked: "phonetic" (`ami` → আমি) or
+/// "unibijoy" (positional, `jd` → কি).
+fn bengali_scheme(app: &AppHandle) -> String {
+    app.try_state::<DesktopState>()
+        .and_then(|state| {
+            state
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| settings.bengali_input.clone())
+        })
+        .unwrap_or_else(|| "phonetic".to_string())
+}
+
+/// A finished Latin word as Bengali, under the chosen scheme. Split from the
+/// handle lookup so the conversion can be tested without a running app.
+fn bengali_word_with(scheme: &str, word: &str) -> String {
+    if scheme == "unibijoy" {
+        lekhok_core::layout::convert(word)
+    } else {
+        lekhok_core::transliterate(word)
+    }
+}
+
+/// Bengali for the Latin word that was just finished with a space, so accepting
+/// the fix replaces `ki` with `কি`. Returns `None` while the word is still
+/// being typed: a half-written word has no final spelling, and nothing may be
+/// drawn after it.
+fn finished_word_offer(app: &AppHandle, line: &str, exact: bool) -> Option<Offer> {
+    finished_word_offer_with(&bengali_scheme(app), line, exact)
+}
+
+/// The scheme-independent half of `finished_word_offer`.
+fn finished_word_offer_with(scheme: &str, line: &str, exact: bool) -> Option<Offer> {
+    // Rewriting the finished word means deleting it first. That is only safe
+    // when the suggestion was read up to the caret, with nothing after it.
+    if !exact {
+        return None;
+    }
+    let trimmed = line.trim_end_matches([' ', '\t']);
+    if trimmed.len() == line.len() {
+        return None;
+    }
+    let start = trimmed
+        .char_indices()
+        .rev()
+        .take_while(|(_, ch)| ch.is_ascii_alphanumeric() || *ch == '+' || *ch == '\'')
+        .last()
+        .map(|(index, _)| index)?;
+    let word = &trimmed[start..];
+    if !word.chars().any(|ch| ch.is_ascii_alphabetic()) {
+        return None;
+    }
+    let converted = bengali_word_with(scheme, word);
+    if converted == word {
+        return None;
+    }
+    let mut replacement = String::with_capacity(line.len() + converted.len());
+    replacement.push_str(&line[..start]);
+    replacement.push_str(&converted);
+    replacement.push_str(&line[trimmed.len()..]);
+    trace(format!(
+        "{scheme} offer replaces {word:?} with {converted:?}"
+    ));
+    Some(Offer {
+        base: line.to_string(),
+        replacement,
+        suffix: String::new(),
+        allow_replace: true,
+    })
+}
+
+fn build_local_offer(
+    app: &AppHandle,
+    line: &str,
+    context: &str,
+    exact: bool,
+    app_id: &str,
+    field_kind: FieldKind,
+) -> Option<Offer> {
+    if phonetic_active(app) && !line_has_bengali(line) {
+        // Latin input in phonetic mode is a transliteration, not English prose.
+        // Never offer Latin completions at the caret; offer the Bengali word
+        // that the finished token stands for.
+        if line_has_latin(line) {
+            return finished_word_offer(app, line, exact);
+        }
+        return None;
+    }
+    let state = app.try_state::<AppState>()?;
+    // The lock must end before the spelling fallback runs: that fallback asks
+    // the same engine a question, and a guard held across the call would
+    // deadlock this thread and leave the assist loop silently stopped.
+    let prediction = {
+        let mut engine = state.engine.lock().ok()?;
+        engine.predict(&PredictRequest {
+            text_before: line.to_string(),
+            context: Some(context.to_string()),
+            app_id: Some(app_id.to_string()),
+            field_kind,
+            max_words: None,
+            // Auto does not hard-lock a mixed document to one script. The
+            // predictor keeps the caret script first and can still offer the
+            // other language as an alternative.
+            language: Some(Language::Auto),
+        })
+    };
+    if prediction.blocked.is_some() {
+        trace(format!("local engine blocked: {:?}", prediction.blocked));
+        return None;
+    }
+    let Some(suggestion) = prediction.suggestions.into_iter().next() else {
+        trace("local engine had no suggestion");
+        // A finished word can still be a typo: "whate is you neme " has no
+        // continuation, but the word before the space may need a fix. Ask the
+        // engine about the word as if the writer were still typing it.
+        return fix_previous_word(app, line, context, exact, app_id, field_kind);
+    };
+    let text = suggestion.text.trim();
+    if text.is_empty() {
+        trace("local engine returned empty text");
+        return None;
+    }
+    trace(format!(
+        "offer kind={:?} replace={} text={:?}",
+        suggestion.kind, suggestion.replace_chars, text
+    ));
+    let keep_chars = line
+        .chars()
+        .count()
+        .saturating_sub(suggestion.replace_chars);
+    let keep_bytes = char_boundary(line, keep_chars);
+    let mut replacement = line[..keep_bytes].to_string();
+    if suggestion.replace_chars == 0
+        && !replacement.is_empty()
+        && !replacement.ends_with(' ')
+        && !replacement.ends_with('\t')
+        && !text.starts_with(' ')
+    {
+        replacement.push(' ');
+    }
+    replacement.push_str(text);
+    if !exact && !replacement.starts_with(line) {
+        // Value-only fields do not expose a caret index. Never offer anything
+        // that would need deleting text there.
+        return None;
+    }
+    Some(Offer {
+        base: line.to_string(),
+        replacement,
+        suffix: String::new(),
+        allow_replace: exact,
+    })
+}
+
+/// Offer a spelling fix for the word just finished (the line ends in a space).
+fn fix_previous_word(
+    app: &AppHandle,
+    line: &str,
+    context: &str,
+    exact: bool,
+    app_id: &str,
+    field_kind: FieldKind,
+) -> Option<Offer> {
+    if !line.ends_with([' ', '\t']) {
+        return None;
+    }
+    let trimmed = line.trim_end_matches([' ', '\t']);
+    let state = app.try_state::<AppState>()?;
+    let mut engine = state.engine.lock().ok()?;
+    let prediction = engine.predict(&PredictRequest {
+        text_before: trimmed.to_string(),
+        context: Some(context.to_string()),
+        app_id: Some(app_id.to_string()),
+        field_kind,
+        max_words: None,
+        language: Some(Language::Auto),
+    });
+    if prediction.blocked.is_some() {
+        return None;
+    }
+    let found = prediction
+        .suggestions
+        .into_iter()
+        .find(|suggestion| suggestion.kind == lekhok_core::SuggestionKind::Correction);
+    // Without a correction from the live predictor, ask the spelling pass
+    // directly: a finished word may have a same-length slip ("teh" → "the")
+    // that the in-progress length guard deliberately refuses.
+    let (word_start, word) = trimmed
+        .char_indices()
+        .rev()
+        .find(|(_, ch)| ch.is_whitespace())
+        .map(|(index, ch)| (index + ch.len_utf8(), &trimmed[index + ch.len_utf8()..]))
+        .unwrap_or((0, trimmed));
+    let (keep_bytes, text) = match found {
+        Some(fix) => {
+            let keep_chars = trimmed.chars().count().saturating_sub(fix.replace_chars);
+            (
+                char_boundary(trimmed, keep_chars),
+                fix.text.trim().to_string(),
+            )
+        }
+        None => (word_start, engine.fix_word(word)?),
+    };
+    let keep_chars = trimmed[..keep_bytes].chars().count();
+    let keep_bytes = char_boundary(trimmed, keep_chars);
+    let mut replacement = trimmed[..keep_bytes].to_string();
+    replacement.push_str(&text);
+    replacement.push(' ');
+    trace(format!(
+        "spelling fix for finished word: {:?} -> {:?}",
+        word, text
+    ));
+    Some(Offer {
+        base: line.to_string(),
+        replacement,
+        suffix: String::new(),
+        allow_replace: exact,
+    })
+}
+
+fn char_boundary(text: &str, index: usize) -> usize {
+    text.char_indices()
+        .nth(index)
+        .map(|(offset, _)| offset)
+        .unwrap_or(text.len())
+}
+
+fn ai_reference(field: &FocusedField) -> String {
+    let mut out = String::new();
+    if !field.context.trim().is_empty() {
+        out.push_str("Earlier field text:\n");
+        out.push_str(field.context.trim_end());
+    }
+    if !field.suffix.trim().is_empty() {
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str("Text after the caret (read-only; do not repeat):\n");
+        out.push_str(field.suffix.trim_start());
+    }
+    out
+}
+
+fn ai_key(field: &FocusedField, reference: &str) -> String {
+    format!(
+        "{}|{}|{}|{}|{}",
+        field.app_id, field.target, field.line, field.suffix, reference
+    )
+}
+
+fn app_disabled(app: &AppHandle, app_id: &str) -> bool {
+    app.try_state::<AppState>()
+        .and_then(|state| {
+            state
+                .engine
+                .lock()
+                .ok()
+                .map(|engine| engine.is_app_disabled(app_id))
+        })
+        .unwrap_or(false)
+}
+
+fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
+    let (_, ai_on, _) = settings_snapshot(app);
+    let focus_chars = field.line.chars().count() + field.context.chars().count();
+    if !ai_on || idle < AI_IDLE || focus_chars < AI_MIN_CHARS {
+        return;
+    }
+    let config = crate::load_ai_config(app);
+    if !config.enabled || config.model.trim().is_empty() {
+        return;
+    }
+    if app_disabled(app, &field.app_id) {
+        return;
+    }
+
+    let reference = ai_reference(field);
+    let policy = PrivacyPolicy::default();
+    let privacy_text = if reference.is_empty() {
+        field.line.clone()
+    } else {
+        format!("{reference}\n{}", field.line)
+    };
+    if policy
+        .check(field.field_kind, Some(&field.app_id), &privacy_text, true)
+        .is_some()
+    {
+        trace("AI assist blocked by privacy gate");
+        return;
+    }
+
+    let key = ai_key(field, &reference);
+    {
+        let Ok(last) = state().last_ai.lock() else {
+            return;
+        };
+        if let Some(memo) = last.as_ref() {
+            // Never call twice for the same snapshot, and cap distinct calls
+            // to roughly one per second while the writer is actively typing.
+            if memo.key == key || memo.at.elapsed() < AI_MIN_INTERVAL {
+                return;
+            }
+        }
+    }
+    if state().ai_busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let generation = state().generation.load(Ordering::SeqCst);
+    if let Ok(mut last) = state().last_ai.lock() {
+        *last = Some(AiMemo {
+            at: Instant::now(),
+            key,
+        });
+    }
+
+    let app = app.clone();
+    let base = field.line.clone();
+    let suffix = field.suffix.clone();
+    let app_id = field.app_id.clone();
+    let target = field.target;
+    let caret = field.caret;
+    let font_px = field.font_px;
+    let dark = field.dark;
+    let allow_replace = field.exact;
+    std::thread::spawn(move || {
+        let result = run_ai(&app, &base, &reference);
+        state().ai_busy.store(false, Ordering::SeqCst);
+        let Some(replacement) = result else {
+            return;
+        };
+        if state().generation.load(Ordering::SeqCst) != generation {
+            return;
+        }
+        if let Some(current) = current_offer() {
+            if current.base.trim_end() != base.trim_end() || current.suffix != suffix {
+                return;
+            }
+        }
+        let Some(fresh) = read_focused_field() else {
+            return;
+        };
+        if fresh.app_id != app_id
+            || fresh.target != target
+            || fresh.line.trim_end() != base.trim_end()
+            || fresh.suffix != suffix
+        {
+            return;
+        }
+        let offer = Offer {
+            base,
+            replacement,
+            suffix,
+            allow_replace,
+        };
+        show_offer(&app, offer, caret, font_px, dark);
+    });
+}
+
+fn run_ai(app: &AppHandle, base: &str, reference: &str) -> Option<String> {
+    let mut config = crate::load_ai_config(app);
+    if !config.enabled || config.model.trim().is_empty() {
+        return None;
+    }
+    let key = read_ai_key().unwrap_or_default();
+    let extra = "Correct spelling, grammar and punctuation in Text, preserve naturally mixed English and Bengali, \
+then continue with at most one short sentence in the language of the final segment. Context is reference only: \
+do not repeat or rewrite it. Text after the caret is read-only. Return only the corrected and continued Text.";
+    let request = AiActionRequest {
+        action: AiAction::Assist,
+        text: base.to_string(),
+        context: (!reference.trim().is_empty()).then(|| reference.to_string()),
+        instruction: Some(extra.to_string()),
+    };
+    ai::prepare(&config, &key, &request).ok()?;
+    config.begin_request(unix_now()).ok()?;
+    let config_for_call = config.clone();
+    let result = ai::execute(&config_for_call, &key, &request);
+    let _ = save_ai_config(app, &config);
+    let result = result.ok()?;
+    merge_ai(base, &result.text)
+}
+
+fn merge_ai(base: &str, output: &str) -> Option<String> {
+    let mut text = output.trim().trim_matches('"').trim().to_string();
+    if text.is_empty() {
+        return None;
+    }
+    let base_trim = base.trim_end();
+    let base_chars = base_trim.chars().count();
+    // The prompt supplies read-only surrounding context. A model that repeats
+    // that context as part of the answer can produce a replacement much longer
+    // than the focused text; reject it rather than turn Tab into a document
+    // rewrite.
+    let max_offer_chars = base_chars
+        .saturating_mul(2)
+        .saturating_add(320)
+        .clamp(320, MAX_LINE_CHARS + 120);
+    if text.chars().count() > max_offer_chars {
+        return None;
+    }
+    let lower_out = text.to_lowercase();
+    let lower_base = base_trim.to_lowercase();
+    if lower_out.starts_with(&lower_base) {
+        return Some(text);
+    }
+    let base_words = base_trim.split_whitespace().count();
+    let out_words = text.split_whitespace().count();
+    let last_word = base_trim
+        .split_whitespace()
+        .last()
+        .unwrap_or("")
+        .to_lowercase();
+    let keeps_last = !last_word.is_empty() && lower_out.contains(&last_word);
+    let base_complete = base_trim.ends_with(['.', '!', '?', '।']);
+    // The model was asked for the corrected line plus a continuation. When it
+    // answers with only the tail, join it instead of deleting what was typed.
+    let starts_lower = text
+        .chars()
+        .next()
+        .map(|c| c.is_lowercase())
+        .unwrap_or(false);
+    let likely_tail =
+        !base_complete && !keeps_last && (starts_lower || out_words + 2 <= base_words);
+    if likely_tail {
+        let separator = if base.ends_with(' ') || base.ends_with('\t') {
+            ""
+        } else {
+            " "
+        };
+        return Some(format!("{base_trim}{separator}{text}"));
+    }
+    Some(text)
+}
+
+// --- UI Automation ---------------------------------------------------------
+
+#[derive(Debug, Clone)]
+struct FocusedField {
+    /// Text from the start of the line to the caret, trailing spaces kept.
+    line: String,
+    /// Earlier text in the same field (previous lines / paragraphs), bounded
+    /// by `MAX_CONTEXT_CHARS`. Used only to rank suggestions and spelling.
+    context: String,
+    /// Text after the caret to the end of the line. Empty when the caret is at
+    /// the end, or when the surface exposes only a value.
+    suffix: String,
+    caret: Option<RECT>,
+    target: isize,
+    /// Lowercase process image stem, e.g. "notepad", "winword", "chrome".
+    app_id: String,
+    /// Semantic role inferred from the surface, not merely "password or not".
+    field_kind: FieldKind,
+    /// Approximate text size of the focused field, taken from the caret box.
+    font_px: f64,
+    /// True when the surface behind the caret is dark, so the ghost is light.
+    dark: bool,
+    /// Text pattern gives an exact caret index; Value pattern does not.
+    exact: bool,
+}
+
+#[cfg(windows)]
+type RECT = windows::Win32::Foundation::RECT;
+
+#[cfg(not(windows))]
+#[derive(Debug, Clone, Copy, Default)]
+struct RECT {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+thread_local! {
+    #[cfg(windows)]
+    static AUTOMATION: std::cell::RefCell<Option<windows::Win32::UI::Accessibility::IUIAutomation>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(windows)]
+fn automation() -> Option<windows::Win32::UI::Accessibility::IUIAutomation> {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+    };
+    use windows::Win32::UI::Accessibility::CUIAutomation;
+
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+    AUTOMATION.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            *slot = unsafe {
+                CoCreateInstance(
+                    &CUIAutomation,
+                    None::<&windows::core::IUnknown>,
+                    CLSCTX_INPROC_SERVER,
+                )
+                .ok()
+            };
+        }
+        slot.clone()
+    })
+}
+
+/// Lowercase image stem for a process id. Privacy patterns and per-app
+/// preferences both match against this, so an inaccessible process gets the
+/// synthetic id `pid:<n>` and is still treated as an unknown surface.
+#[cfg(windows)]
+fn process_name(pid: u32) -> Option<String> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let mut buffer = [0u16; 1024];
+        let mut size = buffer.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buffer.as_mut_ptr(), &mut size);
+        let _ = CloseHandle(handle);
+        if ok == 0 || size == 0 {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&buffer[..size as usize]);
+        std::path::Path::new(&path)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .map(|stem| stem.to_ascii_lowercase())
+    }
+}
+
+#[cfg(not(windows))]
+fn process_name(_pid: u32) -> Option<String> {
+    None
+}
+
+fn is_code_editor(app_id: &str) -> bool {
+    matches!(
+        app_id,
+        "code"
+            | "code-insiders"
+            | "cursor"
+            | "devenv"
+            | "idea64"
+            | "pycharm64"
+            | "webstorm64"
+            | "clion64"
+            | "rider64"
+            | "goland64"
+            | "sublime_text"
+            | "zed"
+            | "fleet"
+    )
+}
+
+/// Classify the focused surface from metadata that Windows already exposes.
+/// This deliberately errs on the side of privacy: a field labelled "To",
+/// "Subject", "address bar", "phone" or "CVV" must not be learned from merely
+/// because it is an Edit control.
+fn classify_field_text(
+    app_id: &str,
+    name: &str,
+    automation_id: &str,
+    class_name: &str,
+) -> FieldKind {
+    let app = app_id.trim().to_ascii_lowercase();
+    let labels = format!(" {name} {automation_id} {class_name} ")
+        .to_ascii_lowercase()
+        .replace('_', " ")
+        .replace('-', " ");
+    let has = |needle: &str| labels.contains(needle);
+
+    if has(" password") || has(" passcode") || has(" passphrase") {
+        return FieldKind::Password;
+    }
+    if has(" address and search bar")
+        || has(" address bar")
+        || has(" location bar")
+        || has(" website address")
+        || has(" url")
+    {
+        return FieldKind::Url;
+    }
+    if has(" email address")
+        || has(" e mail")
+        || has(" recipient")
+        || has(" to ")
+        || has(" cc ")
+        || has(" bcc ")
+        || has(" subject")
+    {
+        return FieldKind::Email;
+    }
+    if has(" phone")
+        || has(" mobile number")
+        || has(" card number")
+        || has(" credit card")
+        || has(" security code")
+        || has(" cvv")
+        || has(" cvc")
+        || has(" otp")
+        || has(" one time code")
+        || has(" verification code")
+    {
+        return FieldKind::Number;
+    }
+    if is_code_editor(&app) || has(" code editor") || has(" source editor") || has(" script editor")
+    {
+        return FieldKind::Code;
+    }
+    if has(" search") || has(" find ") || has(" query") {
+        return FieldKind::Search;
+    }
+    if has(" chat") || has(" message") || has(" composer") {
+        return FieldKind::Chat;
+    }
+    FieldKind::Normal
+}
+
+#[cfg(windows)]
+fn read_focused_field() -> Option<FocusedField> {
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_DocumentControlTypeId,
+        UIA_EditControlTypeId, UIA_TextPatternId, UIA_ValuePatternId,
+    };
+
+    let automation = automation().or_else(|| {
+        trace("uia unavailable");
+        None
+    })?;
+    let element = unsafe { automation.GetFocusedElement().ok() }.or_else(|| {
+        trace("no focused element");
+        None
+    })?;
+    let pid = match unsafe { element.CurrentProcessId() } {
+        Ok(pid) => pid as u32,
+        Err(error) => {
+            trace(format!("no process id: {error}"));
+            return None;
+        }
+    };
+    if pid == std::process::id() {
+        trace("own window");
+        return None;
+    }
+    let app_id = process_name(pid).unwrap_or_else(|| format!("pid:{pid}"));
+    let name = unsafe { element.CurrentName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let automation_id = unsafe { element.CurrentAutomationId() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let class_name = unsafe { element.CurrentClassName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
+    match unsafe { element.CurrentIsPassword() } {
+        Ok(password) if password.as_bool() => {
+            trace("password field");
+            return None;
+        }
+        Ok(_) => {}
+        Err(error) => {
+            trace(format!("password check failed: {error}"));
+            return None;
+        }
+    }
+    let native_hwnd = unsafe { element.CurrentNativeWindowHandle().ok() };
+    let target = native_hwnd.map(|hwnd| hwnd.0 as isize).unwrap_or(0);
+    // Browser and Electron editables live in a renderer without their own
+    // window handle. The process id still identifies the surface well enough
+    // to notice when focus moved to another application or field.
+    let target = if target == 0 { pid as isize } else { target };
+    // Scintilla (Notepad++, SciTE) exposes no TextPattern and surfaces as a
+    // Pane, not an Edit; read it through its own window messages before the
+    // control-type filter would discard it.
+    if let Some(field) = native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id)) {
+        return Some(field);
+    }
+    let control = match unsafe { element.CurrentControlType() } {
+        Ok(control) => control.0,
+        Err(error) => {
+            trace(format!("no control type: {error}"));
+            return None;
+        }
+    };
+    // Edits and documents only. Buttons, menus and password boxes are ignored.
+    if control != UIA_EditControlTypeId.0 && control != UIA_DocumentControlTypeId.0 {
+        trace(format!("control type {control} ignored"));
+        return None;
+    }
+
+    let (line, suffix, context, exact, text_caret) = if let Ok(pattern) =
+        unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
+    {
+        match line_from_text_pattern(&pattern) {
+            Some((line, suffix, context, rect)) => (line, suffix, context, true, rect),
+            None => {
+                trace("text pattern gave no line");
+                return None;
+            }
+        }
+    } else if let Ok(pattern) =
+        unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
+    {
+        if unsafe { pattern.CurrentIsReadOnly().ok()?.as_bool() } {
+            return None;
+        }
+        let value = unsafe { pattern.CurrentValue().ok()?.to_string() };
+        match last_line(&value) {
+            // A value pattern exposes no caret, so only append-only offers are
+            // safe, but it can still yield useful earlier context.
+            Some(line) => {
+                let context = preceding_value_context(&value, &line);
+                (line, String::new(), context, false, None)
+            }
+            None => {
+                trace("value pattern gave no line");
+                return None;
+            }
+        }
+    } else if let Some(field) =
+        native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id))
+    {
+        return Some(field);
+    } else {
+        trace("no text or value pattern");
+        return None;
+    };
+    if line.trim().is_empty() {
+        trace("empty line");
+        return None;
+    }
+    let caret = text_caret.or_else(|| caret_rect(&element));
+    let (font_px, dark) = caret.map(text_metrics).unwrap_or((15.0, false));
+    Some(FocusedField {
+        line,
+        context,
+        suffix,
+        caret,
+        target,
+        app_id,
+        field_kind,
+        font_px,
+        dark,
+        exact,
+    })
+}
+
+#[cfg(not(windows))]
+fn read_focused_field() -> Option<FocusedField> {
+    None
+}
+
+#[cfg(windows)]
+fn line_from_text_pattern(
+    pattern: &windows::Win32::UI::Accessibility::IUIAutomationTextPattern,
+) -> Option<(String, String, String, Option<RECT>)> {
+    use windows::Win32::UI::Accessibility::{
+        TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
+        TextUnit_Line, TextUnit_Word,
+    };
+    unsafe {
+        let selection = match pattern.GetSelection() {
+            Ok(selection) => selection,
+            Err(error) => {
+                trace(format!("no selection: {error}"));
+                return None;
+            }
+        };
+        let count = match selection.Length() {
+            Ok(count) => count,
+            Err(error) => {
+                trace(format!("selection length failed: {error}"));
+                return None;
+            }
+        };
+        if count < 1 {
+            trace("no caret range");
+            return None;
+        }
+        let caret = selection.GetElement(0).ok()?;
+        if caret
+            .CompareEndpoints(
+                TextPatternRangeEndpoint_Start,
+                &caret,
+                TextPatternRangeEndpoint_End,
+            )
+            .ok()?
+            != 0
+        {
+            trace("real selection");
+            return None; // a real selection, not a caret
+        }
+        let caret_rect = caret_range_rect(&caret);
+        let line = caret.Clone().ok()?;
+        line.ExpandToEnclosingUnit(TextUnit_Line).ok()?;
+        // In Notepad, Word and RichEdit the caret at the end of a line sits
+        // just before the line break, so comparing it with the line's end
+        // would reject every line. Read the text between the caret and the
+        // line end instead: only whitespace means the caret is at the end.
+        let tail = caret.Clone().ok()?;
+        tail.MoveEndpointByRange(
+            TextPatternRangeEndpoint_End,
+            &line,
+            TextPatternRangeEndpoint_End,
+        )
+        .ok()?;
+        let after = tail.GetText(MAX_LINE_CHARS as i32).ok()?.to_string();
+        let text = line.GetText(MAX_LINE_CHARS as i32).ok()?.to_string();
+        let before = text.strip_suffix(&after).unwrap_or(&text);
+        let before = before.trim_end_matches(['\r', '\n']).to_string();
+        let suffix = after.trim_end_matches(['\r', '\n']).to_string();
+        if before.trim().is_empty() {
+            None
+        } else {
+            if !suffix.trim().is_empty() {
+                trace(format!(
+                    "caret mid-line: {} chars before, {} after",
+                    before.chars().count(),
+                    suffix.chars().count()
+                ));
+            }
+            // Earlier text in the same field. Move back by characters first so
+            // the engine always receives at least the useful focus window, even
+            // when the current line is short. Fall back to whole words for
+            // providers that do not implement character ranges.
+            let mut context = String::new();
+            if let Ok(window) = caret.Clone() {
+                let moved = window
+                    .MoveEndpointByUnit(
+                        TextPatternRangeEndpoint_Start,
+                        TextUnit_Character,
+                        -FOCUS_CONTEXT_CHARS,
+                    )
+                    .is_ok()
+                    || window
+                        .MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Word, -24)
+                        .is_ok();
+                if moved {
+                    if let Ok(text) = window.GetText(MAX_CONTEXT_CHARS as i32) {
+                        let text = text.to_string();
+                        context = match text.strip_suffix(&before) {
+                            Some(prefix) => prefix.to_string(),
+                            // The window did not line up with the line prefix;
+                            // an empty context is safer than duplicated words.
+                            None => String::new(),
+                        };
+                    }
+                }
+            }
+            let context = context.trim_end_matches(['\r', '\n']).to_string();
+            if !context.trim().is_empty() {
+                trace(format!(
+                    "earlier-field context: {} words, {} chars",
+                    context.split_whitespace().count(),
+                    context.chars().count()
+                ));
+            }
+            Some((before, suffix, context, caret_rect))
+        }
+    }
+}
+
+/// Screen box of one text range. UI Automation reports a flat array of
+/// doubles: x, y, width, height for each rectangle the range covers.
+#[cfg(windows)]
+unsafe fn range_rect(
+    range: &windows::Win32::UI::Accessibility::IUIAutomationTextRange,
+) -> Option<RECT> {
+    let array = range.GetBoundingRectangles().ok()?;
+    if array.is_null() {
+        return None;
+    }
+    let values = f64_array(array);
+    if values.len() < 4 {
+        return None;
+    }
+    let (x, y, width, height) = (values[0], values[1], values[2], values[3]);
+    if !x.is_finite() || !y.is_finite() || width < 0.0 || height <= 0.0 {
+        return None;
+    }
+    Some(RECT {
+        left: x as i32,
+        top: y as i32,
+        right: (x + width) as i32,
+        bottom: (y + height) as i32,
+    })
+}
+
+#[cfg(windows)]
+unsafe fn f64_array(array: *mut windows::Win32::System::Com::SAFEARRAY) -> Vec<f64> {
+    use windows::Win32::System::Ole::{
+        SafeArrayAccessData, SafeArrayGetUBound, SafeArrayUnaccessData,
+    };
+    let Ok(upper) = SafeArrayGetUBound(array, 1) else {
+        return Vec::new();
+    };
+    if upper < 3 {
+        return Vec::new();
+    }
+    let mut data: *mut core::ffi::c_void = std::ptr::null_mut();
+    if SafeArrayAccessData(array, &mut data).is_err() || data.is_null() {
+        return Vec::new();
+    }
+    let count = (upper + 1) as usize;
+    let values = std::slice::from_raw_parts(data as *const f64, count).to_vec();
+    let _ = SafeArrayUnaccessData(array);
+    values
+}
+
+/// Caret box for a collapsed range. Chromium and Word report a zero-width
+/// caret directly; when they return nothing, the previous character supplies
+/// the line box and the caret sits at its right edge.
+#[cfg(windows)]
+unsafe fn caret_range_rect(
+    caret: &windows::Win32::UI::Accessibility::IUIAutomationTextRange,
+) -> Option<RECT> {
+    use windows::Win32::UI::Accessibility::{TextPatternRangeEndpoint_Start, TextUnit_Character};
+    if let Some(rect) = range_rect(caret) {
+        if rect.bottom > rect.top {
+            return Some(RECT {
+                left: rect.left,
+                top: rect.top,
+                right: rect.left,
+                bottom: rect.bottom,
+            });
+        }
+    }
+    let previous = caret.Clone().ok()?;
+    if previous
+        .MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, -1)
+        .is_err()
+    {
+        return None;
+    }
+    let rect = range_rect(&previous)?;
+    if rect.bottom <= rect.top {
+        return None;
+    }
+    Some(RECT {
+        left: rect.right,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    })
+}
+
+/// Scintilla (Notepad++, SciTE) answers none of the UIA text patterns, so the
+/// line, caret and line height come from its own window messages. Only a caret
+/// at the end of a line is offered, matching the other surfaces.
+#[cfg(windows)]
+fn read_scintilla_field(
+    hwnd: windows::Win32::Foundation::HWND,
+    target: isize,
+    app_id: &str,
+) -> Option<FocusedField> {
+    use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, SendMessageW};
+
+    // Scintilla.iface message ids. Arguments follow Scintilla's own convention
+    // (single int in wParam), except the point-from-position pair, which
+    // Notepad++'s build reads from lParam — verified against a live instance.
+    const SCI_GETCHARAT: u32 = 2007;
+    const SCI_GETCURRENTPOS: u32 = 2008;
+    const SCI_GETLINEENDPOSITION: u32 = 2136;
+    const SCI_POSITIONFROMLINE: u32 = 2167;
+    const SCI_POINTXFROMPOSITION: u32 = 2164;
+    const SCI_POINTYFROMPOSITION: u32 = 2165;
+    const SCI_LINEFROMPOSITION: u32 = 2166;
+    const SCI_TEXTHEIGHT: u32 = 2279;
+
+    unsafe {
+        let mut class = [0u16; 96];
+        let len = GetClassNameW(hwnd, &mut class);
+        if len <= 0 {
+            return None;
+        }
+        let class = String::from_utf16_lossy(&class[..len as usize]);
+        if !class.to_ascii_lowercase().contains("scintilla") {
+            return None;
+        }
+
+        let position =
+            SendMessageW(hwnd, SCI_GETCURRENTPOS, Some(WPARAM(0)), Some(LPARAM(0))).0 as isize;
+        let line_end = SendMessageW(
+            hwnd,
+            SCI_GETLINEENDPOSITION,
+            Some(WPARAM(position as usize)),
+            Some(LPARAM(0)),
+        )
+        .0 as isize;
+        if position != line_end {
+            trace("scintilla caret mid-line");
+            return None;
+        }
+        let line_index = SendMessageW(
+            hwnd,
+            SCI_LINEFROMPOSITION,
+            Some(WPARAM(position as usize)),
+            Some(LPARAM(0)),
+        )
+        .0 as usize;
+        let line_start = SendMessageW(
+            hwnd,
+            SCI_POSITIONFROMLINE,
+            Some(WPARAM(line_index)),
+            Some(LPARAM(0)),
+        )
+        .0 as isize;
+        // Custom messages pass by value across processes, so the line is read
+        // one byte at a time instead of through SCI_GETLINE's pointer.
+        let from = line_start.max(line_end - MAX_LINE_CHARS as isize);
+        let mut bytes = Vec::with_capacity((line_end - from).max(0) as usize);
+        let mut at = from;
+        while at < line_end {
+            let byte = SendMessageW(
+                hwnd,
+                SCI_GETCHARAT,
+                Some(WPARAM(at as usize)),
+                Some(LPARAM(0)),
+            )
+            .0;
+            bytes.push(byte as u32 as u8);
+            at += 1;
+        }
+        // Keep the trailing space for the same reason as the UIA path: it is
+        // what tells the engine the word is finished and a prediction is wanted.
+        let line = String::from_utf8_lossy(&bytes)
+            .trim_end_matches(['\r', '\n'])
+            .to_string();
+        if line.trim().is_empty() {
+            return None;
+        }
+        let context_from = line_start.saturating_sub(MAX_CONTEXT_CHARS as isize).max(0);
+        let mut context_bytes = Vec::with_capacity((line_start - context_from).max(0) as usize);
+        let mut at = context_from;
+        while at < line_start {
+            let byte = SendMessageW(
+                hwnd,
+                SCI_GETCHARAT,
+                Some(WPARAM(at as usize)),
+                Some(LPARAM(0)),
+            )
+            .0;
+            context_bytes.push(byte as u32 as u8);
+            at += 1;
+        }
+        let context = String::from_utf8_lossy(&context_bytes)
+            .trim_end_matches(['\r', '\n'])
+            .to_string();
+
+        let height = SendMessageW(
+            hwnd,
+            SCI_TEXTHEIGHT,
+            Some(WPARAM(line_index)),
+            Some(LPARAM(0)),
+        )
+        .0 as i32;
+        let height = height.clamp(10, 80);
+        let mut point = POINT {
+            x: SendMessageW(
+                hwnd,
+                SCI_POINTXFROMPOSITION,
+                Some(WPARAM(0)),
+                Some(LPARAM(position)),
+            )
+            .0 as i32,
+            y: SendMessageW(
+                hwnd,
+                SCI_POINTYFROMPOSITION,
+                Some(WPARAM(0)),
+                Some(LPARAM(position)),
+            )
+            .0 as i32,
+        };
+        if !ClientToScreen(hwnd, &mut point).as_bool() {
+            return None;
+        }
+        let caret = RECT {
+            left: point.x,
+            top: point.y,
+            right: point.x,
+            bottom: point.y + height,
+        };
+        let (font_px, dark) = text_metrics(caret);
+        trace(format!("scintilla line {} chars", line.chars().count()));
+        Some(FocusedField {
+            line,
+            context,
+            suffix: String::new(),
+            caret: Some(caret),
+            target,
+            app_id: app_id.to_string(),
+            field_kind: if is_code_editor(app_id) {
+                FieldKind::Code
+            } else {
+                FieldKind::Normal
+            },
+            font_px,
+            dark,
+            exact: true,
+        })
+    }
+}
+
+fn last_line(value: &str) -> Option<String> {
+    // Keep trailing spaces: they tell the engine a word is finished. Only the
+    // line break itself is removed.
+    let line = value.rsplit(['\n', '\r']).next().unwrap_or("").to_string();
+    if line.trim().is_empty() {
+        return None;
+    }
+    if line.chars().count() > MAX_LINE_CHARS {
+        let skip = line.chars().count() - MAX_LINE_CHARS;
+        return Some(line.chars().skip(skip).collect());
+    }
+    Some(line)
+}
+
+fn preceding_value_context(value: &str, line: &str) -> String {
+    let before = value.strip_suffix(line).unwrap_or("");
+    let before = before.trim_end_matches(['\r', '\n']);
+    let count = before.chars().count();
+    if count > MAX_CONTEXT_CHARS {
+        before.chars().skip(count - MAX_CONTEXT_CHARS).collect()
+    } else {
+        before.to_string()
+    }
+}
+
+#[cfg(windows)]
+fn caret_rect(element: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> Option<RECT> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO,
+    };
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if !foreground.0.is_null() {
+            let thread = GetWindowThreadProcessId(foreground, None);
+            let mut info = GUITHREADINFO {
+                cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                ..Default::default()
+            };
+            if GetGUIThreadInfo(thread, &mut info).is_ok() && !info.hwndCaret.0.is_null() {
+                let caret_height = (info.rcCaret.bottom - info.rcCaret.top).max(12);
+                let mut point = POINT {
+                    x: info.rcCaret.left,
+                    y: info.rcCaret.bottom,
+                };
+                if ClientToScreen(info.hwndCaret, &mut point).as_bool() {
+                    return Some(RECT {
+                        left: point.x,
+                        top: point.y - caret_height,
+                        right: point.x,
+                        bottom: point.y,
+                    });
+                }
+            }
+        }
+        let bounds = element.CurrentBoundingRectangle().ok()?;
+        if bounds.right > bounds.left || bounds.bottom > bounds.top {
+            Some(RECT {
+                left: bounds.left,
+                top: bounds.bottom - 22,
+                right: bounds.right,
+                bottom: bounds.bottom,
+            })
+        } else {
+            None
+        }
+    }
+}
+
+/// Text size and background brightness for the caret, so the ghost line can
+/// match the document instead of looking like a floating card.
+fn text_metrics(caret: RECT) -> (f64, bool) {
+    let height = (caret.bottom - caret.top) as f64;
+    // The caret box is a little taller than the glyphs; 0.85 lands on the
+    // font size the writer sees in Word, Notepad and browser fields.
+    let font_px = if (11.0..=64.0).contains(&height) {
+        (height * 0.85).clamp(10.0, 42.0)
+    } else {
+        15.0
+    };
+    (font_px, behind_is_dark(caret))
+}
+
+#[cfg(windows)]
+fn behind_is_dark(caret: RECT) -> bool {
+    use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
+    unsafe {
+        let dc = GetDC(None);
+        if dc.is_invalid() {
+            return false;
+        }
+        // A few pixels above the caret sit on the line's background, not glyphs.
+        let color = GetPixel(dc, caret.left - 4, caret.top + 4);
+        let _ = ReleaseDC(None, dc);
+        if color.0 == u32::MAX {
+            return false;
+        }
+        let r = (color.0 & 0xFF) as f64;
+        let g = ((color.0 >> 8) & 0xFF) as f64;
+        let b = ((color.0 >> 16) & 0xFF) as f64;
+        0.2126 * r + 0.7152 * g + 0.0722 * b < 120.0
+    }
+}
+
+#[cfg(not(windows))]
+fn behind_is_dark(_caret: RECT) -> bool {
+    false
+}
+
+fn place_window(window: &tauri::WebviewWindow, caret: RECT, payload: &AssistPayload) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let font = payload.font_px;
+    let line = (font * 1.8).max(18.0);
+    let shown = if payload.fix {
+        &payload.label
+    } else {
+        &payload.text
+    };
+    let chars = shown.chars().count() as f64;
+    let desired = if payload.fix {
+        // The fix chip shows the whole change (`dont → doesn't`), so it must
+        // be as wide as that text plus the Tab key.
+        (chars * font * 0.62 + 118.0).clamp(96.0, 420.0)
+    } else {
+        // A wide run of ghost text is what makes a sentence suggestion feel
+        // like typing: grow until the screen runs out, then wrap to a second
+        // or third line instead of cutting the sentence off mid-word.
+        chars * font * 0.62 + 46.0
+    };
+    let mut x = caret.left;
+    let mut y = caret.top + 1;
+    let mut available = 900.0 * scale;
+    let mut area = None;
+    let anchor_x = caret.left as f64;
+    let anchor_y = caret.top as f64;
+    if let Ok(Some(monitor)) = window.monitor_from_point(anchor_x, anchor_y) {
+        let work = monitor.work_area();
+        let left = work.position.x;
+        let top = work.position.y;
+        let right = left + work.size.width as i32;
+        let bottom = top + work.size.height as i32;
+        available = ((right - caret.left) as f64 - 8.0).max(70.0 * scale);
+        area = Some((left, top, right, bottom));
+    }
+    let width_css = (desired * scale).min(available) / scale;
+    let width = (width_css * scale).round().max(1.0) as i32;
+    let lines = if payload.fix {
+        1.0
+    } else {
+        (desired / width_css).ceil().clamp(1.0, 3.0)
+    };
+    let height = ((line * lines) * scale).round().max(1.0) as i32;
+    if let Some((left, top, right, bottom)) = area {
+        x = x.clamp(left, (right - width).max(left));
+        if y + height > bottom {
+            y = caret.top - height - 2;
+        }
+        y = y.clamp(top, (bottom - height).max(top));
+    }
+    let _ = window.set_size(tauri::PhysicalSize::new(width as u32, height as u32));
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+// --- Keyboard: installed only while a suggestion is visible ----------------
+
+#[cfg(windows)]
+static HOOK: AtomicIsize = AtomicIsize::new(0);
+#[cfg(windows)]
+static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+static HOOK_STARTING: AtomicBool = AtomicBool::new(false);
+
+#[cfg(windows)]
+fn install_hook(app: AppHandle) {
+    if HOOK.load(Ordering::SeqCst) != 0 {
+        return;
+    }
+    if HOOK_STARTING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let _ = APP.set(app);
+    std::thread::spawn(|| {
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage, MSG, WH_KEYBOARD_LL,
+        };
+        unsafe {
+            let hook = match SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), None, 0) {
+                Ok(hook) => hook,
+                Err(_) => {
+                    HOOK_STARTING.store(false, Ordering::SeqCst);
+                    return;
+                }
+            };
+            HOOK.store(hook.0 as isize, Ordering::SeqCst);
+            HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+            HOOK_STARTING.store(false, Ordering::SeqCst);
+            if current_offer().is_none() {
+                // The suggestion was dismissed while the hook was starting.
+                uninstall_hook();
+            }
+            let mut message = MSG::default();
+            while GetMessageW(&mut message, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            let _ = windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook);
+            HOOK.store(0, Ordering::SeqCst);
+            HOOK_THREAD.store(0, Ordering::SeqCst);
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn install_hook(_app: AppHandle) {}
+
+#[cfg(windows)]
+fn uninstall_hook() {
+    use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+    let hook = HOOK.swap(0, Ordering::SeqCst);
+    let thread = HOOK_THREAD.swap(0, Ordering::SeqCst);
+    if hook != 0 && thread != 0 {
+        unsafe {
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn uninstall_hook() {}
+
+#[cfg(windows)]
+unsafe extern "system" fn keyboard_hook(
+    code: i32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN,
+    };
+    if code >= 0 && (wparam.0 as u32 == WM_KEYDOWN || wparam.0 as u32 == WM_SYSKEYDOWN) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+        // 0x09 = Tab, 0x27 = Right, 0x1B = Esc. Modifier combinations keep
+        // their normal meaning.
+        let plain = unsafe {
+            (GetAsyncKeyState(0x11) as u16 & 0x8000) == 0
+                && (GetAsyncKeyState(0x12) as u16 & 0x8000) == 0
+                && (GetAsyncKeyState(0x10) as u16 & 0x8000) == 0
+        };
+        if plain && info.vkCode == 0x09 {
+            if let Some(app) = APP.get().cloned() {
+                std::thread::spawn(move || accept(&app));
+            }
+            return windows::Win32::Foundation::LRESULT(1);
+        }
+        // Right arrow takes only the next word, the way Typeahead does. It is
+        // swallowed only while a suggestion is on screen, so it never steals
+        // the normal caret movement at other times.
+        if plain && info.vkCode == 0x27 {
+            if let Some(app) = APP.get().cloned() {
+                std::thread::spawn(move || accept_word(&app));
+            }
+            return windows::Win32::Foundation::LRESULT(1);
+        }
+        if plain && info.vkCode == 0x1B {
+            if let Some(app) = APP.get().cloned() {
+                std::thread::spawn(move || hide(&app));
+            }
+            return windows::Win32::Foundation::LRESULT(1);
+        }
+        if let Some(app) = APP.get().cloned() {
+            std::thread::spawn(move || hide(&app));
+        }
+    }
+    CallNextHookEx(None, code, wparam, lparam)
+}
+
+/// Accept the visible suggestion. Runs on a worker thread: the overlay never
+/// takes focus, so the caret is still in the original application.
+fn accept(app: &AppHandle) {
+    let Some(offer) = take_offer() else {
+        hide(app);
+        return;
+    };
+    hide(app);
+    apply_offer(&offer);
+}
+
+/// Accept only the next word of the ghost line (right arrow). A fix has no
+/// ghost to split, so it is accepted whole.
+fn accept_word(app: &AppHandle) {
+    let Some(offer) = take_offer() else {
+        hide(app);
+        return;
+    };
+    let offer = first_word_offer(&offer).unwrap_or(offer);
+    hide(app);
+    apply_offer(&offer);
+}
+
+/// The offer cut down to the first word of its ghost tail, so `I will ` becomes
+/// `I will get ` and the writer can keep accepting word by word.
+fn first_word_offer(offer: &Offer) -> Option<Offer> {
+    let (tail, fix) = ghost_text(offer);
+    if fix || tail.trim().is_empty() {
+        return None;
+    }
+    let base = offer.base.trim_end();
+    let base_chars = base.chars().count();
+    let replacement: Vec<char> = offer.replacement.chars().collect();
+    if replacement.len() < base_chars {
+        return None;
+    }
+    let head: String = replacement[..base_chars].iter().collect();
+    if !(head == base || head.eq_ignore_ascii_case(base)) {
+        return None;
+    }
+    let rest: Vec<char> = replacement[base_chars..].to_vec();
+    let mut out = String::new();
+    let mut index = 0;
+    // Keep any space that already separates the base from the tail.
+    while index < rest.len() && rest[index].is_whitespace() {
+        out.push(rest[index]);
+        index += 1;
+    }
+    while index < rest.len() && !rest[index].is_whitespace() {
+        out.push(rest[index]);
+        index += 1;
+    }
+    if out.trim().is_empty() {
+        return None;
+    }
+    if index < rest.len() {
+        out.push(' ');
+    }
+    let mut replacement = head;
+    replacement.push_str(&out);
+    Some(Offer {
+        base: offer.base.clone(),
+        replacement,
+        suffix: offer.suffix.clone(),
+        allow_replace: offer.allow_replace,
+    })
+}
+
+fn apply_offer(offer: &Offer) {
+    let Some(field) = read_focused_field() else {
+        return;
+    };
+    if field.line.trim_end() != offer.base.trim_end() {
+        return; // the user typed more; a stale suggestion must not delete it
+    }
+    if field.suffix.trim_end_matches(['\r', '\n']) != offer.suffix {
+        return; // the text after the caret moved; keep what the writer has
+    }
+    if !offer.allow_replace && !offer.replacement.starts_with(&offer.base) {
+        return;
+    }
+    let (backspaces, insert) = replacement_plan(&offer.base, &offer.replacement);
+    trace(format!(
+        "accept rewrites {:?} -> {:?}: {backspaces} backspaces, insert {insert:?}",
+        offer.base, offer.replacement
+    ));
+    if backspaces > 0 {
+        if let Err(error) = send_backspaces(backspaces) {
+            // Inserting now would leave the old and the new spelling side by
+            // side. Keep the line as it was; the next Tab can try again.
+            trace(format!("backspaces failed: {error}"));
+            return;
+        }
+    }
+    if !insert.is_empty() {
+        if let Err(error) = crate::send_unicode(&insert) {
+            trace(format!("insert failed: {error}"));
+        }
+    }
+}
+
+fn replacement_plan(base: &str, replacement: &str) -> (usize, String) {
+    let mut prefix_chars = 0usize;
+    for (left, right) in base.chars().zip(replacement.chars()) {
+        if left != right {
+            break;
+        }
+        prefix_chars += 1;
+    }
+    let delete: usize = base.chars().skip(prefix_chars).map(|c| c.len_utf16()).sum();
+    let insert: String = replacement.chars().skip(prefix_chars).collect();
+    (delete, insert)
+}
+
+#[cfg(windows)]
+fn send_backspaces(count: usize) -> Result<(), String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_BACK,
+    };
+    let mut events: Vec<INPUT> = Vec::with_capacity(count * 2);
+    for _ in 0..count {
+        let mut down: INPUT = unsafe { std::mem::zeroed() };
+        down.r#type = INPUT_KEYBOARD;
+        down.Anonymous.ki = KEYBDINPUT {
+            wVk: VK_BACK,
+            wScan: 0,
+            dwFlags: 0,
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        events.push(down);
+        let mut up: INPUT = unsafe { std::mem::zeroed() };
+        up.r#type = INPUT_KEYBOARD;
+        up.Anonymous.ki = KEYBDINPUT {
+            wVk: VK_BACK,
+            wScan: 0,
+            dwFlags: KEYEVENTF_KEYUP,
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        events.push(up);
+    }
+    // A partial accept (desktop switching, another window taking focus) leaves
+    // the earlier backspaces applied, so keep sending from the first refused
+    // event rather than leaving the word half deleted.
+    let mut offset = 0usize;
+    while offset < events.len() {
+        let remaining = &events[offset..];
+        let sent = unsafe {
+            SendInput(
+                remaining.len() as u32,
+                remaining.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            )
+        } as usize;
+        if sent == 0 {
+            return Err("Windows refused the synthetic backspaces.".to_string());
+        }
+        offset += sent;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn send_backspaces(_count: usize) -> Result<(), String> {
+    Err("OS-wide assist is implemented on Windows only.".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        change_label, classify_field_text, finished_word_offer_with, first_word_offer, ghost_text,
+        merge_ai, preceding_value_context, replacement_plan, Offer,
+    };
+    use lekhok_core::FieldKind;
+
+    fn offer(base: &str, replacement: &str) -> Offer {
+        Offer {
+            base: base.into(),
+            replacement: replacement.into(),
+            suffix: String::new(),
+            allow_replace: true,
+        }
+    }
+
+    #[test]
+    fn mid_line_suffix_survives_acceptance() {
+        // `hel| world`: completing the half-typed word must leave the text
+        // after the caret exactly as it was.
+        let mut mid = offer("hel", "hello");
+        mid.suffix = " world".into();
+        let (ghost, fix) = ghost_text(&mid);
+        assert!(ghost.is_empty(), "a ghost would paint over the suffix");
+        assert!(fix);
+        assert_eq!(change_label("hel", "hello"), "hel → hello");
+        let (backspaces, insert) = replacement_plan(&mid.base, &mid.replacement);
+        assert_eq!(backspaces, 0);
+        assert_eq!(insert, "lo");
+        assert_eq!(format!("{}{}{}", "hel", insert, mid.suffix), "hello world");
+    }
+
+    #[test]
+    fn change_label_names_the_edited_word_only() {
+        assert_eq!(
+            change_label("he dont know ", "he doesn't know "),
+            "dont → doesn't"
+        );
+        assert_eq!(
+            change_label("i went to the markt", "I went to the market."),
+            "markt → market."
+        );
+        assert_eq!(change_label("hello ", "hello there"), "+ there");
+        assert_eq!(change_label("same", "same"), "");
+    }
+
+    #[test]
+    fn ghost_starts_where_the_writer_stopped() {
+        // A completion of the half-typed word ghosts only what is missing, so
+        // the grey line begins exactly at the caret.
+        let (ghost, fix) = ghost_text(&offer("I will get ba", "I will get back to you."));
+        assert_eq!(ghost, "ck to you.");
+        assert!(!fix);
+        let (ghost, fix) = ghost_text(&offer("hello", "hello there"));
+        assert_eq!(ghost, " there");
+        assert!(!fix);
+    }
+
+    #[test]
+    fn rewrites_are_offered_as_a_fix_not_a_ghost() {
+        // The model changed a word before the caret; appending the corrected
+        // tail there would read as gibberish, so only the fix key is shown.
+        let (ghost, fix) = ghost_text(&offer("i went to the markt", "I went to the market."));
+        assert!(ghost.is_empty());
+        assert!(fix);
+        let (ghost, fix) = ghost_text(&offer("Thanks for reachng out", "Thanks for reaching out."));
+        assert!(ghost.is_empty());
+        assert!(fix);
+    }
+
+    #[test]
+    fn phonetic_offer_replaces_the_finished_word_only() {
+        let offer = finished_word_offer_with("phonetic", "tomar nam ki ", true)
+            .expect("the word is finished");
+        assert_eq!(offer.base, "tomar nam ki ");
+        assert_eq!(offer.replacement, "tomar nam কি ");
+        let (ghost, fix) = ghost_text(&offer);
+        assert!(
+            ghost.is_empty(),
+            "no Latin text may be drawn after the caret"
+        );
+        assert!(fix);
+    }
+
+    #[test]
+    fn phonetic_offer_waits_for_the_word_to_finish() {
+        // A half-written word has no final Bengali spelling; showing anything
+        // there would be transliteration at the focus point.
+        assert!(finished_word_offer_with("phonetic", "tomar nam ki", true).is_none());
+        assert!(finished_word_offer_with("phonetic", "tomar ", true).is_some());
+        assert!(finished_word_offer_with("phonetic", "তোমার ", true).is_none());
+        // Without the text up to the caret there is nothing safe to rewrite.
+        assert!(finished_word_offer_with("phonetic", "tomar nam ki ", false).is_none());
+    }
+
+    #[test]
+    fn unibijoy_offer_reads_keys_positionally() {
+        // Under UniBijoy the same keystrokes are letters on the Bijoy board:
+        // `jd` is ক + ি, not the phonetic reading of "jd".
+        let offer =
+            finished_word_offer_with("unibijoy", "jd ", true).expect("the word is finished");
+        assert_eq!(offer.replacement, "কি ");
+        // Phonetic reads the same keys as sound, so it cannot give কি.
+        let phonetic = finished_word_offer_with("phonetic", "jd ", true);
+        assert!(phonetic.is_none_or(|offer| offer.replacement != "কি "));
+    }
+
+    #[test]
+    fn right_arrow_takes_the_next_word_only() {
+        let next = first_word_offer(&offer("I will send", "I will send the file."))
+            .expect("there is a ghost to split");
+        assert_eq!(next.base, "I will send");
+        assert_eq!(next.replacement, "I will send the ");
+        // A fix has no ghost tail, so there is nothing to take word by word.
+        assert!(first_word_offer(&offer("i went to the markt", "I went to the market.")).is_none());
+        // A ghost that is only spaces has no word either.
+        assert!(first_word_offer(&offer("hello", "hello  ")).is_none());
+    }
+
+    #[test]
+    fn accepts_a_full_correction() {
+        let merged = merge_ai("i went to the markt", "I went to the market.").unwrap();
+        assert_eq!(merged, "I went to the market.");
+    }
+
+    #[test]
+    fn appends_a_bare_continuation() {
+        let merged = merge_ai("I will send", "the file tomorrow.").unwrap();
+        assert_eq!(merged, "I will send the file tomorrow.");
+    }
+
+    #[test]
+    fn keeps_model_text_clean() {
+        assert_eq!(
+            merge_ai("hello", "  \"Hello there.\"  ").unwrap(),
+            "Hello there."
+        );
+        assert!(merge_ai("hello", "   ").is_none());
+        assert!(
+            merge_ai("I will send", &"Earlier context ".repeat(80)).is_none(),
+            "context echoed back as the answer must not become a rewrite"
+        );
+    }
+
+    #[test]
+    fn replacement_keeps_the_common_prefix() {
+        let (delete, insert) = super::replacement_plan("I will send", "I will send the file.");
+        assert_eq!(delete, 0);
+        assert_eq!(insert, " the file.");
+        let (delete, insert) =
+            super::replacement_plan("I went to the markt", "I went to the market.");
+        assert_eq!(delete, 1); // only the wrong "t" is removed
+        assert_eq!(insert, "et.");
+        let (delete, insert) = super::replacement_plan("i went", "I went");
+        assert_eq!(delete, 6);
+        assert_eq!(insert, "I went");
+    }
+
+    #[test]
+    fn semantic_field_classification_blocks_private_roles() {
+        assert_eq!(
+            classify_field_text("chrome", "Address and search bar", "", "Edit"),
+            FieldKind::Url
+        );
+        assert_eq!(
+            classify_field_text("chrome", "To recipients", "", "Edit"),
+            FieldKind::Email
+        );
+        assert_eq!(
+            classify_field_text("chrome", "Subject", "", "Edit"),
+            FieldKind::Email
+        );
+        assert_eq!(
+            classify_field_text("chrome", "Phone number", "", "Edit"),
+            FieldKind::Number
+        );
+        assert_eq!(
+            classify_field_text("code", "Editor", "", "Edit"),
+            FieldKind::Code
+        );
+        assert_eq!(
+            classify_field_text("chrome", "Message Body", "", "Edit"),
+            FieldKind::Chat
+        );
+        assert_eq!(
+            classify_field_text("notepad", "Text editor", "", "Edit"),
+            FieldKind::Normal
+        );
+    }
+
+    #[test]
+    fn value_field_keeps_useful_preceding_context() {
+        let earlier = "Thank you for the update. ".repeat(20);
+        let line = "I will send the details tomorrow.";
+        let value = format!("{earlier}{line}");
+        let context = preceding_value_context(&value, line);
+        assert!(context.chars().count() >= 100);
+        assert!(context.starts_with("Thank you"));
+        assert!(!context.contains(line));
+    }
+
+    #[test]
+    fn phonetic_accept_deletes_the_latin_tail_before_typing_bengali() {
+        // The whole Latin token and the space after it are removed, then the
+        // Bengali spelling (with the space) is typed. If the backspaces were
+        // skipped, Notepad would end up with `kiকি` instead of `কি`.
+        let (delete, insert) = super::replacement_plan("tomar nam ki ", "tomar nam কি ");
+        assert_eq!(delete, 3);
+        assert_eq!(insert, "কি ");
+    }
+}

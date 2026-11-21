@@ -1,0 +1,986 @@
+use std::collections::HashSet;
+use std::io;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+
+use crate::adaptive::Adaptive;
+use crate::model::{
+    BlockReason, Language, PredictRequest, Prediction, Preferences, Stats, Suggestion,
+    SuggestionKind,
+};
+use crate::predictor::{Counts, Predictor};
+use crate::privacy::PrivacyPolicy;
+use crate::profile::{self, ProfileFile};
+use crate::tokenizer;
+
+/// Public snapshot of engine state for shells and status panels.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub stats: Stats,
+    pub wpm: f32,
+    pub paused: bool,
+    pub acceptance_rate: f32,
+    pub preferences: Preferences,
+    pub profile_path: String,
+    pub learned_phrases: usize,
+    pub top_learned: Vec<(String, u32)>,
+}
+
+/// The single entry point both shells talk to.
+///
+/// Everything the product needs for MVP lives behind this type:
+/// prediction, adaptive timing, privacy gating, on-device learning,
+/// metrics, and persistence.
+pub struct Engine {
+    predictor: Predictor,
+    privacy: PrivacyPolicy,
+    preferences: Preferences,
+    stats: Stats,
+    adaptive: Adaptive,
+    forgotten: HashSet<String>,
+    disabled_apps: HashSet<String>,
+    profile_path: Option<PathBuf>,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Engine {
+    pub fn new() -> Self {
+        Self::with_profile(None)
+    }
+
+    pub fn with_profile(path: Option<PathBuf>) -> Self {
+        let mut engine = Engine {
+            predictor: Predictor::new(),
+            privacy: PrivacyPolicy::default(),
+            preferences: Preferences::default(),
+            stats: Stats::default(),
+            adaptive: Adaptive::new(),
+            forgotten: HashSet::new(),
+            disabled_apps: HashSet::new(),
+            profile_path: path,
+        };
+        if let Some(path) = engine.profile_path.clone() {
+            if let Ok(file) = profile::load(&path) {
+                engine.apply_profile(file);
+            }
+        }
+        engine
+    }
+
+    fn apply_profile(&mut self, file: ProfileFile) {
+        let ProfileFile {
+            words,
+            bigrams,
+            trigrams,
+            phrases,
+            forgotten,
+            disabled_apps,
+            preferences,
+            stats,
+            ..
+        } = file;
+        let counts = Counts {
+            words: words.into_iter().collect(),
+            bigrams: bigrams.into_iter().collect(),
+            trigrams: trigrams.into_iter().collect(),
+            phrases: phrases.into_iter().collect(),
+        };
+        // Record the writer's forgotten words before the seed merge, then apply
+        // them after it: a word the writer removed must not return just because
+        // a newer release seeded it again.
+        self.forgotten = forgotten.into_iter().collect();
+        self.disabled_apps = disabled_apps.into_iter().collect();
+        self.preferences = preferences;
+        self.stats = stats;
+        if !counts.words.is_empty() {
+            self.predictor.replace_counts(counts);
+            // A profile saved by an older release predates newer seed lines;
+            // add them so the ghost has something to offer on common text.
+            self.predictor.merge_seed();
+        }
+        for word in &self.forgotten {
+            self.predictor.forget(word);
+        }
+        self.stats.learned_words = self.predictor.counts().words.len() as u64;
+    }
+
+    pub fn profile_path(&self) -> Option<&PathBuf> {
+        self.profile_path.as_ref()
+    }
+
+    pub fn preferences(&self) -> &Preferences {
+        &self.preferences
+    }
+
+    pub fn set_preferences(&mut self, mut preferences: Preferences) {
+        preferences.suggestions_shown = preferences.suggestions_shown.clamp(1, 5);
+        preferences.max_suggestion_words = preferences.max_suggestion_words.clamp(1, 18);
+        self.preferences = preferences;
+        let _ = self.save();
+    }
+
+    pub fn stats(&self) -> &Stats {
+        &self.stats
+    }
+
+    pub fn wpm(&self) -> f32 {
+        self.adaptive.wpm()
+    }
+
+    pub fn is_paused(&self) -> bool {
+        match self.preferences.paused_until_ms {
+            Some(until) => now_ms() < until,
+            None => false,
+        }
+    }
+
+    pub fn pause_minutes(&mut self, minutes: u64) {
+        if minutes == 0 {
+            self.preferences.paused_until_ms = None;
+        } else {
+            self.preferences.paused_until_ms = Some(now_ms() + minutes * 60_000);
+        }
+        let _ = self.save();
+    }
+
+    pub fn resume(&mut self) {
+        self.preferences.paused_until_ms = None;
+        let _ = self.save();
+    }
+
+    pub fn record_keystroke(&mut self) {
+        self.adaptive.record(now_ms());
+    }
+
+    /// Produce ranked suggestions, or a block reason. Privacy is checked
+    /// here, before any model or profile data is touched.
+    pub fn predict(&mut self, request: &PredictRequest) -> Prediction {
+        let requested_max = request
+            .max_words
+            .unwrap_or(self.preferences.max_suggestion_words);
+        let max_words = self.adaptive.max_words(requested_max);
+        let delay_ms = self.adaptive.delay_ms(self.preferences.timing);
+        let language = request.language.unwrap_or(self.preferences.language);
+
+        if self.is_paused() {
+            return Prediction {
+                suggestions: Vec::new(),
+                delay_ms,
+                blocked: Some(BlockReason::Paused),
+                max_words,
+            };
+        }
+
+        // A per-app switch is the writer's own choice, so it is enforced before
+        // the privacy rules: nothing is predicted for a disabled app even in a
+        // normal text field.
+        if let Some(app_id) = request.app_id.as_deref() {
+            if self.disabled_apps.contains(&app_id.trim().to_lowercase()) {
+                self.stats.blocked_events += 1;
+                return Prediction {
+                    suggestions: Vec::new(),
+                    delay_ms,
+                    blocked: Some(BlockReason::AppDisabled),
+                    max_words,
+                };
+            }
+        }
+
+        // The preceding field context is now sent to the core so the next-word
+        // model can use more than one line. It must pass the same privacy gate
+        // as the text immediately before the caret, otherwise a card number on
+        // the previous line could shape a local suggestion or reach BYOK AI.
+        let privacy_text = match request.context.as_deref() {
+            Some(context) if !context.is_empty() => {
+                format!("{context}\n{}", request.text_before)
+            }
+            _ => request.text_before.clone(),
+        };
+        if let Some(reason) = self.privacy.check(
+            request.field_kind,
+            request.app_id.as_deref(),
+            &privacy_text,
+            self.preferences.enabled,
+        ) {
+            self.stats.blocked_events += 1;
+            return Prediction {
+                suggestions: Vec::new(),
+                delay_ms,
+                blocked: Some(reason),
+                max_words,
+            };
+        }
+
+        // Earlier text in the same field is prepended for the statistical
+        // passes. The editor still owns correction targeting: grammar edits and
+        // the completion prefix always come from `text_before`.
+        let combined = match request.context.as_deref() {
+            Some(prefix) if !prefix.is_empty() => {
+                format!("{prefix}{}", request.text_before)
+            }
+            _ => request.text_before.clone(),
+        };
+
+        let mut suggestions: Vec<Suggestion> = Vec::new();
+
+        // A grammar slip can be fixed as soon as the offending word is complete,
+        // with or without a trailing space. Edits cover whole tokens only, so a
+        // half-written word is never matched and never rewritten.
+        {
+            let mut edits = crate::grammar::local_edits(&request.text_before);
+            // Nearest the caret first: that is where the writer is looking.
+            edits.sort_by(|a, b| b.end.cmp(&a.end));
+            let total_chars = request.text_before.chars().count();
+            for edit in edits {
+                if edit.start > request.text_before.len()
+                    || edit.end > request.text_before.len()
+                    || !request.text_before.is_char_boundary(edit.start)
+                    || !request.text_before.is_char_boundary(edit.end)
+                {
+                    continue;
+                }
+                let start_chars = request.text_before[..edit.start].chars().count();
+                suggestions.push(Suggestion {
+                    text: format!("{}{}", edit.replacement, &request.text_before[edit.end..]),
+                    kind: SuggestionKind::Correction,
+                    confidence: 0.95,
+                    replace_chars: total_chars.saturating_sub(start_chars),
+                });
+            }
+        }
+
+        if let Some(prefix) = tokenizer::current_prefix(&request.text_before) {
+            if prefix.chars().count() >= 2 {
+                let context_text = &combined[..combined.len() - prefix.len()];
+                let context = tokenizer::last_words(context_text, 12);
+                if let Some(fix) = self.predictor.spellfix(&prefix, &context) {
+                    let typed_len = prefix.chars().count();
+                    let fixed_len = fix.text.chars().count();
+                    // A fix for a word that is still being typed may complete it
+                    // ("markt" → "market"), or correct a plausible typo that
+                    // keeps the first letter ("recieve" → "receive"). It must
+                    // never shorten the word ("show" → "how" would delete a
+                    // character just typed) or turn a short fragment into a
+                    // different word ("sho" → "who"). Finished words are still
+                    // corrected after a space and by the review shortcut.
+                    let same_start = prefix
+                        .chars()
+                        .next()
+                        .zip(fix.text.chars().next())
+                        .is_some_and(|(typed, fixed)| typed.eq_ignore_ascii_case(&fixed));
+                    let allowed = fixed_len > typed_len || (typed_len >= 4 && same_start);
+                    if typed_len >= 3 && allowed {
+                        suggestions.push(Suggestion {
+                            text: fix.text,
+                            kind: SuggestionKind::Correction,
+                            confidence: 0.9,
+                            replace_chars: typed_len,
+                        });
+                    }
+                }
+                for candidate in self.predictor.complete(&prefix, &context, 3) {
+                    suggestions.push(Suggestion {
+                        text: candidate.text,
+                        kind: candidate.kind,
+                        confidence: 0.0,
+                        replace_chars: prefix.chars().count(),
+                    });
+                }
+            }
+        } else {
+            let context = tokenizer::last_words(&combined, 12);
+            let capitalize = tokenizer::starts_new_sentence(&request.text_before);
+            let candidates = if language == Language::Auto {
+                self.predictor.next_bilingual(&context, max_words, 4)
+            } else {
+                self.predictor.next(&context, max_words, 4)
+            };
+            for candidate in candidates {
+                let text = if capitalize {
+                    tokenizer::capitalize(&candidate.text)
+                } else {
+                    candidate.text
+                };
+                suggestions.push(Suggestion {
+                    text,
+                    kind: candidate.kind,
+                    confidence: 0.0,
+                    replace_chars: 0,
+                });
+            }
+        }
+
+        if language != Language::Auto {
+            suggestions.retain(|suggestion| {
+                let script = suggestion
+                    .text
+                    .split_whitespace()
+                    .map(tokenizer::script_of)
+                    .find(|script| *script != tokenizer::Script::Other);
+                match language {
+                    Language::English => script == Some(tokenizer::Script::Latin),
+                    Language::Bengali => script == Some(tokenizer::Script::Bengali),
+                    Language::Auto => true,
+                }
+            });
+        }
+
+        // A correction is usually what the writer wants before another
+        // completion. Prefer the most local correction (fewest characters
+        // rewritten), so a typo in the word under the caret outranks an earlier
+        // pronoun/grammar fix. The sort is stable, preserving model ranking.
+        suggestions.sort_by(|left, right| {
+            let left_fix = left.kind == SuggestionKind::Correction;
+            let right_fix = right.kind == SuggestionKind::Correction;
+            match (left_fix, right_fix) {
+                (true, false) => std::cmp::Ordering::Less,
+                (false, true) => std::cmp::Ordering::Greater,
+                (true, true) => left.replace_chars.cmp(&right.replace_chars),
+                (false, false) => std::cmp::Ordering::Equal,
+            }
+        });
+
+        let mut seen = HashSet::new();
+        suggestions.retain(|suggestion| seen.insert(suggestion.text.to_lowercase()));
+        let shown = self.preferences.suggestions_shown.clamp(1, 5);
+        suggestions.truncate(shown);
+        for (rank, suggestion) in suggestions.iter_mut().enumerate() {
+            if suggestion.confidence == 0.0 {
+                suggestion.confidence = (1.0 - rank as f32 * 0.15).max(0.4);
+            }
+        }
+        self.stats.suggestions_shown += suggestions.len() as u64;
+
+        Prediction {
+            suggestions,
+            delay_ms,
+            blocked: None,
+            max_words,
+        }
+    }
+
+    /// Spelling fix for a finished word. This has no in-progress length guard,
+    /// so same-length slips ("teh" → "the") are corrected after a space and by
+    /// the review shortcut.
+    pub fn fix_word(&self, word: &str) -> Option<String> {
+        self.predictor
+            .spellfix(word, &[])
+            .map(|candidate| candidate.text)
+    }
+
+    /// Explicit "check this line" request (global shortcut). Unlike the live
+    /// predictor this runs while a word is still being typed, applies every
+    /// grammar edit and the spelling fix for the last word, and returns the
+    /// corrected line only when something actually changed.
+    pub fn review_line(&self, text: &str, context: Option<&str>) -> Option<String> {
+        let mut result = text.to_string();
+        let mut edits = crate::grammar::local_edits(text);
+        // Apply from the end so earlier byte offsets stay valid.
+        edits.sort_by(|a, b| b.start.cmp(&a.start));
+        for edit in edits {
+            if edit.start <= edit.end
+                && edit.end <= result.len()
+                && result.is_char_boundary(edit.start)
+                && result.is_char_boundary(edit.end)
+            {
+                result.replace_range(edit.start..edit.end, &edit.replacement);
+            }
+        }
+        let trimmed = result.trim_end();
+        if !trimmed.is_empty() {
+            let start = trimmed
+                .char_indices()
+                .rev()
+                .find(|(_, ch)| ch.is_whitespace())
+                .map(|(index, ch)| index + ch.len_utf8())
+                .unwrap_or(0);
+            let word = &trimmed[start..];
+            let combined = match context {
+                Some(prefix) if !prefix.is_empty() => format!("{prefix}{result}"),
+                _ => result.clone(),
+            };
+            let offset = combined.len() - result.len() + start;
+            let context = tokenizer::last_words(&combined[..offset], 12);
+            if let Some(fix) = self.predictor.spellfix(word, &context) {
+                if !fix.text.eq_ignore_ascii_case(word) {
+                    let end = start + word.len();
+                    result.replace_range(start..end, &fix.text);
+                }
+            }
+        }
+        (result != text).then_some(result)
+    }
+
+    /// Record an accepted suggestion. `first_word_only` mirrors the
+    /// Right-arrow gesture (plan §21).
+    pub fn accept(&mut self, suggestion: &Suggestion, first_word_only: bool) -> Status {
+        let text = if first_word_only {
+            suggestion
+                .text
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_string()
+        } else {
+            suggestion.text.clone()
+        };
+        if !text.is_empty() {
+            let words = text.split_whitespace().count().max(1) as u64;
+            self.stats.suggestions_accepted += 1;
+            self.stats.words_saved += words.saturating_sub(1);
+            let typed =
+                (text.chars().count() as u64).saturating_sub(suggestion.replace_chars as u64);
+            self.stats.keystrokes_saved += typed;
+            if suggestion.kind == SuggestionKind::Correction {
+                self.stats.corrections_accepted += 1;
+            }
+            self.predictor.observe(&text, &self.forgotten);
+            self.stats.learned_words = self.predictor.counts().words.len() as u64;
+        }
+        let _ = self.save();
+        self.status()
+    }
+
+    /// Learn from committed text the user typed themselves.
+    pub fn observe(&mut self, text: &str) {
+        self.predictor.observe(text, &self.forgotten);
+        self.stats.learned_words = self.predictor.counts().words.len() as u64;
+        let _ = self.save();
+    }
+
+    /// "Forgotten stays forgotten" (plan §39).
+    pub fn forget(&mut self, word: &str) {
+        let word = word.trim().to_lowercase();
+        if word.is_empty() {
+            return;
+        }
+        self.forgotten.insert(word.clone());
+        self.predictor.forget(&word);
+        let _ = self.save();
+    }
+
+    pub fn disabled_apps(&self) -> Vec<String> {
+        let mut apps: Vec<String> = self.disabled_apps.iter().cloned().collect();
+        apps.sort();
+        apps
+    }
+
+    pub fn is_app_disabled(&self, app_id: &str) -> bool {
+        self.disabled_apps.contains(&app_id.trim().to_lowercase())
+    }
+
+    pub fn set_app_enabled(&mut self, app_id: &str, enabled: bool) {
+        let app_id = app_id.trim().to_lowercase();
+        if app_id.is_empty() {
+            return;
+        }
+        if enabled {
+            self.disabled_apps.remove(&app_id);
+        } else {
+            self.disabled_apps.insert(app_id);
+        }
+        let _ = self.save();
+    }
+
+    pub fn status(&self) -> Status {
+        Status {
+            stats: self.stats.clone(),
+            wpm: self.adaptive.wpm(),
+            paused: self.is_paused(),
+            acceptance_rate: self.stats.acceptance_rate(),
+            preferences: self.preferences.clone(),
+            profile_path: self
+                .profile_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_default(),
+            learned_phrases: self.predictor.counts().phrases.len(),
+            top_learned: self.predictor.top_phrases(8, 2),
+        }
+    }
+
+    pub fn to_profile(&self) -> ProfileFile {
+        let counts = self.predictor.counts();
+        ProfileFile {
+            version: 1,
+            words: counts.words.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+            bigrams: counts
+                .bigrams
+                .iter()
+                .map(|(k, v)| (k.clone(), *v))
+                .collect(),
+            trigrams: counts
+                .trigrams
+                .iter()
+                .map(|(k, v)| (k.clone(), *v))
+                .collect(),
+            phrases: counts
+                .phrases
+                .iter()
+                .map(|(k, v)| (k.clone(), *v))
+                .collect(),
+            forgotten: self.forgotten.iter().cloned().collect(),
+            disabled_apps: self.disabled_apps.iter().cloned().collect(),
+            preferences: self.preferences.clone(),
+            stats: self.stats.clone(),
+            updated_at_ms: now_ms(),
+        }
+    }
+
+    pub fn save(&self) -> io::Result<()> {
+        let Some(path) = &self.profile_path else {
+            return Ok(());
+        };
+        profile::save_atomic(path, &self.to_profile())
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::FieldKind;
+    use std::fs;
+
+    fn request(text: &str) -> PredictRequest {
+        PredictRequest {
+            text_before: text.to_string(),
+            ..Default::default()
+        }
+    }
+
+    /// Byte offset of the `chars`-th character, or the end of the text.
+    fn byte_at_char(text: &str, chars: usize) -> usize {
+        text.char_indices()
+            .nth(chars)
+            .map(|(index, _)| index)
+            .unwrap_or(text.len())
+    }
+
+    #[test]
+    fn predicts_the_spacex_phrase() {
+        let mut engine = Engine::new();
+        let prediction = engine.predict(&request("SpaceX will launch an unmanned "));
+        assert!(
+            prediction
+                .suggestions
+                .iter()
+                .any(|suggestion| suggestion.text.contains("spacecraft")),
+            "got {:?}",
+            prediction.suggestions
+        );
+    }
+
+    #[test]
+    fn continues_an_everyday_english_line() {
+        let mut engine = Engine::new();
+        let prediction = engine.predict(&request("I will send you the "));
+        assert!(
+            !prediction.suggestions.is_empty(),
+            "expected a continuation for a common line"
+        );
+    }
+
+    #[test]
+    fn completes_partial_word() {
+        let mut engine = Engine::new();
+        let prediction = engine.predict(&request("I will get ba"));
+        let best = prediction.suggestions.first().expect("a suggestion");
+        assert_eq!(best.text, "back");
+        assert_eq!(best.replace_chars, 2);
+    }
+
+    #[test]
+    fn corrects_typo() {
+        let mut engine = Engine::new();
+        let prediction = engine.predict(&request("Please recieve"));
+        let best = prediction.suggestions.first().expect("a suggestion");
+        assert_eq!(best.text, "receive");
+        assert_eq!(best.replace_chars, 7);
+    }
+
+    #[test]
+    fn blocks_password_fields() {
+        let mut engine = Engine::new();
+        let prediction = engine.predict(&PredictRequest {
+            text_before: "secret".into(),
+            field_kind: FieldKind::Password,
+            ..Default::default()
+        });
+        assert_eq!(prediction.blocked, Some(BlockReason::SensitiveField));
+        assert!(prediction.suggestions.is_empty());
+    }
+
+    #[test]
+    fn learns_from_accepted_suggestion() {
+        let mut engine = Engine::new();
+        let suggestion = Suggestion {
+            text: "quantum widget".into(),
+            kind: SuggestionKind::Phrase,
+            confidence: 1.0,
+            replace_chars: 0,
+        };
+        let status = engine.accept(&suggestion, false);
+        assert_eq!(status.stats.suggestions_accepted, 1);
+        let prediction = engine.predict(&request("quantum "));
+        assert!(prediction
+            .suggestions
+            .iter()
+            .any(|suggestion| suggestion.text.contains("widget")));
+    }
+
+    #[test]
+    fn right_arrow_accepts_one_word() {
+        let mut engine = Engine::new();
+        let suggestion = Suggestion {
+            text: "get back to you".into(),
+            kind: SuggestionKind::Phrase,
+            confidence: 1.0,
+            replace_chars: 0,
+        };
+        engine.accept(&suggestion, true);
+        assert_eq!(engine.stats().words_saved, 0);
+        assert_eq!(engine.stats().suggestions_accepted, 1);
+    }
+
+    #[test]
+    fn pause_blocks_predictions() {
+        let mut engine = Engine::new();
+        engine.pause_minutes(30);
+        assert!(engine.is_paused());
+        let prediction = engine.predict(&request("hello "));
+        assert_eq!(prediction.blocked, Some(BlockReason::Paused));
+    }
+
+    #[test]
+    fn language_lock_filters_suggestions() {
+        let mut engine = Engine::new();
+        let mut prefs = engine.preferences().clone();
+        prefs.language = Language::English;
+        engine.set_preferences(prefs);
+
+        let bengali = engine.predict(&request("আমি "));
+        assert!(
+            bengali.suggestions.is_empty(),
+            "English lock must hide Bengali suggestions: {:?}",
+            bengali.suggestions
+        );
+
+        let english = engine.predict(&request("I will get ba"));
+        assert_eq!(
+            english.suggestions.first().map(|s| s.text.as_str()),
+            Some("back")
+        );
+    }
+
+    #[test]
+    fn bengali_suggestion() {
+        let mut engine = Engine::new();
+        let prediction = engine.predict(&request("আমি "));
+        assert!(!prediction.suggestions.is_empty());
+    }
+
+    #[test]
+    fn mid_word_fix_must_extend_the_word() {
+        let mut engine = Engine::new();
+        // "markt" has a real extension, so a fix is offered while typing.
+        let typo = engine.predict(&request("i went to the markt"));
+        assert_eq!(
+            typo.suggestions
+                .first()
+                .map(|suggestion| suggestion.text.as_str()),
+            Some("market")
+        );
+        // Same-length guesses ("sho" → "who") and shortenings ("show" → "how")
+        // are refused while the word is still being typed.
+        let partial = engine.predict(&request("give a sho"));
+        assert!(
+            partial
+                .suggestions
+                .iter()
+                .all(|suggestion| suggestion.kind != SuggestionKind::Correction),
+            "no correction for an unfinished word: {:?}",
+            partial.suggestions
+        );
+        let known = engine.predict(&request("give a show"));
+        assert!(
+            known
+                .suggestions
+                .iter()
+                .all(|suggestion| suggestion.kind != SuggestionKind::Correction),
+            "a known word is not a misspelling: {:?}",
+            known.suggestions
+        );
+    }
+
+    #[test]
+    fn earlier_text_shapes_the_next_word() {
+        let mut engine = Engine::new();
+        let alone = engine.predict(&request("are you "));
+        assert!(
+            alone
+                .suggestions
+                .iter()
+                .all(|suggestion| suggestion.text != "doing"),
+            "one line alone has no such chain: {:?}",
+            alone.suggestions
+        );
+        let with_context = engine.predict(&PredictRequest {
+            text_before: "are you ".into(),
+            context: Some("How ".into()),
+            ..Default::default()
+        });
+        assert!(
+            with_context
+                .suggestions
+                .iter()
+                .any(|suggestion| suggestion.text.contains("doing")
+                    || suggestion.text.contains("feeling")),
+            "earlier text completes the chain: {:?}",
+            with_context.suggestions
+        );
+    }
+
+    #[test]
+    fn auto_language_offers_both_scripts_in_a_mixed_document() {
+        let mut engine = Engine::new();
+        engine.observe("hello world");
+        engine.observe("hello আমি");
+        let mut preferences = engine.preferences().clone();
+        preferences.suggestions_shown = 5;
+        preferences.language = Language::Auto;
+        engine.set_preferences(preferences);
+
+        let prediction = engine.predict(&request("hello "));
+        assert!(
+            prediction
+                .suggestions
+                .iter()
+                .any(|suggestion| suggestion.text == "world"),
+            "got {:?}",
+            prediction.suggestions
+        );
+        assert!(
+            prediction
+                .suggestions
+                .iter()
+                .any(|suggestion| suggestion.text == "আমি"),
+            "got {:?}",
+            prediction.suggestions
+        );
+    }
+
+    #[test]
+    fn sensitive_context_blocks_prediction_and_ai_candidates() {
+        let mut engine = Engine::new();
+        let prediction = engine.predict(&PredictRequest {
+            text_before: "I will send the ".into(),
+            context: Some("Card 4111 1111 1111 1111\n".into()),
+            ..Default::default()
+        });
+        assert_eq!(prediction.blocked, Some(BlockReason::SensitiveContent));
+        assert!(prediction.suggestions.is_empty());
+    }
+
+    #[test]
+    fn review_line_combines_grammar_and_spelling() {
+        let engine = Engine::new();
+        assert_eq!(
+            engine.review_line("he dont know the markt", None),
+            Some("he doesn't know the market".into())
+        );
+    }
+
+    #[test]
+    fn review_line_leaves_a_clean_line_alone() {
+        let engine = Engine::new();
+        assert_eq!(engine.review_line("I went to the office today", None), None);
+    }
+
+    #[test]
+    fn corrects_english_grammar() {
+        let mut engine = Engine::new();
+        let prediction = engine.predict(&request("he dont know "));
+        let best = prediction.suggestions.first().expect("a grammar fix");
+        // The edit starts after "he ", so only the tail is retyped.
+        assert_eq!(best.text, "doesn't know ");
+        assert_eq!(best.kind, SuggestionKind::Correction);
+        assert_eq!(best.replace_chars, 10);
+    }
+
+    #[test]
+    fn accepting_a_local_correction_keeps_the_prefix() {
+        let mut engine = Engine::new();
+        let text_before = "he dont know ";
+        let prediction = engine.predict(&request(text_before));
+        let best = prediction.suggestions.first().expect("a grammar fix");
+        let total = text_before.chars().count();
+        let keep = total - best.replace_chars;
+        let result = format!(
+            "{}{}",
+            &text_before[..byte_at_char(text_before, keep)],
+            &best.text
+        );
+        assert_eq!(result, "he doesn't know ");
+    }
+
+    #[test]
+    fn mid_line_correction_preserves_text_before_the_edit() {
+        let mut engine = Engine::new();
+        let text_before = "he dont know what ";
+        let prediction = engine.predict(&request(text_before));
+        let best = prediction.suggestions.first().expect("a grammar fix");
+        assert_eq!(best.text, "doesn't know what ");
+        let total = text_before.chars().count();
+        let keep = total - best.replace_chars;
+        let result = format!(
+            "{}{}",
+            &text_before[..byte_at_char(text_before, keep)],
+            &best.text
+        );
+        assert_eq!(result, "he doesn't know what ");
+        assert!(result.starts_with("he "));
+    }
+
+    #[test]
+    fn disabled_app_is_blocked_until_it_is_enabled_again() {
+        let mut engine = Engine::new();
+        engine.set_app_enabled("com.example.editor", false);
+        let prediction = engine.predict(&PredictRequest {
+            text_before: "Let me know if you ".into(),
+            app_id: Some(" COM.Example.Editor ".into()),
+            field_kind: FieldKind::Normal,
+            ..Default::default()
+        });
+        assert_eq!(prediction.blocked, Some(BlockReason::AppDisabled));
+        assert!(prediction.suggestions.is_empty());
+        assert_eq!(engine.stats().blocked_events, 1);
+
+        engine.set_app_enabled("com.example.editor", true);
+        let prediction = engine.predict(&PredictRequest {
+            text_before: "Let me know if you ".into(),
+            app_id: Some("com.example.editor".into()),
+            field_kind: FieldKind::Normal,
+            ..Default::default()
+        });
+        assert_eq!(prediction.blocked, None);
+        assert!(!prediction.suggestions.is_empty());
+    }
+
+    #[test]
+    fn corrects_bengali_grammar() {
+        let mut engine = Engine::new();
+        let prediction = engine.predict(&request("আমারকে একটা কথা বলুন "));
+        let best = prediction.suggestions.first().expect("a grammar fix");
+        assert_eq!(best.text, "আমাকে একটা কথা বলুন ");
+        assert_eq!(best.kind, SuggestionKind::Correction);
+    }
+
+    #[test]
+    fn continues_a_bengali_line() {
+        let mut engine = Engine::new();
+        let prediction = engine.predict(&PredictRequest {
+            text_before: "আমি আজ ".into(),
+            language: Some(Language::Bengali),
+            ..Default::default()
+        });
+        let best = prediction
+            .suggestions
+            .first()
+            .expect("a Bengali continuation");
+        assert!(best
+            .text
+            .chars()
+            .any(|ch| ('\u{0980}'..='\u{09FF}').contains(&ch)));
+        assert_eq!(best.replace_chars, 0);
+        assert!(matches!(
+            best.kind,
+            SuggestionKind::Phrase | SuggestionKind::Sentence | SuggestionKind::NextWord
+        ));
+    }
+
+    #[test]
+    fn corrects_a_bengali_typo() {
+        let mut engine = Engine::new();
+        let prediction = engine.predict(&PredictRequest {
+            text_before: "আমি ধন্নবাদ".into(),
+            language: Some(Language::Bengali),
+            ..Default::default()
+        });
+        let best = prediction.suggestions.first().expect("a correction");
+        assert_eq!(best.text, "ধন্যবাদ");
+        assert_eq!(best.kind, SuggestionKind::Correction);
+        assert_eq!(best.replace_chars, "ধন্নবাদ".chars().count());
+    }
+
+    #[test]
+    fn corrects_a_typo_after_a_finished_word() {
+        let mut engine = Engine::new();
+        // No continuation exists for this line, so the correction of the word
+        // before the space has to be the suggestion.
+        let prediction = engine.predict(&request("whate is you neme"));
+        assert!(
+            prediction
+                .suggestions
+                .iter()
+                .any(|suggestion| suggestion.kind == SuggestionKind::Correction
+                    && suggestion.text == "name"),
+            "got {:?}",
+            prediction.suggestions
+        );
+    }
+
+    #[test]
+    fn forgotten_seed_word_stays_forgotten_after_load() {
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "lekhok-forgotten-{}-{}.json",
+            std::process::id(),
+            now_ms()
+        ));
+        // A word from the seed corpus that this context would otherwise offer,
+        // listed as forgotten in a saved profile.
+        fs::write(
+            &path,
+            r#"{"version":1,"words":[["hello",3]],"forgotten":["message"]}"#,
+        )
+        .unwrap();
+
+        let mut baseline = Engine::new();
+        let before = baseline.predict(&request("Thank you for your "));
+        assert!(
+            before
+                .suggestions
+                .iter()
+                .any(|s| s.text.contains("message")),
+            "the seed corpus should otherwise offer this word: {:?}",
+            before.suggestions
+        );
+
+        let mut engine = Engine::with_profile(Some(path.clone()));
+        let prediction = engine.predict(&request("Thank you for your "));
+        let _ = fs::remove_file(&path);
+        assert!(
+            prediction
+                .suggestions
+                .iter()
+                .all(|suggestion| !suggestion.text.contains("message")),
+            "a forgotten seed word returned: {:?}",
+            prediction.suggestions
+        );
+    }
+}

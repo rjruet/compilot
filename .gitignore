@@ -1,0 +1,34 @@
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# --- IDE (local config) ---
+/.idea/
+
+# --- Rust build output ---
+/core/target/
+/desktop/src-tauri/target*/
+/desktop/src-tauri/target-*/
+
+# --- Tauri generated schemas ---
+/desktop/src-tauri/gen/schemas/
+
+# --- Node ---
+/desktop/node_modules/
+
+# --- Logs ---
+*.log
+
+# --- Local env / secrets ---
+.env
+.env.*
+!.env.example
+
+# --- Dev screenshots (not used by docs) ---
+/desktop/bar.png
+/desktop/bar2.png
+/desktop/bar3.png
+/desktop/shot.png
+/desktop/shot2.png

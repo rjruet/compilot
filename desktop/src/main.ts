@@ -1,0 +1,2135 @@
+export {};
+
+type FieldKind =
+  | "normal"
+  | "password"
+  | "email"
+  | "url"
+  | "search"
+  | "chat"
+  | "code"
+  | "number";
+
+type Timing = "immediate" | "balanced" | "on_pause";
+
+type AiFormat = "openai_compatible" | "anthropic" | "google";
+
+type Theme = "dark" | "light" | "colorful";
+
+type WritingLanguage = "auto" | "english" | "bengali";
+
+/** How Latin keys are read while বাংলা is selected. */
+type BengaliInput = "phonetic" | "unibijoy";
+
+type AiAction =
+  | "rewrite"
+  | "expand"
+  | "shorten"
+  | "grammar"
+  | "translate_english"
+  | "translate_bengali"
+  | "custom";
+
+type SuggestionKind =
+  | "word_completion"
+  | "next_word"
+  | "phrase"
+  | "sentence"
+  | "correction";
+
+interface Suggestion {
+  text: string;
+  kind: SuggestionKind;
+  confidence: number;
+  replaceChars: number;
+}
+
+interface Prediction {
+  suggestions: Suggestion[];
+  delayMs: number;
+  blocked: string | null;
+  maxWords: number;
+}
+
+interface Preferences {
+  enabled: boolean;
+  suggestionsShown: number;
+  maxSuggestionWords: number;
+  timing: Timing;
+  language: WritingLanguage;
+  offlineOnly: boolean;
+  windowContext: boolean;
+  clipboardContext: boolean;
+  pausedUntilMs: number | null;
+}
+
+interface DesktopSettings {
+  startWithWindows: boolean;
+  startMinimized: boolean;
+  theme: Theme;
+  uiLanguage: string;
+  suggestionLanguage: WritingLanguage;
+  languageShortcut: string;
+  phoneticTyping: boolean;
+  bengaliInput: BengaliInput;
+  assistEnabled: boolean;
+  assistAi: boolean;
+}
+
+interface Stats {
+  suggestionsShown: number;
+  suggestionsAccepted: number;
+  wordsSaved: number;
+  keystrokesSaved: number;
+  correctionsAccepted: number;
+  blockedEvents: number;
+  learnedWords: number;
+}
+
+interface Status {
+  stats: Stats;
+  wpm: number;
+  paused: boolean;
+  acceptanceRate: number;
+  preferences: Preferences;
+  profilePath: string;
+  learnedPhrases: number;
+  topLearned: [string, number][];
+}
+
+interface AiConfig {
+  enabled: boolean;
+  format: AiFormat;
+  baseUrl: string;
+  model: string;
+  maxTokens: number;
+  temperature: number;
+  timeoutSecs: number;
+  monthlyRequestLimit: number;
+  requestsThisMonth: number;
+  periodStartUnix: number;
+  keyHint: string;
+  keyPresent: boolean;
+}
+
+interface ModelInfo {
+  id: string;
+  name: string;
+  free: boolean | null;
+}
+
+interface AiResult {
+  text: string;
+  action: AiAction;
+  model: string;
+  format: AiFormat;
+  latencyMs: number;
+  requestsThisMonth: number;
+  monthlyRequestLimit: number;
+}
+
+interface LocalModelInfo {
+  id: string;
+  name: string;
+  size: string;
+  note: string;
+  downloaded: boolean;
+}
+
+interface LocalRuntimeStatus {
+  installed: boolean;
+  running: boolean;
+  path: string | null;
+  version: string | null;
+  models: LocalModelInfo[];
+}
+
+interface ModelProgressEvent {
+  id: string;
+  line: string;
+}
+
+interface ModelCompleteEvent {
+  id: string;
+  success: boolean;
+  error?: string | null;
+}
+
+interface VoiceStateEvent {
+  state: string;
+  message: string;
+}
+
+/** What the OS-wide assist loop is looking at right now. */
+interface AssistContext {
+  appId: string;
+  appName: string;
+  support: string;
+  mode: string;
+}
+
+interface TauriBridge {
+  core: {
+    invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+  };
+  event?: {
+    listen<T>(
+      name: string,
+      handler: (event: { payload: T }) => void,
+    ): Promise<() => void>;
+  };
+}
+
+declare global {
+  interface Window {
+    __TAURI__?: TauriBridge;
+  }
+}
+
+function element<T extends HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) {
+    throw new Error(`Missing element #${id}`);
+  }
+  return found as T;
+}
+
+const editor = element<HTMLTextAreaElement>("editor");
+const suggestionBar = element<HTMLDivElement>("suggestionBar");
+const suggestionKind = element<HTMLSpanElement>("suggestionKind");
+const suggestionText = element<HTMLSpanElement>("suggestionText");
+const alternatives = element<HTMLDivElement>("alternatives");
+const blockedBanner = element<HTMLDivElement>("blockedBanner");
+const engineState = element<HTMLDivElement>("engineState");
+const engineStateText = element<HTMLSpanElement>("engineStateText");
+const wpmLabel = element<HTMLSpanElement>("wpmLabel");
+const fieldKindSelect = element<HTMLSelectElement>("fieldKind");
+const timingSelect = element<HTMLSelectElement>("timing");
+const maxWordsRange = element<HTMLInputElement>("maxWords");
+const maxWordsValue = element<HTMLOutputElement>("maxWordsValue");
+const shownRange = element<HTMLInputElement>("shown");
+const shownValue = element<HTMLOutputElement>("shownValue");
+const wordsSaved = element<HTMLElement>("wordsSaved");
+const keystrokes = element<HTMLElement>("keystrokes");
+const acceptRate = element<HTMLElement>("acceptRate");
+const corrections = element<HTMLElement>("corrections");
+const learnedList = element<HTMLUListElement>("learnedList");
+const learnedCount = element<HTMLSpanElement>("learnedCount");
+const forgetInput = element<HTMLInputElement>("forgetInput");
+const profilePath = element<HTMLElement>("profilePath");
+
+const ghostContent = element<HTMLDivElement>("ghostContent");
+const barLanguage = element<HTMLSelectElement>("barLanguage");
+const barMic = element<HTMLButtonElement>("barMic");
+const barVoiceStatus = element<HTMLSpanElement>("barVoiceStatus");
+const barContext = element<HTMLDivElement>("barContext");
+const barSettings = element<HTMLButtonElement>("barSettings");
+const barHide = element<HTMLButtonElement>("barHide");
+const settingsSheet = element<HTMLDivElement>("settingsSheet");
+const settingsStatus = element<HTMLSpanElement>("settingsStatus");
+const startWithWindows = element<HTMLInputElement>("startWithWindows");
+const startMinimized = element<HTMLInputElement>("startMinimized");
+const aiFindModels = element<HTMLButtonElement>("aiFindModels");
+const aiModelList = element<HTMLDataListElement>("aiModelList");
+const aiModelPick = element<HTMLSelectElement>("aiModelPick");
+const aiSummary = element<HTMLElement>("aiSummary");
+const languageShortcut = element<HTMLInputElement>("languageShortcut");
+const languageShortcutReset = element<HTMLButtonElement>("languageShortcutReset");
+const languageShortcutHint = element<HTMLElement>("languageShortcutHint");
+const phoneticTyping = element<HTMLInputElement>("phoneticTyping");
+const bengaliInput = element<HTMLSelectElement>("bengaliInput");
+const assistEnabled = element<HTMLInputElement>("assistEnabled");
+const assistAi = element<HTMLInputElement>("assistAi");
+const localRuntimeState = element<HTMLElement>("localRuntimeState");
+const localCheck = element<HTMLButtonElement>("localCheck");
+const localGetRuntime = element<HTMLButtonElement>("localGetRuntime");
+const localModelList = element<HTMLDivElement>("localModelList");
+const localModelStatus = element<HTMLElement>("localModelStatus");
+const localProgressWrap = element<HTMLDivElement>("localProgressWrap");
+const localProgressBar = element<HTMLSpanElement>("localProgressBar");
+const localProgressText = element<HTMLSpanElement>("localProgressText");
+const appsStatus = element<HTMLParagraphElement>("appsStatus");
+const appToggleInputs = Array.from(
+  document.querySelectorAll<HTMLInputElement>("input[data-app-id]"),
+);
+
+const aiPreset = element<HTMLSelectElement>("aiPreset");
+const aiFormat = element<HTMLSelectElement>("aiFormat");
+const aiBaseUrl = element<HTMLInputElement>("aiBaseUrl");
+const aiModel = element<HTMLInputElement>("aiModel");
+const aiLimit = element<HTMLInputElement>("aiLimit");
+const aiKey = element<HTMLInputElement>("aiKey");
+const aiEnabled = element<HTMLInputElement>("aiEnabled");
+const aiSave = element<HTMLButtonElement>("aiSave");
+const aiTest = element<HTMLButtonElement>("aiTest");
+const aiRemoveKey = element<HTMLButtonElement>("aiRemoveKey");
+const aiKeyState = element<HTMLSpanElement>("aiKeyState");
+const aiStatus = element<HTMLSpanElement>("aiStatus");
+const aiAction = element<HTMLSelectElement>("aiAction");
+const aiInstruction = element<HTMLInputElement>("aiInstruction");
+const aiRun = element<HTMLButtonElement>("aiRun");
+const aiNote = element<HTMLParagraphElement>("aiNote");
+const aiOutputWrap = element<HTMLDivElement>("aiOutputWrap");
+const aiOutput = element<HTMLDivElement>("aiOutput");
+const aiMeta = element<HTMLSpanElement>("aiMeta");
+const aiReplace = element<HTMLButtonElement>("aiReplace");
+const aiCopy = element<HTMLButtonElement>("aiCopy");
+
+let preferences: Preferences | null = null;
+let currentSuggestion: Suggestion | null = null;
+let visibleSuggestions: Suggestion[] = [];
+let demoFieldKind: FieldKind = "normal";
+let refreshTimer = 0;
+
+const blockedMessages: Record<string, string> = {
+  paused: "Lekhok is paused. Resume above to bring suggestions back.",
+  disabled: "Prediction is turned off in preferences.",
+  sensitive_field:
+    "Prediction is always off in password, email, URL and number fields.",
+  sensitive_app:
+    "This app is on Lekhok's privacy block list — password managers, finance and crypto apps stay silent.",
+  sensitive_content:
+    "This looks like a card number or a secret token, so Lekhok stays quiet. It is never learned.",
+};
+
+async function invoke<T>(
+  command: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
+  const bridge = window.__TAURI__;
+  if (!bridge) {
+    throw new Error("Tauri bridge unavailable");
+  }
+  return bridge.core.invoke<T>(command, args);
+}
+
+// --- Desktop settings, theme and window modes -----------------------------
+
+const THEME_KEY = "lekhok-theme";
+const DEFAULT_LANGUAGE_SHORTCUT = "Ctrl+Alt+L";
+const SHORTCUT_PROMPT = "Press keys…";
+
+let desktopSettings: DesktopSettings = {
+  startWithWindows: false,
+  startMinimized: false,
+  theme: "dark",
+  uiLanguage: "en",
+  suggestionLanguage: "auto",
+  languageShortcut: DEFAULT_LANGUAGE_SHORTCUT,
+  phoneticTyping: true,
+  bengaliInput: "phonetic",
+  assistEnabled: false,
+  assistAi: true,
+};
+let recordingShortcut = false;
+let downloadingModel = "";
+
+function radioValue(name: string): string | null {
+  return (
+    document.querySelector<HTMLInputElement>(
+      `input[name="${name}"]:checked`,
+    )?.value ?? null
+  );
+}
+
+function applyTheme(theme: Theme): void {
+  document.documentElement.dataset.theme = theme;
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    /* private mode */
+  }
+  document
+    .querySelectorAll<HTMLInputElement>('input[name="theme"]')
+    .forEach((input) => {
+      input.checked = input.value === theme;
+    });
+}
+
+// Paint the cached theme before the Rust round-trip, so light-theme users do
+// not see a dark flash on every launch.
+(() => {
+  let cached: Theme = "dark";
+  try {
+    const stored = localStorage.getItem(THEME_KEY);
+    if (stored === "light" || stored === "colorful" || stored === "dark") {
+      cached = stored;
+    }
+  } catch {
+    /* private mode */
+  }
+  applyTheme(cached);
+})();
+
+function setShortcutField(value: string): void {
+  const next = value.trim() || DEFAULT_LANGUAGE_SHORTCUT;
+  languageShortcut.value = next;
+  languageShortcut.dataset.value = next;
+}
+
+function renderDesktopSettings(settings: DesktopSettings): void {
+  desktopSettings = settings;
+  applyTheme(settings.theme);
+  startWithWindows.checked = settings.startWithWindows;
+  startMinimized.checked = settings.startMinimized;
+  phoneticTyping.checked = settings.phoneticTyping;
+  bengaliInput.value = settings.bengaliInput;
+  assistEnabled.checked = settings.assistEnabled;
+  assistAi.checked = settings.assistAi;
+  assistAi.disabled = !settings.assistEnabled;
+  barLanguage.value = settings.suggestionLanguage;
+  if (!recordingShortcut) {
+    setShortcutField(settings.languageShortcut);
+  }
+  const language = document.querySelector<HTMLInputElement>(
+    `input[name="language"][value="${settings.suggestionLanguage}"]`,
+  );
+  if (language) language.checked = true;
+}
+
+function collectDesktopSettings(): DesktopSettings {
+  const theme = (radioValue("theme") ?? desktopSettings.theme) as Theme;
+  const suggestionLanguage = (radioValue("language") ??
+    desktopSettings.suggestionLanguage) as WritingLanguage;
+  return {
+    ...desktopSettings,
+    theme,
+    suggestionLanguage,
+    languageShortcut:
+      languageShortcut.dataset.value || DEFAULT_LANGUAGE_SHORTCUT,
+    startWithWindows: startWithWindows.checked,
+    startMinimized: startMinimized.checked,
+    phoneticTyping: phoneticTyping.checked,
+    bengaliInput: bengaliInput.value as BengaliInput,
+    assistEnabled: assistEnabled.checked,
+    assistAi: assistAi.checked,
+  };
+}
+
+// --- Per-app controls ------------------------------------------------------
+
+const APP_NAMES: Record<string, string> = {
+  notepad: "Notepad",
+  winword: "Microsoft Word",
+  chrome: "Google Chrome",
+  msedge: "Microsoft Edge",
+  code: "VS Code",
+  slack: "Slack",
+  "ms-teams": "Microsoft Teams",
+  whatsapp: "WhatsApp",
+};
+
+function setAppsStatus(message: string, tone: "idle" | "ok" | "warn" = "idle"): void {
+  appsStatus.textContent = message;
+  appsStatus.dataset.tone = tone;
+}
+
+function applyDisabledApps(disabled: string[]): void {
+  const blocked = new Set(
+    disabled.map((appId) => appId.trim().toLowerCase()).filter(Boolean),
+  );
+  for (const input of appToggleInputs) {
+    const appId = (input.dataset.appId ?? "").trim().toLowerCase();
+    if (!appId) continue;
+    input.checked = !blocked.has(appId);
+  }
+}
+
+async function loadDisabledApps(): Promise<void> {
+  if (!window.__TAURI__) {
+    setAppsStatus("App controls need the desktop app.", "warn");
+    return;
+  }
+  try {
+    applyDisabledApps(await invoke<string[]>("disabled_apps"));
+    setAppsStatus("Saved on this computer. Changes apply right away.", "idle");
+  } catch {
+    setAppsStatus("App controls are not available in this build.", "warn");
+  }
+}
+
+async function changeAppEnabled(
+  input: HTMLInputElement,
+  enabled: boolean,
+): Promise<void> {
+  const appId = (input.dataset.appId ?? "").trim();
+  const label = APP_NAMES[appId] ?? appId;
+  if (!window.__TAURI__) {
+    input.checked = !enabled;
+    setAppsStatus("App controls need the desktop app.", "warn");
+    return;
+  }
+  setAppsStatus(`Saving ${label}…`);
+  try {
+    applyDisabledApps(
+      await invoke<string[]>("set_app_enabled", { appId, enabled }),
+    );
+    setAppsStatus(
+      enabled
+        ? `${label}: suggestions on.`
+        : `${label}: suggestions off.`,
+      "ok",
+    );
+  } catch {
+    input.checked = !enabled;
+    setAppsStatus(`Could not save ${label}. Try again.`, "warn");
+  }
+}
+
+function wireAppEvents(): void {
+  for (const input of appToggleInputs) {
+    input.addEventListener("change", () => {
+      void changeAppEnabled(input, input.checked);
+    });
+  }
+}
+
+function modifierNames(event: KeyboardEvent): string[] {
+  const mods: string[] = [];
+  if (event.ctrlKey) mods.push("Ctrl");
+  if (event.altKey) mods.push("Alt");
+  if (event.shiftKey) mods.push("Shift");
+  if (event.metaKey) mods.push("Win");
+  return mods;
+}
+
+function shortcutKeyName(event: KeyboardEvent): string {
+  const code = event.code;
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^F([1-9]|1[0-2])$/.test(code)) return code;
+  if (
+    [
+      "Space",
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+      "Enter",
+      "Tab",
+      "Backspace",
+      "Delete",
+      "Home",
+      "End",
+      "PageUp",
+      "PageDown",
+      "Insert",
+      "Backquote",
+      "Backslash",
+      "BracketLeft",
+      "BracketRight",
+      "Comma",
+      "Equal",
+      "Minus",
+      "Period",
+      "Quote",
+      "Semicolon",
+      "Slash",
+    ].includes(code)
+  ) {
+    return code;
+  }
+  return "";
+}
+
+function finishShortcutRecording(accept: boolean): void {
+  recordingShortcut = false;
+  languageShortcut.classList.remove("recording");
+  languageShortcut.blur();
+  if (!accept) {
+    setShortcutField(desktopSettings.languageShortcut);
+  }
+  languageShortcutHint.textContent =
+    "Click the field, then press the keys you want — for example Ctrl+Alt+L.";
+}
+
+async function loadDesktopSettings(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    renderDesktopSettings(await invoke<DesktopSettings>("desktop_get_settings"));
+  } catch {
+    /* keep the cached theme and defaults */
+  }
+}
+
+/**
+ * Why the last Save had to keep the previously active language shortcut.
+ * The backend hands it over once; a taken accelerator no longer fails the
+ * whole save.
+ */
+async function takeShortcutWarning(): Promise<string | null> {
+  try {
+    return await invoke<string | null>("desktop_take_shortcut_warning");
+  } catch {
+    return null;
+  }
+}
+
+function showSettingsStatus(message: string, warn = false): void {
+  settingsStatus.textContent = message;
+  settingsStatus.classList.toggle("warn", warn);
+}
+
+/**
+ * Bengali phonetic typing: with বাংলা selected, a finished Latin word is
+ * replaced by its Bengali spelling (`ami` → আমি). Conversion happens on the
+ * delimiter (space, punctuation, Enter) so Backspace keeps working on the
+ * Latin word while it is still being typed.
+ */
+async function convertWordEndingAt(caret: number): Promise<void> {
+  if (desktopSettings.suggestionLanguage !== "bengali") return;
+  if (!desktopSettings.phoneticTyping) return;
+  if (!window.__TAURI__) return;
+  const value = editor.value;
+  if (caret < 0 || caret > value.length) return;
+  let end = caret;
+  while (end > 0 && /[\s.,!?;:।)\]}"']/.test(value[end - 1])) end--;
+  let start = end;
+  while (start > 0 && /[A-Za-z0-9+']/.test(value[start - 1])) start--;
+  const word = value.slice(start, end);
+  if (!/[A-Za-z]/.test(word)) return;
+  let converted: string;
+  try {
+    converted = await invoke<string>("desktop_transliterate", { text: word });
+  } catch {
+    return;
+  }
+  if (!converted || converted === word) return;
+  // The writer may have kept typing while the conversion was in flight.
+  if (editor.value.slice(start, end) !== word) return;
+  editor.setRangeText(converted, start, end, "preserve");
+  renderGhost();
+  scheduleRefresh(true);
+}
+
+/**
+ * UniBijoy: the classic positional Bijoy board, one Bengali letter per key.
+ * `core/src/layout.rs` owns the map and the composition rules; this page asks
+ * for both once and then converts the physical keys itself, so no global key
+ * hook is needed.
+ */
+type LayoutLayer = [string, string, string, string];
+
+let unibijoyKeys: Map<string, LayoutLayer> | null = null;
+let unibijoyRules: [string, string][] = [];
+
+async function loadBengaliLayout(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    const rows = await invoke<[string, string, string, string, string][]>(
+      "desktop_bengali_layout",
+    );
+    unibijoyKeys = new Map(
+      rows.map(
+        ([key, normal, shift, altgr, altgrShift]) =>
+          [key, [normal, shift, altgr, altgrShift] as LayoutLayer] as const,
+      ),
+    );
+    unibijoyRules = (await invoke<[string, string][]>("desktop_bengali_compose"))
+      .map(([from, to]) => [from, to] as [string, string]);
+  } catch {
+    /* without the table the board stays inert; ordinary typing is untouched */
+  }
+}
+
+/** Punctuation keys whose `event.code` differs from the character. */
+const UNIBIJOY_CODES: Record<string, string> = {
+  Backquote: "`",
+  Minus: "-",
+  Equal: "=",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Semicolon: ";",
+  Quote: "'",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+};
+
+function unibijoyKeyId(event: KeyboardEvent): string | null {
+  if (/^Key[A-Z]$/.test(event.code)) return event.code.slice(3).toLowerCase();
+  if (/^Digit[0-9]$/.test(event.code)) return event.code.slice(5);
+  return UNIBIJOY_CODES[event.code] ?? null;
+}
+
+function unibijoyActive(): boolean {
+  return (
+    unibijoyKeys !== null &&
+    desktopSettings.bengaliInput === "unibijoy" &&
+    desktopSettings.suggestionLanguage === "bengali"
+  );
+}
+
+/** Apply the first composition rule that ends at the caret (্ + া → আ). */
+function composeBengaliAt(caret: number): void {
+  const head = editor.value.slice(0, caret);
+  for (const [from, to] of unibijoyRules) {
+    if (!head.endsWith(from)) continue;
+    editor.setRangeText(to, caret - from.length, caret, "end");
+    return;
+  }
+}
+
+function insertBengali(text: string): void {
+  const start = editor.selectionStart;
+  const end = editor.selectionEnd;
+  editor.setRangeText(text, start, end, "end");
+  composeBengaliAt(editor.selectionStart);
+  renderGhost();
+  scheduleRefresh();
+  void invoke("record_keystroke").catch(() => undefined);
+}
+
+/**
+ * Turn a physical key into Bengali while UniBijoy is active. Returns true when
+ * the key was consumed, so the Latin character is never written.
+ */
+function tryUnibijoyKey(event: KeyboardEvent): boolean {
+  if (!unibijoyActive() || event.isComposing || event.repeat) return false;
+  if (event.metaKey) return false;
+  const id = unibijoyKeyId(event);
+  if (id === null) return false;
+  const row = unibijoyKeys?.get(id);
+  if (!row) return false;
+  const altgr = event.ctrlKey && event.altKey;
+  const layer = altgr ? (event.shiftKey ? 3 : 2) : event.shiftKey ? 1 : 0;
+  const letter = row[layer];
+  event.preventDefault();
+  if (letter) {
+    insertBengali(letter);
+  } else if (typeof event.key === "string" && event.key.length === 1) {
+    // A layer the board leaves empty: keep the character, as core::layout does.
+    insertBengali(event.key);
+  }
+  return true;
+}
+
+async function saveDesktopSettings(announce = false): Promise<DesktopSettings> {
+  const settings = collectDesktopSettings();
+  const saved = await invoke<DesktopSettings>("desktop_save_settings", {
+    settings,
+  });
+  renderDesktopSettings(saved);
+  const warning = await takeShortcutWarning();
+  if (warning) {
+    languageShortcutHint.textContent = warning;
+    if (announce) {
+      showSettingsStatus(`Saved. ${warning}`, true);
+    }
+  } else if (announce) {
+    showSettingsStatus("Saved. Suggestions now follow this language.");
+  }
+  scheduleRefresh(true);
+  return saved;
+}
+
+function openSettings(focusAi = false): void {
+  settingsStatus.textContent = "";
+  settingsSheet.hidden = false;
+  if (focusAi) {
+    window.setTimeout(() => {
+      element("aiSettingsSection").scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }, 30);
+  }
+  element<HTMLButtonElement>("settingsClose").focus();
+}
+
+function closeSettings(): void {
+  settingsSheet.hidden = true;
+}
+
+const FULL_PLACEHOLDER =
+  "Start typing… try “SpaceX will launch an unmanned ” or “I will get ba”";
+const BAR_PLACEHOLDER = "";
+
+let voiceActive = false;
+let voiceStatusTimer = 0;
+
+function showVoiceStatus(message: string, error = false): void {
+  window.clearTimeout(voiceStatusTimer);
+  barVoiceStatus.textContent = message;
+  barVoiceStatus.hidden = message.length === 0;
+  barVoiceStatus.classList.toggle("error", error);
+  barVoiceStatus.classList.toggle("listening", !error && message.length > 0);
+  if (message && !error) {
+    voiceStatusTimer = window.setTimeout(() => {
+      if (!voiceActive) {
+        barVoiceStatus.hidden = true;
+        barVoiceStatus.textContent = "";
+      }
+    }, 6000);
+  }
+}
+
+function setVoiceActive(active: boolean): void {
+  voiceActive = active;
+  barMic.classList.toggle("recording", active);
+  barMic.setAttribute("aria-pressed", active ? "true" : "false");
+  barMic.title = active ? "Stop voice writing" : "Dictate in English or বাংলা";
+}
+
+function stopVoice(): void {
+  if (!voiceActive) return;
+  setVoiceActive(false);
+  showVoiceStatus("", false);
+  if (window.__TAURI__) {
+    void invoke("desktop_voice_stop").catch(() => undefined);
+  }
+}
+
+function applyWindowMode(mode: string): void {
+  const next = mode === "bar" ? "bar" : "full";
+  document.body.dataset.window = next;
+  editor.placeholder = next === "bar" ? BAR_PLACEHOLDER : FULL_PLACEHOLDER;
+  if (next === "bar") {
+    // The bar is a control strip: no text field, no suggestions of its own.
+    // Predictions appear at the caret of the app the writer is actually in.
+    hideSuggestion();
+    renderGhost();
+  } else {
+    // The microphone lives on the bar; leaving the bar stops it so dictation
+    // can never keep listening with no visible way to turn it off.
+    stopVoice();
+  }
+}
+
+async function setWindowMode(mode: "bar" | "full" | "tray"): Promise<void> {
+  if (!window.__TAURI__) {
+    applyWindowMode(mode);
+    return;
+  }
+  try {
+    await invoke("desktop_set_window_mode", { mode });
+  } catch {
+    /* the tray still works even if the webview command fails */
+  }
+}
+
+// --- Floating bar context header ------------------------------------------
+
+function renderAssistContext(
+  context: AssistContext | null | undefined,
+): void {
+  const textValue = (value: unknown): string =>
+    typeof value === "string" ? value.trim() : "";
+  const appName = textValue(context?.appName);
+  const mode = textValue(context?.mode);
+  const support = textValue(context?.support);
+
+  let text = "On-device · private";
+  let state: "active" | "off" | "neutral" = "neutral";
+  if (appName) {
+    text = [appName, mode, support].filter(Boolean).join(" · ");
+    state = /off|blocked|paused|unsupported/i.test(support) ? "off" : "active";
+  } else if (support) {
+    text = support;
+    state = /off|blocked|paused|unsupported/i.test(support) ? "off" : "neutral";
+  }
+
+  barContext.textContent = text;
+  barContext.dataset.state = state;
+  barContext.title = text;
+}
+
+async function loadAssistContext(): Promise<void> {
+  if (!window.__TAURI__) {
+    renderAssistContext(null);
+    return;
+  }
+  try {
+    renderAssistContext(
+      await invoke<AssistContext | null>("assist_current_context"),
+    );
+  } catch {
+    renderAssistContext(null);
+  }
+}
+
+function setEngineState(text: string, healthy: boolean): void {
+  engineStateText.textContent = text;
+  engineState.classList.toggle("off", !healthy);
+}
+
+function formatNumber(value: number): string {
+  return new Intl.NumberFormat().format(value);
+}
+
+function firstToken(text: string): string {
+  return text.trim().split(/\s+/)[0] ?? "";
+}
+
+// The engine counts `replaceChars` in Unicode scalar values, while the textarea
+// reports the caret in UTF-16 units. These two helpers bridge the mismatch so
+// Bengali conjuncts and emoji are never cut in half.
+const codePoints = (value: string): string[] => Array.from(value);
+const caretToCodePoint = (value: string, caret: number): number =>
+  codePoints(value.slice(0, caret)).length;
+
+const ENDS_CLEAN = /[\s.,!?;:।…)\]}"'”’]$/u;
+const STARTS_CLEAN = /^[\s.,!?;:।…)\]}"'”’\-–—]/u;
+
+function showBlocked(reason: string): void {
+  blockedBanner.hidden = false;
+  blockedBanner.textContent =
+    blockedMessages[reason] ?? "Suggestions are off right now.";
+}
+
+function hideBlocked(): void {
+  blockedBanner.hidden = true;
+}
+
+function ghostSuffix(): string | null {
+  const suggestion = currentSuggestion;
+  if (!suggestion) return null;
+  const value = editor.value;
+  const caret = editor.selectionStart;
+  if (caret !== editor.selectionEnd || caret !== value.length) {
+    return null;
+  }
+
+  if (suggestion.replaceChars > 0) {
+    const typedCps = codePoints(value);
+    const textCps = codePoints(suggestion.text);
+    const startCp = Math.max(0, typedCps.length - suggestion.replaceChars);
+    const typedCp = typedCps.length - startCp;
+    const typed = typedCps.slice(startCp).join("");
+    if (
+      !suggestion.text.toLowerCase().startsWith(typed.toLowerCase()) ||
+      typedCp >= textCps.length
+    ) {
+      return null;
+    }
+    return textCps.slice(typedCp).join("");
+  }
+
+  if (!value) return null;
+  const separator = /\s$/.test(value) ? "" : " ";
+  return `${separator}${suggestion.text}`;
+}
+
+/** Draw the rest of the sentence inline, like ghost text in the reference app. */
+function renderGhost(): void {
+  const suffix = ghostSuffix();
+  if (!suffix) {
+    ghostContent.replaceChildren();
+    return;
+  }
+
+  const prefix = document.createElement("span");
+  prefix.textContent = editor.value;
+  const ghost = document.createElement("span");
+  ghost.className = "ghost-suffix";
+  ghost.textContent = suffix;
+  ghostContent.replaceChildren(prefix, ghost);
+  ghostContent.style.transform = `translateY(${-editor.scrollTop}px)`;
+}
+
+function renderSuggestions(): void {
+  if (!currentSuggestion) {
+    suggestionBar.hidden = true;
+    alternatives.hidden = true;
+    alternatives.replaceChildren();
+    renderGhost();
+    return;
+  }
+  suggestionBar.hidden = false;
+  suggestionKind.textContent = labelForKind(currentSuggestion.kind);
+  suggestionText.textContent = currentSuggestion.text;
+
+  alternatives.replaceChildren();
+  const rest = visibleSuggestions.slice(1);
+  for (const suggestion of rest) {
+    const chip = document.createElement("button");
+    chip.className = "chip";
+    chip.type = "button";
+    chip.textContent = suggestion.text;
+    chip.addEventListener("click", () => {
+      currentSuggestion = suggestion;
+      void acceptSuggestion(false);
+    });
+    alternatives.append(chip);
+  }
+  alternatives.hidden = rest.length === 0;
+  renderGhost();
+}
+
+function labelForKind(kind: SuggestionKind): string {
+  switch (kind) {
+    case "word_completion":
+      return "COMPLETE";
+    case "next_word":
+      return "NEXT WORD";
+    case "phrase":
+      return "PHRASE";
+    case "sentence":
+      return "SENTENCE";
+    case "correction":
+      return "FIX";
+  }
+}
+
+function hideSuggestion(): void {
+  currentSuggestion = null;
+  visibleSuggestions = [];
+  renderSuggestions();
+}
+
+function debounceForTiming(timing: Timing): number {
+  if (timing === "immediate") return 0;
+  if (timing === "on_pause") return 180;
+  return 45;
+}
+
+function scheduleRefresh(immediate = false): void {
+  window.clearTimeout(refreshTimer);
+  const delay = immediate
+    ? 0
+    : debounceForTiming(preferences?.timing ?? "balanced");
+  refreshTimer = window.setTimeout(() => {
+    void refresh();
+  }, delay);
+}
+
+async function refresh(): Promise<void> {
+  if (!window.__TAURI__) return;
+  const caret = editor.selectionStart;
+  // Keep the keystroke path bounded. The editor still gets useful surrounding
+  // context, but a long document never turns every prediction into a scan of
+  // the whole buffer. Align the window to a word so a truncated token is not
+  // mistaken for a typo.
+  let focusStart = Math.max(0, caret - 600);
+  while (focusStart > 0 && !/\s/.test(editor.value[focusStart - 1] ?? "")) {
+    focusStart -= 1;
+  }
+  const contextStart = Math.max(0, focusStart - 1200);
+  const context = editor.value.slice(contextStart, focusStart);
+  const textBefore = editor.value.slice(focusStart, caret);
+  let prediction: Prediction;
+  try {
+    prediction = await invoke<Prediction>("predict", {
+      request: {
+        textBefore,
+        context,
+        appId: "app.lekhok.desktop",
+        fieldKind: demoFieldKind,
+      },
+    });
+  } catch {
+    setEngineState("Core unavailable", false);
+    return;
+  }
+
+  if (prediction.blocked) {
+    hideSuggestion();
+    showBlocked(prediction.blocked);
+    return;
+  }
+
+  hideBlocked();
+  visibleSuggestions = prediction.suggestions;
+  currentSuggestion = prediction.suggestions[0] ?? null;
+  renderSuggestions();
+}
+
+async function acceptSuggestion(firstWordOnly: boolean): Promise<void> {
+  const suggestion = currentSuggestion;
+  if (!suggestion) return;
+
+  const value = editor.value;
+  const caret = editor.selectionStart;
+  const caretCp = caretToCodePoint(value, caret);
+  const cps = codePoints(value);
+  const replace = Math.min(suggestion.replaceChars, caretCp);
+  const inserted = firstWordOnly
+    ? firstToken(suggestion.text)
+    : suggestion.text;
+  if (!inserted) return;
+
+  const before = cps.slice(0, caretCp - replace).join("");
+  const after = cps.slice(caretCp).join("");
+  // Keep the words apart only where a space is genuinely missing. A suggestion
+  // that already ends in whitespace or punctuation, or a caret followed by
+  // punctuation, must not gain a stray — or second — space.
+  const needsSeparator =
+    !ENDS_CLEAN.test(inserted) && after !== "" && !STARTS_CLEAN.test(after);
+  const insertedWithSeparator = needsSeparator ? `${inserted} ` : inserted;
+
+  editor.value = `${before}${insertedWithSeparator}${after}`;
+  const nextCaret = before.length + insertedWithSeparator.length;
+  editor.setSelectionRange(nextCaret, nextCaret);
+  editor.focus();
+
+  hideSuggestion();
+
+  try {
+    const status = await invoke<Status>("accept", {
+      suggestion,
+      firstWordOnly,
+    });
+    applyStatus(status);
+  } catch {
+    /* stats are best-effort */
+  }
+  scheduleRefresh(true);
+}
+
+function applyStatus(status: Status): void {
+  preferences = status.preferences;
+  wordsSaved.textContent = formatNumber(status.stats.wordsSaved);
+  keystrokes.textContent = formatNumber(status.stats.keystrokesSaved);
+  acceptRate.textContent = `${Math.round(status.acceptanceRate * 100)}%`;
+  corrections.textContent = formatNumber(status.stats.correctionsAccepted);
+  wpmLabel.textContent =
+    status.wpm > 0.5 ? `${Math.round(status.wpm)} wpm` : "— wpm";
+  profilePath.textContent = status.profilePath || "profile not configured";
+
+  if (status.paused) {
+    setEngineState("Paused", false);
+  } else {
+    setEngineState("On-device · no telemetry", true);
+  }
+
+  timingSelect.value = status.preferences.timing;
+  maxWordsRange.value = String(status.preferences.maxSuggestionWords);
+  maxWordsValue.textContent = String(status.preferences.maxSuggestionWords);
+  shownRange.value = String(status.preferences.suggestionsShown);
+  shownValue.textContent = String(status.preferences.suggestionsShown);
+
+  renderLearned(status.topLearned, status.learnedPhrases);
+}
+
+function renderLearned(items: [string, number][], total: number): void {
+  learnedList.replaceChildren();
+  learnedCount.textContent = `${total} ${total === 1 ? "phrase" : "phrases"}`;
+  if (items.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "empty";
+    empty.textContent =
+      "Type a line and press Enter twice — it will appear here.";
+    learnedList.append(empty);
+    return;
+  }
+  for (const [phrase, count] of items) {
+    const row = document.createElement("li");
+    const label = document.createElement("span");
+    label.className = "phrase";
+    label.textContent = phrase;
+    const badge = document.createElement("span");
+    badge.className = "count";
+    badge.textContent = `${count}×`;
+    row.append(label, badge);
+    learnedList.append(row);
+  }
+}
+
+async function updateStatus(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    applyStatus(await invoke<Status>("status"));
+  } catch {
+    setEngineState("Core unavailable", false);
+  }
+}
+
+async function savePreferences(patch: Partial<Preferences>): Promise<void> {
+  if (!preferences) return;
+  preferences = { ...preferences, ...patch };
+  try {
+    await invoke("set_preferences", { preferences });
+    await updateStatus();
+  } catch {
+    /* ignore */
+  }
+  scheduleRefresh(true);
+}
+
+function wireDragHandles(): void {
+  document.querySelectorAll<HTMLElement>("[data-drag-handle]").forEach((handle) => {
+    handle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      const target = event.target as HTMLElement;
+      if (target.closest("button, select, input, textarea, a")) return;
+      if (!window.__TAURI__) return;
+      void invoke("desktop_start_drag").catch(() => undefined);
+    });
+  });
+}
+
+function wireEvents(): void {
+  editor.addEventListener("input", (event) => {
+    void invoke("record_keystroke").catch(() => undefined);
+    renderGhost();
+    scheduleRefresh();
+    const typed = (event as InputEvent).data;
+    if (typed && /[\s.,!?;:।)\]}"']/.test(typed)) {
+      void convertWordEndingAt(editor.selectionStart);
+    }
+  });
+
+  editor.addEventListener("scroll", renderGhost);
+
+  editor.addEventListener("keydown", (event) => {
+    if (tryUnibijoyKey(event)) return;
+    if (event.key === "Tab") {
+      if (currentSuggestion) {
+        event.preventDefault();
+        void acceptSuggestion(false);
+      }
+      return;
+    }
+    if (event.key === "ArrowRight") {
+      if (currentSuggestion && editor.selectionStart === editor.value.length) {
+        event.preventDefault();
+        void acceptSuggestion(true);
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      if (currentSuggestion) {
+        event.preventDefault();
+        hideSuggestion();
+      }
+      return;
+    }
+    if (event.key === "Enter" && !event.shiftKey) {
+      const caret = editor.selectionStart;
+      const lineStart = editor.value.lastIndexOf("\n", caret - 1) + 1;
+      const line = editor.value.slice(lineStart, caret).trim();
+      if (line.length > 0) {
+        window.setTimeout(() => {
+          void invoke("observe", { text: line })
+            .then(() => updateStatus())
+            .catch(() => undefined);
+        }, 20);
+      }
+    }
+  });
+
+  for (const eventName of ["click", "keyup"] as const) {
+    editor.addEventListener(eventName, () => {
+      renderGhost();
+      scheduleRefresh(true);
+    });
+  }
+
+  fieldKindSelect.addEventListener("change", () => {
+    demoFieldKind = fieldKindSelect.value as FieldKind;
+    scheduleRefresh(true);
+  });
+
+  timingSelect.addEventListener("change", () => {
+    void savePreferences({ timing: timingSelect.value as Timing });
+  });
+
+  maxWordsRange.addEventListener("input", () => {
+    const value = Number(maxWordsRange.value);
+    maxWordsValue.textContent = String(value);
+    void savePreferences({ maxSuggestionWords: value });
+  });
+
+  shownRange.addEventListener("input", () => {
+    const value = Number(shownRange.value);
+    shownValue.textContent = String(value);
+    void savePreferences({ suggestionsShown: value });
+  });
+
+  element<HTMLButtonElement>("pause30").addEventListener("click", () => {
+    void invoke("pause", { minutes: 30 })
+      .then(() => updateStatus())
+      .catch(() => undefined);
+  });
+
+  element<HTMLButtonElement>("pause60").addEventListener("click", () => {
+    void invoke("pause", { minutes: 60 })
+      .then(() => updateStatus())
+      .catch(() => undefined);
+  });
+
+  element<HTMLButtonElement>("resume").addEventListener("click", () => {
+    void invoke("resume")
+      .then(() => updateStatus())
+      .catch(() => undefined);
+  });
+
+  element<HTMLButtonElement>("forgetBtn").addEventListener("click", () => {
+    const word = forgetInput.value.trim();
+    if (!word) return;
+    void invoke("forget", { word })
+      .then(() => {
+        forgetInput.value = "";
+        return updateStatus();
+      })
+      .catch(() => undefined);
+  });
+
+  forgetInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      element<HTMLButtonElement>("forgetBtn").click();
+    }
+  });
+
+  element<HTMLButtonElement>("openBar").addEventListener("click", () => {
+    void setWindowMode("bar");
+  });
+
+  element<HTMLButtonElement>("barFull").addEventListener("click", () => {
+    closeSettings();
+    void setWindowMode("full");
+  });
+
+  barSettings.addEventListener("click", () => {
+    closeSettings();
+    void setWindowMode("full").then(() => openSettings());
+  });
+
+  barHide.addEventListener("click", () => {
+    void setWindowMode("tray");
+  });
+
+  barMic.addEventListener("click", () => {
+    if (voiceActive) {
+      stopVoice();
+      return;
+    }
+    if (!window.__TAURI__) {
+      showVoiceStatus("Voice writing needs the desktop app.", true);
+      return;
+    }
+    void invoke<string>("desktop_voice_start", {
+      language: desktopSettings.suggestionLanguage,
+    })
+      .then(() => showVoiceStatus("Starting the microphone…", false))
+      .catch((error) => showVoiceStatus(String(error), true));
+  });
+
+  barLanguage.addEventListener("change", () => {
+    const language = barLanguage.value as WritingLanguage;
+    const radio = document.querySelector<HTMLInputElement>(
+      `input[name="language"][value="${language}"]`,
+    );
+    if (radio) radio.checked = true;
+    void saveDesktopSettings(false).catch(() => undefined);
+  });
+
+  languageShortcut.addEventListener("focus", () => {
+    recordingShortcut = true;
+    languageShortcut.classList.add("recording");
+    languageShortcut.value = SHORTCUT_PROMPT;
+    languageShortcutHint.textContent =
+      "Press a key combination with Ctrl, Alt, Shift or Win. Esc cancels.";
+  });
+
+  languageShortcut.addEventListener("keydown", (event) => {
+    if (!recordingShortcut) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      finishShortcutRecording(false);
+      return;
+    }
+    const mods = modifierNames(event);
+    const key = shortcutKeyName(event);
+    if (!key) {
+      languageShortcut.value = `${mods.length ? `${mods.join("+")}+` : ""}…`;
+      return;
+    }
+    if (mods.length === 0) {
+      languageShortcutHint.textContent =
+        "Add Ctrl, Alt, Shift or Win so normal typing is not captured.";
+      return;
+    }
+    setShortcutField([...mods, key].join("+"));
+    recordingShortcut = false;
+    languageShortcut.classList.remove("recording");
+    languageShortcut.blur();
+    languageShortcutHint.textContent =
+      "Press Save settings to register this shortcut.";
+  });
+
+  languageShortcut.addEventListener("blur", () => {
+    if (recordingShortcut) finishShortcutRecording(false);
+  });
+
+  languageShortcutReset.addEventListener("click", () => {
+    finishShortcutRecording(false);
+    setShortcutField(DEFAULT_LANGUAGE_SHORTCUT);
+    languageShortcutHint.textContent =
+      "Default restored. Press Save settings to register it.";
+  });
+
+  element<HTMLButtonElement>("openSettings").addEventListener("click", () => {
+    openSettings();
+  });
+
+  element<HTMLButtonElement>("settingsClose").addEventListener("click", () => {
+    closeSettings();
+  });
+
+  element<HTMLButtonElement>("settingsCancel").addEventListener("click", () => {
+    applyTheme(desktopSettings.theme);
+    renderDesktopSettings(desktopSettings);
+    closeSettings();
+  });
+
+  element<HTMLButtonElement>("settingsSave").addEventListener("click", () => {
+    void saveDesktopSettings(true).catch((error) => {
+      settingsStatus.textContent = String(error);
+    });
+  });
+
+  assistEnabled.addEventListener("change", () => {
+    assistAi.disabled = !assistEnabled.checked;
+    if (assistEnabled.checked && !assistAi.checked) {
+      assistAi.checked = true;
+    }
+  });
+
+  element<HTMLButtonElement>("settingsOpenBar").addEventListener("click", () => {
+    closeSettings();
+    void setWindowMode("bar");
+  });
+
+  element<HTMLButtonElement>("aiOpenSettings").addEventListener("click", () => {
+    openSettings(true);
+  });
+
+  document
+    .querySelectorAll<HTMLInputElement>('input[name="theme"]')
+    .forEach((input) => {
+      input.addEventListener("change", () => {
+        if (input.checked) applyTheme(input.value as Theme);
+      });
+    });
+
+  settingsSheet.addEventListener("click", (event) => {
+    if (event.target === settingsSheet) closeSettings();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !settingsSheet.hidden) {
+      closeSettings();
+    }
+  });
+}
+
+// --- BYOK AI actions (explicit only, never the typing path) ---------------
+
+interface AiPreset {
+  label: string;
+  format: AiFormat;
+  baseUrl: string;
+  modelPlaceholder: string;
+  local?: boolean;
+}
+
+const AI_PRESETS: Record<string, AiPreset> = {
+  ollama: {
+    label: "Ollama",
+    format: "openai_compatible",
+    baseUrl: "http://localhost:11434/v1",
+    modelPlaceholder: "e.g. llama3.2",
+    local: true,
+  },
+  lmstudio: {
+    label: "LM Studio",
+    format: "openai_compatible",
+    baseUrl: "http://localhost:1234/v1",
+    modelPlaceholder: "local model id",
+    local: true,
+  },
+  llamacpp: {
+    label: "llama.cpp",
+    format: "openai_compatible",
+    baseUrl: "http://localhost:8080/v1",
+    modelPlaceholder: "local model id",
+    local: true,
+  },
+  opencode: {
+    label: "OpenCode Zen",
+    format: "openai_compatible",
+    baseUrl: "https://opencode.ai/zen/v1",
+    modelPlaceholder: "OpenCode Zen model id",
+  },
+  openrouter: {
+    label: "OpenRouter",
+    format: "openai_compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    modelPlaceholder: "e.g. anthropic/claude-sonnet-5.5",
+  },
+  openai: {
+    label: "OpenAI",
+    format: "openai_compatible",
+    baseUrl: "https://api.openai.com/v1",
+    modelPlaceholder: "e.g. gpt-4.1-mini",
+  },
+  anthropic: {
+    label: "Anthropic",
+    format: "anthropic",
+    baseUrl: "https://api.anthropic.com/v1",
+    modelPlaceholder: "e.g. claude-sonnet-5-5",
+  },
+  google: {
+    label: "Gemini",
+    format: "google",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    modelPlaceholder: "e.g. gemini-2.5-flash",
+  },
+  groq: {
+    label: "Groq",
+    format: "openai_compatible",
+    baseUrl: "https://api.groq.com/openai/v1",
+    modelPlaceholder: "e.g. llama-3.3-70b-versatile",
+  },
+  deepseek: {
+    label: "DeepSeek",
+    format: "openai_compatible",
+    baseUrl: "https://api.deepseek.com/v1",
+    modelPlaceholder: "e.g. deepseek-chat",
+  },
+};
+
+function isLocalBase(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl).hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
+let aiConfig: AiConfig = defaultAiConfig();
+let lastAiOutput = "";
+let lastAiRange = { start: 0, end: 0 };
+
+function defaultAiConfig(): AiConfig {
+  return {
+    enabled: false,
+    format: "openai_compatible",
+    baseUrl: "https://opencode.ai/zen/v1",
+    model: "",
+    maxTokens: 400,
+    temperature: 0.4,
+    timeoutSecs: 30,
+    monthlyRequestLimit: 0,
+    requestsThisMonth: 0,
+    periodStartUnix: 0,
+    keyHint: "",
+    keyPresent: false,
+  };
+}
+
+function detectPreset(config: AiConfig): string {
+  const base = config.baseUrl.replace(/\/+$/, "");
+  for (const [key, preset] of Object.entries(AI_PRESETS)) {
+    if (preset.baseUrl === base && preset.format === config.format) {
+      return key;
+    }
+  }
+  return "custom";
+}
+
+function updateAiSummary(config: AiConfig): void {
+  if (!config.model.trim()) {
+    aiSummary.textContent = "Not configured";
+    return;
+  }
+  const preset = detectPreset(config);
+  const label = AI_PRESETS[preset]?.label ?? "Custom";
+  const local = AI_PRESETS[preset]?.local ?? isLocalBase(config.baseUrl);
+  const state = !config.enabled
+    ? "off"
+    : local || config.keyPresent
+      ? "ready"
+      : "needs a key";
+  aiSummary.textContent = `${label} · ${config.model} · ${state}`;
+}
+
+function markPresetChips(preset: string): void {
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-preset]")
+    .forEach((chip) => {
+      chip.classList.toggle("active", chip.dataset.preset === preset);
+    });
+}
+
+function applyPreset(key: string): void {
+  const preset = AI_PRESETS[key];
+  if (!preset) {
+    aiBaseUrl.focus();
+    return;
+  }
+  aiPreset.value = key;
+  aiFormat.value = preset.format;
+  aiBaseUrl.value = preset.baseUrl;
+  aiModel.placeholder = preset.modelPlaceholder;
+  aiEnabled.checked = true;
+  aiKeyState.textContent = preset.local
+    ? "Local server · no key needed"
+    : aiConfig.keyPresent
+      ? `Key saved · ${aiConfig.keyHint || "credential manager"}`
+      : "No key saved";
+  aiStatus.textContent = preset.local
+    ? `${preset.label} selected. Press Find models, pick one, then Test.`
+    : `${preset.label} selected. Add a key and a model, then Test.`;
+  markPresetChips(key);
+}
+
+function renderAiConfig(config: AiConfig): void {
+  aiConfig = config;
+  const preset = detectPreset(config);
+  aiPreset.value = preset;
+  aiFormat.value = config.format;
+  aiBaseUrl.value = config.baseUrl;
+  aiModel.value = config.model;
+  aiModel.placeholder = AI_PRESETS[preset]?.modelPlaceholder ?? "model id";
+  aiLimit.value = String(config.monthlyRequestLimit);
+  aiEnabled.checked = config.enabled;
+  aiKey.value = "";
+  const local = AI_PRESETS[preset]?.local ?? isLocalBase(config.baseUrl);
+  aiKeyState.textContent = config.keyPresent
+    ? `Key saved · ${config.keyHint || "credential manager"}`
+    : local
+      ? "Local server · no key needed"
+      : "No key saved";
+  markPresetChips(preset);
+  updateAiSummary(config);
+}
+
+function collectAiConfig(): AiConfig {
+  return {
+    ...aiConfig,
+    enabled: aiEnabled.checked,
+    format: aiFormat.value as AiFormat,
+    baseUrl: aiBaseUrl.value.trim().replace(/\/+$/, ""),
+    model: aiModel.value.trim(),
+    monthlyRequestLimit: Math.max(
+      0,
+      Math.min(10_000, Number(aiLimit.value) || 0),
+    ),
+  };
+}
+
+async function saveAiConfig(announce: boolean): Promise<AiConfig> {
+  const saved = await invoke<AiConfig>("ai_save_config", {
+    config: collectAiConfig(),
+    apiKey: aiKey.value.trim() || null,
+  });
+  renderAiConfig(saved);
+  if (announce) {
+    aiStatus.textContent = "Configuration saved.";
+  }
+  return saved;
+}
+
+async function loadAiConfig(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    renderAiConfig(await invoke<AiConfig>("ai_get_config"));
+  } catch (error) {
+    aiStatus.textContent = String(error);
+  }
+}
+
+// --- Free on-device models (Ollama runtime) -------------------------------
+
+let localRuntime: LocalRuntimeStatus | null = null;
+
+function renderLocalModels(status: LocalRuntimeStatus): void {
+  localRuntime = status;
+  localRuntimeState.textContent = status.installed
+    ? `${status.version || "Ollama"} · ${status.running ? "running" : "not running"}`
+    : "Ollama is not installed yet";
+  localGetRuntime.hidden = status.installed;
+  localModelList.replaceChildren();
+
+  for (const model of status.models) {
+    const row = document.createElement("div");
+    row.className = "local-model";
+
+    const text = document.createElement("div");
+    text.className = "local-model-text";
+    const title = document.createElement("strong");
+    title.textContent = `${model.name} · ${model.size}`;
+    const note = document.createElement("small");
+    note.textContent = model.note;
+    text.append(title, note);
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ghost";
+    const inUse =
+      model.downloaded &&
+      aiConfig.model.trim() === model.id &&
+      detectPreset(aiConfig) === "ollama";
+
+    if (!status.installed) {
+      button.textContent = "Get Ollama";
+      button.addEventListener("click", () => {
+        void openRuntimeDownload();
+      });
+    } else if (downloadingModel === model.id) {
+      button.textContent = "Downloading…";
+      button.disabled = true;
+    } else if (model.downloaded) {
+      button.textContent = inUse ? "In use" : "Use";
+      button.disabled = inUse;
+      button.addEventListener("click", () => {
+        void useLocalModel(model);
+      });
+    } else {
+      button.textContent = "Download";
+      button.addEventListener("click", () => {
+        void downloadLocalModel(model);
+      });
+    }
+
+    row.append(text, button);
+    localModelList.append(row);
+  }
+}
+
+async function loadLocalModels(announce = false): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    const status = await invoke<LocalRuntimeStatus>("local_models_list");
+    renderLocalModels(status);
+    if (announce) {
+      localModelStatus.textContent = status.installed
+        ? status.running
+          ? "Ollama is installed and running."
+          : "Ollama is installed but not running yet. Press Download to start it."
+        : "Ollama is not installed. Use Get Ollama, then press Check again.";
+    }
+  } catch (error) {
+    localRuntimeState.textContent = "Ollama check failed";
+    localModelStatus.textContent = String(error);
+  }
+}
+
+async function openRuntimeDownload(): Promise<void> {
+  try {
+    await invoke("local_runtime_open_download");
+    localModelStatus.textContent =
+      "The download page is open. Install Ollama, then press Check again.";
+  } catch (error) {
+    localModelStatus.textContent = String(error);
+  }
+}
+
+async function downloadLocalModel(model: LocalModelInfo): Promise<void> {
+  if (!localRuntime?.installed) {
+    await openRuntimeDownload();
+    return;
+  }
+  downloadingModel = model.id;
+  localProgressWrap.hidden = false;
+  localProgressBar.style.width = "0%";
+  localProgressBar.classList.add("indeterminate");
+  localProgressText.textContent = `Starting ${model.name}…`;
+  localModelStatus.textContent =
+    "Downloading. Keep this window open; you can keep writing while it runs.";
+  if (localRuntime) renderLocalModels(localRuntime);
+  try {
+    await invoke("local_model_pull", { model: model.id });
+  } catch (error) {
+    downloadingModel = "";
+    localProgressWrap.hidden = true;
+    localModelStatus.textContent = String(error);
+    if (localRuntime) renderLocalModels(localRuntime);
+  }
+}
+
+async function useLocalModel(
+  model: LocalModelInfo,
+  afterDownload = false,
+): Promise<void> {
+  applyPreset("ollama");
+  aiModel.value = model.id;
+  aiEnabled.checked = true;
+  try {
+    await saveAiConfig(false);
+    localModelStatus.textContent = afterDownload
+      ? `${model.name} is downloaded and set as the on-device model. It now powers grammar, rewrite and completion — all on this computer.`
+      : `${model.name} is now the on-device model.`;
+    aiStatus.textContent = `${model.name} ready · on-device · no key`;
+    if (localRuntime) renderLocalModels(localRuntime);
+  } catch (error) {
+    localModelStatus.textContent = String(error);
+  }
+}
+
+function handleModelProgress(event: ModelProgressEvent): void {
+  if (downloadingModel && event.id !== downloadingModel) return;
+  localProgressWrap.hidden = false;
+  localProgressText.textContent = event.line;
+  const percent = event.line.match(/(\d{1,3})%/);
+  if (percent) {
+    localProgressBar.classList.remove("indeterminate");
+    localProgressBar.style.width = `${Math.min(100, Number(percent[1]))}%`;
+  } else {
+    localProgressBar.classList.add("indeterminate");
+  }
+}
+
+async function handleModelComplete(event: ModelCompleteEvent): Promise<void> {
+  if (event.id !== downloadingModel) return;
+  const model = localRuntime?.models.find((item) => item.id === event.id);
+  downloadingModel = "";
+  localProgressWrap.hidden = true;
+  if (event.success) {
+    await loadLocalModels(false);
+    if (model) await useLocalModel(model, true);
+  } else {
+    localModelStatus.textContent =
+      event.error || "The download did not finish. Try again.";
+    await loadLocalModels(false);
+  }
+}
+
+function applyLanguageEvent(language: string): void {
+  const next =
+    language === "english" || language === "bengali" ? language : "auto";
+  desktopSettings = {
+    ...desktopSettings,
+    suggestionLanguage: next as WritingLanguage,
+  };
+  barLanguage.value = next;
+  const radio = document.querySelector<HTMLInputElement>(
+    `input[name="language"][value="${next}"]`,
+  );
+  if (radio) radio.checked = true;
+}
+
+async function runAiAction(): Promise<void> {
+  const start = editor.selectionStart;
+  const end = editor.selectionEnd;
+  const hasSelection = start !== end;
+  const text = hasSelection
+    ? editor.value.slice(start, end)
+    : editor.value.trim();
+
+  if (!text) {
+    aiStatus.textContent = "Type or select some text first.";
+    return;
+  }
+
+  try {
+    await saveAiConfig(false);
+  } catch (error) {
+    aiStatus.textContent = String(error);
+    return;
+  }
+
+  lastAiRange = hasSelection
+    ? { start, end }
+    : { start: 0, end: editor.value.length };
+
+  aiRun.disabled = true;
+  aiRun.textContent = "Working…";
+  aiStatus.textContent = "";
+  try {
+    const result = await invoke<AiResult>("ai_run", {
+      request: {
+        action: aiAction.value as AiAction,
+        text,
+        instruction: aiInstruction.value.trim() || null,
+      },
+    });
+    lastAiOutput = result.text;
+    aiOutput.textContent = result.text;
+    aiOutputWrap.hidden = false;
+    const budget =
+      result.monthlyRequestLimit > 0
+        ? `${result.requestsThisMonth}/${result.monthlyRequestLimit} requests`
+        : `${result.requestsThisMonth} requests`;
+    aiMeta.textContent = `${result.model} · ${result.latencyMs} ms · ${budget}`;
+    aiNote.textContent =
+      "Done. Nothing was learned from this text and no keystroke data was sent.";
+  } catch (error) {
+    aiStatus.textContent = String(error);
+  } finally {
+    aiRun.disabled = false;
+    aiRun.textContent = "Run on selection";
+  }
+}
+
+async function testAi(): Promise<void> {
+  aiTest.disabled = true;
+  aiTest.textContent = "Testing…";
+  try {
+    await saveAiConfig(false);
+    const result = await invoke<AiResult>("ai_run", {
+      request: {
+        action: "rewrite",
+        text: "Lekhok connectivity test.",
+        instruction: null,
+      },
+    });
+    aiStatus.textContent = `Connected · ${result.model} · ${result.latencyMs} ms`;
+  } catch (error) {
+    aiStatus.textContent = String(error);
+  } finally {
+    aiTest.disabled = false;
+    aiTest.textContent = "Test";
+  }
+}
+
+function fillModelPicker(models: ModelInfo[]): void {
+  aiModelPick.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Choose a model…";
+  aiModelPick.append(placeholder);
+
+  const groups: Array<[string, ModelInfo[]]> = [
+    ["Free", models.filter((model) => model.free === true)],
+    ["Paid", models.filter((model) => model.free === false)],
+    ["Other", models.filter((model) => model.free === null)],
+  ];
+  for (const [label, list] of groups) {
+    if (list.length === 0) continue;
+    const group = document.createElement("optgroup");
+    group.label = `${label} (${list.length})`;
+    for (const model of list) {
+      const option = document.createElement("option");
+      option.value = model.id;
+      option.textContent =
+        model.name && model.name !== model.id
+          ? `${model.name} — ${model.id}`
+          : model.id;
+      group.append(option);
+    }
+    aiModelPick.append(group);
+  }
+
+  const current = aiModel.value.trim();
+  aiModelPick.value = models.some((model) => model.id === current)
+    ? current
+    : "";
+  aiModelPick.hidden = models.length === 0;
+}
+
+async function findModels(): Promise<void> {
+  const label = aiFindModels.textContent ?? "Find models";
+  aiFindModels.disabled = true;
+  aiFindModels.textContent = "Looking…";
+  aiStatus.textContent = "Asking the endpoint for its model list…";
+  try {
+    await saveAiConfig(false);
+    const models = await invoke<ModelInfo[]>("ai_list_models");
+    aiModelList.replaceChildren();
+    for (const model of models) {
+      const option = document.createElement("option");
+      option.value = model.id;
+      option.label = model.name;
+      aiModelList.append(option);
+    }
+    fillModelPicker(models);
+
+    if (!aiModel.value.trim() && models.length > 0) {
+      aiModel.value = models[0].id;
+      aiModelPick.value = models[0].id;
+      await saveAiConfig(false);
+    }
+
+    const free = models.filter((model) => model.free === true).length;
+    const paid = models.filter((model) => model.free === false).length;
+    const counts = [
+      free > 0 ? `${free} free` : "",
+      paid > 0 ? `${paid} paid` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    aiStatus.textContent = `${models.length} model${models.length === 1 ? "" : "s"} found${counts ? ` · ${counts}` : ""}. Pick one from the list.`;
+    aiModelPick.focus();
+  } catch (error) {
+    aiStatus.textContent = String(error);
+  } finally {
+    aiFindModels.disabled = false;
+    aiFindModels.textContent = label;
+  }
+}
+
+function replaceWithAiOutput(): void {
+  if (!lastAiOutput) return;
+  const { start, end } = lastAiRange;
+  editor.value =
+    editor.value.slice(0, start) +
+    lastAiOutput +
+    editor.value.slice(end);
+  const caret = start + lastAiOutput.length;
+  editor.setSelectionRange(caret, caret);
+  editor.focus();
+  hideSuggestion();
+  scheduleRefresh(true);
+  aiStatus.textContent = "Replaced in the playground.";
+}
+
+async function copyAiOutput(): Promise<void> {
+  if (!lastAiOutput) return;
+  try {
+    await navigator.clipboard.writeText(lastAiOutput);
+    aiStatus.textContent = "Copied.";
+  } catch {
+    aiStatus.textContent = "Copy is unavailable here; select the text above.";
+  }
+}
+
+function wireAiEvents(): void {
+  aiPreset.addEventListener("change", () => {
+    applyPreset(aiPreset.value);
+  });
+
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-preset]")
+    .forEach((chip) => {
+      chip.addEventListener("click", () => {
+        applyPreset(chip.dataset.preset ?? "");
+      });
+    });
+
+  aiFindModels.addEventListener("click", () => {
+    void findModels();
+  });
+  aiModelPick.addEventListener("change", () => {
+    const id = aiModelPick.value;
+    if (!id) return;
+    aiModel.value = id;
+    void saveAiConfig(false).then(
+      () => {
+        aiStatus.textContent = `Model set to ${id}.`;
+      },
+      (error: unknown) => {
+        aiStatus.textContent = String(error);
+      },
+    );
+  });
+
+  aiSave.addEventListener("click", () => {
+    void saveAiConfig(true).catch((error) => {
+      aiStatus.textContent = String(error);
+    });
+  });
+
+  aiTest.addEventListener("click", () => {
+    void testAi();
+  });
+
+  aiRemoveKey.addEventListener("click", () => {
+    void invoke<AiConfig>("ai_clear_key")
+      .then((config) => {
+        renderAiConfig(config);
+        aiStatus.textContent = "Key removed.";
+      })
+      .catch((error) => {
+        aiStatus.textContent = String(error);
+      });
+  });
+
+  aiRun.addEventListener("click", () => {
+    void runAiAction();
+  });
+
+  aiReplace.addEventListener("click", () => {
+    replaceWithAiOutput();
+  });
+
+  aiCopy.addEventListener("click", () => {
+    void copyAiOutput();
+  });
+
+  localCheck.addEventListener("click", () => {
+    void loadLocalModels(true);
+  });
+
+  localGetRuntime.addEventListener("click", () => {
+    void openRuntimeDownload();
+  });
+}
+
+async function wireTauriEvents(): Promise<void> {
+  const event = window.__TAURI__?.event;
+  if (!event) return;
+  try {
+    await event.listen<string>("lekhok-window-mode", (message) => {
+      applyWindowMode(message.payload);
+    });
+    await event.listen<string>("lekhok-language", (message) => {
+      applyLanguageEvent(message.payload);
+    });
+    await event.listen<ModelProgressEvent>("lekhok-model-progress", (message) => {
+      handleModelProgress(message.payload);
+    });
+    await event.listen<ModelCompleteEvent>("lekhok-model-complete", (message) => {
+      void handleModelComplete(message.payload);
+    });
+    await event.listen("lekhok-refresh", () => {
+      void updateStatus();
+    });
+    await event.listen<boolean>("lekhok-assist-enabled", (message) => {
+      desktopSettings.assistEnabled = Boolean(message.payload);
+      assistEnabled.checked = desktopSettings.assistEnabled;
+      assistAi.disabled = !desktopSettings.assistEnabled;
+    });
+    await event.listen<AssistContext | null>(
+      "lekhok-assist-context",
+      (message) => {
+        renderAssistContext(message.payload);
+      },
+    );
+    await event.listen<VoiceStateEvent>("lekhok-voice-state", (message) => {
+      const { state, message: text } = message.payload;
+      if (state === "inserted") return; // still listening, nothing to report
+      if (state === "error") {
+        setVoiceActive(false);
+        showVoiceStatus(text || "Voice writing stopped.", true);
+        return;
+      }
+      const listening = state === "listening";
+      setVoiceActive(listening);
+      if (listening) {
+        showVoiceStatus(text || "Listening…", false);
+      } else {
+        showVoiceStatus("", false);
+      }
+    });
+  } catch {
+    /* older shell without events */
+  }
+}
+
+async function init(): Promise<void> {
+  document.body.dataset.window = "full";
+  wireEvents();
+  wireAppEvents();
+  wireDragHandles();
+  wireAiEvents();
+  renderAssistContext(null);
+  await loadDisabledApps();
+  if (!window.__TAURI__) {
+    setEngineState("Browser preview", false);
+    showBlocked(
+      "This page is open without the desktop bridge. Run `npm run dev` in the desktop folder to start Lekhok with its Rust core.",
+    );
+    return;
+  }
+  await loadDesktopSettings();
+  await loadBengaliLayout();
+  await loadAssistContext();
+  const shortcutWarning = await takeShortcutWarning();
+  if (shortcutWarning) {
+    showSettingsStatus(shortcutWarning, true);
+    languageShortcutHint.textContent = shortcutWarning;
+  }
+  await updateStatus();
+  await loadAiConfig();
+  await loadLocalModels(false);
+  await wireTauriEvents();
+  editor.focus();
+}
+
+void init();

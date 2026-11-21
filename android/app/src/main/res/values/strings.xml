@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lekhok</string>
+    <string name="ime_name">Lekhok Keyboard</string>
+    <string name="subtype_en">English</string>
+    <string name="subtype_bn">বাংলা</string>
+</resources>

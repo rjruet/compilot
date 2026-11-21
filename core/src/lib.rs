@@ -1,0 +1,29 @@
+//! Lekhok core: an on-device, offline predictive writing engine.
+//!
+//! Layer A of the plan's three-tier model lives here: deterministic n-gram,
+//! phrase memory, word completion and spelling correction. The same crate is
+//! used by the desktop shell today and is intended to be bridged to the
+//! Android IME and other shells through UniFFI / a C ABI later.
+//!
+//! Privacy rules are enforced in `Engine::predict` — never in the UI layer.
+
+pub mod adaptive;
+pub mod ai;
+pub mod engine;
+pub mod grammar;
+pub mod layout;
+pub mod model;
+pub mod predictor;
+pub mod privacy;
+pub mod profile;
+pub mod tokenizer;
+pub mod translit;
+
+pub use ai::{AiAction, AiActionRequest, AiConfig, AiResult, ApiFormat};
+pub use engine::{Engine, Status};
+pub use model::{
+    BlockReason, FieldKind, Language, PredictRequest, Prediction, Preferences, Stats, Suggestion,
+    SuggestionKind, Timing,
+};
+pub use privacy::PrivacyPolicy;
+pub use translit::transliterate;

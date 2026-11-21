@@ -1,0 +1,279 @@
+# Lekhok (লেখক)
+
+An on-device, bilingual **Bengali + English** predictive writing tool, built from
+the combined-decision column of [lightkey-typeahead-feature-plan-bn.md](lightkey-typeahead-feature-plan-bn.md).
+
+Lekhok predicts words, short phrases and the next word while you type, fixes
+typos in place, and learns your recurring phrasing on your own machine. It works
+offline, has no account, sends no telemetry, and refuses to learn or predict in
+password, payment or secret fields. Typing stays fully local; optional AI
+rewriting is a separate, explicit action using **your own API key**.
+
+> **Name note.** The plan analyses "Compilot" and flags the name overlap and
+> trademark risk. This product is therefore named **Lekhok** (লেখক, "writer").
+> The project folder keeps the original name `compilot` for continuity. There is
+> no "Copilot"/"Compilot" branding in the app, package ids, or installers.
+
+## What is built
+
+| Piece | Status |
+|---|---|
+| `core/` — Rust prediction engine (Layer A) | ✅ 90 tests passing |
+| `desktop/` — Tauri v2 Windows app (editor, suggestions, ghost text keys, stats, learning, BYOK AI) | ✅ Debug exe and NSIS installer build |
+| `android/` — native IME, EN QWERTY + বাংলা layouts, suggestion bar, local learning | ✅ Debug APK builds |
+| Optional AI layer (any OpenAI-compatible / Anthropic / Google BYOK endpoint) | ✅ Desktop only |
+
+### Desktop app
+
+- Live suggestions as you type: word completion, next word, up to 18-word phrase,
+  and edit-distance-1 spelling correction.
+- Bengali and English suggestions are **script-ranked**. Auto keeps the language
+  at the caret first, while spelling, grammar and alternatives can still cover
+  the other language in a mixed document.
+- **Bengali typing, two layouts.** Settings → Writing language has a
+  **Bengali keyboard** choice:
+  - **Avro phonetic** — Latin keys become Bengali as each word ends
+    (`ami bhalo achhi` → আমি ভালো আছি, `k+sh` → ক্শ, `kk` → ক্ক). Rules live in
+    `core/src/translit.rs`; a small exception table covers words phonetics cannot
+    reach (`kemon`, `school`).
+  - **UniBijoy** — the classic positional Bijoy board, one Bengali letter per
+    key: `j` `d` → কি, `Shift` gives the second letter of the key, `AltGr` and
+    `AltGr+Shift` the third and fourth. Vowel signs typed after a consonant
+    compose (`j` + `g` + `f` → কআ → আ). The map and its composition rules live in
+    `core/src/layout.rs` — one table shared by the playground and the caret
+    overlay, on this PC only.
+
+  Both run entirely on-device. The same scheme applies when writing in another
+  app through *Write anywhere*: `Tab` replaces a finished Latin word with its
+  Bengali spelling, and transliteration is never shown at the caret.
+- **Autocomplete like typeahead:** the ghost sentence can wrap onto up to three
+  lines across the screen. `Tab` accepts the whole suggestion, `→` accepts just
+  the next word (so a long quote can be taken a word at a time), `Esc` dismisses,
+  and any normal key rejects the ghost and keeps typing.
+- Field-kind simulator (normal / password / email / URL / number) shows the
+  privacy gate in action; secret-looking content is blocked.
+- On-device learning with an inspectable phrase list, "Forget a word", and a
+  local profile file.
+- Stats: words saved, keystrokes saved, acceptance rate, typos fixed, WPM.
+- Settings: suggestion length (1–18 words), suggestions shown (1–3), timing,
+  pause 30 min / 1 hour.
+- Saving settings never fails because a global shortcut is taken: the other
+  settings are still saved, and a warning names the shortcut that stayed active.
+- **AI actions** (rewrite, expand, shorten, grammar, translate EN↔BN, custom
+  instruction) run on the selected text only, never in the autocomplete path.
+  Bring your own base URL + key — see [docs/ai-byok.md](docs/ai-byok.md).
+- **Easy model setup.** Preset chips for Ollama, LM Studio, llama.cpp and seven
+  cloud providers. *Find models* asks the endpoint for its catalogue and lists it
+  grouped into **Free**, **Paid** and unpriced models (OpenCode Zen and OpenRouter
+  publish prices; local servers are all free).
+- **Themes**: dark, light and colorful, with the floating bar tinted to match.
+- No network access except an AI call you explicitly run, and the AI layer is
+  disabled by default.
+
+### Floating bar — the system-wide soft keyboard
+
+- **Ctrl+Alt+K** toggles a compact, always-on-top control strip from anywhere. It
+  has no text field of its own: it carries the mic, the language pill, send, AI,
+  full window, settings and hide, and the writing happens in the app behind it.
+- Drag it by its toolbar or footer. It is not in the taskbar and remembers the app
+  that was in front when it opened.
+- The mic dictates on this PC (see **Voice writing** below). The language pill
+  switches Auto / English / বাংলা without opening settings.
+- A live context line names the focused app, whether the caret or only a value is
+  exposed, and whether it is one of the launch workflows. Settings → Apps lists every
+  app with a switch, so suggestions can be turned off per app.
+- Sending is the only moment Lekhok types into another app; there is no global key
+  logger.
+- The strip stays quiet: the credit **Developed by MindCoder** is the tooltip of
+  its drag grip, not a chip that takes bar space. The footer appears only while
+  the microphone has a status to show.
+- Close hides to the system tray. Tray menu: Open, Floating bar, Pause 30 minutes,
+  Quit. Optional **Start with Windows** launches hidden in the tray.
+
+### Write anywhere — the inline ghost line
+
+- Opt-in in Settings → **Write anywhere**. After you pause, Lekhok reads the text
+  before and after the caret, plus up to 600 characters of nearby context where
+  Windows exposes it, through UI Automation. It draws a grey ghost continuation
+  **at the caret**, in the size of the text you are typing. `Tab` accepts it as
+  real keystrokes, `Esc` dismisses it. There is no popup and no panel.
+- **Works mid-sentence.** The text after the caret is preserved: accepting at
+  `hel| world` produces `hello world`, never `hellolo world`. A caret inside a word
+  only gets a change that replaces typed text, not an append.
+- **What you see is what Tab types.** A correction is shown as `old → new`, built
+  from the same plan that is typed; grammar fixes are scoped to the edited word, not
+  the whole line. If the line or the text after the caret changes before you press
+  `Tab`, the offer is dropped rather than applied to the wrong place.
+- Works where Windows exposes the text field: Word, Notepad, Gmail and other browser
+  text boxes, WhatsApp Desktop, AI chat, Sheets' cell editor. Fields Windows does not
+  expose (some canvas apps) are skipped rather than guessed. Compatibility is still
+  being verified app by app — see [docs/implementation-status.md](docs/implementation-status.md).
+- **Per-app control.** Settings → Apps switches suggestions off for a named app; the
+  process name is also checked against the password-manager and finance block list
+  before anything is read or offered.
+- **Fix grammar and continue with AI** sends the focused text and read-only nearby
+  context to the model configured in Settings after a short pause. English and
+  Bengali are handled independently, including mixed text. A downloaded local
+  model keeps it on this computer; a cloud key means the text goes to your
+  endpoint. Off by default.
+- **Ctrl+Alt+P** pauses or resumes the ghost line from anywhere. Password fields,
+  Lekhok's own windows and non-text controls are never read; keystrokes are never
+  recorded.
+- **Bengali at the caret.** With বাংলা selected, a Latin line is treated as
+  Bengali being spelled out, not as English prose, and the chosen scheme applies
+  (**Avro phonetic** or **UniBijoy**). When a word is finished with a space, the
+  overlay offers a single **Tab to fix** key that replaces that word with its
+  Bengali spelling — `tomar ` → তোমার, or `jd` → কি under UniBijoy.
+  Transliteration is never drawn after the caret, in any app: only the finished
+  Bengali word is ever typed, so the focus point never shows Latin ghost text.
+  English completions and the AI pass are skipped for a Latin line in this mode.
+  The LTR caret cannot delete a word without knowing its exact end, so fields
+  that expose only a value (not a caret index) get no Bengali fix.
+- **Word-by-word acceptance.** `→` takes only the next word of the ghost, so a
+  long sentence can be accepted in pieces; `Tab` takes all of it.
+
+### Voice writing
+
+- The mic on the floating bar dictates in English or বাংলা through Windows'
+  own on-device speech recognizer (`Windows.Media.SpeechRecognition`). Audio is
+  processed by Windows on this PC; no audio is recorded, stored or uploaded.
+- A finished sentence is typed into the app that had focus before the bar opened,
+  using the same focus-restore and synthetic-Unicode path as sending.
+- The bar shows *Listening in English (US)* / *বাংলা (ভারত)* and the error text
+  when a microphone or speech engine is missing. Windows must have a speech
+  language installed (Settings → Time & language → Language & region → Speech);
+  a Bengali engine is needed for বাংলা and is not present on every Windows
+  edition. Missing languages are reported by name instead of listening in the
+  wrong one.
+- Leaving the bar or pressing the mic again stops listening; a sentence that is
+  still being recognized when you stop is discarded, not typed.
+
+### Android keyboard
+
+- System IME (`InputMethodService`) with two subtypes: **English (US)** and
+  **বাংলা (বাংলাদেশ)**.
+- English QWERTY with shift, and a two-page Bengali direct-input layout: page 1
+  has the independent vowels and consonants, page 2 (⇧) has the matras
+  (ািীুূৃেৈোৌ), ঔ, ড়/ঢ়/য়, anusvara/visarga/chandrabindu/hasant, Bengali digits
+  and punctuation. Plus a symbol page, space, enter and backspace (long-press
+  deletes a whole word).
+- Suggestion bar with on-device completion, next word, phrase and spellfix.
+- Learns words, bigrams and trigrams into `SharedPreferences`, pruned and entirely
+  local. No `INTERNET` permission is declared.
+- Password, email, URL, phone, number and date fields: no suggestions, no learning.
+- বাংলা/EN switch on the bottom row; follows the selected system subtype.
+
+## Layout
+
+```
+compilot/
+├─ core/                  Rust engine + BYOK AI layer (shared logic)
+├─ desktop/               Tauri v2 desktop shell (TypeScript UI in web/)
+├─ android/               Native Android IME (Kotlin, no runtime deps)
+├─ web/                   Original prototype assets
+├─ docs/                  Architecture, scope, environment, key handling
+└─ lightkey-typeahead-feature-plan-bn.md
+```
+
+## Build and run
+
+### Desktop (Windows)
+
+```powershell
+cd C:\My_Java_Home\keyboard\compilot\desktop
+npm install
+npm run build
+cd src-tauri
+cargo build
+```
+
+Run the debug build:
+
+```powershell
+C:\My_Java_Home\keyboard\compilot\desktop\src-tauri\target\debug\lekhok-desktop.exe
+```
+
+Release + NSIS installer (needs `%USERPROFILE%\.cargo\bin` on `PATH`):
+
+```powershell
+cd C:\My_Java_Home\keyboard\compilot\desktop
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+npx tauri build
+```
+
+Installer output: `desktop/src-tauri/target/release/bundle/nsis/Lekhok_0.1.0_x64-setup.exe`
+(2.7 MB). The release executable is `desktop/src-tauri/target/release/lekhok-desktop.exe`.
+
+### Android
+
+```powershell
+cd C:\My_Java_Home\keyboard\compilot\android
+$env:JAVA_HOME = "C:\Program Files\Java\jdk-21"
+.\gradlew.bat :app:assembleDebug
+```
+
+APK: `android/app/build/outputs/apk/debug/app-debug.apk` (minSdk 26, targetSdk 35).
+
+Install and enable:
+
+```powershell
+adb install -r C:\My_Java_Home\keyboard\compilot\android\app\build\outputs\apk\debug\app-debug.apk
+adb shell ime enable com.lekhok.keyboard/.LekhokImeService
+adb shell ime set com.lekhok.keyboard/.LekhokImeService
+```
+
+Or open **Lekhok** and follow the two setup buttons.
+
+### Tests
+
+```powershell
+cd C:\My_Java_Home\keyboard\compilot\core
+cargo test
+cd ..\desktop\src-tauri
+cargo test
+```
+
+`core` covers the predictor, bilingual ranking, transliteration, the UniBijoy
+layout map, privacy gates, caret-scoped grammar edits, disabled-app blocking and
+the forgotten-word profile rule (90 tests). `desktop` covers the assist
+offer/apply plans, including
+the rule that only a finished word is replaced, that its Latin tail is deleted
+before the Bengali is typed, that no Latin ghost is produced, the UniBijoy scheme
+reading the same keys positionally (`jd` → কি), that `→` takes one word of a
+ghost, that a mid-line suffix survives acceptance, semantic field classification,
+600-character focused context, and that the preview label and the typed change
+come from the same pair (15 tests).
+
+## Privacy invariants
+
+These are product rules, not settings:
+
+1. Typing, learning, prediction and voice recognition are local. There is no
+   telemetry and no typing data or audio leaves the device.
+2. Password fields, password managers, finance apps, card-like numbers and
+   secret tokens are never suggested on and never learned.
+3. The AI key is stored in Windows Credential Manager (desktop), is never
+   written to the profile/config file, never logged, and never put in a URL.
+4. AI is opt-in and off by default. Autocomplete and the ghost line use the local
+   engine unless **Fix grammar and continue with AI** is switched on, and that switch
+   states whether the line goes to a downloaded local model or to a cloud endpoint.
+   Plain typing never reaches a model otherwise.
+5. Android declares no `INTERNET` permission; the mobile keyboard cannot make
+   network calls.
+
+## Roadmap (from the plan)
+
+The MVP slice is implemented at app level. Still open, in plan order:
+
+- **v1 (partly built)** — the opt-in OS-wide ghost line on Windows (UI Automation)
+  and per-app on/off are done; still open: browser site/field rules, styles,
+  teach/forget management UI, vocabulary import, more languages, clipboard context
+  (opt-in), read-aloud.
+- **v2** — macOS system-wide, custom GGUF models, profile backup/restore,
+  enterprise team features, localization of the UI.
+- Auto-update (#45) is not built. There is no licensing or trial code: Lekhok is
+  free to use.
+
+See [docs/mvp-scope.md](docs/mvp-scope.md) for the item-by-item status and
+[docs/android-core-bridge.md](docs/android-core-bridge.md) for moving Android
+onto the Rust core.

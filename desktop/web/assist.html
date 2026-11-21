@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lekhok suggestion</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        overflow: hidden;
+        user-select: none;
+        cursor: default;
+      }
+      /* Not a card: the completion is drawn as a grey ghost line that starts
+         exactly at the caret, so it reads as part of the sentence being typed. */
+      .ghost {
+        position: absolute;
+        left: 1px;
+        top: 0;
+        right: 1px;
+        height: 100%;
+        display: flex;
+        align-items: flex-start;
+        color: #9aa4ad;
+        font-family: "Segoe UI Variable Text", "Segoe UI", "Nirmala UI",
+          "Noto Sans Bengali", system-ui, sans-serif;
+        font-size: 15px;
+        line-height: 1.2;
+        pointer-events: none;
+      }
+      html[data-dark="true"] .ghost {
+        color: #89939e;
+      }
+      /* A fix is not a continuation: it names the exact change that Tab makes,
+         so it is drawn as a readable label instead of faint ghost text. */
+      .ghost[data-fix="true"] .text {
+        color: #dbe4ec;
+        font-weight: 600;
+      }
+      html[data-dark="true"] .ghost[data-fix="true"] .text {
+        color: #eef3f8;
+      }
+      /* The suggestion continues the sentence, so a long line wraps inside the
+         same ghost instead of being cut off at the screen edge. */
+      .text {
+        min-width: 0;
+        max-width: 100%;
+        white-space: pre-wrap;
+        overflow-wrap: break-word;
+        opacity: 0;
+        animation: ghost-in 90ms ease-out forwards;
+      }
+      @keyframes ghost-in {
+        to {
+          opacity: 1;
+        }
+      }
+      .key {
+        margin-left: 8px;
+        padding: 0 4px;
+        border: 1px solid rgba(130, 140, 150, 0.38);
+        border-bottom-width: 2px;
+        border-radius: 4px;
+        font: 600 10px "Segoe UI", system-ui, sans-serif;
+        line-height: 1.45;
+        color: #aeb7bf;
+        letter-spacing: 0.02em;
+      }
+      html[data-dark="true"] .key {
+        color: #8b95a1;
+        border-color: rgba(170, 180, 190, 0.26);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .text {
+          animation: none;
+          opacity: 1;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="ghost" id="ghost" hidden>
+      <span class="text" id="text"></span>
+      <span class="key" id="key">Tab</span>
+    </div>
+    <script>
+      (function () {
+        var bridge = window.__TAURI__;
+        var ghost = document.getElementById("ghost");
+        var text = document.getElementById("text");
+        var key = document.getElementById("key");
+
+        function show(payload) {
+          if (!payload || (!payload.text && !payload.fix)) {
+            hide();
+            return;
+          }
+          var root = document.documentElement;
+          root.dataset.dark = payload.dark ? "true" : "false";
+          var size = Number(payload.fontPx);
+          if (size >= 9 && size <= 64) {
+            ghost.style.fontSize = size + "px";
+          }
+          if (payload.fix) {
+            // The label is built from the same base/replacement pair that
+            // accepting types, so what is shown here is exactly the change.
+            text.textContent = payload.label || "Fix this word";
+            ghost.dataset.fix = "true";
+            key.textContent = "Tab to fix";
+            key.hidden = false;
+          } else {
+            text.textContent = payload.text;
+            delete ghost.dataset.fix;
+            key.textContent = "Tab";
+            // A sentence-length ghost needs the width; the hint would push
+            // the last words off the line.
+            key.hidden = payload.text.length > 72;
+          }
+          ghost.hidden = false;
+        }
+
+        function hide() {
+          ghost.hidden = true;
+          text.textContent = "";
+        }
+
+        if (bridge && bridge.event) {
+          bridge.event.listen("lekhok-assist-show", function (event) {
+            show(event.payload);
+          });
+          bridge.event.listen("lekhok-assist-hide", hide);
+        }
+        document.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") hide();
+        });
+      })();
+    </script>
+  </body>
+</html>
