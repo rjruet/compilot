@@ -54,6 +54,10 @@ approval. If the current GitHub plan does not offer required reviewers, protect
 `v*` tags and use a manual `Release` run with `publish: true` instead; the
 workflow still refuses a stable release without signing secrets.
 
+Protect `main` as well: require the CI checks (core, desktop, Android) before
+merge. The initial hosted run passed on the current source; the first run with
+the Node 24 action majors is the regression check for the workflow bump.
+
 ## 4. Signing secrets
 
 ### Windows Authenticode
