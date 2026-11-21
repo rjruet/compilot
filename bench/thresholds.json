@@ -1,0 +1,16 @@
+{
+  "nextTop1": 0.45,
+  "nextTop3": 0.55,
+  "nextMrr": 0.45,
+  "keystrokeSavings": 0.35,
+  "typoPrecision": 0.9,
+  "typoRecall": 0.6,
+  "grammarF0_5": 0.8,
+  "maxP95Ms": 10.0,
+  "minNextCases": 120,
+  "minTypoCases": 20,
+  "minGrammarCases": 30,
+  "heldoutTop1": 0.04,
+  "minHeldoutCases": 30,
+  "regressionTolerance": 0.02
+}

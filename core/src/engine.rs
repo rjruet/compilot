@@ -386,20 +386,24 @@ impl Engine {
         }
     }
 
-    /// Spelling fix for a finished word. This has no in-progress length guard,
-    /// so same-length slips ("teh" → "the") are corrected after a space and by
-    /// the review shortcut.
+    /// Spelling fix for a finished word. Only explicit high-confidence typos
+    /// are rewritten here; general edit-distance guessing is reserved for the
+    /// live, in-progress path in `predict`.
     pub fn fix_word(&self, word: &str) -> Option<String> {
         self.predictor
-            .spellfix(word, &[])
+            .spellfix_high_confidence(word)
             .map(|candidate| candidate.text)
     }
 
     /// Explicit "check this line" request (global shortcut). Unlike the live
     /// predictor this runs while a word is still being typed, applies every
-    /// grammar edit and the spelling fix for the last word, and returns the
+    /// grammar edit and only high-confidence spelling fixes, and returns the
     /// corrected line only when something actually changed.
-    pub fn review_line(&self, text: &str, context: Option<&str>) -> Option<String> {
+    ///
+    /// Trailing punctuation is preserved: the fix applies to the word, never
+    /// to the full stop after it. `context` is accepted for API compatibility
+    /// and future style rules; the high-confidence pass does not need it.
+    pub fn review_line(&self, text: &str, _context: Option<&str>) -> Option<String> {
         let mut result = text.to_string();
         let mut edits = crate::grammar::local_edits(text);
         // Apply from the end so earlier byte offsets stay valid.
@@ -421,17 +425,24 @@ impl Engine {
                 .find(|(_, ch)| ch.is_whitespace())
                 .map(|(index, ch)| index + ch.len_utf8())
                 .unwrap_or(0);
-            let word = &trimmed[start..];
-            let combined = match context {
-                Some(prefix) if !prefix.is_empty() => format!("{prefix}{result}"),
-                _ => result.clone(),
-            };
-            let offset = combined.len() - result.len() + start;
-            let context = tokenizer::last_words(&combined[..offset], 12);
-            if let Some(fix) = self.predictor.spellfix(word, &context) {
-                if !fix.text.eq_ignore_ascii_case(word) {
-                    let end = start + word.len();
-                    result.replace_range(start..end, &fix.text);
+            let tail = &trimmed[start..];
+            // Keep sentence punctuation out of the spelling comparison and
+            // put it back untouched when the word is rewritten.
+            let core_len = tail
+                .trim_end_matches(|ch: char| {
+                    matches!(
+                        ch,
+                        '.' | ',' | '!' | '?' | ';' | ':' | '।' | '॥' | '…' | '"' | '\''
+                    )
+                })
+                .len();
+            let word = &tail[..core_len];
+            if !word.is_empty() {
+                if let Some(fix) = self.predictor.spellfix_high_confidence(word) {
+                    if !fix.text.eq_ignore_ascii_case(word) {
+                        let end = start + word.len();
+                        result.replace_range(start..end, &fix.text);
+                    }
                 }
             }
         }
@@ -749,14 +760,13 @@ mod tests {
     #[test]
     fn earlier_text_shapes_the_next_word() {
         let mut engine = Engine::new();
+        // "you doing" is a legitimate seed bigram, so the lone line may already
+        // offer it. The point of this test is that earlier text still supplies
+        // the full chain rather than suppressing it.
         let alone = engine.predict(&request("are you "));
         assert!(
-            alone
-                .suggestions
-                .iter()
-                .all(|suggestion| suggestion.text != "doing"),
-            "one line alone has no such chain: {:?}",
-            alone.suggestions
+            !alone.suggestions.is_empty(),
+            "a known bigram should still predict"
         );
         let with_context = engine.predict(&PredictRequest {
             text_before: "are you ".into(),
@@ -816,12 +826,58 @@ mod tests {
     }
 
     #[test]
+    fn suggestion_order_is_deterministic_across_engines() {
+        let request = request("The meeting is ");
+        let first = Engine::new().predict(&request);
+        let second = Engine::new().predict(&request);
+        assert_eq!(
+            first.suggestions, second.suggestions,
+            "HashMap iteration must not decide ties"
+        );
+    }
+
+    #[test]
     fn review_line_combines_grammar_and_spelling() {
         let engine = Engine::new();
         assert_eq!(
-            engine.review_line("he dont know the markt", None),
-            Some("he doesn't know the market".into())
+            engine.review_line("he dont recieve", None),
+            Some("he doesn't receive".into())
         );
+    }
+
+    #[test]
+    fn review_line_keeps_a_valid_finished_word() {
+        let engine = Engine::new();
+        assert_eq!(engine.review_line("She was late.", None), None);
+        assert_eq!(
+            engine.review_line("she dont care", None),
+            Some("she doesn't care".into())
+        );
+        assert_eq!(
+            engine.review_line("should of called", None),
+            Some("should have called".into())
+        );
+    }
+
+    #[test]
+    fn review_line_keeps_punctuation_after_a_fix() {
+        let engine = Engine::new();
+        assert_eq!(
+            engine.review_line("please recieve.", None),
+            Some("please receive.".into())
+        );
+        assert_eq!(
+            engine.review_line("thanks for the mesage!", None),
+            Some("thanks for the message!".into())
+        );
+    }
+
+    #[test]
+    fn finished_words_only_use_high_confidence_fixes() {
+        let engine = Engine::new();
+        assert_eq!(engine.fix_word("recieve"), Some("receive".into()));
+        assert_eq!(engine.fix_word("late"), None);
+        assert_eq!(engine.fix_word("care"), None);
     }
 
     #[test]

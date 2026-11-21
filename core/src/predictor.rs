@@ -931,6 +931,7 @@ impl Predictor {
             b.score
                 .partial_cmp(&a.score)
                 .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.text.cmp(&b.text))
         });
         out.truncate(limit);
         out
@@ -976,6 +977,7 @@ impl Predictor {
             b.score
                 .partial_cmp(&a.score)
                 .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.text.cmp(&b.text))
         });
         let mut seen = HashSet::new();
         out.retain(|candidate| seen.insert(candidate.text.to_lowercase()));
@@ -1024,7 +1026,11 @@ impl Predictor {
         }
 
         let mut singles = self.next_word_scores(context);
-        singles.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        singles.sort_by(|a, b| {
+            b.1.partial_cmp(&a.1)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.0.cmp(&b.0))
+        });
         for (word, score) in singles.into_iter() {
             if !script_compatible(&word, target) {
                 continue;
@@ -1043,6 +1049,22 @@ impl Predictor {
 
     /// Spell correction only when the typed word is unknown and a much more
     /// frequent near-neighbour exists (plan §16).
+    /// A finished word may only be rewritten for an explicit high-confidence
+    /// typo. Edit-distance guessing is reserved for in-progress prefixes,
+    /// where the writer's intent is still visible; applying it to a finished
+    /// line turns valid words into different ones ("late" → "later").
+    pub fn spellfix_high_confidence(&self, word: &str) -> Option<Candidate> {
+        let lower = word.to_lowercase();
+        HIGH_CONFIDENCE_FIXES
+            .iter()
+            .find(|(typo, _)| *typo == lower)
+            .map(|(_, fixed)| Candidate {
+                text: apply_case(word, fixed),
+                score: 1_000.0,
+                kind: SuggestionKind::Correction,
+            })
+    }
+
     pub fn spellfix(&self, word: &str, context: &[String]) -> Option<Candidate> {
         let lower = word.to_lowercase();
         let typed: Vec<char> = lower.chars().collect();
@@ -1083,8 +1105,11 @@ impl Predictor {
             let score = count as f32 + context_boost - distance as f32 * 8.0;
             let better = match &best {
                 None => true,
-                Some((_, best_score, best_distance)) => {
-                    score > *best_score || (score == *best_score && distance < *best_distance)
+                Some((best_text, best_score, best_distance)) => {
+                    score > *best_score
+                        || (score == *best_score
+                            && (distance < *best_distance
+                                || (distance == *best_distance && candidate < best_text)))
                 }
             };
             if better {
@@ -1122,15 +1147,21 @@ impl Predictor {
                 {
                     continue;
                 }
-                let rest = &phrase_words[k..];
+                let rest: Vec<String> = phrase_words[k..]
+                    .iter()
+                    .map(|word| (*word).to_string())
+                    .collect();
                 if rest.len() > max_words {
                     continue;
                 }
-                let better = best
-                    .as_ref()
-                    .map_or(true, |(_, best_count)| count > *best_count);
+                let better = match &best {
+                    None => true,
+                    Some((best_rest, best_count)) => {
+                        count > *best_count || (count == *best_count && rest < *best_rest)
+                    }
+                };
                 if better {
-                    best = Some((rest.iter().map(|word| (*word).to_string()).collect(), count));
+                    best = Some((rest, count));
                 }
             }
             if best.is_some() {
@@ -1154,7 +1185,11 @@ impl Predictor {
             if scores.is_empty() {
                 break;
             }
-            scores.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            scores.sort_by(|a, b| {
+                b.1.partial_cmp(&a.1)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a.0.cmp(&b.0))
+            });
             let (word, word_score) = scores.remove(0);
             if !script_compatible(&word, target) {
                 break;

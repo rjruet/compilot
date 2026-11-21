@@ -1,0 +1,32 @@
+# Held-out English continuations. These are deliberately NOT derived from the
+# engine seed lines, so they measure generalization rather than regression.
+{"textBefore":"I would like to ","expected":["book","schedule","confirm","ask"],"split":"heldout"}
+{"textBefore":"We are pleased to ","expected":["announce","confirm","inform you"],"split":"heldout"}
+{"textBefore":"The invoice is attached to ","expected":["this email"],"split":"heldout"}
+{"textBefore":"Please do not hesitate to ","expected":["contact me","ask"],"split":"heldout"}
+{"textBefore":"Could you send me the ","expected":["invoice","details","file","report"],"split":"heldout"}
+{"textBefore":"The shipment will arrive ","expected":["tomorrow","next week","on Friday"],"split":"heldout"}
+{"textBefore":"I apologize for the ","expected":["delay","inconvenience"],"split":"heldout"}
+{"textBefore":"We have received your ","expected":["request","application","message","email"],"split":"heldout"}
+{"textBefore":"Thank you for taking the ","expected":["time"],"split":"heldout"}
+{"textBefore":"The deadline for the project is ","expected":["Friday","next week","tomorrow"],"split":"heldout"}
+{"textBefore":"Can you confirm the ","expected":["details","time","date"],"split":"heldout"}
+{"textBefore":"We would be happy to ","expected":["help","assist"],"split":"heldout"}
+{"textBefore":"The meeting has been ","expected":["moved","rescheduled","cancelled"],"split":"heldout"}
+{"textBefore":"I have a few ","expected":["questions","things"],"split":"heldout"}
+{"textBefore":"This is a reminder about ","expected":["the meeting","the deadline","your appointment"],"split":"heldout"}
+{"textBefore":"Please review the attached ","expected":["document","proposal","file"],"split":"heldout"}
+{"textBefore":"I am writing to confirm ","expected":["the meeting","the appointment","the details"],"split":"heldout"}
+{"textBefore":"Let me know if you need ","expected":["anything","help","more information"],"split":"heldout"}
+{"textBefore":"The project is on ","expected":["track","schedule"],"split":"heldout"}
+{"textBefore":"We need to discuss the ","expected":["budget","plan","details"],"split":"heldout"}
+{"textBefore":"Looking forward to meeting ","expected":["you"],"split":"heldout"}
+{"textBefore":"Thank you for your patience and ","expected":["understanding"],"split":"heldout"}
+{"textBefore":"Could we move the meeting to ","expected":["Friday","Monday","next week"],"split":"heldout"}
+{"textBefore":"I will follow up ","expected":["tomorrow","next week"],"split":"heldout"}
+{"textBefore":"Please let me know your ","expected":["availability","thoughts"],"split":"heldout"}
+{"textBefore":"The team is working ","expected":["on it","on the issue"],"split":"heldout"}
+{"textBefore":"Thank you for the ","expected":["update","information","details"],"split":"heldout"}
+{"textBefore":"I wanted to ask about the ","expected":["status","deadline","report"],"split":"heldout"}
+{"textBefore":"We appreciate your ","expected":["patience","help","support"],"split":"heldout"}
+{"textBefore":"Best wishes and ","expected":["regards"],"split":"heldout"}

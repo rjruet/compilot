@@ -43,6 +43,31 @@ jobs:
       - name: Run prediction benchmark
         run: cargo run --release --manifest-path core/Cargo.toml --example predict_bench
 
+  bench:
+    name: Bench (accuracy + latency gate)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bench
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path bench/Cargo.toml --all -- --check
+
+      - name: Run harness tests
+        run: cargo test --manifest-path bench/Cargo.toml
+
+      # Held-out accuracy, correction quality, and the p95 latency budget.
+      - name: Run accuracy gate
+        run: cargo run --release --manifest-path bench/Cargo.toml -- --check
+
   desktop:
     name: Desktop (web build + Tauri tests)
     runs-on: windows-latest

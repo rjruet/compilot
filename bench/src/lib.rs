@@ -1,0 +1,1043 @@
+//! Offline evaluation harness for the Lekhok core.
+//!
+//! The harness is deliberately dependency-light: it links the real `Engine`,
+//! loads JSONL corpora, and reports accuracy, correction quality and latency.
+//! It never touches the network and never writes a user profile.
+//!
+//! Metric definitions live in `bench/README.md`. The short version:
+//!
+//! * **next**: a suggestion matches when it starts with an expected
+//!   continuation at a word boundary. Top-1/top-3 and MRR are computed from the
+//!   first matching candidate. Oracle keystroke savings are measured on the
+//!   matched continuation only.
+//! * **typos**: a typo case expects the correctly spelled word among
+//!   `Correction` suggestions. Clean cases expect no correction at all.
+//! * **grammar**: `Engine::review_line` must return the exact expected line, or
+//!   `None` for clean text.
+//! * **latency**: wall time of `Engine::predict` per case, reported as
+//!   p50/p95/p99. Grammar review runs on demand and is measured separately.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use lekhok_core::{Engine, FieldKind, Language, PredictRequest, Preferences, SuggestionKind};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+/// On-disk report schema. Bump when a metric changes meaning.
+pub const SCHEMA_VERSION: u32 = 1;
+
+// ---------------------------------------------------------------------------
+// Corpus types
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NextCase {
+    pub text_before: String,
+    #[serde(default)]
+    pub context: Option<String>,
+    /// `english`, `bengali`, `auto`; omitted keeps the engine default (Auto).
+    #[serde(default)]
+    pub language: Option<String>,
+    /// `normal`, `chat`, `email`, ...; omitted means `normal`.
+    #[serde(default)]
+    pub field_kind: Option<String>,
+    /// Acceptable continuations. The first matching candidate wins; order
+    /// does not matter.
+    pub expected: Vec<String>,
+    /// `seed` (default) or `heldout`; the harness reports both separately so
+    /// seed-aligned regression checks cannot hide generalization quality.
+    #[serde(default)]
+    pub split: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TypoCase {
+    pub text_before: String,
+    #[serde(default)]
+    pub context: Option<String>,
+    /// `Some(word)` expects a correction to `word` (or a completion that
+    /// starts with it). `None` marks clean text where any `Correction` is a
+    /// false positive.
+    #[serde(default)]
+    pub expected: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GrammarCase {
+    pub text: String,
+    #[serde(default)]
+    pub context: Option<String>,
+    /// `Some(line)` expects `review_line` to return exactly that. `None`
+    /// expects the line to be left alone.
+    #[serde(default)]
+    pub expected: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct Corpus {
+    pub next: Vec<NextCase>,
+    pub typos: Vec<TypoCase>,
+    pub grammar: Vec<GrammarCase>,
+}
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CorpusSummary {
+    pub next_cases: usize,
+    pub typo_cases: usize,
+    pub grammar_cases: usize,
+}
+
+// ---------------------------------------------------------------------------
+// Report types
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NextStats {
+    pub cases: usize,
+    pub hits: usize,
+    pub top1: f64,
+    pub top3: f64,
+    pub mrr: f64,
+    /// Oracle keystroke savings on the expected continuation (0..1).
+    pub keystroke_savings: f64,
+}
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TypoStats {
+    pub cases: usize,
+    pub expected_cases: usize,
+    pub clean_cases: usize,
+    pub clean_words: usize,
+    pub true_positive: usize,
+    pub false_positive: usize,
+    pub false_negative: usize,
+    pub precision: f64,
+    pub recall: f64,
+    /// False corrections offered on clean text, per 100 clean words.
+    pub false_corrections_per_100_words: f64,
+}
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GrammarStats {
+    pub cases: usize,
+    pub fix_cases: usize,
+    pub clean_cases: usize,
+    pub clean_words: usize,
+    pub true_positive: usize,
+    pub false_positive: usize,
+    pub false_negative: usize,
+    pub precision: f64,
+    pub recall: f64,
+    #[serde(rename = "f0_5")]
+    pub f0_5: f64,
+    /// Wrong changes on clean text, per 100 clean words.
+    pub false_fixes_per_100_words: f64,
+}
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LatencyStats {
+    pub samples: usize,
+    pub mean_ms: f64,
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+    pub p99_ms: f64,
+}
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NextFailure {
+    pub text_before: String,
+    pub expected: Vec<String>,
+    pub got: Vec<String>,
+}
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TypoFailure {
+    pub text_before: String,
+    pub expected: Option<String>,
+    pub got: Vec<String>,
+}
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GrammarFailure {
+    pub text: String,
+    pub expected: Option<String>,
+    pub got: Option<String>,
+}
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Failures {
+    pub next: Vec<NextFailure>,
+    pub typos: Vec<TypoFailure>,
+    pub grammar: Vec<GrammarFailure>,
+}
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Report {
+    pub schema: u32,
+    pub generated_at_ms: u64,
+    pub corpus: CorpusSummary,
+    pub next: NextStats,
+    pub next_by_language: BTreeMap<String, NextStats>,
+    pub next_by_split: BTreeMap<String, NextStats>,
+    pub typos: TypoStats,
+    pub grammar: GrammarStats,
+    pub latency_ms: LatencyStats,
+    pub blocked_predictions: u64,
+    pub failures: Failures,
+}
+
+// ---------------------------------------------------------------------------
+// Gate configuration
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Thresholds {
+    pub next_top1: f64,
+    pub next_top3: f64,
+    pub next_mrr: f64,
+    pub keystroke_savings: f64,
+    pub typo_precision: f64,
+    pub typo_recall: f64,
+    #[serde(rename = "grammarF0_5")]
+    pub grammar_f0_5: f64,
+    pub max_p95_ms: f64,
+    pub min_next_cases: usize,
+    pub min_typo_cases: usize,
+    pub min_grammar_cases: usize,
+    /// Floor for the held-out split; skipped when no held-out cases exist.
+    pub heldout_top1: f64,
+    pub min_heldout_cases: usize,
+    /// Absolute drop allowed against the stored baseline on any 0..1 metric.
+    pub regression_tolerance: f64,
+}
+
+impl Default for Thresholds {
+    fn default() -> Self {
+        Self {
+            next_top1: 0.0,
+            next_top3: 0.0,
+            next_mrr: 0.0,
+            keystroke_savings: 0.0,
+            typo_precision: 0.0,
+            typo_recall: 0.0,
+            grammar_f0_5: 0.0,
+            max_p95_ms: 50.0,
+            min_next_cases: 20,
+            min_typo_cases: 10,
+            min_grammar_cases: 10,
+            heldout_top1: 0.0,
+            min_heldout_cases: 0,
+            regression_tolerance: 0.02,
+        }
+    }
+}
+
+/// Compare a fresh report against absolute floors and, when available, the
+/// stored baseline. Returns human-readable failure messages.
+pub fn check_report(
+    report: &Report,
+    thresholds: &Thresholds,
+    baseline: Option<&Report>,
+) -> Vec<String> {
+    let mut failures = Vec::new();
+
+    if report.corpus.next_cases < thresholds.min_next_cases {
+        failures.push(format!(
+            "next corpus too small: {} < {} cases",
+            report.corpus.next_cases, thresholds.min_next_cases
+        ));
+    }
+    if report.corpus.typo_cases < thresholds.min_typo_cases {
+        failures.push(format!(
+            "typo corpus too small: {} < {} cases",
+            report.corpus.typo_cases, thresholds.min_typo_cases
+        ));
+    }
+    if report.corpus.grammar_cases < thresholds.min_grammar_cases {
+        failures.push(format!(
+            "grammar corpus too small: {} < {} cases",
+            report.corpus.grammar_cases, thresholds.min_grammar_cases
+        ));
+    }
+    if let Some(heldout) = report.next_by_split.get("heldout") {
+        if heldout.cases < thresholds.min_heldout_cases {
+            failures.push(format!(
+                "held-out split too small: {} < {} cases",
+                heldout.cases, thresholds.min_heldout_cases
+            ));
+        }
+        if heldout.top1 + f64::EPSILON < thresholds.heldout_top1 {
+            failures.push(format!(
+                "held-out top1 {:.4} below floor {:.4}",
+                heldout.top1, thresholds.heldout_top1
+            ));
+        }
+    } else if thresholds.min_heldout_cases > 0 {
+        failures.push("held-out split is missing".to_string());
+    }
+
+    let floors = [
+        ("next top1", report.next.top1, thresholds.next_top1),
+        ("next top3", report.next.top3, thresholds.next_top3),
+        ("next MRR", report.next.mrr, thresholds.next_mrr),
+        (
+            "keystroke savings",
+            report.next.keystroke_savings,
+            thresholds.keystroke_savings,
+        ),
+        (
+            "typo precision",
+            report.typos.precision,
+            thresholds.typo_precision,
+        ),
+        ("typo recall", report.typos.recall, thresholds.typo_recall),
+        ("grammar F0.5", report.grammar.f0_5, thresholds.grammar_f0_5),
+    ];
+    for (name, actual, floor) in floors {
+        if actual + f64::EPSILON < floor {
+            failures.push(format!("{name} {actual:.4} below floor {floor:.4}"));
+        }
+    }
+    if report.latency_ms.p95_ms > thresholds.max_p95_ms {
+        failures.push(format!(
+            "predict p95 {:.3} ms above ceiling {:.3} ms",
+            report.latency_ms.p95_ms, thresholds.max_p95_ms
+        ));
+    }
+
+    if let Some(base) = baseline {
+        let tol = thresholds.regression_tolerance;
+        let regressions = [
+            ("next top1", report.next.top1, base.next.top1),
+            ("next top3", report.next.top3, base.next.top3),
+            ("next MRR", report.next.mrr, base.next.mrr),
+            (
+                "keystroke savings",
+                report.next.keystroke_savings,
+                base.next.keystroke_savings,
+            ),
+            (
+                "typo precision",
+                report.typos.precision,
+                base.typos.precision,
+            ),
+            ("typo recall", report.typos.recall, base.typos.recall),
+            ("grammar F0.5", report.grammar.f0_5, base.grammar.f0_5),
+        ];
+        for (name, actual, previous) in regressions {
+            if actual + tol < previous {
+                failures.push(format!(
+                    "{name} regressed: {actual:.4} vs baseline {previous:.4} (tolerance {tol:.4})"
+                ));
+            }
+        }
+    }
+
+    failures
+}
+
+// ---------------------------------------------------------------------------
+// Loading
+// ---------------------------------------------------------------------------
+
+/// Read JSONL, ignoring blank lines and `#` comments. Every other line must
+/// deserialize; an error names the file and line so a corpus edit is easy to
+/// fix.
+pub fn load_jsonl<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, String> {
+    let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut rows = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim_start_matches('\u{feff}').trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let row = serde_json::from_str::<T>(line)
+            .map_err(|error| format!("{}:{}: {error}", path.display(), index + 1))?;
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+/// Load every `*_next.jsonl` file plus `typos.jsonl` and `grammar.jsonl`.
+pub fn load_corpus(dir: &Path) -> Result<Corpus, String> {
+    let mut corpus = Corpus::default();
+    let entries = fs::read_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let mut paths: Vec<_> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .collect();
+    paths.sort();
+
+    let mut saw_next = false;
+    for path in paths {
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if name.ends_with("_next.jsonl") {
+            corpus.next.extend(load_jsonl::<NextCase>(&path)?);
+            saw_next = true;
+        } else if name == "typos.jsonl" {
+            corpus.typos.extend(load_jsonl::<TypoCase>(&path)?);
+        } else if name == "grammar.jsonl" {
+            corpus.grammar.extend(load_jsonl::<GrammarCase>(&path)?);
+        }
+    }
+    if !saw_next {
+        return Err(format!("{}: no *_next.jsonl files", dir.display()));
+    }
+    for case in &corpus.next {
+        if case.expected.is_empty() {
+            return Err(format!(
+                "{}: next case has no expected continuations: {}",
+                dir.display(),
+                case.text_before
+            ));
+        }
+    }
+    Ok(corpus)
+}
+
+// ---------------------------------------------------------------------------
+// Evaluation
+// ---------------------------------------------------------------------------
+
+/// Normalize case and whitespace, then drop trailing sentence punctuation.
+///
+/// Lexical continuation is what this harness scores; punctuation prediction is
+/// a separate Phase 3/4 metric, so `"দেখা হবে।"` and `"দেখা হবে"` compare equal.
+pub fn normalize(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+        .trim()
+        .trim_end_matches(|ch: char| {
+            matches!(ch, '.' | ',' | '!' | '?' | ';' | ':' | '।' | '॥' | '…')
+        })
+        .trim()
+        .to_string()
+}
+
+fn is_boundary(ch: char) -> bool {
+    ch.is_whitespace()
+        || matches!(
+            ch,
+            '.' | ','
+                | '!'
+                | '?'
+                | ';'
+                | ':'
+                | '-'
+                | '—'
+                | '–'
+                | '…'
+                | '"'
+                | '\''
+                | '('
+                | ')'
+                | '['
+                | ']'
+                | '।'
+                | '॥'
+        )
+}
+
+/// A suggestion matches an expected continuation when it equals it or
+/// continues from it at a word or punctuation boundary.
+pub fn suggestion_matches(expected: &str, suggestion: &str) -> bool {
+    let expected = normalize(expected);
+    let suggestion = normalize(suggestion);
+    if expected.is_empty() || suggestion.is_empty() {
+        return false;
+    }
+    if suggestion == expected {
+        return true;
+    }
+    match suggestion.strip_prefix(&expected) {
+        Some(rest) => rest.chars().next().is_some_and(is_boundary),
+        None => false,
+    }
+}
+
+fn parse_language(value: Option<&str>) -> Result<Option<Language>, String> {
+    match value.map(|value| value.trim().to_ascii_lowercase()) {
+        None => Ok(None),
+        Some(value) => match value.as_str() {
+            "" | "auto" => Ok(Some(Language::Auto)),
+            "english" | "en" => Ok(Some(Language::English)),
+            "bengali" | "bn" => Ok(Some(Language::Bengali)),
+            other => Err(format!("unknown language {other:?}")),
+        },
+    }
+}
+
+fn parse_field(value: Option<&str>) -> Result<FieldKind, String> {
+    match value.map(|value| value.trim().to_ascii_lowercase()) {
+        None => Ok(FieldKind::Normal),
+        Some(value) => match value.as_str() {
+            "" | "normal" => Ok(FieldKind::Normal),
+            "password" => Ok(FieldKind::Password),
+            "email" => Ok(FieldKind::Email),
+            "url" => Ok(FieldKind::Url),
+            "search" => Ok(FieldKind::Search),
+            "chat" => Ok(FieldKind::Chat),
+            "code" => Ok(FieldKind::Code),
+            "number" => Ok(FieldKind::Number),
+            other => Err(format!("unknown field kind {other:?}")),
+        },
+    }
+}
+
+fn request_for(case: &NextCase) -> Result<PredictRequest, String> {
+    Ok(PredictRequest {
+        text_before: case.text_before.clone(),
+        context: case.context.clone(),
+        language: parse_language(case.language.as_deref())?,
+        field_kind: parse_field(case.field_kind.as_deref())?,
+        ..Default::default()
+    })
+}
+
+#[derive(Default)]
+struct NextAccumulator {
+    cases: usize,
+    hits: usize,
+    top1: usize,
+    top3: usize,
+    rr: f64,
+    savings: f64,
+}
+
+impl NextAccumulator {
+    fn record(&mut self, rank: Option<usize>, savings: f64) {
+        self.cases += 1;
+        self.savings += savings;
+        if let Some(rank) = rank {
+            self.hits += 1;
+            if rank == 1 {
+                self.top1 += 1;
+            }
+            if rank <= 3 {
+                self.top3 += 1;
+            }
+            self.rr += 1.0 / rank as f64;
+        }
+    }
+
+    fn finish(&self) -> NextStats {
+        let cases = self.cases.max(1) as f64;
+        NextStats {
+            cases: self.cases,
+            hits: self.hits,
+            top1: self.top1 as f64 / cases,
+            top3: self.top3 as f64 / cases,
+            mrr: self.rr / cases,
+            keystroke_savings: self.savings / cases,
+        }
+    }
+}
+
+fn first_match(
+    expected: &[String],
+    suggestions: &[lekhok_core::Suggestion],
+) -> Option<(usize, usize)> {
+    for (index, suggestion) in suggestions.iter().enumerate() {
+        if let Some(expected_index) = expected
+            .iter()
+            .position(|item| suggestion_matches(item, &suggestion.text))
+        {
+            return Some((index + 1, expected_index));
+        }
+    }
+    None
+}
+
+fn continuation_savings(suggestion: &lekhok_core::Suggestion, expected: &str) -> f64 {
+    let expected_chars = expected.chars().count();
+    if expected_chars == 0 {
+        return 0.0;
+    }
+    let accepted = suggestion.text.chars().count().min(expected_chars);
+    let replaced = suggestion.replace_chars.min(expected_chars);
+    accepted.saturating_sub(replaced) as f64 / expected_chars as f64
+}
+
+fn percentile(sorted: &[f64], fraction: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let index = ((sorted.len() - 1) as f64 * fraction).round() as usize;
+    sorted[index.min(sorted.len() - 1)]
+}
+
+fn latency_from(mut samples: Vec<f64>) -> LatencyStats {
+    if samples.is_empty() {
+        return LatencyStats::default();
+    }
+    let mean = samples.iter().sum::<f64>() / samples.len() as f64;
+    samples.sort_by(|left, right| left.total_cmp(right));
+    LatencyStats {
+        samples: samples.len(),
+        mean_ms: mean,
+        p50_ms: percentile(&samples, 0.50),
+        p95_ms: percentile(&samples, 0.95),
+        p99_ms: percentile(&samples, 0.99),
+    }
+}
+
+/// Run the whole corpus against a fresh engine. The engine is created once so
+/// the run matches the desktop process (seeded predictor, default policy).
+pub fn evaluate(corpus: &Corpus) -> Result<Report, String> {
+    let mut engine = Engine::new();
+    let mut preferences: Preferences = engine.preferences().clone();
+    // Evaluate the three candidates the UI can show; the default is one.
+    preferences.suggestions_shown = preferences.suggestions_shown.max(3);
+    engine.set_preferences(preferences);
+
+    let mut latency = Vec::with_capacity(corpus.next.len() + corpus.typos.len());
+    let mut blocked = 0u64;
+    let mut overall = NextAccumulator::default();
+    let mut by_language: BTreeMap<String, NextAccumulator> = BTreeMap::new();
+    let mut by_split: BTreeMap<String, NextAccumulator> = BTreeMap::new();
+    let mut failures = Failures::default();
+
+    for case in &corpus.next {
+        let request = request_for(case)?;
+        let started = Instant::now();
+        let prediction = engine.predict(&request);
+        latency.push(started.elapsed().as_secs_f64() * 1000.0);
+        if prediction.blocked.is_some() {
+            blocked += 1;
+        }
+
+        let matched = first_match(&case.expected, &prediction.suggestions);
+        if matched.is_none() {
+            failures.next.push(NextFailure {
+                text_before: case.text_before.clone(),
+                expected: case.expected.clone(),
+                got: prediction
+                    .suggestions
+                    .iter()
+                    .take(3)
+                    .map(|suggestion| suggestion.text.clone())
+                    .collect(),
+            });
+        }
+        let savings = matched
+            .map(|(rank, expected_index)| {
+                if rank == 1 {
+                    continuation_savings(
+                        &prediction.suggestions[rank - 1],
+                        &case.expected[expected_index],
+                    )
+                } else {
+                    0.0
+                }
+            })
+            .unwrap_or(0.0);
+        overall.record(matched.map(|(rank, _)| rank), savings);
+
+        let key = case.language.clone().unwrap_or_else(|| "auto".to_string());
+        by_language
+            .entry(key)
+            .or_default()
+            .record(matched.map(|(rank, _)| rank), savings);
+
+        let split = case.split.clone().unwrap_or_else(|| "seed".to_string());
+        by_split
+            .entry(split)
+            .or_default()
+            .record(matched.map(|(rank, _)| rank), savings);
+    }
+
+    let mut true_positive = 0usize;
+    let mut false_positive = 0usize;
+    let mut false_negative = 0usize;
+    let mut expected_cases = 0usize;
+    let mut clean_cases = 0usize;
+    let mut clean_words = 0usize;
+
+    for case in &corpus.typos {
+        let request = PredictRequest {
+            text_before: case.text_before.clone(),
+            context: case.context.clone(),
+            ..Default::default()
+        };
+        let started = Instant::now();
+        let prediction = engine.predict(&request);
+        latency.push(started.elapsed().as_secs_f64() * 1000.0);
+        if prediction.blocked.is_some() {
+            blocked += 1;
+        }
+        let corrections: Vec<_> = prediction
+            .suggestions
+            .iter()
+            .filter(|suggestion| suggestion.kind == SuggestionKind::Correction)
+            .collect();
+
+        match case.expected.as_deref() {
+            Some(expected) => {
+                expected_cases += 1;
+                if corrections
+                    .iter()
+                    .any(|suggestion| suggestion_matches(expected, &suggestion.text))
+                {
+                    true_positive += 1;
+                } else {
+                    false_negative += 1;
+                    if !corrections.is_empty() {
+                        false_positive += 1;
+                    }
+                    failures.typos.push(TypoFailure {
+                        text_before: case.text_before.clone(),
+                        expected: case.expected.clone(),
+                        got: corrections
+                            .iter()
+                            .map(|suggestion| suggestion.text.clone())
+                            .collect(),
+                    });
+                }
+            }
+            None => {
+                clean_cases += 1;
+                clean_words += case.text_before.split_whitespace().count();
+                if !corrections.is_empty() {
+                    false_positive += 1;
+                    failures.typos.push(TypoFailure {
+                        text_before: case.text_before.clone(),
+                        expected: None,
+                        got: corrections
+                            .iter()
+                            .map(|suggestion| suggestion.text.clone())
+                            .collect(),
+                    });
+                }
+            }
+        }
+    }
+
+    let typo_precision = if true_positive + false_positive == 0 {
+        0.0
+    } else {
+        true_positive as f64 / (true_positive + false_positive) as f64
+    };
+    let typo_recall = if expected_cases == 0 {
+        0.0
+    } else {
+        true_positive as f64 / (true_positive + false_negative) as f64
+    };
+    let false_corrections_per_100_words = if clean_words == 0 {
+        0.0
+    } else {
+        false_positive as f64 * 100.0 / clean_words as f64
+    };
+
+    let mut grammar_tp = 0usize;
+    let mut grammar_fp = 0usize;
+    let mut grammar_fn = 0usize;
+    let mut grammar_fix_cases = 0usize;
+    let mut grammar_clean_cases = 0usize;
+    let mut grammar_clean_words = 0usize;
+
+    for case in &corpus.grammar {
+        match case.expected.as_deref() {
+            Some(expected) => {
+                grammar_fix_cases += 1;
+                let actual = engine.review_line(&case.text, case.context.as_deref());
+                if actual.as_deref() == Some(expected) {
+                    grammar_tp += 1;
+                } else {
+                    grammar_fn += 1;
+                    if actual.is_some() {
+                        grammar_fp += 1;
+                    }
+                    failures.grammar.push(GrammarFailure {
+                        text: case.text.clone(),
+                        expected: case.expected.clone(),
+                        got: actual,
+                    });
+                }
+            }
+            None => {
+                grammar_clean_cases += 1;
+                grammar_clean_words += case.text.split_whitespace().count();
+                let actual = engine.review_line(&case.text, case.context.as_deref());
+                if actual.is_some() {
+                    grammar_fp += 1;
+                    failures.grammar.push(GrammarFailure {
+                        text: case.text.clone(),
+                        expected: None,
+                        got: actual,
+                    });
+                }
+            }
+        }
+    }
+
+    let grammar_precision = if grammar_tp + grammar_fp == 0 {
+        0.0
+    } else {
+        grammar_tp as f64 / (grammar_tp + grammar_fp) as f64
+    };
+    let grammar_recall = if grammar_fix_cases == 0 {
+        0.0
+    } else {
+        grammar_tp as f64 / (grammar_fix_cases) as f64
+    };
+    let grammar_f0_5 = if grammar_precision + grammar_recall == 0.0 {
+        0.0
+    } else {
+        1.25 * grammar_precision * grammar_recall / (0.25 * grammar_precision + grammar_recall)
+    };
+    let false_fixes_per_100_words = if grammar_clean_words == 0 {
+        0.0
+    } else {
+        grammar_fp as f64 * 100.0 / grammar_clean_words as f64
+    };
+
+    Ok(Report {
+        schema: SCHEMA_VERSION,
+        generated_at_ms: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis() as u64)
+            .unwrap_or(0),
+        corpus: CorpusSummary {
+            next_cases: corpus.next.len(),
+            typo_cases: corpus.typos.len(),
+            grammar_cases: corpus.grammar.len(),
+        },
+        next: overall.finish(),
+        next_by_language: by_language
+            .iter()
+            .map(|(key, accumulator)| (key.clone(), accumulator.finish()))
+            .collect(),
+        next_by_split: by_split
+            .iter()
+            .map(|(key, accumulator)| (key.clone(), accumulator.finish()))
+            .collect(),
+        typos: TypoStats {
+            cases: corpus.typos.len(),
+            expected_cases,
+            clean_cases,
+            clean_words,
+            true_positive,
+            false_positive,
+            false_negative,
+            precision: typo_precision,
+            recall: typo_recall,
+            false_corrections_per_100_words,
+        },
+        grammar: GrammarStats {
+            cases: corpus.grammar.len(),
+            fix_cases: grammar_fix_cases,
+            clean_cases: grammar_clean_cases,
+            clean_words: grammar_clean_words,
+            true_positive: grammar_tp,
+            false_positive: grammar_fp,
+            false_negative: grammar_fn,
+            precision: grammar_precision,
+            recall: grammar_recall,
+            f0_5: grammar_f0_5,
+            false_fixes_per_100_words,
+        },
+        latency_ms: latency_from(latency),
+        blocked_predictions: blocked,
+        failures,
+    })
+}
+
+/// Render a short human-readable summary for CI logs.
+pub fn summary_lines(report: &Report) -> Vec<String> {
+    vec![
+        format!(
+            "corpus: next={} typos={} grammar={}",
+            report.corpus.next_cases, report.corpus.typo_cases, report.corpus.grammar_cases
+        ),
+        format!(
+            "next: top1={:.1}% top3={:.1}% mrr={:.3} savings={:.1}% blocked={}",
+            report.next.top1 * 100.0,
+            report.next.top3 * 100.0,
+            report.next.mrr,
+            report.next.keystroke_savings * 100.0,
+            report.blocked_predictions
+        ),
+        match report.next_by_split.get("heldout") {
+            Some(stats) => format!(
+                "heldout: top1={:.1}% top3={:.1}% mrr={:.3} cases={}",
+                stats.top1 * 100.0,
+                stats.top3 * 100.0,
+                stats.mrr,
+                stats.cases
+            ),
+            None => "heldout: no cases".to_string(),
+        },
+        format!(
+            "typos: precision={:.1}% recall={:.1}% false/100w={:.2}",
+            report.typos.precision * 100.0,
+            report.typos.recall * 100.0,
+            report.typos.false_corrections_per_100_words
+        ),
+        format!(
+            "grammar: precision={:.1}% recall={:.1}% F0.5={:.3} false/100w={:.2}",
+            report.grammar.precision * 100.0,
+            report.grammar.recall * 100.0,
+            report.grammar.f0_5,
+            report.grammar.false_fixes_per_100_words
+        ),
+        format!(
+            "latency: p50={:.3} ms p95={:.3} ms p99={:.3} ms ({} samples)",
+            report.latency_ms.p50_ms,
+            report.latency_ms.p95_ms,
+            report.latency_ms.p99_ms,
+            report.latency_ms.samples
+        ),
+    ]
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn suggestion(text: &str, replace_chars: usize) -> lekhok_core::Suggestion {
+        lekhok_core::Suggestion {
+            text: text.to_string(),
+            kind: SuggestionKind::WordCompletion,
+            confidence: 1.0,
+            replace_chars,
+        }
+    }
+
+    #[test]
+    fn normalization_collapses_space_and_case() {
+        assert_eq!(normalize("  Hello   World  "), "hello world");
+        assert_eq!(normalize("আমি  ভালো"), "আমি ভালো");
+        assert_eq!(normalize("message."), "message");
+        assert_eq!(normalize("দেখা হবে।"), "দেখা হবে");
+    }
+
+    #[test]
+    fn matching_requires_a_word_boundary() {
+        assert!(suggestion_matches("back", "back"));
+        assert!(suggestion_matches("message", "message."));
+        assert!(suggestion_matches(
+            "get back to you",
+            "get back to you shortly"
+        ));
+        assert!(suggestion_matches("ধন্যবাদ", "ধন্যবাদ।"));
+        assert!(!suggestion_matches("the", "there"));
+        assert!(!suggestion_matches("back", "backspace"));
+    }
+
+    #[test]
+    fn first_match_reports_rank_and_expected_index() {
+        let suggestions = vec![suggestion("hello there", 0), suggestion("message.", 0)];
+        let expected = vec!["message".to_string(), "hello".to_string()];
+        assert_eq!(first_match(&expected, &suggestions), Some((1, 1)));
+
+        let suggestions = vec![suggestion("something else", 0), suggestion("message.", 0)];
+        assert_eq!(first_match(&expected, &suggestions), Some((2, 0)));
+    }
+
+    #[test]
+    fn savings_subtract_the_typed_prefix() {
+        let case = suggestion("back", 2);
+        assert!((continuation_savings(&case, "back") - 0.5).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn percentiles_are_stable() {
+        let values: Vec<f64> = (1..=100).map(|value| value as f64).collect();
+        let stats = latency_from(values);
+        assert_eq!(stats.samples, 100);
+        assert!((stats.p50_ms - 51.0).abs() < 1e-9);
+        assert!((stats.p95_ms - 95.0).abs() < 1e-9);
+        assert!((stats.p99_ms - 99.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_threshold_violation_is_reported() {
+        let mut report = Report::default();
+        report.corpus = CorpusSummary {
+            next_cases: 100,
+            typo_cases: 100,
+            grammar_cases: 100,
+        };
+        report.next.top1 = 0.30;
+        report.latency_ms.p95_ms = 80.0;
+        let thresholds = Thresholds {
+            next_top1: 0.40,
+            max_p95_ms: 50.0,
+            ..Default::default()
+        };
+        let failures = check_report(&report, &thresholds, None);
+        assert!(failures.iter().any(|line| line.contains("next top1")));
+        assert!(failures.iter().any(|line| line.contains("p95")));
+    }
+
+    #[test]
+    fn a_regression_beyond_tolerance_is_reported() {
+        let mut report = Report::default();
+        report.corpus = CorpusSummary {
+            next_cases: 100,
+            typo_cases: 100,
+            grammar_cases: 100,
+        };
+        report.next.top1 = 0.50;
+        let mut baseline = report.clone();
+        baseline.next.top1 = 0.60;
+        let thresholds = Thresholds {
+            regression_tolerance: 0.02,
+            ..Default::default()
+        };
+        let failures = check_report(&report, &thresholds, Some(&baseline));
+        assert!(failures.iter().any(|line| line.contains("regressed")));
+    }
+
+    #[test]
+    fn jsonl_loader_skips_comments_and_blank_lines() {
+        let path = std::env::temp_dir().join(format!(
+            "lekhok-bench-{}-{}.jsonl",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::write(
+            &path,
+            "# a comment\n\n{\"textBefore\":\"I will get ba\",\"expected\":[\"back\"]}\n",
+        )
+        .unwrap();
+        let rows = load_jsonl::<NextCase>(&path).expect("valid jsonl");
+        let _ = fs::remove_file(&path);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].expected, vec!["back".to_string()]);
+    }
+}

@@ -9,8 +9,12 @@ Thumbs.db
 
 # --- Rust build output ---
 /core/target/
+/bench/target/
 /desktop/src-tauri/target*/
 /desktop/src-tauri/target-*/
+
+# --- Generated evaluation output (keep baseline.json) ---
+/bench/results/
 
 # --- Tauri generated schemas ---
 /desktop/src-tauri/gen/schemas/

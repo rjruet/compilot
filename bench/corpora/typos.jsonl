@@ -1,0 +1,32 @@
+# Typo corpus. Cases with "expected" must offer that correction;
+# cases without it are clean text and any Correction is a false positive.
+{"textBefore":"I will recieve","expected":"receive"}
+{"textBefore":"Please recieve","expected":"receive"}
+{"textBefore":"my freind","expected":"friend"}
+{"textBefore":"on thier","expected":"their"}
+{"textBefore":"two seperate","expected":"separate"}
+{"textBefore":"will definately","expected":"definitely"}
+{"textBefore":"it occured","expected":"occurred"}
+{"textBefore":"just becuase","expected":"because"}
+{"textBefore":"which wich","expected":"which"}
+{"textBefore":"see you tomorow","expected":"tomorrow"}
+{"textBefore":"this mesage","expected":"message"}
+{"textBefore":"our metting","expected":"meeting"}
+{"textBefore":"no reponse","expected":"response"}
+{"textBefore":"the attachement","expected":"attachment"}
+{"textBefore":"অনেক ধন্নবাদ","expected":"ধন্যবাদ"}
+{"textBefore":"আমি বাংলাদেস","expected":"বাংলাদেশ"}
+{"textBefore":"hello","note":"clean"}
+{"textBefore":"the report","note":"clean"}
+{"textBefore":"a message","note":"clean"}
+{"textBefore":"the meeting","note":"clean"}
+{"textBefore":"tomorrow","note":"clean"}
+{"textBefore":"the office","note":"clean"}
+{"textBefore":"the document","note":"clean"}
+{"textBefore":"thanks","note":"clean"}
+{"textBefore":"please","note":"clean"}
+{"textBefore":"available","note":"clean"}
+{"textBefore":"the schedule","note":"clean"}
+{"textBefore":"the response","note":"clean"}
+{"textBefore":"ধন্যবাদ","note":"clean"}
+{"textBefore":"বাংলাদেশ","note":"clean"}

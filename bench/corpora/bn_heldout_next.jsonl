@@ -1,0 +1,11 @@
+# Held-out Bengali continuations, deliberately not taken from the seed lines.
+{"textBefore":"আপনার সাহায্যের জন্য ","language":"bengali","expected":["ধন্যবাদ"],"split":"heldout"}
+{"textBefore":"আমি একটি ","language":"bengali","expected":["ইমেইল","রিপোর্ট","মেসেজ"],"split":"heldout"}
+{"textBefore":"আজকের ","language":"bengali","expected":["কাজ","মিটিং"],"split":"heldout"}
+{"textBefore":"আপনি কি ","language":"bengali","expected":["আসবেন","যাবেন"],"split":"heldout"}
+{"textBefore":"আমার ","language":"bengali","expected":["নাম","কাজ","রিপোর্ট"],"split":"heldout"}
+{"textBefore":"অনুগ্রহ করে ","language":"bengali","expected":["পাঠান","বলুন"],"split":"heldout"}
+{"textBefore":"আমরা একটি ","language":"bengali","expected":["মিটিং","প্রকল্প"],"split":"heldout"}
+{"textBefore":"এই ","language":"bengali","expected":["রিপোর্ট","ফাইল"],"split":"heldout"}
+{"textBefore":"আমি একটি নতুন ","language":"bengali","expected":["প্রকল্প","কাজ"],"split":"heldout"}
+{"textBefore":"তিনি ","language":"bengali","expected":["আসবেন","বলেছেন"],"split":"heldout"}

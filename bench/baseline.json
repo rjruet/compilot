@@ -1,0 +1,464 @@
+{
+  "schema": 1,
+  "generatedAtMs": 1795279275020,
+  "corpus": {
+    "nextCases": 137,
+    "typoCases": 30,
+    "grammarCases": 41
+  },
+  "next": {
+    "cases": 137,
+    "hits": 102,
+    "top1": 0.7153284671532847,
+    "top3": 0.7445255474452555,
+    "mrr": 0.7299270072992701,
+    "keystrokeSavings": 0.6425963200007856
+  },
+  "nextByLanguage": {
+    "auto": {
+      "cases": 101,
+      "hits": 76,
+      "top1": 0.7128712871287128,
+      "top3": 0.7524752475247525,
+      "mrr": 0.7326732673267327,
+      "keystrokeSavings": 0.6575084981025574
+    },
+    "bengali": {
+      "cases": 36,
+      "hits": 26,
+      "top1": 0.7222222222222222,
+      "top3": 0.7222222222222222,
+      "mrr": 0.7222222222222222,
+      "keystrokeSavings": 0.600759375881925
+    }
+  },
+  "nextBySplit": {
+    "heldout": {
+      "cases": 40,
+      "hits": 6,
+      "top1": 0.075,
+      "top3": 0.15,
+      "mrr": 0.1125,
+      "keystrokeSavings": 0.075
+    },
+    "seed": {
+      "cases": 97,
+      "hits": 96,
+      "top1": 0.979381443298969,
+      "top3": 0.9896907216494846,
+      "mrr": 0.9845360824742269,
+      "keystrokeSavings": 0.8766566581454394
+    }
+  },
+  "typos": {
+    "cases": 30,
+    "expectedCases": 16,
+    "cleanCases": 14,
+    "cleanWords": 21,
+    "truePositive": 16,
+    "falsePositive": 0,
+    "falseNegative": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "falseCorrectionsPer100Words": 0.0
+  },
+  "grammar": {
+    "cases": 41,
+    "fixCases": 21,
+    "cleanCases": 20,
+    "cleanWords": 74,
+    "truePositive": 21,
+    "falsePositive": 0,
+    "falseNegative": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f0_5": 1.0,
+    "falseFixesPer100Words": 0.0
+  },
+  "latencyMs": {
+    "samples": 167,
+    "meanMs": 0.11036467065868255,
+    "p50Ms": 0.0973,
+    "p95Ms": 0.2884,
+    "p99Ms": 0.31829999999999997
+  },
+  "blockedPredictions": 0,
+  "failures": {
+    "next": [
+      {
+        "textBefore": "আপনার সাহায্যের জন্য ",
+        "expected": [
+          "ধন্যবাদ"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "আমি একটি ",
+        "expected": [
+          "ইমেইল",
+          "রিপোর্ট",
+          "মেসেজ"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "আজকের ",
+        "expected": [
+          "কাজ",
+          "মিটিং"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "আপনি কি ",
+        "expected": [
+          "আসবেন",
+          "যাবেন"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "আমার ",
+        "expected": [
+          "নাম",
+          "কাজ",
+          "রিপোর্ট"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "অনুগ্রহ করে ",
+        "expected": [
+          "পাঠান",
+          "বলুন"
+        ],
+        "got": [
+          "একটা ইমেইল পাঠান",
+          "একটা"
+        ]
+      },
+      {
+        "textBefore": "আমরা একটি ",
+        "expected": [
+          "মিটিং",
+          "প্রকল্প"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "এই ",
+        "expected": [
+          "রিপোর্ট",
+          "ফাইল"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "আমি একটি নতুন ",
+        "expected": [
+          "প্রকল্প",
+          "কাজ"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "তিনি ",
+        "expected": [
+          "আসবেন",
+          "বলেছেন"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "I would like to ",
+        "expected": [
+          "book",
+          "schedule",
+          "confirm",
+          "ask"
+        ],
+        "got": [
+          "you",
+          "you shortly",
+          "continue"
+        ]
+      },
+      {
+        "textBefore": "We are pleased to ",
+        "expected": [
+          "announce",
+          "confirm",
+          "inform you"
+        ],
+        "got": [
+          "you",
+          "you shortly",
+          "continue"
+        ]
+      },
+      {
+        "textBefore": "The invoice is attached to ",
+        "expected": [
+          "this email"
+        ],
+        "got": [
+          "you",
+          "you shortly",
+          "continue"
+        ]
+      },
+      {
+        "textBefore": "Please do not hesitate to ",
+        "expected": [
+          "contact me",
+          "ask"
+        ],
+        "got": [
+          "you",
+          "you shortly",
+          "continue"
+        ]
+      },
+      {
+        "textBefore": "The shipment will arrive ",
+        "expected": [
+          "tomorrow",
+          "next week",
+          "on Friday"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "I apologize for the ",
+        "expected": [
+          "delay",
+          "inconvenience"
+        ],
+        "got": [
+          "document is attached",
+          "report",
+          "meeting"
+        ]
+      },
+      {
+        "textBefore": "Thank you for taking the ",
+        "expected": [
+          "time"
+        ],
+        "got": [
+          "document is attached",
+          "report",
+          "meeting"
+        ]
+      },
+      {
+        "textBefore": "The deadline for the project is ",
+        "expected": [
+          "Friday",
+          "next week",
+          "tomorrow"
+        ],
+        "got": [
+          "at",
+          "at the office at",
+          "a"
+        ]
+      },
+      {
+        "textBefore": "Can you confirm the ",
+        "expected": [
+          "details",
+          "time",
+          "date"
+        ],
+        "got": [
+          "document is attached",
+          "report",
+          "meeting"
+        ]
+      },
+      {
+        "textBefore": "We would be happy to ",
+        "expected": [
+          "help",
+          "assist"
+        ],
+        "got": [
+          "you",
+          "you shortly",
+          "continue"
+        ]
+      },
+      {
+        "textBefore": "The meeting has been ",
+        "expected": [
+          "moved",
+          "rescheduled",
+          "cancelled"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "I have a few ",
+        "expected": [
+          "questions",
+          "things"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "This is a reminder about ",
+        "expected": [
+          "the meeting",
+          "the deadline",
+          "your appointment"
+        ],
+        "got": [
+          "it",
+          "it tomorrow",
+          "that"
+        ]
+      },
+      {
+        "textBefore": "I am writing to confirm ",
+        "expected": [
+          "the meeting",
+          "the appointment",
+          "the details"
+        ],
+        "got": [
+          "the report is at the office",
+          "the"
+        ]
+      },
+      {
+        "textBefore": "The project is on ",
+        "expected": [
+          "track",
+          "schedule"
+        ],
+        "got": [
+          "the report is at the office",
+          "the",
+          "friday"
+        ]
+      },
+      {
+        "textBefore": "We need to discuss the ",
+        "expected": [
+          "budget",
+          "plan",
+          "details"
+        ],
+        "got": [
+          "document is attached",
+          "report",
+          "meeting"
+        ]
+      },
+      {
+        "textBefore": "Looking forward to meeting ",
+        "expected": [
+          "you"
+        ],
+        "got": [
+          "is",
+          "is at the office at",
+          "next"
+        ]
+      },
+      {
+        "textBefore": "Thank you for your patience and ",
+        "expected": [
+          "understanding"
+        ],
+        "got": [
+          "get back to you shortly",
+          "get",
+          "help"
+        ]
+      },
+      {
+        "textBefore": "Could we move the meeting to ",
+        "expected": [
+          "Friday",
+          "Monday",
+          "next week"
+        ],
+        "got": [
+          "you",
+          "you shortly",
+          "continue"
+        ]
+      },
+      {
+        "textBefore": "I will follow up ",
+        "expected": [
+          "tomorrow",
+          "next week"
+        ],
+        "got": []
+      },
+      {
+        "textBefore": "Please let me know your ",
+        "expected": [
+          "availability",
+          "thoughts"
+        ],
+        "got": [
+          "help",
+          "message"
+        ]
+      },
+      {
+        "textBefore": "The team is working ",
+        "expected": [
+          "on it",
+          "on the issue"
+        ],
+        "got": [
+          "on the report is at the",
+          "on",
+          "from"
+        ]
+      },
+      {
+        "textBefore": "Thank you for the ",
+        "expected": [
+          "update",
+          "information",
+          "details"
+        ],
+        "got": [
+          "document is attached",
+          "report",
+          "meeting"
+        ]
+      },
+      {
+        "textBefore": "Best wishes and ",
+        "expected": [
+          "regards"
+        ],
+        "got": [
+          "get back to you shortly",
+          "get",
+          "help"
+        ]
+      },
+      {
+        "textBefore": "Let's meet at the ",
+        "expected": [
+          "office at 4"
+        ],
+        "got": [
+          "document is attached",
+          "office",
+          "report"
+        ]
+      }
+    ],
+    "typos": [],
+    "grammar": []
+  }
+}

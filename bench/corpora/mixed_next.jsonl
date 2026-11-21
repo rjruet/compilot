@@ -1,0 +1,13 @@
+# Mixed English/Bengali corpus: Auto ranking must keep the caret language first.
+{"textBefore":"I will get back to you ","language":"auto","expected":["shortly","this afternoon"]}
+{"textBefore":"আপনাকে ","language":"auto","expected":["ধন্যবাদ।","অনেক ধন্যবাদ।"]}
+{"textBefore":"Best ","language":"auto","expected":["regards"]}
+{"textBefore":"শুভ ","language":"auto","expected":["সকাল।","রাত্রি।"]}
+{"textBefore":"Thank you for your ","language":"auto","expected":["message","help"]}
+{"textBefore":"আমি ","language":"auto","expected":["ভালো আছি।","আজ ব্যস্ত আছি।","কাজ করছি।","আজ অফিসে যাব।","কাল দেখা করব।","এখন ব্যস্ত আছি।","অফিসে আছি।"]}
+{"textBefore":"Please find the attached ","language":"auto","expected":["document","file"]}
+{"textBefore":"কাল ","language":"auto","expected":["দেখা হবে।"]}
+{"textBefore":"I am working on the ","language":"auto","expected":["report right now","report"]}
+{"textBefore":"কোনো ","language":"auto","expected":["সমস্যা নেই।"]}
+{"textBefore":"I will send you the ","language":"auto","expected":["file","details"]}
+{"textBefore":"আমরা ","language":"auto","expected":["কাল মিটিং করব।","দেখা করব।"]}

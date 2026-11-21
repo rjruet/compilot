@@ -1,0 +1,43 @@
+# Grammar corpus for Engine::review_line. "expected" means the line must
+# change exactly that way; a missing expected means it must not change.
+{"text":"he dont know","expected":"he doesn't know"}
+{"text":"she dont care","expected":"she doesn't care"}
+{"text":"I has a plan","expected":"I have a plan"}
+{"text":"he have a car","expected":"he has a car"}
+{"text":"they was late","expected":"they were late"}
+{"text":"we is ready","expected":"we are ready"}
+{"text":"he are ready","expected":"he is ready"}
+{"text":"i were there","expected":"I was there"}
+{"text":"i cant go","expected":"I can't go"}
+{"text":"youre welcome","expected":"you're welcome"}
+{"text":"should of called","expected":"should have called"}
+{"text":"could of been","expected":"could have been"}
+{"text":"your welcome","expected":"you're welcome"}
+{"text":"your right","expected":"you're right"}
+{"text":"their is a problem","expected":"there is a problem"}
+{"text":"alot of work","expected":"a lot of work"}
+{"text":"the the report","expected":"the report"}
+{"text":"we we should go","expected":"we should go"}
+{"text":"i think so","expected":"I think so"}
+{"text":"আমারকে দেখো","expected":"আমাকে দেখো"}
+{"text":"তোমারকে বলো","expected":"তোমাকে বলো"}
+{"text":"I have a plan"}
+{"text":"she has a car"}
+{"text":"they were late"}
+{"text":"we have a plan"}
+{"text":"he is ready"}
+{"text":"I am available tomorrow."}
+{"text":"you're welcome"}
+{"text":"there is a problem"}
+{"text":"a lot of work"}
+{"text":"I think so"}
+{"text":"The report is ready."}
+{"text":"I went to the office today"}
+{"text":"He doesn't know."}
+{"text":"We are ready."}
+{"text":"She was late."}
+{"text":"I will send the details."}
+{"text":"Please find the attached document."}
+{"text":"Thank you for your message."}
+{"text":"আমি ভালো আছি।"}
+{"text":"আপনাকে ধন্যবাদ।"}

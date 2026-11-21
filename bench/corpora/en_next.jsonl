@@ -1,0 +1,61 @@
+# Seed English continuation corpus (hand-authored).
+# Replace with the licensed benchmark corpus before v1.0; see bench/README.md.
+{"textBefore":"Thank you for your ","expected":["message","help"],"note":"seed line"}
+{"textBefore":"I will get back to you ","expected":["shortly","this afternoon"],"note":"seed line"}
+{"textBefore":"Please find the attached ","expected":["document","file"],"note":"seed line"}
+{"textBefore":"Looking forward to ","expected":["hearing from you"],"note":"seed line"}
+{"textBefore":"Let me know if you ","expected":["have any questions","need anything"],"note":"seed line"}
+{"textBefore":"See you ","expected":["tomorrow at 10","Friday at 8","shortly","soon"],"note":"seed line"}
+{"textBefore":"The report is ","expected":["due on Friday","ready","on the shared drive"],"note":"seed line"}
+{"textBefore":"Could we schedule a ","expected":["meeting next week","meeting tomorrow"],"note":"seed line"}
+{"textBefore":"Thanks again for your ","expected":["help"],"note":"seed line"}
+{"textBefore":"Best ","expected":["regards"],"note":"seed line"}
+{"textBefore":"Kind ","expected":["regards"],"note":"seed line"}
+{"textBefore":"Please receive the ","expected":["package"],"note":"seed line"}
+{"textBefore":"SpaceX will launch an unmanned ","expected":["spacecraft to Mars","spacecraft"],"note":"seed line"}
+{"textBefore":"The quick brown fox ","expected":["jumps over the lazy dog"],"note":"seed line"}
+{"textBefore":"Let's meet at the ","expected":["office at 4"],"note":"seed line"}
+{"textBefore":"I am working on the ","expected":["report right now","report"],"note":"seed line"}
+{"textBefore":"I think we should ","expected":["talk about it","meet tomorrow"],"note":"seed line"}
+{"textBefore":"I think it is a ","expected":["good idea"],"note":"seed line"}
+{"textBefore":"The meeting is ","expected":["at 4","at the office","scheduled for tomorrow","tomorrow morning","at noon"],"note":"seed line"}
+{"textBefore":"The document is ","expected":["attached"],"note":"seed line"}
+{"textBefore":"How are you ","expected":["doing today","feeling"],"note":"seed line"}
+{"textBefore":"I am working from ","expected":["home today"],"note":"seed line"}
+{"textBefore":"I will send you the ","expected":["file","details"],"note":"seed line"}
+{"textBefore":"I will call you ","expected":["tomorrow"],"note":"seed line"}
+{"textBefore":"I will be there ","expected":["at 10","on time","shortly"],"note":"seed line"}
+{"textBefore":"I am available ","expected":["tomorrow afternoon"],"note":"seed line"}
+{"textBefore":"I am sorry for the ","expected":["delay"],"note":"seed line"}
+{"textBefore":"Please confirm the ","expected":["time"],"note":"seed line"}
+{"textBefore":"Please send me the ","expected":["details"],"note":"seed line"}
+{"textBefore":"Sorry for the late ","expected":["reply"],"note":"seed line"}
+{"textBefore":"Could you please ","expected":["send it again","check this"],"note":"seed line"}
+{"textBefore":"Can you please ","expected":["call me"],"note":"seed line"}
+{"textBefore":"We need to finish this ","expected":["today"],"note":"seed line"}
+{"textBefore":"Let me check and get back to ","expected":["you"],"note":"seed line"}
+{"textBefore":"Do you have a ","expected":["minute"],"note":"seed line"}
+{"textBefore":"That sounds good to ","expected":["me"],"note":"seed line"}
+{"textBefore":"No problem at ","expected":["all"],"note":"seed line"}
+{"textBefore":"Have a great ","expected":["day","weekend"],"note":"seed line"}
+{"textBefore":"Good morning ","expected":["everyone"],"note":"seed line"}
+{"textBefore":"Talk to you ","expected":["soon"],"note":"seed line"}
+{"textBefore":"I have attached the ","expected":["file"],"note":"seed line"}
+{"textBefore":"Here is the updated ","expected":["version"],"note":"seed line"}
+{"textBefore":"The meeting is at ","expected":["noon","4","the office"],"note":"seed line"}
+{"textBefore":"I will read it this ","expected":["afternoon"],"note":"seed line"}
+{"textBefore":"Let us meet at the ","expected":["office"],"note":"seed line"}
+{"textBefore":"Thanks for your message and ","expected":["help"],"note":"seed line"}
+{"textBefore":"We should talk about it ","expected":["tomorrow"],"note":"seed line"}
+{"textBefore":"Please let me know what you ","expected":["think"],"note":"seed line"}
+{"textBefore":"Can we schedule a meeting ","expected":["tomorrow"],"note":"seed line"}
+{"textBefore":"I am not sure about ","expected":["that"],"note":"seed line"}
+{"textBefore":"I will get ba","expected":["back"],"note":"word completion"}
+{"textBefore":"Please find the attach","expected":["attached","attachment"],"note":"word completion"}
+{"textBefore":"Looking forw","expected":["forward"],"note":"word completion"}
+{"textBefore":"I am work","expected":["working"],"note":"word completion"}
+{"textBefore":"The docum","expected":["document"],"note":"word completion"}
+{"textBefore":"Could we sched","expected":["schedule"],"note":"word completion"}
+{"textBefore":"Thank you for your mess","expected":["message"],"note":"word completion"}
+{"textBefore":"I will be ther","expected":["there"],"note":"word completion"}
+{"textBefore":"Let me know if you have any quest","expected":["questions"],"note":"word completion"}

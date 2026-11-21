@@ -1,0 +1,27 @@
+# Seed Bengali continuation corpus (hand-authored, from the engine seed lines).
+{"textBefore":"আমি ","language":"bengali","expected":["ভালো আছি।","আজ ব্যস্ত আছি।","কাজ করছি।","আজ অফিসে যাব।","কাল দেখা করব।","এখন ব্যস্ত আছি।","বুঝেছি।","সাহায্য করতে পারি।","অফিসে আছি।"]}
+{"textBefore":"আপনাকে ","language":"bengali","expected":["ধন্যবাদ।","অনেক ধন্যবাদ।"]}
+{"textBefore":"কাল ","language":"bengali","expected":["দেখা হবে।"]}
+{"textBefore":"আমি কাজ ","language":"bengali","expected":["করছি।"]}
+{"textBefore":"আপনি ","language":"bengali","expected":["কেমন আছেন?","কখন আসবেন?"]}
+{"textBefore":"আমি আজ ","language":"bengali","expected":["ব্যস্ত আছি।","অফিসে যাব।"]}
+{"textBefore":"আমি কাল ","language":"bengali","expected":["দেখা করব।"]}
+{"textBefore":"দয়া করে ","language":"bengali","expected":["একটা ইমেইল পাঠান।"]}
+{"textBefore":"আমি এখন ","language":"bengali","expected":["ব্যস্ত আছি।"]}
+{"textBefore":"আমরা ","language":"bengali","expected":["কাল মিটিং করব।","দেখা করব।"]}
+{"textBefore":"আমি ভালো ","language":"bengali","expected":["আছি।","আছি, ধন্যবাদ।"]}
+{"textBefore":"কাজটা কাল ","language":"bengali","expected":["শেষ হবে।"]}
+{"textBefore":"রিপোর্টটা ","language":"bengali","expected":["পাঠিয়ে দিচ্ছি।"]}
+{"textBefore":"কোনো ","language":"bengali","expected":["সমস্যা নেই।"]}
+{"textBefore":"ঠিক আছে, ","language":"bengali","expected":["দেখা হবে।"]}
+{"textBefore":"একটু ","language":"bengali","expected":["অপেক্ষা করুন।"]}
+{"textBefore":"শুভ ","language":"bengali","expected":["সকাল।","রাত্রি।"]}
+{"textBefore":"আমি সাহায্য ","language":"bengali","expected":["করতে পারি।"]}
+{"textBefore":"আপনার ","language":"bengali","expected":["কী দরকার?"]}
+{"textBefore":"আজ আবহাওয়া ","language":"bengali","expected":["খুব ভালো।"]}
+{"textBefore":"আমি অফিসে ","language":"bengali","expected":["আছি।"]}
+{"textBefore":"আপনি কখন ","language":"bengali","expected":["আসবেন?"]}
+{"textBefore":"পাঠিয়ে ","language":"bengali","expected":["দিচ্ছি।"]}
+{"textBefore":"আমরা দেখা ","language":"bengali","expected":["করব।"]}
+{"textBefore":"ধন্যবা","language":"bengali","expected":["ধন্যবাদ"],"note":"word completion"}
+{"textBefore":"আমি ভা","language":"bengali","expected":["ভালো"],"note":"word completion"}

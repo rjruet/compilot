@@ -1,0 +1,134 @@
+# Bench: offline accuracy and latency harness
+
+Phase 0 of the competitive plan. This crate links the real `lekhok-core`
+`Engine`, runs JSONL corpora, and writes a reproducible JSON report. It never
+touches the network and never creates a user profile.
+
+## Why two splits
+
+| Split | What it measures | How to read it |
+|---|---|---|
+| `seed` | Regression safety on continuations derived from the engine's own seed lines | **Do not treat as product quality.** It is high because the corpus is aligned with the seed; it only proves nothing broke. |
+| `heldout` | Generalization on everyday lines that are **not** in the seed corpus | The honest number today. It is the number that must improve in Phase 2. |
+
+The current baseline (2026-11-21, release build):
+
+```
+seed     top1 97.9%  top3 99.0%  MRR 0.985  savings 87.4%  (97 cases)
+heldout  top1  5.0%  top3 15.0%  MRR 0.100  savings  5.0%  (40 cases)
+typos    precision 100%  recall 100%  false corrections 0.00/100 words
+grammar  precision 100%  recall 100%  F0.5 1.000  false fixes 0.00/100 words
+latency  p50 0.06 ms  p95 0.19 ms  p99 0.23 ms
+```
+
+The held-out result is the important one: the n-gram engine memorizes seeded
+phrases but generalizes poorly. Phase 2 adds the neural reranker and is gated
+on raising the held-out split, not the seed split.
+
+> The corpora are hand-authored seeds for harness bring-up. Replace them with
+> the licensed benchmark set before publishing competitive numbers. Keep the
+> held-out split frozen and out of any training or seed data.
+
+## Metrics
+
+### Next-word / phrase
+
+A candidate matches an expected continuation when, after case folding and
+whitespace normalization, it equals the expected text or continues from it at a
+word boundary. Trailing sentence punctuation is excluded until punctuation is
+scored separately (Phase 3/4).
+
+- **top1 / top3** — first matching candidate at rank 1 / within rank 3.
+- **MRR** — mean of `1 / rank` of the first match; 0 when nothing matches.
+- **keystroke savings** — oracle proxy on the matched expected continuation:
+  `(min(suggestion_chars, expected_chars) - replace_chars) / expected_chars`,
+  only when the match is rank 1. It measures the continuation, not the whole
+  line.
+
+### Typos
+
+- Cases with `expected` must offer that word among `Correction` suggestions.
+- Cases without `expected` are clean text; any correction is a false positive.
+- `precision = TP / (TP + FP)`, `recall = TP / (TP + FN)`.
+- `falseCorrectionsPer100Words` counts false positives on clean cases.
+
+### Grammar
+
+`Engine::review_line` must return exactly the expected line, or `None` for
+clean text. Sentence-level `precision`, `recall`, and `F0.5` (precision weighted
+twice as heavily) are reported. `falseFixesPer100Words` counts wrong changes on
+clean cases.
+
+### Latency
+
+Wall time of `Engine::predict` per case. Grammar review is on demand and is not
+in the latency figure. CI allows 10 ms p95 on a shared runner; the product
+target is <50 ms end-to-end including the shell.
+
+## Corpus schema
+
+`bench/corpora/*_next.jsonl`:
+
+```json
+{"textBefore":"I would like to ","expected":["book","schedule"],"language":"english","fieldKind":"normal","split":"heldout"}
+```
+
+`typos.jsonl`:
+
+```json
+{"textBefore":"I will recieve","expected":"receive"}
+{"textBefore":"hello","note":"clean: no correction allowed"}
+```
+
+`grammar.jsonl`:
+
+```json
+{"text":"he dont know","expected":"he doesn't know"}
+{"text":"I have a plan","note":"clean: must stay unchanged"}
+```
+
+Blank lines and lines starting with `#` are ignored. Files ending
+`_next.jsonl` are merged into the next-word corpus; `typos.jsonl` and
+`grammar.jsonl` are loaded by name.
+
+## Commands
+
+```powershell
+# run and print the summary
+cargo run --release --manifest-path bench/Cargo.toml
+
+# CI gate: absolute floors + no regression beyond tolerance
+cargo run --release --manifest-path bench/Cargo.toml -- --check
+
+# refresh the stored baseline after a deliberate improvement
+cargo run --release --manifest-path bench/Cargo.toml -- --write-baseline
+
+# see every mismatch
+cargo run --release --manifest-path bench/Cargo.toml -- --verbose
+```
+
+The report is written to `bench/results/latest.json` (gitignored).
+`bench/baseline.json`, `bench/thresholds.json`, and the corpora are tracked.
+
+## Gate policy
+
+1. `thresholds.json` holds absolute floors and a regression tolerance.
+2. `baseline.json` is the last accepted run. A metric may not fall more than
+   `regressionTolerance` below it.
+3. Corpus size floors prevent a shrunken corpus from passing silently.
+4. The held-out split has its own floor and must contain at least
+   `minHeldoutCases`.
+5. Update the baseline only in a commit that explains the change.
+
+## Phase 2 target
+
+| Metric | Today (heldout) | Phase 2 gate |
+|---|---|---|
+| top1 | 5.0% | **≥ 35%** |
+| top3 | 15.0% | **≥ 55%** |
+| keystroke savings | 5.0% | **≥ 30%** |
+| p95 latency | 0.19 ms | **≤ 40 ms** with the reranker |
+| memory | — | **≤ 250 MB** desktop |
+
+Do not lower these gates to make a release pass; add a model or the phase is not
+done.

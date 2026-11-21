@@ -18,7 +18,7 @@ rewriting is a separate, explicit action using **your own API key**.
 
 | Piece | Status |
 |---|---|
-| `core/` — Rust prediction engine (Layer A) | ✅ 93 tests passing |
+| `core/` — Rust prediction engine (Layer A) | ✅ 97 tests passing |
 | `desktop/` — Tauri v2 Windows app (editor, suggestions, ghost text keys, stats, learning, BYOK AI) | ✅ Debug exe and NSIS installer build |
 | `android/` — native IME, EN QWERTY + বাংলা layouts, suggestion bar, local learning | ✅ Debug APK builds |
 | Optional AI layer (any OpenAI-compatible / Anthropic / Google BYOK endpoint) | ✅ Desktop only |
@@ -249,11 +249,13 @@ cd C:\My_Java_Home\keyboard\compilot\core
 cargo test
 cd ..\desktop\src-tauri
 cargo test
+cd ..\..\bench
+cargo run --release -- --check
 ```
 
 `core` covers the predictor, bilingual ranking, transliteration, the UniBijoy
 layout map, privacy gates, caret-scoped grammar edits, disabled-app blocking and
-the forgotten-word profile rule (93 tests). `desktop` covers the assist
+the forgotten-word profile rule (97 tests). `desktop` covers the assist
 offer/apply plans, including
 the rule that only a finished word is replaced, that its Latin tail is deleted
 before the Bengali is typed, that no Latin ghost is produced, the UniBijoy scheme
@@ -261,6 +263,13 @@ reading the same keys positionally (`jd` → কি), that `→` takes one word 
 ghost, that a mid-line suffix survives acceptance, semantic field classification,
 600-character focused context, and that the preview label and the typed change
 come from the same pair (16 tests).
+
+`bench` is the accuracy and latency gate: it runs the real core over JSONL
+corpora, reports top-1/top-3/MRR, keystroke savings, spelling and grammar
+precision/recall, and fails the build when a metric regresses or the p95 latency
+ceiling is crossed. Its held-out split deliberately excludes the engine's seed
+lines, so it measures generalization rather than phrase memorization. See
+`bench/README.md` and `bench/thresholds.json`.
 
 ## Privacy invariants
 
