@@ -146,6 +146,9 @@ workflow only.
   is a preview, not a stable release.
 - The `release` environment exists but the current GitHub plan did not allow
   required-reviewer or wait-timer rules; protect tags and use manual runs.
+- The release workflow dry-run (`workflow_dispatch`, `publish: false`) passed
+  the version check, Android build, and Windows installer build. The `publish`
+  job was skipped as configured.
 - `RELEASE_REPO_TOKEN` is **not set** yet. The `publish` job will fail with a
   clear error until the fine-grained PAT from section 2 is added.
 - Windows and Android signing secrets are **not set** yet. A stable release will
