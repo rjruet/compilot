@@ -132,3 +132,16 @@ Only use a stable tag (`v0.1.0` pushed as a tag, or channel `stable`) after:
 
 No public release is created by a push. Public artifacts come from the `Release`
 workflow only.
+
+## Current state (2026-11-21)
+
+- `rjruet/compilot-release` is public and its README/privacy/security/support docs
+  are published.
+- `v0.1.0-preview` is published as an unsigned Windows build plus a debug-signed
+  Android APK. It is a preview, not a stable release.
+- The `release` environment exists but the current GitHub plan did not allow
+  required-reviewer or wait-timer rules; protect tags and use manual runs.
+- `RELEASE_REPO_TOKEN` is **not set** yet. The `publish` job will fail with a
+  clear error until the fine-grained PAT from section 2 is added.
+- Windows and Android signing secrets are **not set** yet. A stable release will
+  fail its signing gate; a preview builds unsigned/debug-signed.

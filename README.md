@@ -35,7 +35,8 @@ published from GitHub Actions to the public
   and publishes them publicly. Secrets and signing setup are documented in
   [docs/release-setup.md](docs/release-setup.md).
 - The public repository contains release assets and support documents, never
-  source code or signing keys.
+  source code or signing keys. The first preview is
+  [Lekhok 0.1.0 preview](https://github.com/rjruet/compilot-release/releases/tag/v0.1.0-preview).
 
 ### Desktop app
 

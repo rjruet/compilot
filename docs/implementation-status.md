@@ -71,7 +71,7 @@ compatibility, external paint latency, or Bengali input in other apps.
 | 1G | Solid palette (no gradients in the bar or primary controls) | **Implemented — theme UI check pending** |
 | 1H | Editor accept integrity (code-point slicing, no stray space) | **Implemented, build passing** |
 | 1I | CI (`.github/workflows/ci.yml` for core, desktop, Android) | **Added — hosted run pending** |
-| 1J | Release pipeline (`.github/workflows/release.yml`, public `rjruet/compilot-release`) | **Added — signing secrets and first preview pending** |
+| 1J | Release pipeline (`.github/workflows/release.yml`, public `rjruet/compilot-release`) | **Added — first preview published unsigned; signing secrets pending** |
 
 The workflow invokes `core/examples/predict_bench.rs`, which exists. Hosted
 results should be recorded after the first push; a green local build is not a

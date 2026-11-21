@@ -56,8 +56,9 @@ all desktop apps ship **off** until enabled, a per-app disable clears a pending
 preview, assist AI is a separate **off-by-default** switch, Search fields are blocked,
 the external phonetic/UniBijoy offer runs the same app/privacy gate as prediction,
 and an `Offer` carries its app/field identity so accept cannot land in another field.
-No public release or signing certificate exists yet, and the three launch workflows
-remain **Untested**.
+An unsigned `v0.1.0-preview` is now published on the public repository; a signed
+stable release and the signing secrets are still pending. The three launch
+workflows remain **Untested**.
 
 Status key: **✅ parity · ◐ partial · ✗ missing**
 Priority key: **P0** = blocks the niche-first release · **P1** = required for competitive parity · **P2** = later / optional.
