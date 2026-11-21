@@ -39,7 +39,7 @@ feedback exposed three real defects, now fixed in code:
   lines were added, so spell-check has real candidates on a fresh profile instead of
   only the business/email seed.
 
-Evidence: 93 core tests and 15 desktop tests pass; `predict_bench` (release, 640 EN/BN
+Evidence: 93 core tests and 16 desktop tests pass; `predict_bench` (release, 640 EN/BN
 calls, Auto ranking) is p50 0.2661 ms, p95 0.3317 ms, mean 0.2306 ms, 0 blocked, 190 non-empty. That
 benchmark does not yet pass `context`, so the whole-field path adds only the UIA read
 in the overlay. The three launch workflows remain **Untested** under §2.5 until the
@@ -480,7 +480,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.8.11 | **CSP disabled** | ✗ `desktop/src-tauri/tauri.conf.json` still has `"csp": null` | P1 |
 | 3.8.12 | **Android release hardening** | ✗ `android/app/build.gradle.kts`: no signing config, `isMinifyEnabled = false` | P1 |
 | 3.8.13 | **Engine duplication** | Rust core and Kotlin `BilingualEngine` drift until UniFFI | P2 |
-| 3.8.14 | **Test-count inconsistency** | ✅ README, `docs/implementation-status.md`, and this file all state 93 core + 15 desktop | P1 |
+| 3.8.14 | **Test-count inconsistency** | ✅ README, `docs/implementation-status.md`, and this file all state 93 core + 16 desktop | P1 |
 | 3.8.15 | **No i18n framework** | UI strings hard-coded English | P2 |
 
 ---
@@ -515,7 +515,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 6. **Privacy architecture.** No telemetry, no account, no network on Android, credential-manager key storage, secret scanning, and password/finance app patterns.
 7. **Free.** Lightkey and Typeahead are paid. Free + local + Bengali is a clear position.
 8. **Core interaction.** `Tab` accepts, `→` takes one word, `Esc` dismisses, 18-word phrases are configurable.
-9. **Small, understandable build.** 2.7 MB NSIS installer, no runtime dependencies, a Rust core with 93 tests plus 15 desktop shell tests, and a dependency-free Kotlin IME.
+9. **Small, understandable build.** 2.7 MB NSIS installer, no runtime dependencies, a Rust core with 93 tests plus 16 desktop shell tests, and a dependency-free Kotlin IME.
 
 ---
 
@@ -560,7 +560,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 ## 7. Fix now: small, high-leverage corrections
 
 1. **Docs truth pass.** ◐ README counts and `docs/implementation-status.md` are fixed; `docs/architecture.md` and `docs/mvp-scope.md` still need the same description of the UIA implementation and its limits.
-2. **Test count.** ✅ README, `docs/implementation-status.md`, and this file state 93 core and 15 desktop tests.
+2. **Test count.** ✅ README, `docs/implementation-status.md`, and this file state 93 core and 16 desktop tests.
 3. **App block list in the assist path.** ✅ PID → process name, `app_id` passed to the engine and `Privacy::check`; disabled-app test added.
 4. **Mid-line refusal.** ✅ Removed; before-caret text and suffix are read separately and the suffix is compared on accept.
 5. **Whole-line grammar offers.** ✅ `grammar::local_edits` returns spans; the engine emits caret-scoped suggestions; the overlay shows the exact change.
@@ -610,7 +610,7 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 **Verification performed for this appendix**
 
 - `core`: `cargo test` — **93 passed, 0 failed, 1 ignored**.
-- `desktop/src-tauri`: `cargo test` — **15 passed, 0 failed**.
+- `desktop/src-tauri`: `cargo test` — **16 passed, 0 failed**.
 - The passing tests do not establish UI compatibility, operating-system coverage or competitor parity.
 - The Android IME was source-reviewed, not device-tested for this appendix.
 
@@ -745,7 +745,7 @@ These are not removed from the gap analysis; they remain real gaps or unverified
 | Check | Result |
 |---|---|
 | `core` tests | **93 passed, 0 failed, 1 ignored** |
-| `desktop/src-tauri` tests | **15 passed, 0 failed** |
+| `desktop/src-tauri` tests | **16 passed, 0 failed** |
 | TypeScript build (`npm run build`) | **passed** |
 | Android debug APK (`:app:assembleDebug`) | **passed**; APK produced at `android/app/build/outputs/apk/debug/app-debug.apk` |
 | Desktop debug build in an isolated target directory | **passed** |

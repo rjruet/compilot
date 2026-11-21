@@ -27,7 +27,7 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 | Suite | Command | Result |
 |---|---|---|
 | Core | `cargo test` in `core` | **93 passed, 0 failed, 1 ignored** |
-| Desktop shell | `cargo test` in `desktop/src-tauri` | **15 passed, 0 failed** |
+| Desktop shell | `cargo test` in `desktop/src-tauri` | **16 passed, 0 failed** |
 | Web build | `npm run build` in `desktop` | **exit 0, no TypeScript errors** |
 | Desktop build | `cargo build --target-dir target-verify` in `desktop/src-tauri` | **exit 0** |
 | Android build | `:app:assembleDebug` in `android` | **exit 0; debug APK produced** |

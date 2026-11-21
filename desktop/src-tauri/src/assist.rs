@@ -2370,6 +2370,16 @@ mod tests {
     }
 
     #[test]
+    fn right_arrow_keeps_the_app_identity() {
+        let mut original = offer("I will send", "I will send the file.");
+        original.app_id = "chrome".into();
+        original.target = 42;
+        let next = first_word_offer(&original).expect("there is a ghost to split");
+        assert_eq!(next.app_id, "chrome");
+        assert_eq!(next.target, 42);
+    }
+
+    #[test]
     fn right_arrow_takes_the_next_word_only() {
         let next = first_word_offer(&offer("I will send", "I will send the file."))
             .expect("there is a ghost to split");

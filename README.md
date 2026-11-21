@@ -260,7 +260,7 @@ before the Bengali is typed, that no Latin ghost is produced, the UniBijoy schem
 reading the same keys positionally (`jd` → কি), that `→` takes one word of a
 ghost, that a mid-line suffix survives acceptance, semantic field classification,
 600-character focused context, and that the preview label and the typed change
-come from the same pair (15 tests).
+come from the same pair (16 tests).
 
 ## Privacy invariants
 
