@@ -59,6 +59,18 @@ struct Offer {
     /// True when the caret index is known (UI Automation Text pattern) and the
     /// suggestion may replace the line. Value-only fields are append-only.
     allow_replace: bool,
+    /// The surface the offer was built for. Accepting re-checks this so a
+    /// preview cannot land in another application with identical text.
+    app_id: String,
+    target: isize,
+}
+
+impl Offer {
+    fn with_identity(mut self, app_id: &str, target: isize) -> Self {
+        self.app_id = app_id.to_string();
+        self.target = target;
+        self
+    }
 }
 
 struct AssistState {
@@ -154,8 +166,11 @@ fn app_name(app_id: &str) -> String {
 }
 
 fn context_for(field: &FocusedField) -> AssistContext {
+    // None of the launch workflows has passed the §2.5 UI gate yet. Say
+    // "unverified" until a real Notepad/Gmail/Word pass is recorded; Chrome
+    // host scoping is not implemented, so the app label is the whole browser.
     let support = if matches!(field.app_id.as_str(), "notepad" | "winword" | "chrome") {
-        "Launch workflow"
+        "Launch workflow (unverified)"
     } else {
         "Untested"
     };
@@ -217,11 +232,11 @@ fn assist_enabled(app: &AppHandle) -> bool {
     settings_snapshot(app).0
 }
 
-/// Called after settings are saved and once at startup.
+/// Called after settings are saved and once at startup. Any settings change
+/// (global off, app disabled, language switch) must withdraw a pending preview
+/// immediately; the next loop tick can build a fresh one if it is still valid.
 pub fn refresh(app: &AppHandle) {
-    if !assist_enabled(app) {
-        hide(app);
-    }
+    hide(app);
 }
 
 /// Create the always-on-top, never-focused overlay window.
@@ -376,6 +391,7 @@ pub fn start(app: &AppHandle) {
                     field.dark,
                     field.exact,
                     &field.app_id,
+                    field.target,
                     &field.context,
                     field.field_kind,
                 ) {
@@ -516,10 +532,12 @@ fn show_local(
     dark: bool,
     exact: bool,
     app_id: &str,
+    target: isize,
     context: &str,
     field_kind: FieldKind,
 ) -> bool {
-    let Some(mut offer) = build_local_offer(app, line, context, exact, app_id, field_kind) else {
+    let Some(mut offer) = build_local_offer(app, line, context, exact, app_id, target, field_kind)
+    else {
         return false;
     };
     offer.suffix = suffix.to_string();
@@ -584,6 +602,8 @@ pub fn force_review(app: &AppHandle) {
                 replacement: corrected,
                 suffix: field.suffix.clone(),
                 allow_replace: field.exact,
+                app_id: field.app_id.clone(),
+                target: field.target,
             },
             field.caret,
             field.font_px,
@@ -654,8 +674,15 @@ fn bengali_word_with(scheme: &str, word: &str) -> String {
 /// the fix replaces `ki` with `কি`. Returns `None` while the word is still
 /// being typed: a half-written word has no final spelling, and nothing may be
 /// drawn after it.
-fn finished_word_offer(app: &AppHandle, line: &str, exact: bool) -> Option<Offer> {
+fn finished_word_offer(
+    app: &AppHandle,
+    line: &str,
+    exact: bool,
+    app_id: &str,
+    target: isize,
+) -> Option<Offer> {
     finished_word_offer_with(&bengali_scheme(app), line, exact)
+        .map(|offer| offer.with_identity(app_id, target))
 }
 
 /// The scheme-independent half of `finished_word_offer`.
@@ -695,6 +722,8 @@ fn finished_word_offer_with(scheme: &str, line: &str, exact: bool) -> Option<Off
         replacement,
         suffix: String::new(),
         allow_replace: true,
+        app_id: String::new(),
+        target: 0,
     })
 }
 
@@ -704,14 +733,31 @@ fn build_local_offer(
     context: &str,
     exact: bool,
     app_id: &str,
+    target: isize,
     field_kind: FieldKind,
 ) -> Option<Offer> {
     if phonetic_active(app) && !line_has_bengali(line) {
         // Latin input in phonetic mode is a transliteration, not English prose.
         // Never offer Latin completions at the caret; offer the Bengali word
-        // that the finished token stands for.
+        // that the finished token stands for. The normal prediction path is
+        // gated by the engine; this branch builds the offer itself, so it must
+        // run the same gate or a blocked app could receive a Bengali rewrite.
         if line_has_latin(line) {
-            return finished_word_offer(app, line, exact);
+            let allowed = app
+                .try_state::<AppState>()
+                .and_then(|state| {
+                    state
+                        .engine
+                        .lock()
+                        .ok()
+                        .map(|engine| engine.gate(field_kind, Some(app_id), line).is_none())
+                })
+                .unwrap_or(false);
+            if !allowed {
+                trace(format!("phonetic offer blocked for {app_id}"));
+                return None;
+            }
+            return finished_word_offer(app, line, exact, app_id, target);
         }
         return None;
     }
@@ -742,7 +788,7 @@ fn build_local_offer(
         // A finished word can still be a typo: "whate is you neme " has no
         // continuation, but the word before the space may need a fix. Ask the
         // engine about the word as if the writer were still typing it.
-        return fix_previous_word(app, line, context, exact, app_id, field_kind);
+        return fix_previous_word(app, line, context, exact, app_id, target, field_kind);
     };
     let text = suggestion.text.trim();
     if text.is_empty() {
@@ -778,6 +824,8 @@ fn build_local_offer(
         replacement,
         suffix: String::new(),
         allow_replace: exact,
+        app_id: app_id.to_string(),
+        target,
     })
 }
 
@@ -788,6 +836,7 @@ fn fix_previous_word(
     context: &str,
     exact: bool,
     app_id: &str,
+    target: isize,
     field_kind: FieldKind,
 ) -> Option<Offer> {
     if !line.ends_with([' ', '\t']) {
@@ -844,6 +893,8 @@ fn fix_previous_word(
         replacement,
         suffix: String::new(),
         allow_replace: exact,
+        app_id: app_id.to_string(),
+        target,
     })
 }
 
@@ -980,6 +1031,8 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
             replacement,
             suffix,
             allow_replace,
+            app_id,
+            target,
         };
         show_offer(&app, offer, caret, font_px, dark);
     });
@@ -1010,7 +1063,7 @@ do not repeat or rewrite it. Text after the caret is read-only. Return only the 
 }
 
 fn merge_ai(base: &str, output: &str) -> Option<String> {
-    let mut text = output.trim().trim_matches('"').trim().to_string();
+    let text = output.trim().trim_matches('"').trim().to_string();
     if text.is_empty() {
         return None;
     }
@@ -2023,7 +2076,7 @@ fn accept(app: &AppHandle) {
         return;
     };
     hide(app);
-    apply_offer(&offer);
+    apply_offer(app, &offer);
 }
 
 /// Accept only the next word of the ghost line (right arrow). A fix has no
@@ -2035,7 +2088,7 @@ fn accept_word(app: &AppHandle) {
     };
     let offer = first_word_offer(&offer).unwrap_or(offer);
     hide(app);
-    apply_offer(&offer);
+    apply_offer(app, &offer);
 }
 
 /// The offer cut down to the first word of its ghost tail, so `I will ` becomes
@@ -2080,13 +2133,21 @@ fn first_word_offer(offer: &Offer) -> Option<Offer> {
         replacement,
         suffix: offer.suffix.clone(),
         allow_replace: offer.allow_replace,
+        app_id: offer.app_id.clone(),
+        target: offer.target,
     })
 }
 
-fn apply_offer(offer: &Offer) {
+fn apply_offer(app: &AppHandle, offer: &Offer) {
     let Some(field) = read_focused_field() else {
         return;
     };
+    if !offer.app_id.is_empty() && field.app_id != offer.app_id {
+        return; // focus moved to another application
+    }
+    if offer.target != 0 && field.target != offer.target {
+        return; // focus moved to another field
+    }
     if field.line.trim_end() != offer.base.trim_end() {
         return; // the user typed more; a stale suggestion must not delete it
     }
@@ -2094,6 +2155,21 @@ fn apply_offer(offer: &Offer) {
         return; // the text after the caret moved; keep what the writer has
     }
     if !offer.allow_replace && !offer.replacement.starts_with(&offer.base) {
+        return;
+    }
+    // Re-run the app/privacy gate at accept time. Disabling an app or typing
+    // secret-looking content between preview and Tab must cancel the insert.
+    let allowed = app
+        .try_state::<AppState>()
+        .and_then(|state| {
+            state.engine.lock().ok().map(|engine| {
+                engine
+                    .gate(field.field_kind, Some(&field.app_id), &field.line)
+                    .is_none()
+            })
+        })
+        .unwrap_or(false);
+    if !allowed {
         return;
     }
     let (backspaces, insert) = replacement_plan(&offer.base, &offer.replacement);
@@ -2197,6 +2273,8 @@ mod tests {
             replacement: replacement.into(),
             suffix: String::new(),
             allow_replace: true,
+            app_id: "notepad".into(),
+            target: 1,
         }
     }
 

@@ -39,11 +39,25 @@ feedback exposed three real defects, now fixed in code:
   lines were added, so spell-check has real candidates on a fresh profile instead of
   only the business/email seed.
 
-Evidence: 90 core tests and 15 desktop tests pass; `predict_bench` (release, 640 EN/BN
+Evidence: 93 core tests and 15 desktop tests pass; `predict_bench` (release, 640 EN/BN
 calls, Auto ranking) is p50 0.2661 ms, p95 0.3317 ms, mean 0.2306 ms, 0 blocked, 190 non-empty. That
 benchmark does not yet pass `context`, so the whole-field path adds only the UIA read
 in the overlay. The three launch workflows remain **Untested** under §2.5 until the
 writer's UI pass is recorded.
+
+**Revision 4 (2026-11-21, release engineering and policy hardening):** the private
+source repository now has GitHub CI and a tagged/manual release workflow. Every push
+runs tests and builds a debug APK; a `main` push builds the NSIS installer and a
+portable ZIP; a `v*` tag or approved manual run publishes checksums and assets to the
+public `rjruet/compilot-release` repository. The release workflow refuses a stable
+release without Windows Authenticode and Android keystore secrets; Tauri's Windows
+`signCommand` signs the EXE before NSIS packages it. Policy fixes in the same build:
+all desktop apps ship **off** until enabled, a per-app disable clears a pending
+preview, assist AI is a separate **off-by-default** switch, Search fields are blocked,
+the external phonetic/UniBijoy offer runs the same app/privacy gate as prediction,
+and an `Offer` carries its app/field identity so accept cannot land in another field.
+No public release or signing certificate exists yet, and the three launch workflows
+remain **Untested**.
 
 Status key: **✅ parity · ◐ partial · ✗ missing**
 Priority key: **P0** = blocks the niche-first release · **P1** = required for competitive parity · **P2** = later / optional.
@@ -303,7 +317,7 @@ This is the "Tab accepts the mess sentence" cluster.
 
 | # | Gap | Typeahead | Lightkey | Lekhok today | Priority |
 |---|---|---|---|---|---|
-| 3.3.1 | **Accepted text equals previewed text** | ✅ | ✅ | ✅ **Fixed for local offers:** the overlay label (`old → new`) and the typed text come from the same `base`/`replacement`; mid-line AI is skipped; tests cover ghost, fix, and suffix cases | P0 |
+| 3.3.1 | **Accepted text equals previewed text** | ✅ | ✅ | ✅ **Fixed for local and AI offers:** the overlay label (`old → new`) and the typed text come from the same `base`/`replacement`; mid-line AI uses the same suffix-safe contract; tests cover ghost, fix, and suffix cases | P0 |
 | 3.3.2 | **Accept mid-sentence** | ✅ | ✅ | ✅ **Fixed:** the reader returns before-caret text and suffix; accept replaces only the before-caret plan and never touches the suffix | P0 |
 | 3.3.3 | **Correction scoped to the current focus** | ✅ | ✅ | ✅ **Fixed for grammar:** `grammar::local_edits` returns byte spans; the engine suggests the edit nearest the caret with `replace_chars` from the edit start, so the prefix is preserved. `fix_previous_word` still only runs for a finished word at the caret | P0 |
 | 3.3.4 | **Typo correction quality** | ✅ | ✅ | ◐ edit distance ≤ 1; no keyboard-adjacency, phonetic matching, or Bengali dictionary; no accept/reject learning | P0 |
@@ -453,7 +467,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | # | Gap | Evidence | Priority |
 |---|---|---|---|
 | 3.8.1 | **Docs contradict the product** | ◐ README counts corrected and `docs/implementation-status.md` added; `docs/architecture.md` and `docs/mvp-scope.md` still need the same truth pass | P0 |
-| 3.8.2 | **No CI** | ✅ **Added** `.github/workflows/ci.yml` for core (tests + benchmark), desktop (web build + Rust tests), and Android (debug assemble). It has not run on a hosted runner because the checkout is not a git repository | P0 |
+| 3.8.2 | **No CI** | ✅ **Added** `.github/workflows/ci.yml` for core (format + tests + benchmark), desktop (web build + Rust tests + installer on `main`), and Android (debug APK). `.github/workflows/release.yml` builds tagged/manual releases and publishes them to the public `rjruet/compilot-release` repository. Hosted results are pending the first push | P0 |
 | 3.8.3 | **No latency benchmark** | ✅ `core/examples/predict_bench.rs`; release p50 0.2661 ms, p95 0.3317 ms over 640 Auto-language calls. It does not yet pass `context`. The external ghost-paint trace is still unmeasured | P0 |
 | 3.8.4 | **No Android tests** | Kotlin engine/IME untested | P1 |
 | 3.8.5 | **No end-to-end UI checks** | ◐ The checks are written in §2.5 and `docs/implementation-status.md`; none has been executed | P0 |
@@ -465,7 +479,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.8.11 | **CSP disabled** | ✗ `desktop/src-tauri/tauri.conf.json` still has `"csp": null` | P1 |
 | 3.8.12 | **Android release hardening** | ✗ `android/app/build.gradle.kts`: no signing config, `isMinifyEnabled = false` | P1 |
 | 3.8.13 | **Engine duplication** | Rust core and Kotlin `BilingualEngine` drift until UniFFI | P2 |
-| 3.8.14 | **Test-count inconsistency** | ✅ README, `docs/implementation-status.md`, and this file all state 90 core + 15 desktop | P1 |
+| 3.8.14 | **Test-count inconsistency** | ✅ README, `docs/implementation-status.md`, and this file all state 93 core + 15 desktop | P1 |
 | 3.8.15 | **No i18n framework** | UI strings hard-coded English | P2 |
 
 ---
@@ -500,7 +514,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 6. **Privacy architecture.** No telemetry, no account, no network on Android, credential-manager key storage, secret scanning, and password/finance app patterns.
 7. **Free.** Lightkey and Typeahead are paid. Free + local + Bengali is a clear position.
 8. **Core interaction.** `Tab` accepts, `→` takes one word, `Esc` dismisses, 18-word phrases are configurable.
-9. **Small, understandable build.** 2.7 MB NSIS installer, no runtime dependencies, a Rust core with 90 tests plus 15 desktop shell tests, and a dependency-free Kotlin IME.
+9. **Small, understandable build.** 2.7 MB NSIS installer, no runtime dependencies, a Rust core with 93 tests plus 15 desktop shell tests, and a dependency-free Kotlin IME.
 
 ---
 
@@ -545,7 +559,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 ## 7. Fix now: small, high-leverage corrections
 
 1. **Docs truth pass.** ◐ README counts and `docs/implementation-status.md` are fixed; `docs/architecture.md` and `docs/mvp-scope.md` still need the same description of the UIA implementation and its limits.
-2. **Test count.** ✅ README, `docs/implementation-status.md`, and this file state 90 core and 15 desktop tests.
+2. **Test count.** ✅ README, `docs/implementation-status.md`, and this file state 93 core and 15 desktop tests.
 3. **App block list in the assist path.** ✅ PID → process name, `app_id` passed to the engine and `Privacy::check`; disabled-app test added.
 4. **Mid-line refusal.** ✅ Removed; before-caret text and suffix are read separately and the suffix is compared on accept.
 5. **Whole-line grammar offers.** ✅ `grammar::local_edits` returns spans; the engine emits caret-scoped suggestions; the overlay shows the exact change.
@@ -594,7 +608,7 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 
 **Verification performed for this appendix**
 
-- `core`: `cargo test` — **90 passed, 0 failed, 1 ignored**.
+- `core`: `cargo test` — **93 passed, 0 failed, 1 ignored**.
 - `desktop/src-tauri`: `cargo test` — **15 passed, 0 failed**.
 - The passing tests do not establish UI compatibility, operating-system coverage or competitor parity.
 - The Android IME was source-reviewed, not device-tested for this appendix.
@@ -729,7 +743,7 @@ These are not removed from the gap analysis; they remain real gaps or unverified
 
 | Check | Result |
 |---|---|
-| `core` tests | **90 passed, 0 failed, 1 ignored** |
+| `core` tests | **93 passed, 0 failed, 1 ignored** |
 | `desktop/src-tauri` tests | **15 passed, 0 failed** |
 | TypeScript build (`npm run build`) | **passed** |
 | Android debug APK (`:app:assembleDebug`) | **passed**; APK produced at `android/app/build/outputs/apk/debug/app-debug.apk` |

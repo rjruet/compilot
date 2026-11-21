@@ -319,7 +319,7 @@ let desktopSettings: DesktopSettings = {
   phoneticTyping: true,
   bengaliInput: "phonetic",
   assistEnabled: false,
-  assistAi: true,
+  assistAi: false,
 };
 let recordingShortcut = false;
 let downloadingModel = "";
@@ -1199,7 +1199,11 @@ function wireEvents(): void {
       const caret = editor.selectionStart;
       const lineStart = editor.value.lastIndexOf("\n", caret - 1) + 1;
       const line = editor.value.slice(lineStart, caret).trim();
-      if (line.length > 0) {
+      // The field-kind simulator must not learn from a password, email, URL,
+      // search or number field. Prediction was already blocked there; learning
+      // is a separate path and needs the same rule.
+      const learnable = demoFieldKind === "normal" || demoFieldKind === "chat";
+      if (line.length > 0 && learnable) {
         window.setTimeout(() => {
           void invoke("observe", { text: line })
             .then(() => updateStatus())
@@ -1382,10 +1386,8 @@ function wireEvents(): void {
   });
 
   assistEnabled.addEventListener("change", () => {
+    // AI stays a separate opt-in; enabling Write anywhere must not turn it on.
     assistAi.disabled = !assistEnabled.checked;
-    if (assistEnabled.checked && !assistAi.checked) {
-      assistAi.checked = true;
-    }
   });
 
   element<HTMLButtonElement>("settingsOpenBar").addEventListener("click", () => {

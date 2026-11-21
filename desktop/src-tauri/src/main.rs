@@ -81,10 +81,9 @@ impl Default for DesktopSettings {
             phonetic_typing: true,
             bengali_input: "phonetic".into(),
             assist_enabled: false,
-            // Once the user opts into OS-wide assist, let AI refine the line
-            // unless they turn it off. No AI call happens without enabling the
-            // feature and configuring a model.
-            assist_ai: true,
+            // A separate opt-in. Enabling Write anywhere must not silently
+            // start sending the focused text to a model.
+            assist_ai: false,
         }
     }
 }

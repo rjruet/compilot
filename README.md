@@ -18,10 +18,24 @@ rewriting is a separate, explicit action using **your own API key**.
 
 | Piece | Status |
 |---|---|
-| `core/` — Rust prediction engine (Layer A) | ✅ 90 tests passing |
+| `core/` — Rust prediction engine (Layer A) | ✅ 93 tests passing |
 | `desktop/` — Tauri v2 Windows app (editor, suggestions, ghost text keys, stats, learning, BYOK AI) | ✅ Debug exe and NSIS installer build |
 | `android/` — native IME, EN QWERTY + বাংলা layouts, suggestion bar, local learning | ✅ Debug APK builds |
 | Optional AI layer (any OpenAI-compatible / Anthropic / Google BYOK endpoint) | ✅ Desktop only |
+
+### Public builds
+
+The source repository is private. Windows installers and Android APKs are
+published from GitHub Actions to the public
+[`rjruet/compilot-release`](https://github.com/rjruet/compilot-release) repository:
+
+- Every push runs tests and builds a debug APK; a push to `main` also builds the
+  NSIS installer and a portable ZIP as private workflow artifacts.
+- A `v*` tag (or a manual `Release` run) builds the release assets, checksums,
+  and publishes them publicly. Secrets and signing setup are documented in
+  [docs/release-setup.md](docs/release-setup.md).
+- The public repository contains release assets and support documents, never
+  source code or signing keys.
 
 ### Desktop app
 
@@ -222,7 +236,10 @@ adb shell ime enable com.lekhok.keyboard/.LekhokImeService
 adb shell ime set com.lekhok.keyboard/.LekhokImeService
 ```
 
-Or open **Lekhok** and follow the two setup buttons.
+Or open **Lekhok** and follow the two setup buttons. The setup screen now shows
+whether Lekhok is merely enabled or actually selected. Tap its test text box
+before opening the keyboard picker; some emulators suppress the picker when no
+input field is focused.
 
 ### Tests
 
@@ -235,7 +252,7 @@ cargo test
 
 `core` covers the predictor, bilingual ranking, transliteration, the UniBijoy
 layout map, privacy gates, caret-scoped grammar edits, disabled-app blocking and
-the forgotten-word profile rule (90 tests). `desktop` covers the assist
+the forgotten-word profile rule (93 tests). `desktop` covers the assist
 offer/apply plans, including
 the rule that only a finished word is replaced, that its Latin tail is deleted
 before the Bengali is typed, that no Latin ghost is produced, the UniBijoy scheme

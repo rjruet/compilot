@@ -137,6 +137,7 @@ mod tests {
             FieldKind::Password,
             FieldKind::Email,
             FieldKind::Url,
+            FieldKind::Search,
             FieldKind::Code,
             FieldKind::Number,
         ] {

@@ -13,8 +13,11 @@ Status vocabulary (same as `gaps.md`):
 A passing build or unit test is **not** a compatibility result. Nothing is marked Verified
 without a real UI check.
 
-The repository is not a git repository at this snapshot, so
-`.github/workflows/ci.yml` is forward-looking and has never run on a hosted runner.
+The repository is now initialized on GitHub as the private `rjruet/compilot`.
+`.github/workflows/ci.yml` runs on every push, `main` pushes build the Windows
+installer, and `.github/workflows/release.yml` publishes tagged or manually
+approved builds to the public `rjruet/compilot-release` repository. See
+`docs/release-setup.md` for the secrets and signing setup.
 
 ## Test results
 
@@ -22,7 +25,7 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 
 | Suite | Command | Result |
 |---|---|---|
-| Core | `cargo test` in `core` | **90 passed, 0 failed, 1 ignored** |
+| Core | `cargo test` in `core` | **93 passed, 0 failed, 1 ignored** |
 | Desktop shell | `cargo test` in `desktop/src-tauri` | **15 passed, 0 failed** |
 | Web build | `npm run build` in `desktop` | **exit 0, no TypeScript errors** |
 | Desktop build | `cargo build --target-dir target-verify` in `desktop/src-tauri` | **exit 0** |
@@ -45,7 +48,7 @@ compatibility, external paint latency, or Bengali input in other apps.
 
 | Capability | Status | Notes |
 |---|---|---|
-| Local prediction engine | **Partial** | N-gram over small seed corpora, 18-word phrases, EN + BN. 90 core tests; benchmark above. |
+| Local prediction engine | **Partial** | N-gram over small seed corpora, 18-word phrases, EN + BN. 93 core tests; benchmark above. |
 | English/Bengali language handling | **Partial** | `Auto` keeps the caret script first and can return the other script as an alternative. Explicit English/Bengali locks still filter. Unit-tested; no UI check. |
 | Avro phonetic + UniBijoy in the playground | **Partial** | Mapping and per-word conversion work in Lekhok's own editor. External apps still type Latin and replace on `Tab`. |
 | OS-wide UIA ghost line (opt-in) | **Partial** | Settings → Write anywhere; reads before-caret text, the suffix, and a 600-character backward context window where UIA supports character ranges (plus value/Scintilla fallbacks). Semantic field roles now distinguish password, email headers, URL, number/OTP and code surfaces. Draws an overlay at the caret and an exact `old → new` label for fixes. `Ctrl+Alt+F` forces a line review. Implemented and unit-tested; never verified in a named editor. |
@@ -67,10 +70,12 @@ compatibility, external paint latency, or Bengali input in other apps.
 | 1F | Forgotten seed words re-applied after `merge_seed` | **Implemented, regression test passing** |
 | 1G | Solid palette (no gradients in the bar or primary controls) | **Implemented — theme UI check pending** |
 | 1H | Editor accept integrity (code-point slicing, no stray space) | **Implemented, build passing** |
-| 1I | CI (`.github/workflows/ci.yml` for core, desktop, Android) | **Added — never run on a hosted runner** |
+| 1I | CI (`.github/workflows/ci.yml` for core, desktop, Android) | **Added — hosted run pending** |
+| 1J | Release pipeline (`.github/workflows/release.yml`, public `rjruet/compilot-release`) | **Added — signing secrets and first preview pending** |
 
-CI has never run: the checkout is not a git repository. The workflow invokes
-`core/examples/predict_bench.rs`, which now exists.
+The workflow invokes `core/examples/predict_bench.rs`, which exists. Hosted
+results should be recorded after the first push; a green local build is not a
+hosted-run result.
 
 ## Compatibility matrix
 
@@ -108,8 +113,12 @@ every result.
   block common To/Subject/email/URL/number/code roles, but `mail.google.com` +
   compose-body host scoping is not implemented and the classifier needs live UIA
   verification.
-- **No signing or auto-update yet.** CI does not build an installer, and no
-  Authenticode/NSIS signing configuration exists.
+- **Signing is configured but not yet exercised.** CI builds the NSIS installer;
+  the release workflow accepts Authenticode and Android keystore secrets and
+  refuses a stable release without them. No certificate or keystore is committed.
+- **No auto-update yet.** The Tauri updater plugin and `latest.json` publication
+  are not wired; Android updates remain manual because the IME has no
+  `INTERNET` permission.
 - **Only core prediction is benchmarked.** External ghost paint, editor paint, and
   correction precision/recall remain unmeasured.
 - **CSP is disabled** (`"csp": null` in `tauri.conf.json`).

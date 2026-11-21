@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{Preferences, Stats};
 
+/// Version 2 adds the safe "unverified apps ship off" migration. Older
+/// profiles are upgraded in `Engine::apply_profile`.
+pub const CURRENT_VERSION: u32 = 2;
+
 /// On-disk profile. JSON for the first build; the plan's production target
 /// is SQLite + SQLCipher, migrated in Rust (see docs/architecture.md).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,7 +38,7 @@ pub struct ProfileFile {
 }
 
 fn default_version() -> u32 {
-    1
+    CURRENT_VERSION
 }
 
 impl Default for ProfileFile {

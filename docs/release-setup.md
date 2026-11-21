@@ -1,0 +1,134 @@
+# GitHub release setup
+
+The source repository is private. Public builds are published to a separate
+public repository, `rjruet/compilot-release`, by the `Release` workflow. The
+public repository contains release assets and support documents only; it never
+contains source code or signing keys.
+
+## 1. Create the public repository
+
+```powershell
+gh repo create rjruet/compilot-release --public `
+  --description "Lekhok public release builds - Windows installer and Android APK" `
+  --add-readme
+
+gh repo edit rjruet/compilot-release `
+  --add-topic lekhok --add-topic bengali --add-topic keyboard --add-topic predictive-text
+```
+
+The repository must exist before the first release. The workflow uses the
+GitHub Releases API and does not need Actions enabled in the public repository.
+
+## 2. Create the release token
+
+The private repository's automatic `GITHUB_TOKEN` can read the private source
+but cannot create releases in another repository. Create a fine-grained PAT:
+
+1. GitHub -> Settings -> Developer settings -> Fine-grained tokens -> **Generate new token**.
+2. Repository access: **Only select repositories** -> `rjruet/compilot-release`.
+3. Permissions: **Contents: Read and write**.
+4. Expiry: 90 days; rotate it before it expires.
+
+Store it as an Actions secret in the private repository:
+
+```powershell
+gh secret set RELEASE_REPO_TOKEN --repo rjruet/compilot
+```
+
+Do not use a classic PAT with access to the private source. If the token leaks,
+the blast radius should be the public artifact repository only.
+
+## 3. Create a protected `release` environment
+
+In `rjruet/compilot` -> Settings -> Environments -> **New environment**:
+`release`.
+
+Recommended protection:
+
+- Required reviewers: at least one maintainer.
+- Deployment branches and tags: only `main` and tags matching `v*`.
+- Add the signing secrets below to this environment rather than repository-wide.
+
+The `publish` job uses this environment, so a public release can require a human
+approval. If the current GitHub plan does not offer required reviewers, protect
+`v*` tags and use a manual `Release` run with `publish: true` instead; the
+workflow still refuses a stable release without signing secrets.
+
+## 4. Signing secrets
+
+### Windows Authenticode
+
+Provide a PFX and its password:
+
+- `WINDOWS_CERTIFICATE_PFX_BASE64` — base64 of the `.pfx` file.
+- `WINDOWS_CERTIFICATE_PASSWORD` — PFX password.
+
+`desktop/src-tauri/tauri.conf.json` configures Tauri's Windows `signCommand` to
+run `desktop/src-tauri/scripts/sign-windows.ps1` for each binary. The release
+workflow also runs the script after bundling as a final check, which signs the
+portable EXE and the NSIS installer. A **stable** release fails when the secrets
+are absent; a **preview** is allowed to be unsigned and is labelled in
+`WINDOWS-SIGNING.txt`.
+
+### Android
+
+Generate a release keystore once and keep a secure backup. Losing it prevents
+updates to an installed app signed with the same key.
+
+```powershell
+keytool -genkeypair -v -keystore lekhok-release.jks -alias lekhok `
+  -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Base64-encode it and set:
+
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+A stable release fails without these. A preview falls back to a debug-signed APK
+and labels it in `ANDROID-SIGNING.txt`.
+
+### Tauri updater (not wired yet)
+
+The workflow already supports shipping a `latest.json` when the updater is
+enabled, but the plugin/config is not added in this slice. When it is:
+
+- `TAURI_SIGNING_PRIVATE_KEY`
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+- Public key in `desktop/src-tauri/tauri.conf.json`.
+
+Do not publish an updater endpoint before the signing keys and the public
+release repository are both live.
+
+## 5. First preview release
+
+Use **Actions -> Release -> Run workflow**:
+
+- `version`: `v0.1.0`
+- `channel`: `preview`
+- `publish`: `true`
+
+The workflow checks that the tag matches every version file, builds the unsigned
+or signed installer, builds the debug or signed APK, writes `SHA256SUMS.txt`, and
+creates a prerelease in `rjruet/compilot-release`.
+
+Only use a stable tag (`v0.1.0` pushed as a tag, or channel `stable`) after:
+
+- Windows and Android signing secrets are configured.
+- The three `gaps.md` §2.5 workflows are Verified.
+- The privacy policy, support page, and changelog are published.
+
+## 6. What runs on push
+
+`.github/workflows/ci.yml` runs on every push and pull request:
+
+- Core formatting, tests, and the prediction benchmark.
+- Desktop web build, formatting, and shell tests.
+- Android debug APK and artifact upload.
+- On pushes to `main`, the Windows NSIS installer and portable ZIP are built and
+  uploaded to the private workflow run.
+
+No public release is created by a push. Public artifacts come from the `Release`
+workflow only.

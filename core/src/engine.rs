@@ -7,13 +7,28 @@ use serde::Serialize;
 
 use crate::adaptive::Adaptive;
 use crate::model::{
-    BlockReason, Language, PredictRequest, Prediction, Preferences, Stats, Suggestion,
+    BlockReason, FieldKind, Language, PredictRequest, Prediction, Preferences, Stats, Suggestion,
     SuggestionKind,
 };
 use crate::predictor::{Counts, Predictor};
 use crate::privacy::PrivacyPolicy;
 use crate::profile::{self, ProfileFile};
 use crate::tokenizer;
+
+/// The desktop surfaces the shell knows how to name. Every one starts disabled:
+/// a fresh install must not suggest in an app until the writer has enabled it.
+/// None of the launch workflows has passed the UI compatibility gate yet, so
+/// "not verified" and "off by default" are the same list for this release.
+const DEFAULT_DISABLED_APPS: &[&str] = &[
+    "notepad", "winword", "chrome", "msedge", "code", "slack", "ms-teams", "whatsapp",
+];
+
+fn default_disabled_apps() -> HashSet<String> {
+    DEFAULT_DISABLED_APPS
+        .iter()
+        .map(|app| (*app).to_string())
+        .collect()
+}
 
 /// Public snapshot of engine state for shells and status panels.
 #[derive(Debug, Clone, Serialize)]
@@ -64,7 +79,9 @@ impl Engine {
             stats: Stats::default(),
             adaptive: Adaptive::new(),
             forgotten: HashSet::new(),
-            disabled_apps: HashSet::new(),
+            // A fresh profile is silent until the writer opts an app in. This
+            // is the policy in gaps.md §2.4: unverified apps ship off.
+            disabled_apps: default_disabled_apps(),
             profile_path: path,
         };
         if let Some(path) = engine.profile_path.clone() {
@@ -77,6 +94,7 @@ impl Engine {
 
     fn apply_profile(&mut self, file: ProfileFile) {
         let ProfileFile {
+            version,
             words,
             bigrams,
             trigrams,
@@ -98,6 +116,12 @@ impl Engine {
         // a newer release seeded it again.
         self.forgotten = forgotten.into_iter().collect();
         self.disabled_apps = disabled_apps.into_iter().collect();
+        // Version 1 profiles predate the "unverified apps ship off" policy.
+        // Merge the safe defaults in once; an explicit later enable removes
+        // the app from this set and is preserved in version 2 profiles.
+        if version < 2 {
+            self.disabled_apps.extend(default_disabled_apps());
+        }
         self.preferences = preferences;
         self.stats = stats;
         if !counts.words.is_empty() {
@@ -160,6 +184,19 @@ impl Engine {
         self.adaptive.record(now_ms());
     }
 
+    /// The single policy gate for a surface. `predict` uses it, and the
+    /// external Bengali/UniBijoy path calls it before building an offer so a
+    /// transliteration cannot bypass the app block list or a disabled app.
+    pub fn gate(&self, field: FieldKind, app_id: Option<&str>, text: &str) -> Option<BlockReason> {
+        if let Some(app_id) = app_id {
+            if self.disabled_apps.contains(&app_id.trim().to_lowercase()) {
+                return Some(BlockReason::AppDisabled);
+            }
+        }
+        self.privacy
+            .check(field, app_id, text, self.preferences.enabled)
+    }
+
     /// Produce ranked suggestions, or a block reason. Privacy is checked
     /// here, before any model or profile data is touched.
     pub fn predict(&mut self, request: &PredictRequest) -> Prediction {
@@ -179,21 +216,6 @@ impl Engine {
             };
         }
 
-        // A per-app switch is the writer's own choice, so it is enforced before
-        // the privacy rules: nothing is predicted for a disabled app even in a
-        // normal text field.
-        if let Some(app_id) = request.app_id.as_deref() {
-            if self.disabled_apps.contains(&app_id.trim().to_lowercase()) {
-                self.stats.blocked_events += 1;
-                return Prediction {
-                    suggestions: Vec::new(),
-                    delay_ms,
-                    blocked: Some(BlockReason::AppDisabled),
-                    max_words,
-                };
-            }
-        }
-
         // The preceding field context is now sent to the core so the next-word
         // model can use more than one line. It must pass the same privacy gate
         // as the text immediately before the caret, otherwise a card number on
@@ -204,12 +226,9 @@ impl Engine {
             }
             _ => request.text_before.clone(),
         };
-        if let Some(reason) = self.privacy.check(
-            request.field_kind,
-            request.app_id.as_deref(),
-            &privacy_text,
-            self.preferences.enabled,
-        ) {
+        if let Some(reason) =
+            self.gate(request.field_kind, request.app_id.as_deref(), &privacy_text)
+        {
             self.stats.blocked_events += 1;
             return Prediction {
                 suggestions: Vec::new(),
@@ -510,7 +529,7 @@ impl Engine {
     pub fn to_profile(&self) -> ProfileFile {
         let counts = self.predictor.counts();
         ProfileFile {
-            version: 1,
+            version: profile::CURRENT_VERSION,
             words: counts.words.iter().map(|(k, v)| (k.clone(), *v)).collect(),
             bigrams: counts
                 .bigrams
@@ -854,6 +873,56 @@ mod tests {
         );
         assert_eq!(result, "he doesn't know what ");
         assert!(result.starts_with("he "));
+    }
+
+    #[test]
+    fn unverified_apps_are_disabled_on_a_fresh_engine() {
+        let engine = Engine::new();
+        for app in DEFAULT_DISABLED_APPS {
+            assert!(
+                engine.is_app_disabled(app),
+                "unverified app {app} must ship off"
+            );
+        }
+        // The editor's own synthetic app id is not in the desktop list.
+        assert!(!engine.is_app_disabled("app.lekhok.desktop"));
+    }
+
+    #[test]
+    fn a_version_1_profile_gets_the_safe_app_defaults() {
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "lekhok-migration-{}-{}.json",
+            std::process::id(),
+            now_ms()
+        ));
+        fs::write(
+            &path,
+            r#"{"version":1,"words":[["hello",3]],"disabled_apps":["slack"]}"#,
+        )
+        .unwrap();
+        let engine = Engine::with_profile(Some(path.clone()));
+        let _ = fs::remove_file(&path);
+        for app in DEFAULT_DISABLED_APPS {
+            assert!(engine.is_app_disabled(app), "migration must disable {app}");
+        }
+    }
+
+    #[test]
+    fn the_gate_refuses_a_disabled_app_and_a_password_field() {
+        let engine = Engine::new();
+        assert_eq!(
+            engine.gate(FieldKind::Normal, Some("chrome"), "hello "),
+            Some(BlockReason::AppDisabled)
+        );
+        assert_eq!(
+            engine.gate(FieldKind::Password, Some("app.lekhok.desktop"), "secret"),
+            Some(BlockReason::SensitiveField)
+        );
+        assert_eq!(
+            engine.gate(FieldKind::Search, Some("app.lekhok.desktop"), "hello "),
+            Some(BlockReason::SensitiveField)
+        );
     }
 
     #[test]

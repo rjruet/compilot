@@ -399,10 +399,11 @@
               <span>
                 <strong>Fix grammar and continue with AI</strong>
                 <small>
-                  After a short pause the focused text and its read-only surrounding
-                  context are sent to the model configured above. English and Bengali
-                  are handled independently, including mixed text. A downloaded local
-                  model keeps it on this computer; a cloud key sends it to your endpoint.
+                  Off unless you turn it on. After a short pause the focused text and
+                  its read-only surrounding context are sent to the model configured
+                  above. English and Bengali are handled independently, including mixed
+                  text. A downloaded local model keeps it on this computer; a cloud key
+                  sends it to your endpoint.
                 </small>
               </span>
             </label>
@@ -421,41 +422,42 @@
               <span class="muted">Suggestions can be turned off per app.</span>
             </div>
             <p class="ai-note apps-intro">
-              Turn suggestions on or off for each app. Password managers and finance
-              apps are always excluded by policy, whatever these switches say.
+              Every app starts off. Enable one only after you have checked it on this
+              PC; none of the launch workflows is Verified yet. Password managers and
+              finance apps are always excluded by policy, whatever these switches say.
             </p>
             <div class="app-grid" id="appsList">
               <label class="app-toggle">
-                <input id="appToggle-notepad" data-app-id="notepad" type="checkbox" checked />
-                <span class="app-toggle-text"><strong>Notepad</strong><small>Launch workflow</small></span>
+                <input id="appToggle-notepad" data-app-id="notepad" type="checkbox" />
+                <span class="app-toggle-text"><strong>Notepad</strong><small>Launch workflow · unverified</small></span>
               </label>
               <label class="app-toggle">
-                <input id="appToggle-winword" data-app-id="winword" type="checkbox" checked />
-                <span class="app-toggle-text"><strong>Microsoft Word</strong><small>Launch workflow</small></span>
+                <input id="appToggle-winword" data-app-id="winword" type="checkbox" />
+                <span class="app-toggle-text"><strong>Microsoft Word</strong><small>Launch workflow · unverified</small></span>
               </label>
               <label class="app-toggle">
-                <input id="appToggle-chrome" data-app-id="chrome" type="checkbox" checked />
-                <span class="app-toggle-text"><strong>Google Chrome</strong><small>Launch workflow</small></span>
+                <input id="appToggle-chrome" data-app-id="chrome" type="checkbox" />
+                <span class="app-toggle-text"><strong>Google Chrome</strong><small>Launch workflow · site unverified</small></span>
               </label>
               <label class="app-toggle">
-                <input id="appToggle-msedge" data-app-id="msedge" type="checkbox" checked />
-                <span class="app-toggle-text"><strong>Microsoft Edge</strong><small>Untested</small></span>
+                <input id="appToggle-msedge" data-app-id="msedge" type="checkbox" />
+                <span class="app-toggle-text"><strong>Microsoft Edge</strong><small>Untested · off by default</small></span>
               </label>
               <label class="app-toggle">
-                <input id="appToggle-code" data-app-id="code" type="checkbox" checked />
-                <span class="app-toggle-text"><strong>VS Code</strong><small>Untested</small></span>
+                <input id="appToggle-code" data-app-id="code" type="checkbox" />
+                <span class="app-toggle-text"><strong>VS Code</strong><small>Untested · off by default</small></span>
               </label>
               <label class="app-toggle">
-                <input id="appToggle-slack" data-app-id="slack" type="checkbox" checked />
-                <span class="app-toggle-text"><strong>Slack</strong><small>Untested</small></span>
+                <input id="appToggle-slack" data-app-id="slack" type="checkbox" />
+                <span class="app-toggle-text"><strong>Slack</strong><small>Untested · off by default</small></span>
               </label>
               <label class="app-toggle">
-                <input id="appToggle-ms-teams" data-app-id="ms-teams" type="checkbox" checked />
-                <span class="app-toggle-text"><strong>Microsoft Teams</strong><small>Untested</small></span>
+                <input id="appToggle-ms-teams" data-app-id="ms-teams" type="checkbox" />
+                <span class="app-toggle-text"><strong>Microsoft Teams</strong><small>Untested · off by default</small></span>
               </label>
               <label class="app-toggle">
-                <input id="appToggle-whatsapp" data-app-id="whatsapp" type="checkbox" checked />
-                <span class="app-toggle-text"><strong>WhatsApp</strong><small>Untested</small></span>
+                <input id="appToggle-whatsapp" data-app-id="whatsapp" type="checkbox" />
+                <span class="app-toggle-text"><strong>WhatsApp</strong><small>Untested · off by default</small></span>
               </label>
             </div>
             <p class="ai-note app-status" id="appsStatus" data-tone="idle" role="status" aria-live="polite">

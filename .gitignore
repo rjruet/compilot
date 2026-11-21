@@ -25,6 +25,12 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+*.jks
+*.keystore
+*.pfx
+*.p12
+/desktop/dist/
+/android/app/release/
 
 # --- Dev screenshots (not used by docs) ---
 /desktop/bar.png

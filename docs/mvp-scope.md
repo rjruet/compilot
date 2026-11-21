@@ -58,7 +58,8 @@ Legend: ✅ done, ◐ partial, ✗ not started.
 - Custom GGUF models / model marketplace, model sleep and memory management.
 - Profile backup/restore, 16-language UI.
 - Team dictionary, team analytics, silent enterprise deployment.
-- Licensing, trial and auto-update.
+- Auto-update (signed, with a privacy-preserving update check). Lekhok is free;
+  there is no licence, trial or paywall.
 
 ## Non-functional targets
 

@@ -27,7 +27,7 @@ cd C:\My_Java_Home\keyboard\compilot\core
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" test
 ```
 
-Result: **90 passed, 0 failed, 1 ignored**.
+Result: **93 passed, 0 failed, 1 ignored**.
 
 ### Desktop debug build
 
@@ -92,5 +92,8 @@ present, no `uses-permission` entries (in particular no `INTERNET`).
   ic_launcher_background.xml` must be copied into the app's `res/values`.
 - **Cargo on PATH.** The desktop release bundle is the only step that needs it
   from `npx`; `cargo build` in a shell with the export works everywhere.
-- **Android emulator/device.** Not run in this build session. Install with
-  `adb install -r app-debug.apk`, then enable the IME (see README).
+- **Android emulator/device.** The debug APK was installed on `emulator-5554`;
+  `MainActivity` showed the enabled/current state correctly and the Android IME
+  picker selected `com.lekhok.keyboard/.LekhokImeService`. Physical-device typing
+  and layout checks are still pending. Install with
+  `adb install -r app-debug.apk`, then follow the setup screen.
