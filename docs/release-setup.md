@@ -137,8 +137,9 @@ workflow only.
 
 - `rjruet/compilot-release` is public and its README/privacy/security/support docs
   are published.
-- `v0.1.0-preview` is published as an unsigned Windows build plus a debug-signed
-  Android APK. It is a preview, not a stable release.
+- [`v0.1.0-preview`](https://github.com/rjruet/compilot-release/releases/tag/v0.1.0-preview)
+  is published as an unsigned Windows build plus a debug-signed Android APK. It
+  is a preview, not a stable release.
 - The `release` environment exists but the current GitHub plan did not allow
   required-reviewer or wait-timer rules; protect tags and use manual runs.
 - `RELEASE_REPO_TOKEN` is **not set** yet. The `publish` job will fail with a
