@@ -238,6 +238,7 @@ const languageShortcutReset = element<HTMLButtonElement>("languageShortcutReset"
 const languageShortcutHint = element<HTMLElement>("languageShortcutHint");
 const phoneticTyping = element<HTMLInputElement>("phoneticTyping");
 const bengaliInput = element<HTMLSelectElement>("bengaliInput");
+const quickBengaliLayout = element<HTMLSelectElement>("quickBengaliLayout");
 const assistEnabled = element<HTMLInputElement>("assistEnabled");
 const assistAi = element<HTMLInputElement>("assistAi");
 const localRuntimeState = element<HTMLElement>("localRuntimeState");
@@ -374,6 +375,7 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   startMinimized.checked = settings.startMinimized;
   phoneticTyping.checked = settings.phoneticTyping;
   bengaliInput.value = settings.bengaliInput;
+  quickBengaliLayout.value = settings.bengaliInput;
   assistEnabled.checked = settings.assistEnabled;
   assistAi.checked = settings.assistAi;
   assistAi.disabled = !settings.assistEnabled;
@@ -385,6 +387,92 @@ function renderDesktopSettings(settings: DesktopSettings): void {
     `input[name="language"][value="${settings.suggestionLanguage}"]`,
   );
   if (language) language.checked = true;
+}
+
+/**
+ * Desktop parity with the phone's phonetic mode: the current Latin word is
+ * replaced by Bengali as the writer types, not only when the word ends.
+ * Backspace removes the last Latin character, so the writer is always editing
+ * the text they typed, even though the field shows Bengali.
+ */
+interface PhoneticSession {
+  start: number;
+  end: number;
+  latin: string;
+  version: number;
+}
+
+let phoneticSession: PhoneticSession | null = null;
+
+function phoneticTypingActive(): boolean {
+  return (
+    desktopSettings.suggestionLanguage === "bengali" &&
+    desktopSettings.phoneticTyping &&
+    desktopSettings.bengaliInput === "phonetic"
+  );
+}
+
+async function applyPhoneticSession(
+  session: PhoneticSession,
+  version: number,
+): Promise<void> {
+  if (!session.latin) return;
+  let converted: string;
+  try {
+    converted = await invoke<string>("desktop_transliterate", {
+      text: session.latin,
+    });
+  } catch {
+    return;
+  }
+  if (!converted) return;
+  if (phoneticSession !== session || session.version !== version) return;
+  editor.setRangeText(converted, session.start, session.end, "end");
+  session.end = session.start + converted.length;
+  renderGhost();
+  scheduleRefresh(true);
+}
+
+function handleLivePhoneticInput(data: string): void {
+  const caret = editor.selectionStart;
+  if (!phoneticSession || caret !== phoneticSession.end + data.length) {
+    phoneticSession = {
+      start: Math.max(0, caret - data.length),
+      end: caret,
+      latin: "",
+      version: 0,
+    };
+  }
+  const session = phoneticSession;
+  session.latin += data;
+  session.end = caret;
+  session.version += 1;
+  void applyPhoneticSession(session, session.version);
+}
+
+/** Commit the session's Latin buffer and leave the typed delimiter in place. */
+async function finishLivePhoneticWord(): Promise<void> {
+  const session = phoneticSession;
+  if (!session) return;
+  phoneticSession = null;
+  let converted: string;
+  try {
+    converted = await invoke<string>("desktop_transliterate", {
+      text: session.latin,
+    });
+  } catch {
+    return;
+  }
+  if (!converted) return;
+  const caret = editor.selectionStart;
+  const end = Math.max(session.start, caret - 1);
+  editor.setRangeText(converted, session.start, end, "end");
+  editor.setSelectionRange(
+    Math.min(editor.value.length, session.start + converted.length + 1),
+    Math.min(editor.value.length, session.start + converted.length + 1),
+  );
+  renderGhost();
+  scheduleRefresh(true);
 }
 
 function collectDesktopSettings(): DesktopSettings {
@@ -1162,18 +1250,77 @@ function wireDragHandles(): void {
 function wireEvents(): void {
   editor.addEventListener("input", (event) => {
     void invoke("record_keystroke").catch(() => undefined);
+    const input = event as InputEvent;
+    const value = editor.value;
+    const caret = editor.selectionStart;
+    const before = caret > 0 ? value[caret - 1] : "";
+    const inserted = input.data ?? "";
+
+    const inserting =
+      !input.inputType.startsWith("delete") &&
+      !input.inputType.startsWith("history");
+
+    if (phoneticTypingActive() && inserting) {
+      // WebView2 may report `data = null` for ordinary keys, so read the
+      // character that actually landed before the caret. Composition events
+      // are accepted here too.
+      if (/^[A-Za-z+]$/.test(before) && inserted.length <= 1) {
+        handleLivePhoneticInput(before);
+        renderGhost();
+        scheduleRefresh();
+        return;
+      }
+      if (/[\s.,!?;:।)\]}"']/.test(before)) {
+        if (phoneticSession) {
+          void finishLivePhoneticWord();
+        } else {
+          void convertWordEndingAt(caret);
+        }
+        renderGhost();
+        scheduleRefresh();
+        return;
+      }
+    }
+
+    if (!phoneticTypingActive() || !inserting) {
+      phoneticSession = null;
+    }
     renderGhost();
     scheduleRefresh();
-    const typed = (event as InputEvent).data;
-    if (typed && /[\s.,!?;:।)\]}"']/.test(typed)) {
-      void convertWordEndingAt(editor.selectionStart);
-    }
   });
 
   editor.addEventListener("scroll", renderGhost);
 
+  editor.addEventListener("click", () => {
+    phoneticSession = null;
+  });
+
   editor.addEventListener("keydown", (event) => {
     if (tryUnibijoyKey(event)) return;
+    if (
+      event.key === "Backspace" &&
+      phoneticTypingActive() &&
+      phoneticSession &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      editor.selectionStart === phoneticSession.end &&
+      editor.selectionEnd === phoneticSession.end
+    ) {
+      event.preventDefault();
+      const session = phoneticSession;
+      session.latin = session.latin.slice(0, -1);
+      session.version += 1;
+      if (!session.latin) {
+        editor.setRangeText("", session.start, session.end, "end");
+        phoneticSession = null;
+        renderGhost();
+        scheduleRefresh(true);
+      } else {
+        void applyPhoneticSession(session, session.version);
+      }
+      return;
+    }
     if (event.key === "Tab") {
       if (currentSuggestion) {
         event.preventDefault();
@@ -1388,6 +1535,35 @@ function wireEvents(): void {
   assistEnabled.addEventListener("change", () => {
     // AI stays a separate opt-in; enabling Write anywhere must not turn it on.
     assistAi.disabled = !assistEnabled.checked;
+  });
+
+  phoneticTyping.addEventListener("change", () => {
+    if (!phoneticTyping.checked) return;
+    // Phonetic typing is only meaningful in Bengali mode. Selecting the
+    // checkbox without বাংলা would silently do nothing; keep the two in sync.
+    const bengaliRadio = document.querySelector<HTMLInputElement>(
+      'input[name="language"][value="bengali"]',
+    );
+    if (bengaliRadio) bengaliRadio.checked = true;
+    barLanguage.value = "bengali";
+    showSettingsStatus(
+      "Writing language set to বাংলা for phonetic typing.",
+    );
+  });
+
+  quickBengaliLayout.addEventListener("change", () => {
+    // Both choices are Bengali input methods; keep the writing language on
+    // বাংলা so the picked layout actually applies.
+    bengaliInput.value = quickBengaliLayout.value;
+    const bengaliRadio = document.querySelector<HTMLInputElement>(
+      'input[name="language"][value="bengali"]',
+    );
+    if (bengaliRadio) bengaliRadio.checked = true;
+    barLanguage.value = "bengali";
+    phoneticSession = null;
+    void saveDesktopSettings(true).catch((error) => {
+      settingsStatus.textContent = String(error);
+    });
   });
 
   element<HTMLButtonElement>("settingsOpenBar").addEventListener("click", () => {
