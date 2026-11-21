@@ -468,7 +468,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | # | Gap | Evidence | Priority |
 |---|---|---|---|
 | 3.8.1 | **Docs contradict the product** | ◐ README counts corrected and `docs/implementation-status.md` added; `docs/architecture.md` and `docs/mvp-scope.md` still need the same truth pass | P0 |
-| 3.8.2 | **No CI** | ✅ **Added** `.github/workflows/ci.yml` for core (format + tests + benchmark), desktop (web build + Rust tests + installer on `main`), and Android (debug APK). `.github/workflows/release.yml` builds tagged/manual releases and publishes them to the public `rjruet/compilot-release` repository. Hosted results are pending the first push | P0 |
+| 3.8.2 | **No CI** | ✅ **Added** `.github/workflows/ci.yml` for core (format + tests + benchmark), desktop (web build + Rust tests + installer on `main`), and Android (debug APK). `.github/workflows/release.yml` builds tagged/manual releases and publishes them to the public `rjruet/compilot-release` repository. First hosted CI run passed; the release workflow is being dry-run | P0 |
 | 3.8.3 | **No latency benchmark** | ✅ `core/examples/predict_bench.rs`; release p50 0.2661 ms, p95 0.3317 ms over 640 Auto-language calls. It does not yet pass `context`. The external ghost-paint trace is still unmeasured | P0 |
 | 3.8.4 | **No Android tests** | Kotlin engine/IME untested | P1 |
 | 3.8.5 | **No end-to-end UI checks** | ◐ The checks are written in §2.5 and `docs/implementation-status.md`; none has been executed | P0 |

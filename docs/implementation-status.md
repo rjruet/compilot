@@ -16,8 +16,9 @@ without a real UI check.
 The repository is now initialized on GitHub as the private `rjruet/compilot`.
 `.github/workflows/ci.yml` runs on every push, `main` pushes build the Windows
 installer, and `.github/workflows/release.yml` publishes tagged or manually
-approved builds to the public `rjruet/compilot-release` repository. See
-`docs/release-setup.md` for the secrets and signing setup.
+approved builds to the public `rjruet/compilot-release` repository. The first
+hosted CI run (44922693690) passed, including the NSIS installer and debug APK.
+See `docs/release-setup.md` for the secrets and signing setup.
 
 ## Test results
 
@@ -70,7 +71,7 @@ compatibility, external paint latency, or Bengali input in other apps.
 | 1F | Forgotten seed words re-applied after `merge_seed` | **Implemented, regression test passing** |
 | 1G | Solid palette (no gradients in the bar or primary controls) | **Implemented — theme UI check pending** |
 | 1H | Editor accept integrity (code-point slicing, no stray space) | **Implemented, build passing** |
-| 1I | CI (`.github/workflows/ci.yml` for core, desktop, Android) | **Added — hosted run pending** |
+| 1I | CI (`.github/workflows/ci.yml` for core, desktop, Android) | **Added — first hosted run passed** |
 | 1J | Release pipeline (`.github/workflows/release.yml`, public `rjruet/compilot-release`) | **Added — first preview published unsigned; signing secrets pending** |
 
 The workflow invokes `core/examples/predict_bench.rs`, which exists. Hosted
