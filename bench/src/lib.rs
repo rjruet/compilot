@@ -203,6 +203,12 @@ pub struct Report {
     pub next_by_split: BTreeMap<String, NextStats>,
     pub typos: TypoStats,
     pub grammar: GrammarStats,
+    /// Bengali-only slices, scored on a fresh engine so coverage cannot hide
+    /// behind the English cases.
+    #[serde(default)]
+    pub typos_bengali: TypoStats,
+    #[serde(default)]
+    pub grammar_bengali: GrammarStats,
     pub latency_ms: LatencyStats,
     pub blocked_predictions: u64,
     pub failures: Failures,
@@ -230,6 +236,25 @@ pub struct Thresholds {
     /// Floor for the held-out split; skipped when no held-out cases exist.
     pub heldout_top1: f64,
     pub min_heldout_cases: usize,
+    /// Bengali-only floors. Coverage is part of the gate: a run with no
+    /// Bengali typo/grammar cases fails when the minimum is non-zero.
+    #[serde(default)]
+    pub bengali_typo_precision: f64,
+    #[serde(default)]
+    pub bengali_typo_recall: f64,
+    #[serde(default, rename = "bengaliGrammarF0_5")]
+    pub bengali_grammar_f0_5: f64,
+    #[serde(default)]
+    pub min_bengali_typo_cases: usize,
+    #[serde(default)]
+    pub min_bengali_grammar_cases: usize,
+    /// English-only next-word floors, read from `nextByLanguage.english`.
+    #[serde(default)]
+    pub english_top1: f64,
+    #[serde(default)]
+    pub english_top3: f64,
+    #[serde(default)]
+    pub min_english_cases: usize,
     /// Absolute drop allowed against the stored baseline on any 0..1 metric.
     pub regression_tolerance: f64,
 }
@@ -250,6 +275,14 @@ impl Default for Thresholds {
             min_grammar_cases: 10,
             heldout_top1: 0.0,
             min_heldout_cases: 0,
+            bengali_typo_precision: 0.0,
+            bengali_typo_recall: 0.0,
+            bengali_grammar_f0_5: 0.0,
+            min_bengali_typo_cases: 0,
+            min_bengali_grammar_cases: 0,
+            english_top1: 0.0,
+            english_top3: 0.0,
+            min_english_cases: 0,
             regression_tolerance: 0.02,
         }
     }
@@ -297,6 +330,66 @@ pub fn check_report(
         }
     } else if thresholds.min_heldout_cases > 0 {
         failures.push("held-out split is missing".to_string());
+    }
+    if report.typos_bengali.cases < thresholds.min_bengali_typo_cases {
+        failures.push(format!(
+            "Bengali typo corpus too small: {} < {} cases",
+            report.typos_bengali.cases, thresholds.min_bengali_typo_cases
+        ));
+    }
+    if report.grammar_bengali.cases < thresholds.min_bengali_grammar_cases {
+        failures.push(format!(
+            "Bengali grammar corpus too small: {} < {} cases",
+            report.grammar_bengali.cases, thresholds.min_bengali_grammar_cases
+        ));
+    }
+    if report.typos_bengali.cases > 0 {
+        if report.typos_bengali.precision + f64::EPSILON < thresholds.bengali_typo_precision {
+            failures.push(format!(
+                "Bengali typo precision {:.4} below floor {:.4}",
+                report.typos_bengali.precision, thresholds.bengali_typo_precision
+            ));
+        }
+        if report.typos_bengali.recall + f64::EPSILON < thresholds.bengali_typo_recall {
+            failures.push(format!(
+                "Bengali typo recall {:.4} below floor {:.4}",
+                report.typos_bengali.recall, thresholds.bengali_typo_recall
+            ));
+        }
+    }
+    if report.grammar_bengali.cases > 0
+        && report.grammar_bengali.f0_5 + f64::EPSILON < thresholds.bengali_grammar_f0_5
+    {
+        failures.push(format!(
+            "Bengali grammar F0.5 {:.4} below floor {:.4}",
+            report.grammar_bengali.f0_5, thresholds.bengali_grammar_f0_5
+        ));
+    }
+    match report.next_by_language.get("english") {
+        Some(stats) => {
+            if stats.cases < thresholds.min_english_cases {
+                failures.push(format!(
+                    "English next-word corpus too small: {} < {} cases",
+                    stats.cases, thresholds.min_english_cases
+                ));
+            }
+            if stats.top1 + f64::EPSILON < thresholds.english_top1 {
+                failures.push(format!(
+                    "English top1 {:.4} below floor {:.4}",
+                    stats.top1, thresholds.english_top1
+                ));
+            }
+            if stats.top3 + f64::EPSILON < thresholds.english_top3 {
+                failures.push(format!(
+                    "English top3 {:.4} below floor {:.4}",
+                    stats.top3, thresholds.english_top3
+                ));
+            }
+        }
+        None if thresholds.min_english_cases > 0 => {
+            failures.push("English next-word slice is missing".to_string());
+        }
+        None => {}
     }
 
     let floors = [
@@ -863,10 +956,178 @@ pub fn evaluate(corpus: &Corpus) -> Result<Report, String> {
             f0_5: grammar_f0_5,
             false_fixes_per_100_words,
         },
+        typos_bengali: evaluate_bengali_typos(corpus),
+        grammar_bengali: evaluate_bengali_grammar(corpus),
         latency_ms: latency_from(latency),
         blocked_predictions: blocked,
         failures,
     })
+}
+
+/// Whether a case contains Bengali script. Used to keep a separate slice for
+/// spelling and grammar instead of letting English cases dominate the score.
+fn is_bengali(text: &str) -> bool {
+    text.chars()
+        .any(|ch| ('\u{0980}'..='\u{09FF}').contains(&ch))
+}
+
+fn evaluate_bengali_typos(corpus: &Corpus) -> TypoStats {
+    let mut engine = Engine::new();
+    let mut true_positive = 0usize;
+    let mut false_positive = 0usize;
+    let mut false_negative = 0usize;
+    let mut expected_cases = 0usize;
+    let mut clean_cases = 0usize;
+    let mut clean_words = 0usize;
+    let mut clean_false_positive = 0usize;
+    let mut cases = 0usize;
+
+    for case in corpus
+        .typos
+        .iter()
+        .filter(|case| is_bengali(&case.text_before))
+    {
+        cases += 1;
+        let prediction = engine.predict(&PredictRequest {
+            text_before: case.text_before.clone(),
+            context: case.context.clone(),
+            ..Default::default()
+        });
+        let corrections: Vec<_> = prediction
+            .suggestions
+            .iter()
+            .filter(|suggestion| suggestion.kind == SuggestionKind::Correction)
+            .collect();
+        match case.expected.as_deref() {
+            Some(expected) => {
+                expected_cases += 1;
+                if corrections
+                    .iter()
+                    .any(|suggestion| suggestion_matches(expected, &suggestion.text))
+                {
+                    true_positive += 1;
+                } else {
+                    false_negative += 1;
+                    if !corrections.is_empty() {
+                        false_positive += 1;
+                    }
+                }
+            }
+            None => {
+                clean_cases += 1;
+                clean_words += case.text_before.split_whitespace().count();
+                if !corrections.is_empty() {
+                    false_positive += 1;
+                    clean_false_positive += 1;
+                }
+            }
+        }
+    }
+
+    let precision = if true_positive + false_positive == 0 {
+        0.0
+    } else {
+        true_positive as f64 / (true_positive + false_positive) as f64
+    };
+    let recall = if expected_cases == 0 {
+        0.0
+    } else {
+        true_positive as f64 / expected_cases as f64
+    };
+    let false_corrections_per_100_words = if clean_words == 0 {
+        0.0
+    } else {
+        clean_false_positive as f64 * 100.0 / clean_words as f64
+    };
+
+    TypoStats {
+        cases,
+        expected_cases,
+        clean_cases,
+        clean_words,
+        true_positive,
+        false_positive,
+        false_negative,
+        precision,
+        recall,
+        false_corrections_per_100_words,
+    }
+}
+
+fn evaluate_bengali_grammar(corpus: &Corpus) -> GrammarStats {
+    let engine = Engine::new();
+    let mut true_positive = 0usize;
+    let mut false_positive = 0usize;
+    let mut false_negative = 0usize;
+    let mut fix_cases = 0usize;
+    let mut clean_cases = 0usize;
+    let mut clean_words = 0usize;
+    let mut clean_false_positive = 0usize;
+    let mut cases = 0usize;
+
+    for case in corpus.grammar.iter().filter(|case| is_bengali(&case.text)) {
+        cases += 1;
+        match case.expected.as_deref() {
+            Some(expected) => {
+                fix_cases += 1;
+                let actual = engine.review_line(&case.text, case.context.as_deref());
+                if actual.as_deref() == Some(expected) {
+                    true_positive += 1;
+                } else {
+                    false_negative += 1;
+                    if actual.is_some() {
+                        false_positive += 1;
+                    }
+                }
+            }
+            None => {
+                clean_cases += 1;
+                clean_words += case.text.split_whitespace().count();
+                if engine
+                    .review_line(&case.text, case.context.as_deref())
+                    .is_some()
+                {
+                    false_positive += 1;
+                    clean_false_positive += 1;
+                }
+            }
+        }
+    }
+
+    let precision = if true_positive + false_positive == 0 {
+        0.0
+    } else {
+        true_positive as f64 / (true_positive + false_positive) as f64
+    };
+    let recall = if fix_cases == 0 {
+        0.0
+    } else {
+        true_positive as f64 / fix_cases as f64
+    };
+    let f0_5 = if precision + recall == 0.0 {
+        0.0
+    } else {
+        1.25 * precision * recall / (0.25 * precision + recall)
+    };
+    let false_fixes_per_100_words = if clean_words == 0 {
+        0.0
+    } else {
+        clean_false_positive as f64 * 100.0 / clean_words as f64
+    };
+
+    GrammarStats {
+        cases,
+        fix_cases,
+        clean_cases,
+        clean_words,
+        true_positive,
+        false_positive,
+        false_negative,
+        precision,
+        recall,
+        f0_5,
+        false_fixes_per_100_words,
+    }
 }
 
 /// Render a short human-readable summary for CI logs.
@@ -894,6 +1155,16 @@ pub fn summary_lines(report: &Report) -> Vec<String> {
             ),
             None => "heldout: no cases".to_string(),
         },
+        match report.next_by_language.get("english") {
+            Some(stats) => format!(
+                "english next: top1={:.1}% top3={:.1}% mrr={:.3} cases={}",
+                stats.top1 * 100.0,
+                stats.top3 * 100.0,
+                stats.mrr,
+                stats.cases
+            ),
+            None => "english next: no cases".to_string(),
+        },
         format!(
             "typos: precision={:.1}% recall={:.1}% false/100w={:.2}",
             report.typos.precision * 100.0,
@@ -906,6 +1177,19 @@ pub fn summary_lines(report: &Report) -> Vec<String> {
             report.grammar.recall * 100.0,
             report.grammar.f0_5,
             report.grammar.false_fixes_per_100_words
+        ),
+        format!(
+            "bengali typos: cases={} precision={:.1}% recall={:.1}% false/100w={:.2}",
+            report.typos_bengali.cases,
+            report.typos_bengali.precision * 100.0,
+            report.typos_bengali.recall * 100.0,
+            report.typos_bengali.false_corrections_per_100_words
+        ),
+        format!(
+            "bengali grammar: cases={} F0.5={:.3} false/100w={:.2}",
+            report.grammar_bengali.cases,
+            report.grammar_bengali.f0_5,
+            report.grammar_bengali.false_fixes_per_100_words
         ),
         format!(
             "latency: p50={:.3} ms p95={:.3} ms p99={:.3} ms ({} samples)",

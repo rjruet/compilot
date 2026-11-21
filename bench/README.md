@@ -15,15 +15,23 @@ The current baseline (2026-11-21, release build):
 
 ```
 seed     top1 97.9%  top3 99.0%  MRR 0.985  savings 87.4%  (97 cases)
-heldout  top1  5.0%  top3 15.0%  MRR 0.100  savings  5.0%  (40 cases)
+heldout  top1  7.5%  top3 15.0%  MRR 0.113  savings  5.0%  (40 cases)
+english  top1 96.6%  top3 98.3%  MRR 0.975  (59 cases)
 typos    precision 100%  recall 100%  false corrections 0.00/100 words
 grammar  precision 100%  recall 100%  F0.5 1.000  false fixes 0.00/100 words
+bengali  typos 12 cases, 100% precision/recall; grammar 13 cases, F0.5 1.000
+latency  p50 0.07 ms  p95 0.39 ms  p99 0.67 ms
 latency  p50 0.06 ms  p95 0.19 ms  p99 0.23 ms
 ```
 
 The held-out result is the important one: the n-gram engine memorizes seeded
 phrases but generalizes poorly. Phase 2 adds the neural reranker and is gated
 on raising the held-out split, not the seed split.
+
+The **English** slice is scored separately (`englishTop1`, `englishTop3`),
+and so are **Bengali typos** and **Bengali grammar** (`bengaliTypo*`,
+`bengaliGrammarF0_5`). A run with fewer than the configured minimum Bengali or
+English cases fails the gate.
 
 > The corpora are hand-authored seeds for harness bring-up. Replace them with
 > the licensed benchmark set before publishing competitive numbers. Keep the
@@ -124,7 +132,7 @@ The report is written to `bench/results/latest.json` (gitignored).
 
 | Metric | Today (heldout) | Phase 2 gate |
 |---|---|---|
-| top1 | 5.0% | **≥ 35%** |
+| top1 | 7.5% | **≥ 35%** |
 | top3 | 15.0% | **≥ 55%** |
 | keystroke savings | 5.0% | **≥ 30%** |
 | p95 latency | 0.19 ms | **≤ 40 ms** with the reranker |

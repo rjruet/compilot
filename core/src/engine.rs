@@ -481,9 +481,16 @@ impl Engine {
 
     /// Learn from committed text the user typed themselves.
     pub fn observe(&mut self, text: &str) {
+        self.observe_quiet(text);
+        let _ = self.save();
+    }
+
+    /// Learn without touching the disk. Shells that type at keystroke speed use
+    /// this and call `save` on a timer or when input finishes, so a committed
+    /// word never blocks the UI thread on profile I/O.
+    pub fn observe_quiet(&mut self, text: &str) {
         self.predictor.observe(text, &self.forgotten);
         self.stats.learned_words = self.predictor.counts().words.len() as u64;
-        let _ = self.save();
     }
 
     /// "Forgotten stays forgotten" (plan §39).
@@ -842,6 +849,20 @@ mod tests {
         assert_eq!(
             engine.review_line("he dont recieve", None),
             Some("he doesn't receive".into())
+        );
+    }
+
+    #[test]
+    fn review_line_fixes_bengali_case_markers() {
+        let engine = Engine::new();
+        assert_eq!(
+            engine.review_line("আমারকে দেখো", None),
+            Some("আমাকে দেখো".into())
+        );
+        assert_eq!(engine.review_line("আমাকে দেখো", None), None);
+        assert_eq!(
+            engine.review_line("এখানকে আসো", None),
+            Some("এখানে আসো".into())
         );
     }
 

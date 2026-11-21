@@ -66,6 +66,8 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            isHorizontalScrollBarEnabled = false
+            isVerticalScrollBarEnabled = false
             minLines = 1
             maxLines = 2
             setPadding(dp(12), dp(8), dp(12), dp(8))

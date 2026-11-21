@@ -18,9 +18,9 @@ rewriting is a separate, explicit action using **your own API key**.
 
 | Piece | Status |
 |---|---|
-| `core/` — Rust prediction engine (Layer A) | ✅ 97 tests passing |
+| `core/` — Rust prediction engine (Layer A) | ✅ 99 tests passing |
 | `desktop/` — Tauri v2 Windows app (editor, suggestions, ghost text keys, stats, learning, BYOK AI) | ✅ Debug exe and NSIS installer build |
-| `android/` — native IME, EN QWERTY + বাংলা layouts, suggestion bar, local learning | ✅ Debug APK builds |
+| `android/` — native IME, EN QWERTY + বাংলা direct/phonetic, ghost line + Tab, Rust core via UniFFI | ✅ Debug APK builds |
 | Optional AI layer (any OpenAI-compatible / Anthropic / Google BYOK endpoint) | ✅ Desktop only |
 
 ### Public builds
@@ -167,14 +167,20 @@ published from GitHub Actions to the public
 
 - System IME (`InputMethodService`) with two subtypes: **English (US)** and
   **বাংলা (বাংলাদেশ)**.
-- English QWERTY with shift, and a two-page Bengali direct-input layout: page 1
-  has the independent vowels and consonants, page 2 (⇧) has the matras
-  (ািীুূৃেৈোৌ), ঔ, ড়/ঢ়/য়, anusvara/visarga/chandrabindu/hasant, Bengali digits
-  and punctuation. Plus a symbol page, space, enter and backspace (long-press
-  deletes a whole word).
-- Suggestion bar with on-device completion, next word, phrase and spellfix.
-- Learns words, bigrams and trigrams into `SharedPreferences`, pruned and entirely
-  local. No `INTERNET` permission is declared.
+- **Bengali phonetic (Avro) is the default Bengali mode.** English QWERTY keys
+  become Bengali at word end (`ami bhalo achhi` → আমি ভালো আছি), the live Bengali
+  word appears in the ghost line, and `স` switches to the direct layout; `ফ`
+  switches back. The scheme is remembered.
+- English QWERTY with **Tab where Shift used to be**: tapping Tab accepts the
+  top suggestion (completion, spelling or grammar); long-press Tab toggles
+  shift for capitals and the Bengali second page.
+- **One ghost line**, full width above the keys: tap anywhere on it or press
+  `Tab` to accept, `✕` dismisses. There are no suggestion chips.
+- The keyboard runs the **Rust core through UniFFI** (`core-ffi/`, JNA), with
+  the old Kotlin engine only as a load-failure fallback. The profile lives at
+  `filesDir/lekhok-profile.json`.
+- Learns words, bigrams and trigrams on device, pruned and entirely local. No
+  `INTERNET` permission is declared.
 - Password, email, URL, phone, number and date fields: no suggestions, no learning.
 - বাংলা/EN switch on the bottom row; follows the selected system subtype.
 
@@ -255,7 +261,7 @@ cargo run --release -- --check
 
 `core` covers the predictor, bilingual ranking, transliteration, the UniBijoy
 layout map, privacy gates, caret-scoped grammar edits, disabled-app blocking and
-the forgotten-word profile rule (97 tests). `desktop` covers the assist
+the forgotten-word profile rule (99 tests). `desktop` covers the assist
 offer/apply plans, including
 the rule that only a finished word is replaced, that its Latin tail is deleted
 before the Bengali is typed, that no Latin ghost is produced, the UniBijoy scheme

@@ -1,13 +1,13 @@
 # Moving Android onto the Rust core
 
-Today the Android IME uses `BilingualEngine.kt`, a Kotlin re-implementation of
-the core's Layer A behaviour. It exists to get a working APK without an NDK
-toolchain, and it is already script-filtered and privacy-gated. The cost is
-duplicate logic: a fix in `core/src/predictor.rs` does not reach Android.
+**Status: Phase 1 implemented.** The IME loads `lekhok-core` through UniFFI
+(`core-ffi/`); `BilingualEngine.kt` is now a facade with a lazy `LekhokEngine`,
+and the original Kotlin implementation (`KotlinBilingualEngine`) remains only as
+a load-failure fallback. The Rust profile lives at
+`filesDir/lekhok-profile.json`; old `SharedPreferences` data is not migrated yet.
 
-The plan is to compile `lekhok-core` for Android and expose it through
-**UniFFI** (preferred) or a small JNI shim, then reduce `BilingualEngine` to an
-adapter.
+The design notes below remain as the reference for the remaining work (profile
+migration, instrumentation parity tests, release hardening).
 
 ## Target shape
 

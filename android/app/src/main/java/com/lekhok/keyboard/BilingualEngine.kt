@@ -17,7 +17,7 @@ enum class Script { BENGALI, LATIN, OTHER }
  * short phrase, spelling fix, script separation, local learning) and keeps its
  * data in SharedPreferences. It never performs network I/O.
  */
-class BilingualEngine(context: Context) {
+class KotlinBilingualEngine(context: Context) {
 
     private val prefs = context.getSharedPreferences("lekhok-engine", Context.MODE_PRIVATE)
     private val wordCounts = HashMap<String, Int>()

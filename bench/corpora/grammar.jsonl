@@ -21,6 +21,15 @@
 {"text":"i think so","expected":"I think so"}
 {"text":"আমারকে দেখো","expected":"আমাকে দেখো"}
 {"text":"তোমারকে বলো","expected":"তোমাকে বলো"}
+{"text":"আপনারকে বলছি","expected":"আপনাকে বলছি"}
+{"text":"তারকে দেখলাম","expected":"তাকে দেখলাম"}
+{"text":"এখানকে আসো","expected":"এখানে আসো"}
+{"text":"ওখানকে যাও","expected":"ওখানে যাও"}
+{"text":"আমাকে দেখো"}
+{"text":"তোমাকে বলো"}
+{"text":"আপনাকে ধন্যবাদ"}
+{"text":"আমি ভালো আছি।"}
+{"text":"আমরা কাল দেখা করব।"}
 {"text":"I have a plan"}
 {"text":"she has a car"}
 {"text":"they were late"}

@@ -16,6 +16,14 @@
 {"textBefore":"the attachement","expected":"attachment"}
 {"textBefore":"অনেক ধন্নবাদ","expected":"ধন্যবাদ"}
 {"textBefore":"আমি বাংলাদেস","expected":"বাংলাদেশ"}
+{"textBefore":"ধন্নবাদ","expected":"ধন্যবাদ"}
+{"textBefore":"বাংলাদেস","expected":"বাংলাদেশ"}
+{"textBefore":"আমার দেশ বাংলাদেস","expected":"বাংলাদেশ"}
+{"textBefore":"ধন্যবাদ","note":"clean"}
+{"textBefore":"বাংলাদেশ","note":"clean"}
+{"textBefore":"আমি ভালো আছি","note":"clean"}
+{"textBefore":"আপনাকে ধন্যবাদ","note":"clean"}
+{"textBefore":"আমরা কাল দেখা করব","note":"clean"}
 {"textBefore":"hello","note":"clean"}
 {"textBefore":"the report","note":"clean"}
 {"textBefore":"a message","note":"clean"}

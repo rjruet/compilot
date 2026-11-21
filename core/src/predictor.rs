@@ -1329,6 +1329,16 @@ mod tests {
     }
 
     #[test]
+    fn bengali_high_confidence_fix() {
+        let predictor = Predictor::new();
+        let fix = predictor
+            .spellfix_high_confidence("ধন্নবাদ")
+            .expect("a known Bengali typo");
+        assert_eq!(fix.text, "ধন্যবাদ");
+        assert!(predictor.spellfix_high_confidence("ধন্যবাদ").is_none());
+    }
+
+    #[test]
     fn predicts_next_word_from_seed_corpus() {
         let predictor = Predictor::new();
         let context = words("SpaceX will launch an unmanned");

@@ -61,7 +61,8 @@ android {
     }
 }
 
-// No runtime dependencies on purpose: fast builds, small APK, no third-party
-// code in the keystroke path.
+// The only runtime dependency is JNA, required by the UniFFI Kotlin bindings.
+// No network library is packaged; the IME still declares no INTERNET permission.
 dependencies {
+    implementation("net.java.dev.jna:jna:5.17.0@aar")
 }

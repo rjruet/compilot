@@ -8,6 +8,7 @@
 //! Privacy rules are enforced in `Engine::predict` — never in the UI layer.
 
 pub mod adaptive;
+#[cfg(feature = "ai")]
 pub mod ai;
 pub mod engine;
 pub mod grammar;
@@ -19,6 +20,7 @@ pub mod profile;
 pub mod tokenizer;
 pub mod translit;
 
+#[cfg(feature = "ai")]
 pub use ai::{AiAction, AiActionRequest, AiConfig, AiResult, ApiFormat};
 pub use engine::{Engine, Status};
 pub use model::{

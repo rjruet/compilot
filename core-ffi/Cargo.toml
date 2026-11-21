@@ -1,0 +1,21 @@
+[package]
+name = "lekhok-core-ffi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "UniFFI surface for the Lekhok core"
+
+[lib]
+crate-type = ["cdylib", "staticlib", "lib"]
+
+[dependencies]
+lekhok-core = { path = "../core", default-features = false }
+uniffi = { version = "0.32" }
+
+[features]
+cli = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
