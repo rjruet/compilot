@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lekhok.core.FfiRequest
 import com.lekhok.core.LekhokEngine
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -63,5 +64,68 @@ class CoreInstrumentedTest {
         )
         assertEquals("sensitive_field", prediction.blocked)
         assertTrue(prediction.suggestions.isEmpty())
+    }
+
+    @Test
+    fun desktopGoldenCorpusMatches() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val text = instrumentation.context.assets
+            .open("core_golden.json")
+            .bufferedReader(Charsets.UTF_8)
+            .use { it.readText() }
+        val snapshot = JSONObject(text)
+        assertEquals("snapshot schema", 1, snapshot.getInt("schema"))
+        val cases = snapshot.getJSONArray("cases")
+
+        val profile = File(instrumentation.targetContext.filesDir, "golden-${System.nanoTime()}.json")
+        val engine = LekhokEngine(profile.absolutePath)
+        try {
+            for (index in 0 until cases.length()) {
+                val case = cases.getJSONObject(index)
+                val prediction = engine.predict(
+                    FfiRequest(
+                        textBefore = case.getString("textBefore"),
+                        context = null,
+                        appId = if (case.isNull("appId")) null else case.getString("appId"),
+                        fieldKind = case.getString("fieldKind"),
+                        language = case.getString("language"),
+                    )
+                )
+                val expectedBlocked = if (case.isNull("blocked")) null else case.getString("blocked")
+                assertEquals("blocked @ $index", expectedBlocked, prediction.blocked)
+                assertEquals("delay @ $index", case.getInt("delayMs"), prediction.delayMs.toInt())
+                assertEquals("maxWords @ $index", case.getInt("maxWords"), prediction.maxWords.toInt())
+
+                val expected = case.getJSONArray("suggestions")
+                assertEquals("count @ $index", expected.length(), prediction.suggestions.size)
+                for (suggestionIndex in 0 until expected.length()) {
+                    val expectedSuggestion = expected.getJSONObject(suggestionIndex)
+                    val actual = prediction.suggestions[suggestionIndex]
+                    assertEquals(
+                        "text @ $index/$suggestionIndex",
+                        expectedSuggestion.getString("text"),
+                        actual.text,
+                    )
+                    assertEquals(
+                        "kind @ $index/$suggestionIndex",
+                        expectedSuggestion.getString("kind"),
+                        actual.kind,
+                    )
+                    assertEquals(
+                        "replaceChars @ $index/$suggestionIndex",
+                        expectedSuggestion.getInt("replaceChars"),
+                        actual.replaceChars.toInt(),
+                    )
+                    assertEquals(
+                        "confidence @ $index/$suggestionIndex",
+                        expectedSuggestion.getDouble("confidence"),
+                        actual.confidence,
+                        1e-9,
+                    )
+                }
+            }
+        } finally {
+            profile.delete()
+        }
     }
 }

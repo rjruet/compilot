@@ -20,9 +20,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] UniBijoy positional layout and composition rules.
 - [x] Bengali typo slice: 12 cases at 100% precision/recall.
 - [x] Bengali grammar slice: 13 cases at F0.5 1.000.
-- [x] FFI surface tests: **12 passed + 1 ignored long-run**, including a
-      10,000-request CI differential, a 100,000-request local conformance run,
-      and a panic-isolation recovery test.
+- [x] FFI surface tests: **12 unit + 1 conformance passed + 1 ignored long-run**,
+      including a 10,000-request CI differential, a scheduled 100,000-request
+      nightly run, and a panic-isolation recovery test.
 - [x] Offline IME build excludes the AI/network feature
       (`lekhok-core` with `default-features = false`).
 - [x] Profile schema v3 with a portable `format` marker and persisted
@@ -56,9 +56,13 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Held-out top-1 **7.5%**, top-3 **15.0%**, MRR **0.113**.
 - [x] Typos: precision **100%**, recall **100%**.
 - [x] Grammar: precision **100%**, recall **100%**, F0.5 **1.000**.
-- [x] Latency: p50 **0.105 ms**, p95 **0.624 ms**, p99 **1.328 ms**.
+- [x] Latency: p50 **0.086 ms**, p95 **0.428 ms**, p99 **0.684 ms**.
 - [x] Gate result: **PASS**.
 - [x] Baseline and thresholds are stored in the repo.
+- [x] Reproducibility: two evaluations of the same corpus produce an identical
+      quality fingerprint (latency/timestamp excluded); **9 bench tests pass**.
+- [x] Versioned conformance snapshot: 23 request → prediction cases replayed
+      through the UniFFI surface and mirrored into the Android test asset.
 
 ### To do later
 
@@ -183,8 +187,10 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] Check whether UniBijoy is available and tested on Android.
 - [ ] Test WhatsApp, Chrome, Settings, and a chat app end to end.
 - [ ] Test all-field-kind privacy blocking on device.
-- [ ] Add a full benchmark/golden-corpus parity test on Android (the five-class
-      smoke suite passes; corpus-wide Android = desktop is the remaining gate).
+- [x] 23-case desktop-generated golden corpus passes on Android API 30 (4/4
+      tests including the golden snapshot).
+- [ ] Run the full 137/38/50 corpus on Android (the same core, FFI differential,
+      five-class smoke suite, and golden snapshot are the current evidence).
 - [ ] Sign the release APK.
 - [ ] Measure on-device latency and memory.
 - [ ] Add Android to the shared Avro/UniBijoy conformance run.
@@ -260,15 +266,18 @@ These platforms are intentionally deferred.
 - [x] Windows Bengali TSF foundation with live Avro and UniBijoy.
 - [x] Third-party Chrome verification.
 - [x] Android native-core and inline-suggestion foundation.
+- [x] Profile schema v3, atomic writes, and migration/rejection tests.
+- [x] FFI 10k CI + 100k nightly differential and panic isolation.
+- [x] Duplicate Kotlin predictor removed; one Rust core.
+- [x] Android five-class instrumented matrix (3/3 each).
+- [x] 23-case golden parity snapshot on Android API 30 (4/4).
 
 ### To do later
 
-- [ ] Run the Android device regression (blocked: no device attached).
+- [ ] Full 137/38/50 corpus run on Android.
 - [ ] Bring English suggestions to the system-wide IME.
 - [ ] All-platform feature parity.
 - [ ] Commit/push and CI green for the current checkpoint.
-- [ ] Start `docs/opencode/verdict-1.md` Phase 1: profile schema v3,
-      one-core differential tests, and crash isolation.
 
 ---
 
@@ -279,7 +288,8 @@ These platforms are intentionally deferred.
 - [x] English, Bengali, typo, and grammar slices with a CI gate.
 - [x] Deterministic repeatable runs and a stored JSON report.
 - [ ] Romanized-Bengali, mixed EN–BN code-switch, and 20 domain slices.
-- [ ] Conformance request/response snapshot corpus.
+- [x] Conformance request/response snapshot corpus (23 cases, FFI + Android).
+- [x] Reproducibility test across two runs.
 
 **Phase 1 — one core, one truth**
 - [x] `core-ffi` UniFFI surface and Android native-core bridge.
@@ -294,7 +304,8 @@ These platforms are intentionally deferred.
 - [ ] Full property/fuzz suite with coverage and shrinkers.
 - [x] Android instrumented tests on five device classes (API 26, 30, 34 phone,
       API 34 tablet, API 34 low-RAM; 3/3 each).
-- [ ] Full benchmark/golden-corpus parity test on Android.
+- [x] Golden-corpus parity test on Android (23 cases, API 30).
+- [ ] Full 137/38/50 corpus parity run on Android.
 - [x] Crash-isolation test (engine panic → blocked result → next prediction works).
 
 **Phase 2 — neural tier**
@@ -340,10 +351,10 @@ Latest local results:
 
 ```text
 core:      111 passed, 1 ignored
-ffi:        12 passed (+ 100k long-run local)
+ffi:        12 unit + 1 conformance passed (+ 100k nightly)
 desktop:    16 passed
 tsf ime:     9 passed
-android:     3 instrumented tests × 5 device classes passed
-bench:      PASS
+android:     3 tests × 5 device classes + 4 tests on API 30 passed
+bench:      9 tests passed; gate PASS
 tsf status: registered machine-wide and installed for this user
 ```

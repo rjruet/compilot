@@ -11,7 +11,7 @@ touches the network and never creates a user profile.
 | `seed` | Regression safety on continuations derived from the engine's own seed lines | **Do not treat as product quality.** It is high because the corpus is aligned with the seed; it only proves nothing broke. |
 | `heldout` | Generalization on everyday lines that are **not** in the seed corpus | The honest number today. It is the number that must improve in Phase 2. |
 
-The current baseline (2026-11-21, release build):
+The current baseline (2026-11-22, release build):
 
 ```
 seed     top1 97.9%  top3 99.0%  MRR 0.985  savings 87.4%  (97 cases)
@@ -20,8 +20,8 @@ english  top1 96.6%  top3 98.3%  MRR 0.975  (59 cases)
 typos    precision 100%  recall 100%  false corrections 0.00/100 words
 grammar  precision 100%  recall 100%  F0.5 1.000  false fixes 0.00/100 words
 bengali  typos 12 cases, 100% precision/recall; grammar 13 cases, F0.5 1.000
-latency  p50 0.07 ms  p95 0.39 ms  p99 0.67 ms
-latency  p50 0.06 ms  p95 0.19 ms  p99 0.23 ms
+latency  p50 0.11 ms  p95 0.62 ms  p99 1.33 ms (175 samples)
+predict  p50 0.67 ms  p95 2.05 ms  mean 0.92 ms (640 calls)
 ```
 
 The held-out result is the important one: the n-gram engine memorizes seeded
@@ -117,6 +117,26 @@ cargo run --release --manifest-path bench/Cargo.toml -- --verbose
 
 The report is written to `bench/results/latest.json` (gitignored).
 `bench/baseline.json`, `bench/thresholds.json`, and the corpora are tracked.
+
+## Reproducibility and conformance
+
+- `deterministic_fingerprint(&Report)` serializes only deterministic quality
+  fields. Latency and wall-clock timestamps are excluded.
+- `quality_metrics_are_reproducible_across_two_runs` evaluates the corpus twice
+  and requires identical fingerprints.
+- `bench/conformance/snapshot.json` is a versioned request → prediction
+  snapshot. `core-ffi/tests/conformance.rs` replays it through the UniFFI
+  surface; `android/app/src/androidTest/assets/core_golden.json` is the same
+  snapshot for the Android instrumented test. The FFI test also asserts the two
+  copies are identical.
+- Regenerate both copies only after an intentional prediction change:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/sync-conformance.ps1
+```
+
+- The 100,000-request long-run differential is the `nightly.yml` scheduled job;
+  the fast 10,000-request version stays in `ci.yml`.
 
 ## Gate policy
 

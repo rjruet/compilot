@@ -1130,6 +1130,26 @@ fn evaluate_bengali_grammar(corpus: &Corpus) -> GrammarStats {
     }
 }
 
+/// Stable quality-only fingerprint for the reproducibility gate. Latency and
+/// wall-clock timestamps are intentionally excluded: they vary per run even
+/// when every prediction is identical.
+pub fn deterministic_fingerprint(report: &Report) -> String {
+    serde_json::json!({
+        "schema": report.schema,
+        "corpus": report.corpus,
+        "next": report.next,
+        "nextByLanguage": report.next_by_language,
+        "nextBySplit": report.next_by_split,
+        "typos": report.typos,
+        "typosBengali": report.typos_bengali,
+        "grammar": report.grammar,
+        "grammarBengali": report.grammar_bengali,
+        "blockedPredictions": report.blocked_predictions,
+        "failures": report.failures,
+    })
+    .to_string()
+}
+
 /// Render a short human-readable summary for CI logs.
 pub fn summary_lines(report: &Report) -> Vec<String> {
     vec![
@@ -1302,6 +1322,25 @@ mod tests {
         };
         let failures = check_report(&report, &thresholds, Some(&baseline));
         assert!(failures.iter().any(|line| line.contains("regressed")));
+    }
+
+    #[test]
+    fn quality_metrics_are_reproducible_across_two_runs() {
+        let corpus_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpora");
+        let corpus = load_corpus(&corpus_path).expect("load corpus");
+        let first = evaluate(&corpus).expect("first evaluation");
+        let second = evaluate(&corpus).expect("second evaluation");
+
+        let fingerprint = deterministic_fingerprint(&first);
+        assert_eq!(fingerprint, deterministic_fingerprint(&second));
+        assert!(
+            !fingerprint.contains("latency"),
+            "latency must not be part of the quality fingerprint"
+        );
+
+        let mut changed = first.clone();
+        changed.next.hits += 1;
+        assert_ne!(fingerprint, deterministic_fingerprint(&changed));
     }
 
     #[test]
