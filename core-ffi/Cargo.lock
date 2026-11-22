@@ -276,6 +276,7 @@ name = "lekhok-core-ffi"
 version = "0.1.0"
 dependencies = [
  "lekhok-core",
+ "serde_json",
  "uniffi",
 ]
 

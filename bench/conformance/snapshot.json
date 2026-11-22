@@ -1,0 +1,299 @@
+{
+  "cases": [
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "word_completion",
+          "replaceChars": 2,
+          "text": "back"
+        }
+      ],
+      "textBefore": "I will get ba"
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "at noon"
+        }
+      ],
+      "textBefore": "The meeting is "
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "sentence",
+          "replaceChars": 0,
+          "text": "call me back later"
+        }
+      ],
+      "textBefore": "Please "
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "word_completion",
+          "replaceChars": 3,
+          "text": "working"
+        }
+      ],
+      "textBefore": "hello wor"
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "I beleive"
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "please recieve."
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [
+        {
+          "confidence": 0.949999988079071,
+          "kind": "correction",
+          "replaceChars": 10,
+          "text": "doesn't know "
+        }
+      ],
+      "textBefore": "he dont know "
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "She go to school."
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "sentence",
+          "replaceChars": 0,
+          "text": "fox jumps over the lazy dog"
+        }
+      ],
+      "textBefore": "The quick brown "
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "chat",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "have any questions"
+        }
+      ],
+      "textBefore": "Let me know if you "
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "অফিসে আছি"
+        }
+      ],
+      "textBefore": "আমি "
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "আমার "
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "বাংলা "
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "আমি বাংলা "
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "available tomorrow afternoon"
+        }
+      ],
+      "textBefore": "I am "
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": "sensitive_field",
+      "delayMs": 120,
+      "fieldKind": "password",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "secret"
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": "sensitive_field",
+      "delayMs": 120,
+      "fieldKind": "email",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "name@example.com"
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": "sensitive_field",
+      "delayMs": 120,
+      "fieldKind": "url",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "https://example.com"
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": "sensitive_field",
+      "delayMs": 120,
+      "fieldKind": "number",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "123456"
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": "sensitive_field",
+      "delayMs": 120,
+      "fieldKind": "code",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "const value = "
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": "sensitive_field",
+      "delayMs": 120,
+      "fieldKind": "search",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "search query"
+    },
+    {
+      "appId": "chrome",
+      "blocked": "app_disabled",
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "hello "
+    },
+    {
+      "appId": "instrumented-test",
+      "blocked": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "suggestions": [],
+      "textBefore": "hello "
+    }
+  ],
+  "generatedBy": "core-ffi/examples/golden.rs",
+  "schema": 1
+}

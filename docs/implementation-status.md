@@ -27,25 +27,26 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 
 | Suite | Command | Result |
 |---|---|---|
-| Core | `cargo test` in `core` | **107 passed, 0 failed, 1 ignored** |
+| Core | `cargo test` in `core` | **111 passed, 0 failed, 1 ignored** |
 | Desktop shell | `cargo test` in `desktop/src-tauri` | **16 passed, 0 failed** |
 | Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **9 passed; keys + Avro/UniBijoy buffers** |
-| Bench harness | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **gate PASS; 137 next, 38 typo, 50 grammar cases** |
-| FFI bridge | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 passed + 100k long-run; transliteration, gating, determinism, differential, panic isolation** |
-| Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **80 passed; AI/network layer excluded** |
+| Bench harness | `cargo test` in `bench` | **9 passed; reproducibility fingerprint included** |
+| Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **gate PASS; 137 next, 38 typo, 50 grammar cases** |
+| FFI bridge | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 1 conformance passed; 10k differential and panic isolation in CI; 100k long-run in `nightly.yml`** |
+| Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **94 passed; AI/network layer excluded** |
 | Web build | `npm run build` in `desktop` | **exit 0, no TypeScript errors** |
 | Desktop build | `cargo build --target-dir target-verify` in `desktop/src-tauri` | **exit 0** |
 | Android build | `:app:assembleDebug` in `android` (JDK 21) | **exit 0; debug APK rebuilt with current core `.so`** |
-| Android instrumented | `:app:connectedDebugAndroidTest` on Pixel_8 API 34 | **3 passed; native core, English completion, Avro, password blocking** |
+| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **3 tests passed on each class; API 30 additionally passes the 23-case desktop golden snapshot (4 tests)** |
 
 `core/examples/predict_bench.rs`, release, 640 calls:
 
 ```
 non-empty predictions: 190 (29.7%)
 blocked: 0
-p50_ms: 0.2661
-p95_ms: 0.3317
-mean_ms: 0.2306
+p50_ms: 0.5171
+p95_ms: 1.1159
+mean_ms: 0.7173
 ```
 
 These counts and timings are automated evidence only. They do not establish editor
@@ -55,8 +56,22 @@ The Phase 0 accuracy gate lives in `bench/` and is run by CI. Current release
 figures: seed-split next-word top1 97.9% (regression only), **held-out top1
 7.5%**, **English slice top1 96.6%**, typo precision/recall 100% (38 cases,
 including 12 Bengali), grammar F0.5 1.000 (50 cases, including 13 Bengali),
-predict p95 0.39 ms. The held-out number is the honest quality baseline and the
+bench p95 0.62 ms (predict_bench p95 2.05 ms over 640 calls). The held-out number is the honest quality baseline and the
 target for the Phase 2 neural tier; see `bench/README.md`.
+
+## Conformance and reproducibility (2026-11-22)
+
+- `bench` compares two evaluations of the same corpus with a quality-only
+  fingerprint; latency and timestamps are excluded. The test passes.
+- `bench/conformance/snapshot.json` is a versioned 23-case request → prediction
+  snapshot generated through the same UniFFI object Android uses.
+- `core-ffi/tests/conformance.rs` replays the snapshot and also asserts the
+  Android asset is byte-identical.
+- The Android instrumented suite replays the same snapshot; 4/4 tests pass on
+  API 30 (23 golden cases plus the three smoke tests).
+- `scripts/sync-conformance.ps1` regenerates both copies and checks their SHA-256.
+- The 100,000-request FFI↔core differential is scheduled in
+  `.github/workflows/nightly.yml`; the first hosted run is still pending.
 
 ## Windows TSF IME update (2026-11-22)
 
@@ -72,13 +87,15 @@ target for the Phase 2 neural tier; see `bench/README.md`.
   to be moved before the folder could be removed, which matches Windows loader
   behaviour.
 - The Android core and debug APK were rebuilt after the final transliteration
-  change. Device tests are blocked because no ADB device/emulator is attached.
+  change. Instrumented core tests pass on API 26, API 30, API 34 phone, API 34
+  tablet, and API 34 low-RAM; the API 30 run also passes the 23-case desktop
+  golden snapshot.
 
 ## What is implemented today
 
 | Capability | Status | Notes |
 |---|---|---|
-| Local prediction engine | **Partial** | N-gram over small seed corpora, 18-word phrases, EN + BN. 99 core tests; held-out top1 7.5% in `bench/`. |
+| Local prediction engine | **Partial** | N-gram over small seed corpora, 18-word phrases, EN + BN. 107 core tests; held-out top1 7.5% in `bench/`. |
 | English/Bengali language handling | **Partial** | `Auto` keeps the caret script first and can return the other script as an alternative. Explicit English/Bengali locks still filter. Unit-tested; no UI check. |
 | Avro phonetic + UniBijoy in the playground | **Partial** | Mapping and per-word conversion work in Lekhok's own editor. The system-wide direct path is now the TSF IME below. |
 | Windows TSF IME (system-wide Bengali) | **Partial** | `windows-ime/` registers Avro and UniBijoy under `en-US`; live per-key Bengali, backspace recompose, space/`?`/Enter commit, Win+Space switching. Verified in a RichEdit control and in Chrome; Notepad/Word and 32-bit hosts are pending. |
@@ -87,7 +104,7 @@ target for the Phase 2 neural tier; see `bench/README.md`.
 | Per-app controls and privacy | **Implemented, unverified** | PID → process name → `app_id`; `disabled_apps` / `set_app_enabled` commands; Settings Apps section; engine gate before prediction; privacy block list now applies to the external path. |
 | BYOK AI | **Partial** | Opt-in, OpenAI-compatible/Anthropic/Google endpoints, key in Windows Credential Manager, secret refusal and review-before-replace. Assist now receives read-only surrounding context, supports mixed English/Bengali, starts after a 520 ms idle gate, and preserves a mid-line suffix. Live endpoint/UI verification pending. |
 | Floating bar | **Partial** | Solid palette in dark/light/colorful, live `App · mode · support` header, per-app switches. Still missing selection-aware actions, bar-level undo, and a command palette. |
-| Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Instrumented core tests pass on Pixel_8 API 34; the keyboard surface, five-device matrix, release signing and minification remain pending. No `INTERNET` permission. |
+| Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Instrumented core tests pass on five device classes and the 23-case desktop golden corpus passes on API 30; the keyboard UI surface, full 137/38/50 corpus on-device, release signing and minification remain pending. No `INTERNET` permission. |
 
 ## Phase 1 slice — implemented, verification pending
 
@@ -181,7 +198,7 @@ cargo test
 If `cargo` is not on the default PATH on this machine, use
 `& "$env:USERPROFILE\.cargo\bin\cargo.exe" test` instead.
 
-Manual workflow checks from `implementation-plan.md` §7 (record pass/fail and
+Manual workflow checks from `implementation-plan.md` §10 (record pass/fail and
 notes in `gaps.md` §2.5):
 
 1. Notepad: type a sentence, pause, confirm ghost text, `Tab`, `Ctrl+Z`.

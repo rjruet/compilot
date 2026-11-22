@@ -179,6 +179,10 @@ jobs:
         working-directory: android
         run: ./gradlew :app:assembleDebug
 
+      - name: Compile instrumented tests
+        working-directory: android
+        run: ./gradlew :app:assembleDebugAndroidTest
+
       - name: Verify the Rust core is packaged
         working-directory: android
         run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q liblekhok_core_ffi.so

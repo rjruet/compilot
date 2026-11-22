@@ -40,7 +40,7 @@ feedback exposed three real defects, now fixed in code:
   only the business/email seed.
 
 Evidence: 93 core tests and 16 desktop tests pass; `predict_bench` (release, 640 EN/BN
-calls, Auto ranking) is p50 0.2661 ms, p95 0.3317 ms, mean 0.2306 ms, 0 blocked, 190 non-empty. That
+calls, Auto ranking) is p50 0.6682 ms, p95 2.0516 ms, mean 0.9195 ms, 0 blocked, 190 non-empty. That
 benchmark does not yet pass `context`, so the whole-field path adds only the UIA read
 in the overlay. The three launch workflows remain **Untested** under §2.5 until the
 writer's UI pass is recorded.
@@ -90,8 +90,8 @@ This revision incorporates the product direction supplied on 2026-11-21:
 ## 1. Quality bar and KPIs
 
 These are release targets, not current measurements. The Phase 1 build added
-`core/examples/predict_bench.rs`; its release result over 640 calls is p50 0.2661 ms,
-p95 0.3317 ms, mean 0.2306 ms, 0 blocked, 190 non-empty (29.7%). The benchmark
+`core/examples/predict_bench.rs`; its release result over 640 calls is p50 0.6682 ms,
+p95 2.0516 ms, mean 0.9195 ms, 0 blocked, 190 non-empty (29.7%). The benchmark
 does not yet feed `context`, so the whole-field path is not measured here.
 External ghost paint, editor paint, and correction precision/recall are still
 unmeasured.
@@ -291,12 +291,12 @@ This is now a headline gap, not a language-count footnote.
 | 3.2.5 | **Steering/frequency controls** | ◐ | ✅ | ◐ timing + shown count | P2 |
 | 3.2.6 | **Domain tuning** | ✅ 68 domains | ✗ | ✗ | P2 |
 | 3.2.7 | **Local model option** | ✗ | ✅ Gemma/Qwen/GGUF | ◐ Ollama/LM Studio, no bundled model | P2 |
-| 3.2.8 | **Benchmark harness** | ✅ | ✅ | ✅ **`core/examples/predict_bench.rs`**, 640 calls: release p50 0.2661 ms, p95 0.3317 ms, mean 0.2306 ms, 0 blocked, 190 non-empty | P0 |
+| 3.2.8 | **Benchmark harness** | ✅ | ✅ | ✅ **`core/examples/predict_bench.rs`**, 640 calls: release p50 0.6682 ms, p95 2.0516 ms, mean 0.9195 ms, 0 blocked, 190 non-empty | P0 |
 
 **Why the external path is slow (exact causes, updated):**
 
 - `assist.rs` now polls every **80 ms** (`TICK`) and requires **one stable tick** (`STABLE_TICKS = 1`). The old 200 ms × 2 pacing was ~400 ms before anything appeared.
-- The engine itself measures **p95 0.3317 ms** over 640 calls in release with bilingual Auto ranking, so prediction is not the bottleneck; UIA reads (now up to 600 characters of earlier field text per tick), the Tauri IPC round trip, and rendering dominate.
+- The engine itself measures **p95 2.0516 ms** over 640 calls in release with bilingual Auto ranking, so prediction is not the bottleneck; UIA reads (now up to 600 characters of earlier field text per tick), the Tauri IPC round trip, and rendering dominate.
 - `Adaptive::delay_ms` still adds **120 ms** in Balanced mode (0 above 70 WPM) and **400 ms** in OnPause mode; the desktop editor now uses a 45 ms Balanced debounce for its own `predict` call.
 - The AI pass now waits for a **520 ms idle gate**, allows at most one distinct request per 1.1 s, receives read-only context, and preserves a mid-line suffix.
 - There is still no event-driven text-change subscription; the loop is a timer.
@@ -467,10 +467,10 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 
 | # | Gap | Evidence | Priority |
 |---|---|---|---|
-| 3.8.1 | **Docs contradict the product** | ◐ README counts corrected and `docs/implementation-status.md` added; `docs/architecture.md` and `docs/mvp-scope.md` still need the same truth pass | P0 |
+| 3.8.1 | **Docs contradict the product** | ◐ README counts corrected and `docs/implementation-status.md` added; `implementation-plan.md` now owns scope; `docs/architecture.md` still needs the same truth pass | P0 |
 | 3.8.2 | **No CI** | ✅ **Added** `.github/workflows/ci.yml` for core (format + tests + benchmark), desktop (web build + Rust tests + installer on `main`), and Android (debug APK). `.github/workflows/release.yml` builds tagged/manual releases and publishes them to the public `rjruet/compilot-release` repository. Hosted CI passes; the release workflow build jobs passed a dry-run. Publishing is pending `RELEASE_REPO_TOKEN` and signing secrets | P0 |
-| 3.8.3 | **No latency benchmark** | ✅ `core/examples/predict_bench.rs`; release p50 0.2661 ms, p95 0.3317 ms over 640 Auto-language calls. It does not yet pass `context`. The external ghost-paint trace is still unmeasured | P0 |
-| 3.8.4 | **No Android tests** | Kotlin engine/IME untested | P1 |
+| 3.8.3 | **No latency benchmark** | ✅ `core/examples/predict_bench.rs`; release p50 0.6682 ms, p95 2.0516 ms over 640 Auto-language calls. It does not yet pass `context`. The external ghost-paint trace is still unmeasured | P0 |
+| 3.8.4 | **No Android tests** | ✅ Instrumented core tests pass 3/3 on API 26, API 30, API 34 phone, API 34 tablet, and API 34 low-RAM; API 30 passes the 23-case desktop golden snapshot (4/4). The keyboard UI surface and full 137/38/50 corpus on-device remain open | P1 |
 | 3.8.5 | **No end-to-end UI checks** | ◐ The checks are written in §2.5 and `docs/implementation-status.md`; none has been executed | P0 |
 | 3.8.6 | **App block list bypassed in assist** | ✅ Fixed: PID → process image name becomes `app_id`, which reaches `Privacy::check`; a blocked process gets no offer | P0 |
 | 3.8.7 | **Mid-line refusal** | ✅ Fixed: `line_from_text_pattern` returns before-caret text and suffix | P0 |
@@ -479,8 +479,9 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.8.10 | **Dead per-app disable** | ✅ Fixed: Tauri commands, Settings UI, assist `app_id`, engine gate, tests | P1 |
 | 3.8.11 | **CSP disabled** | ✗ `desktop/src-tauri/tauri.conf.json` still has `"csp": null` | P1 |
 | 3.8.12 | **Android release hardening** | ✗ `android/app/build.gradle.kts`: no signing config, `isMinifyEnabled = false` | P1 |
-| 3.8.13 | **Engine duplication** | Rust core and Kotlin `BilingualEngine` drift until UniFFI | P2 |
-| 3.8.14 | **Test-count inconsistency** | ✅ README, `docs/implementation-status.md`, and this file all state 93 core + 16 desktop | P1 |
+| 3.8.13 | **Engine duplication** | ✅ Kotlin predictor deleted; Android uses the Rust core through UniFFI. A 10k CI differential, a 100k nightly run, and a 23-case cross-platform conformance snapshot guard the boundary | P2 |
+| 3.8.14 | **Test-count inconsistency** | ✅ README, `docs/implementation-status.md`, and this file now record 111 core + 16 desktop + 9 IME + 12 FFI unit + 1 conformance + 9 bench | P1 |
+| 3.8.16 | **No reproducibility or conformance snapshot** | ✅ `bench` compares two evaluations with a quality-only fingerprint; `bench/conformance/snapshot.json` is replayed through UniFFI and mirrored into the Android instrumented asset; `sync-conformance.ps1` regenerates both and checks their hash | P1 |
 | 3.8.15 | **No i18n framework** | UI strings hard-coded English | P2 |
 
 ---
@@ -559,7 +560,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 
 ## 7. Fix now: small, high-leverage corrections
 
-1. **Docs truth pass.** ◐ README counts and `docs/implementation-status.md` are fixed; `docs/architecture.md` and `docs/mvp-scope.md` still need the same description of the UIA implementation and its limits.
+1. **Docs truth pass.** ◐ README counts and `docs/implementation-status.md` are fixed; `docs/architecture.md` still needs the same description of the UIA implementation and its limits. Scope now lives in `implementation-plan.md`.
 2. **Test count.** ✅ README, `docs/implementation-status.md`, and this file state 93 core and 16 desktop tests.
 3. **App block list in the assist path.** ✅ PID → process name, `app_id` passed to the engine and `Privacy::check`; disabled-app test added.
 4. **Mid-line refusal.** ✅ Removed; before-caret text and suffix are read separately and the suffix is compared on accept.
@@ -587,7 +588,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 
 ### Repository
 - `README.md` — current feature claims and roadmap.
-- `docs/architecture.md`, `docs/mvp-scope.md`, `docs/ai-byok.md` — architecture, scope status, AI guardrails.
+- `docs/architecture.md`, `implementation-plan.md`, `docs/ai-byok.md` — architecture, phased scope, AI guardrails.
 - `core/src/predictor.rs`, `core/src/engine.rs`, `core/src/grammar.rs`, `core/src/privacy.rs`, `core/src/layout.rs`, `core/src/translit.rs`, `core/src/adaptive.rs` — engine, learning, grammar, privacy, Bengali layouts, timing.
 - `desktop/src-tauri/src/assist.rs` — OS-wide UIA overlay, line reader, offers, accept/apply, latency constants.
 - `desktop/src-tauri/src/main.rs`, `desktop/src-tauri/tauri.conf.json` — commands, settings, bundle config.
