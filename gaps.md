@@ -56,9 +56,9 @@ all desktop apps ship **off** until enabled, a per-app disable clears a pending
 preview, assist AI is a separate **off-by-default** switch, Search fields are blocked,
 the external phonetic/UniBijoy offer runs the same app/privacy gate as prediction,
 and an `Offer` carries its app/field identity so accept cannot land in another field.
-An unsigned `v0.1.0-preview` is now published on the public repository; a signed
-stable release and the signing secrets are still pending. The three launch
-workflows remain **Untested**.
+An unsigned `v0.1.1` preview is published on the public repository (previous
+`v0.1.0-preview` kept as rollback); a signed stable release and the signing
+secrets are still pending. The three launch workflows remain **Untested**.
 
 Status key: **✅ parity · ◐ partial · ✗ missing**
 Priority key: **P0** = blocks the niche-first release · **P1** = required for competitive parity · **P2** = later / optional.
@@ -451,12 +451,12 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | # | Gap | Lightkey | Typeahead | Lekhok today | Priority |
 |---|---|---|---|---|---|
 | 3.7.1 | **Free to use** | ✗ paid Pro/Business/AT | ✗ paid trial/subscription/lifetime | ✅ intended | ✅ |
-| 3.7.2 | **Signed Windows installer** | ✅ | n/a | ✗ no signing configuration | P0 |
-| 3.7.3 | **Signed Android release** | n/a | n/a | ✗ no signing config; minify off | P0 |
-| 3.7.4 | **Auto-update and release notes** | ✅ | ✅ | ✗ Tauri updater not configured | P0 |
-| 3.7.5 | **Privacy policy and terms** | ✅ | ✅ | ✗ none in the repo | P0 |
-| 3.7.6 | **Support channel** | ✅ email/phone | ✅ | ✗ | P1 |
-| 3.7.7 | **Docs/changelog site** | ✅ | ✅ | ◐ README + `docs/` | P1 |
+| 3.7.2 | **Signed Windows installer** | ✅ | n/a | ◐ v0.1.1 preview is unsigned and labelled; Authenticode secrets absent, stable blocked | P0 |
+| 3.7.3 | **Signed Android release** | n/a | n/a | ◐ v0.1.1 preview is debug-signed and labelled; release keystore/minify absent | P0 |
+| 3.7.4 | **Auto-update and release notes** | ✅ | ✅ | ◐ dated release notes and public changelog exist; Tauri updater not configured | P0 |
+| 3.7.5 | **Privacy policy and terms** | ✅ | ✅ | ✅ public `PRIVACY.md`, `SUPPORT.md`, `SECURITY.md`, `RELEASE-POLICY.md`; terms still absent | P0 |
+| 3.7.6 | **Support channel** | ✅ email/phone | ✅ | ✅ public Issues with `[Windows]`/`[Android]`/`[Release]` prefixes | P1 |
+| 3.7.7 | **Docs/changelog site** | ✅ | ✅ | ✅ public changelog and release docs; no standalone site | P1 |
 | 3.7.8 | **Store presence / SmartScreen reputation** | ✅ | ✅ | ✗ | P1 |
 | 3.7.9 | **Local diagnostics export** | ✅ | ✅ | ✗ no crash/diagnostic export | P2 |
 | 3.7.10 | **No account, no ads, no telemetry** | ✗ account/licence | ✅ | ✅ | ✅ |

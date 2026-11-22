@@ -137,19 +137,26 @@ Only use a stable tag (`v0.1.0` pushed as a tag, or channel `stable`) after:
 No public release is created by a push. Public artifacts come from the `Release`
 workflow only.
 
-## Current state (2026-11-21)
+## Current state (2026-11-22)
 
-- `rjruet/compilot-release` is public and its README/privacy/security/support docs
-  are published.
+- `rjruet/compilot-release` is public and its README/privacy/security/support/
+  changelog docs are published.
+- [`v0.1.1`](https://github.com/rjruet/compilot-release/releases/tag/v0.1.1) is
+  published as a **prerelease**: unsigned Windows installer/portable ZIP plus a
+  debug-signed Android APK. It is not a stable release.
 - [`v0.1.0-preview`](https://github.com/rjruet/compilot-release/releases/tag/v0.1.0-preview)
-  is published as an unsigned Windows build plus a debug-signed Android APK. It
-  is a preview, not a stable release.
+  remains published as the rollback artifact; its installer hash was rechecked.
 - The `release` environment exists but the current GitHub plan did not allow
   required-reviewer or wait-timer rules; protect tags and use manual runs.
-- The release workflow dry-run (`workflow_dispatch`, `publish: false`) passed
-  the version check, Android build, and Windows installer build. The `publish`
-  job was skipped as configured.
-- `RELEASE_REPO_TOKEN` is **not set** yet. The `publish` job will fail with a
-  clear error until the fine-grained PAT from section 2 is added.
-- Windows and Android signing secrets are **not set** yet. A stable release will
-  fail its signing gate; a preview builds unsigned/debug-signed.
+- Release workflow run 44980828582 passed the version check, Android build, and
+  Windows installer build with `publish: false`. The token-gated publish job was
+  skipped.
+- `RELEASE_REPO_TOKEN` is **not set**, so v0.1.1 was published manually from the
+  verified workflow artifacts. Configure the PAT from section 2 to let the
+  publish job run directly.
+- Windows and Android signing secrets are **not set**. Stable remains blocked;
+  previews build unsigned/debug-signed and are clearly labelled.
+- v0.1.1 verification: checksums match, Android clean install/uninstall passed,
+  Windows app install/uninstall passed, and the previous preview rollback asset
+  hash matches. A true clean-Windows-user test is still pending because this
+  profile already had the separate TSF IME installed.

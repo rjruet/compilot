@@ -248,15 +248,26 @@ These platforms are intentionally deferred.
 - [x] `install.ps1`, `uninstall.ps1`, and `status.ps1` parse-check clean.
 - [x] Installer and status scripts were exercised on this machine.
 - [x] `tested_checklist.md` exists (this file).
+- [x] Version bumped to **0.1.1**; `node scripts/verify-version.mjs v0.1.1` passes.
+- [x] Preview release **v0.1.1** published on `rjruet/compilot-release`.
+- [x] Release assets match `SHA256SUMS.txt`.
+- [x] Android clean install → launch → uninstall passed on the API 30 emulator.
+- [x] Windows app install → launch → uninstall passed; the separate TSF IME
+      directory was intentionally left installed.
+- [x] Rollback check: `v0.1.0-preview` installer still downloads and matches its
+      recorded SHA-256.
+- [x] Public `CHANGELOG.md` and `PRIVACY.md` updated for 0.1.1/TSF.
 
 ### To do later
 
-- [ ] CI green for the current commit/push.
+- [ ] Stable release: Windows Authenticode + Android release-keystore signing.
+- [ ] Notepad/Gmail/Word Verified workflows before stable.
+- [ ] `RELEASE_REPO_TOKEN` configured so the release workflow can publish
+      directly instead of the manual fallback.
 - [ ] Desktop installer includes the TSF DLL and runs registration.
-- [ ] Release versioning and changelog.
-- [ ] Sign and timestamp Windows binaries.
-- [ ] Clean-profile install test.
-- [ ] Update the README with the Windows Bengali IME path.
+- [ ] Code-sign the TSF DLL and Android release APK.
+- [ ] True clean-Windows-user install test (the current profile had the separate
+      TSF IME installed).
 
 ---
 
