@@ -11,21 +11,17 @@ import java.util.Locale
  * The Android IME's engine facade.
  *
  * The Rust core owns prediction, script ranking, spelling and learning through
- * the UniFFI bridge. If the native library cannot be loaded (unsupported ABI,
- * stripped build, or a JNA failure), the old Kotlin implementation takes over
- * so the keyboard keeps working instead of crashing in a loop.
+ * the UniFFI bridge. There is no second Kotlin predictor: if the native library
+ * cannot be loaded (unsupported ABI or a stripped build), suggestions are
+ * disabled and the keyboard keeps typing. That keeps one implementation and one
+ * set of accuracy numbers across desktop and Android.
  *
- * Every native call is wrapped: a failure falls back for that call and never
- * propagates into the input service.
+ * Every native call is still wrapped so a failure never propagates into the
+ * input service.
  */
 class BilingualEngine(context: Context) {
 
     private val appContext = context.applicationContext
-
-    /** Kotlin fallback, created only when it is needed. */
-    private val fallback: KotlinBilingualEngine by lazy {
-        KotlinBilingualEngine(appContext)
-    }
 
     /** Null when the native library could not be loaded. */
     private val native: LekhokEngine? by lazy {
@@ -46,7 +42,7 @@ class BilingualEngine(context: Context) {
                     if (engine != null) {
                         "native Rust core loaded"
                     } else {
-                        "Kotlin fallback active"
+                        "native Rust core unavailable; suggestions disabled"
                     },
                 )
             }
@@ -62,7 +58,7 @@ class BilingualEngine(context: Context) {
         get() = native != null
 
     fun suggest(textBefore: String, limit: Int = 3): List<Suggestion> {
-        val engine = native ?: return fallback.suggest(textBefore, limit)
+        val engine = native ?: return emptyList()
         return try {
             val prediction = engine.predict(
                 FfiRequest(
@@ -78,23 +74,20 @@ class BilingualEngine(context: Context) {
                 .take(limit)
                 .map { Suggestion(it.text, it.replaceChars.toInt()) }
                 .toList()
-        } catch (_: Throwable) {
-            fallback.suggest(textBefore, limit)
+        } catch (error: Throwable) {
+            Log.w("LekhokEngine", "prediction failed: ${error.message}")
+            emptyList()
         }
     }
 
     fun observe(text: String) {
-        val engine = native
-        if (engine == null) {
-            fallback.observe(text)
-            return
-        }
+        val engine = native ?: return
         try {
             engine.observe(text)
             pendingWrites += 1
             if (pendingWrites >= 3) flush()
-        } catch (_: Throwable) {
-            fallback.observe(text)
+        } catch (error: Throwable) {
+            Log.w("LekhokEngine", "observe failed: ${error.message}")
         }
     }
 
@@ -106,15 +99,9 @@ class BilingualEngine(context: Context) {
 
     fun flush() {
         pendingWrites = 0
-        val engine = native
-        if (engine == null) {
-            fallback.flush()
-            return
-        }
-        runCatching { engine.save() }.onFailure {
-            // Keep the writer's data in the Kotlin fallback if the native save
-            // fails; the next process can still use it.
-            fallback.flush()
+        val engine = native ?: return
+        runCatching { engine.save() }.onFailure { error ->
+            Log.w("LekhokEngine", "profile save failed: ${error.message}")
         }
     }
 

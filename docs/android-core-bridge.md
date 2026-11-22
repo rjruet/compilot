@@ -1,9 +1,10 @@
 # Moving Android onto the Rust core
 
-**Status: Phase 1 implemented.** The IME loads `lekhok-core` through UniFFI
-(`core-ffi/`); `BilingualEngine.kt` is now a facade with a lazy `LekhokEngine`,
-and the original Kotlin implementation (`KotlinBilingualEngine`) remains only as
-a load-failure fallback. The Rust profile lives at
+**Status: Phase 1 one-core.** The IME loads `lekhok-core` through UniFFI
+(`core-ffi/`); `BilingualEngine.kt` is a facade with a lazy `LekhokEngine`.
+The duplicate Kotlin predictor has been removed. If the native library cannot
+load, suggestions are disabled and typing continues; there is no second set of
+prediction results. The Rust profile lives at
 `filesDir/lekhok-profile.json`; old `SharedPreferences` data is not migrated yet.
 
 The design notes below remain as the reference for the remaining work (profile

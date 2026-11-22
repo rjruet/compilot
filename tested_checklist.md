@@ -150,7 +150,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Release APK builds.
 - [x] Native Rust core loads through UniFFI/JNA
       (`LekhokEngine: native Rust core loaded`).
-- [x] Kotlin `KotlinBilingualEngine` fallback exists.
+- [x] Duplicate Kotlin predictor removed; `BilingualEngine` is a thin UniFFI
+      facade and fails closed (typing continues, suggestions off) if native load
+      fails.
 - [x] English inline ghost suggestion and Tab acceptance in Chrome
       (`ba` → `back`, Tab → `back `).
 - [x] One-shot suggestion acceptance.
@@ -274,7 +276,7 @@ These platforms are intentionally deferred.
 - [x] Shared transliteration and UniBijoy layout live in `core`.
 - [x] Windows TSF input path built as the primary direct-input path.
 - [x] Profile schema v3 with migration and atomic-write tests.
-- [ ] Delete/replace the Kotlin engine fallback with a thin adapter.
+- [x] Kotlin predictor removed; Android now has one prediction implementation.
 - [x] FFI↔core differential test (10,000 requests).
 - [ ] Rust ↔ Kotlin differential test (100,000 requests).
 - [x] Deterministic Unicode/profile fuzz smoke.
