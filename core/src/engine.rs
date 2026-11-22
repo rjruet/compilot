@@ -7,8 +7,8 @@ use serde::Serialize;
 
 use crate::adaptive::Adaptive;
 use crate::model::{
-    BlockReason, FieldKind, Language, PredictRequest, Prediction, Preferences, Stats, Suggestion,
-    SuggestionKind,
+    BengaliScheme, BlockReason, FieldKind, Language, PredictRequest, Prediction, Preferences,
+    Stats, Suggestion, SuggestionKind,
 };
 use crate::predictor::{Counts, Predictor};
 use crate::privacy::PrivacyPolicy;
@@ -149,6 +149,19 @@ impl Engine {
         preferences.max_suggestion_words = preferences.max_suggestion_words.clamp(1, 18);
         self.preferences = preferences;
         let _ = self.save();
+    }
+
+    /// The persisted Bengali input scheme. Defaults to Avro for v1/v2
+    /// profiles that predate the field.
+    pub fn bengali_scheme(&self) -> BengaliScheme {
+        self.preferences.bengali_scheme
+    }
+
+    pub fn set_bengali_scheme(&mut self, scheme: BengaliScheme) {
+        if self.preferences.bengali_scheme != scheme {
+            self.preferences.bengali_scheme = scheme;
+            let _ = self.save();
+        }
     }
 
     pub fn stats(&self) -> &Stats {
@@ -548,6 +561,7 @@ impl Engine {
         let counts = self.predictor.counts();
         ProfileFile {
             version: profile::CURRENT_VERSION,
+            format: profile::PROFILE_FORMAT.to_string(),
             words: counts.words.iter().map(|(k, v)| (k.clone(), *v)).collect(),
             bigrams: counts
                 .bigrams

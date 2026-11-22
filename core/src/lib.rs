@@ -24,8 +24,8 @@ pub mod translit;
 pub use ai::{AiAction, AiActionRequest, AiConfig, AiResult, ApiFormat};
 pub use engine::{Engine, Status};
 pub use model::{
-    BlockReason, FieldKind, Language, PredictRequest, Prediction, Preferences, Stats, Suggestion,
-    SuggestionKind, Timing,
+    BengaliScheme, BlockReason, FieldKind, Language, PredictRequest, Prediction, Preferences,
+    Stats, Suggestion, SuggestionKind, Timing,
 };
 pub use privacy::PrivacyPolicy;
 pub use translit::transliterate;

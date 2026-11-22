@@ -10,7 +10,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ### Done
 
-- [x] Core engine tests: **101 passed, 1 ignored** (the ignored test needs the network).
+- [x] Core engine tests: **107 passed, 1 ignored** (the ignored test needs the network).
 - [x] Deterministic tie-breaking for equal-scoring predictions.
 - [x] High-confidence-only finished-word spelling correction.
 - [x] Punctuation-preserving `review_line`.
@@ -20,9 +20,22 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] UniBijoy positional layout and composition rules.
 - [x] Bengali typo slice: 12 cases at 100% precision/recall.
 - [x] Bengali grammar slice: 13 cases at F0.5 1.000.
-- [x] FFI surface tests: **10 passed**.
+- [x] FFI surface tests: **12 passed**, including a 10,000-request
+      FFI↔core differential and a panic-isolation recovery test.
 - [x] Offline IME build excludes the AI/network feature
       (`lekhok-core` with `default-features = false`).
+- [x] Profile schema v3 with a portable `format` marker and persisted
+      `bengaliScheme` (`avro` / `unibijoy`).
+- [x] Atomic profile writes use a unique temp file + Windows `MoveFileExW`
+      replace (or POSIX rename), so the second save replaces the first safely.
+- [x] Migration/rejection tests: v2 profiles load with v3 defaults, foreign JSON
+      and future versions are rejected, and no `.tmp` file is left behind.
+- [x] Deterministic fuzz smoke: 10,000 arbitrary Unicode strings through
+      transliteration and 2,000 arbitrary JSON byte strings through profile
+      loading, with no panic.
+- [x] Crash isolation: a panic inside `predict` is caught at the FFI boundary,
+      returns a blocked/no-suggestion result, and the engine recovers on the
+      next call.
 
 ### To do later
 
@@ -42,7 +55,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Held-out top-1 **7.5%**, top-3 **15.0%**, MRR **0.113**.
 - [x] Typos: precision **100%**, recall **100%**.
 - [x] Grammar: precision **100%**, recall **100%**, F0.5 **1.000**.
-- [x] Latency: p50 **0.080 ms**, p95 **0.531 ms**, p99 **0.685 ms**.
+- [x] Latency: p50 **0.042 ms**, p95 **0.268 ms**, p99 **0.318 ms**.
 - [x] Gate result: **PASS**.
 - [x] Baseline and thresholds are stored in the repo.
 
@@ -260,12 +273,14 @@ These platforms are intentionally deferred.
 - [x] `core-ffi` UniFFI surface and Android native-core bridge.
 - [x] Shared transliteration and UniBijoy layout live in `core`.
 - [x] Windows TSF input path built as the primary direct-input path.
+- [x] Profile schema v3 with migration and atomic-write tests.
 - [ ] Delete/replace the Kotlin engine fallback with a thin adapter.
-- [ ] Profile schema v3 with migration and atomic-write tests.
-- [ ] Rust ↔ Kotlin differential test (100k requests).
-- [ ] Full Unicode/span/profile property and fuzz suite.
+- [x] FFI↔core differential test (10,000 requests).
+- [ ] Rust ↔ Kotlin differential test (100,000 requests).
+- [x] Deterministic Unicode/profile fuzz smoke.
+- [ ] Full property/fuzz suite with coverage and shrinkers.
 - [ ] Android instrumented tests on five device classes.
-- [ ] Formal crash-isolation test (engine panic → keyboard stays alive).
+- [x] Crash-isolation test (engine panic → blocked result → next prediction works).
 
 **Phase 2 — neural tier**
 - [ ] Runtime trait and llama.cpp / ORT / Core ML / NNAPI backends.
@@ -306,8 +321,8 @@ powershell -ExecutionPolicy Bypass -File windows-ime\scripts\status.ps1
 Latest local results:
 
 ```text
-core:      101 passed, 1 ignored
-ffi:        10 passed
+core:      107 passed, 1 ignored
+ffi:        12 passed
 desktop:    16 passed
 tsf ime:     9 passed
 bench:      PASS

@@ -837,4 +837,26 @@ mod tests {
         assert_eq!(transliterate(""), "");
         assert_eq!(transliterate("   "), "   ");
     }
+
+    #[test]
+    fn arbitrary_unicode_never_panics() {
+        let mut state = 0x1234_5678_9abc_def0u64;
+        for _ in 0..10_000 {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let length = (state % 24) as usize;
+            let mut text = String::new();
+            for _ in 0..length {
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let code = 0x20 + (state % 0x2000) as u32;
+                if let Some(ch) = char::from_u32(code) {
+                    text.push(ch);
+                }
+            }
+            let _ = transliterate(&text);
+        }
+    }
 }

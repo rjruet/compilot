@@ -19,8 +19,12 @@
 //!   --language kotlin --out-dir ../android/app/src/main/java
 //! ```
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
+
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lekhok_core::{
     BlockReason, Engine, FieldKind, Language, PredictRequest, Suggestion, SuggestionKind,
@@ -85,6 +89,18 @@ pub struct FfiPrediction {
     pub max_words: u32,
 }
 
+fn blocked_prediction(reason: &str) -> FfiPrediction {
+    FfiPrediction {
+        suggestions: Vec::new(),
+        blocked: Some(reason.to_string()),
+        delay_ms: 0,
+        max_words: 0,
+    }
+}
+
+#[cfg(test)]
+static PANIC_ON_PREDICT: AtomicBool = AtomicBool::new(false);
+
 /// Snapshot of the counters the shell shows in its status panel.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiStats {
@@ -127,7 +143,20 @@ impl LekhokEngine {
     }
 
     /// Rank suggestions for the text before the caret.
+    ///
+    /// A panic in the engine is contained at the FFI boundary: the shell gets a
+    /// blocked/no-suggestion result and the engine remains usable on the next
+    /// call. This is the crash-isolation guarantee the Android IME relies on.
     pub fn predict(&self, request: FfiRequest) -> FfiPrediction {
+        catch_unwind(AssertUnwindSafe(|| self.predict_inner(request)))
+            .unwrap_or_else(|_| blocked_prediction("internal"))
+    }
+
+    fn predict_inner(&self, request: FfiRequest) -> FfiPrediction {
+        #[cfg(test)]
+        if PANIC_ON_PREDICT.swap(false, Ordering::SeqCst) {
+            panic!("injected prediction panic");
+        }
         let mut engine = self.engine();
         let prediction = engine.predict(&PredictRequest {
             text_before: request.text_before,
@@ -412,5 +441,90 @@ mod tests {
         engine.set_suggestions_shown(5);
         let prediction = engine.predict(request("আমি "));
         assert!(!prediction.suggestions.is_empty());
+    }
+
+    #[test]
+    fn a_prediction_panic_is_contained_and_the_engine_survives() {
+        let engine = LekhokEngine::new(None);
+        PANIC_ON_PREDICT.store(true, Ordering::SeqCst);
+        let prediction = engine.predict(request("I will get ba"));
+        assert_eq!(prediction.blocked.as_deref(), Some("internal"));
+        assert!(prediction.suggestions.is_empty());
+
+        let recovered = engine.predict(request("I will get ba"));
+        assert_eq!(
+            recovered.suggestions.first().expect("a suggestion").text,
+            "back"
+        );
+    }
+
+    #[test]
+    fn ffi_matches_the_core_for_ten_thousand_requests() {
+        let ffi = LekhokEngine::new(None);
+        let mut direct = Engine::new();
+        let words = [
+            "I", "will", "get", "ba", "hello", "world", "the", "quick", "brown", "fox", "please",
+            "recieve", "ami", "bhalo",
+        ];
+        let kinds = ["normal", "chat", "search", "code", "url"];
+        let languages = ["auto", "english", "bengali"];
+
+        for index in 0..10_000 {
+            let count = index % 6;
+            let text = (0..count)
+                .map(|step| words[(index + step * 7) % words.len()])
+                .collect::<Vec<_>>()
+                .join(" ");
+            let field = kinds[index % kinds.len()];
+            let language = languages[index % languages.len()];
+
+            let expected = direct.predict(&PredictRequest {
+                text_before: text.clone(),
+                context: None,
+                app_id: None,
+                field_kind: parse_field_kind(field),
+                language: Some(parse_language(language)),
+                ..Default::default()
+            });
+            let actual = ffi.predict(FfiRequest {
+                text_before: text,
+                context: None,
+                app_id: None,
+                field_kind: field.to_string(),
+                language: language.to_string(),
+            });
+
+            assert_eq!(
+                actual.blocked,
+                expected.blocked.map(block_reason_name).map(str::to_string),
+                "blocked at request {index}"
+            );
+            assert_eq!(actual.delay_ms, expected.delay_ms, "delay at {index}");
+            assert_eq!(
+                actual.max_words, expected.max_words as u32,
+                "max_words at {index}"
+            );
+            assert_eq!(
+                actual.suggestions.len(),
+                expected.suggestions.len(),
+                "count at {index}"
+            );
+            for (actual, expected) in actual.suggestions.iter().zip(expected.suggestions.iter()) {
+                assert_eq!(actual.text, expected.text, "text at {index}");
+                assert_eq!(
+                    actual.kind,
+                    suggestion_kind_name(expected.kind),
+                    "kind at {index}"
+                );
+                assert_eq!(
+                    actual.replace_chars, expected.replace_chars as u32,
+                    "replace_chars at {index}"
+                );
+                assert!(
+                    (actual.confidence - expected.confidence as f64).abs() < 1e-9,
+                    "confidence at {index}"
+                );
+            }
+        }
     }
 }

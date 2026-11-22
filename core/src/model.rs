@@ -120,6 +120,16 @@ pub enum Language {
     Bengali,
 }
 
+/// Bengali input scheme, persisted in the portable profile so every shell
+/// (desktop, Android, future platforms) reads the same setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum BengaliScheme {
+    #[default]
+    Avro,
+    UniBijoy,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
@@ -129,6 +139,9 @@ pub struct Preferences {
     pub timing: Timing,
     #[serde(default)]
     pub language: Language,
+    /// Avro phonetic or the positional UniBijoy layout.
+    #[serde(default)]
+    pub bengali_scheme: BengaliScheme,
     pub offline_only: bool,
     pub window_context: bool,
     pub clipboard_context: bool,
@@ -143,6 +156,7 @@ impl Default for Preferences {
             max_suggestion_words: 18,
             timing: Timing::Balanced,
             language: Language::Auto,
+            bengali_scheme: BengaliScheme::Avro,
             offline_only: true,
             window_context: false,
             clipboard_context: false,
