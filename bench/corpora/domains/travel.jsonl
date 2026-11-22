@@ -1,0 +1,3 @@
+{"textBefore":"The flight was delayed ","expected":["by two hours","due to weather"],"split":"seed","note":"synthetic travel slice"}
+{"textBefore":"Please have your passport ","expected":["ready","available at check-in"],"split":"seed","note":"synthetic travel slice"}
+{"textBefore":"The hotel is located ","expected":["near the beach","in the city center"],"split":"seed","note":"synthetic travel slice"}

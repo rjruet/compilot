@@ -240,25 +240,32 @@ Phase windows are the verdict’s estimates, preserved for continuity. **Gates a
 
 ### Phase 0 — Measurement lab (verdict weeks 0–3)
 
-**Status: Partial.**
+**Status: Partial — code-measurable lab complete; licensed corpora and UI/battery traces blocked.**
 
 Already present:
 
 - `bench/` crate, CI job, baseline JSON, thresholds.
 - EN/BN/mixed next-word corpora, typo corpus, grammar corpus.
-- `predict_bench` and the `bench --check` gate.
+- `predict_bench`, `startup_bench`, and the `bench --check` gate.
 - A quality-only reproducibility fingerprint; two evaluations of the same corpus
   must match (`quality_metrics_are_reproducible_across_two_runs`).
 - A versioned conformance snapshot (`bench/conformance/snapshot.json`) replayed
   through the UniFFI surface and mirrored into the Android instrumented asset.
+- LID/code-switch scoring: 40 cases / 117 tokens, 99.1% token accuracy,
+  mixed subset 14/14. This is a lexicon + script classifier, not a trained model.
+- 20 synthetic domain slices / 60 cases (`bench/corpora/domains/`), reported per
+  slice as a coverage dashboard.
+- Cold start / memory: p50 0.560 ms / p95 0.643 ms, first predict p50 0.007 ms,
+  working set 4.8 MB.
+- A dated competitor scorecard (`docs/competitor-scorecard.md`, 27 sources).
 
 Still missing:
 
-- Licensed/consented benchmark corpora; the current corpora are hand-authored seeds.
-- Twenty domain slices: legal, medical, tech, social, and the rest.
-- LID and code-switch scoring.
-- End-to-end p99, cold start, memory, battery, and UI paint metrics. The engine bench already reports p99; the missing part is the full input-to-paint trace.
-- A competitor scorecard with versions and dates.
+- Licensed/consented benchmark corpora; the current corpora are hand-authored
+  synthetic seeds. See `bench/corpora/LICENSE-NOTES.md`; this is blocked on data
+  rights.
+- Full input-to-paint p99, UI paint, and battery traces. Engine p99, cold start,
+  and process memory are measured; the desktop paint/battery harness is not.
 
 **Exit gate:** dashboards/reports exist, thresholds are written, and every later phase is judged against them. The held-out split stays frozen and out of training.
 
@@ -266,7 +273,7 @@ Still missing:
 
 ### Phase 1 — One core, one truth (verdict weeks 3–9)
 
-**Status: Complete (local gate); first scheduled 100k run pending.**
+**Status: Complete (local + hosted nightly).**
 
 Already present:
 
@@ -285,12 +292,12 @@ Already present:
 - Transliteration and UniBijoy layout live in `core`; the TSF service and
   Android both consume them.
 
-Still pending:
+Residual measurement (not a code gap):
 
-- The first hosted run of the nightly 100k job.
-- A full 137/38/50 corpus run on Android (the current evidence is the same core,
-  the 10k/100k FFI differential, the five-class smoke suite, and the golden
-  snapshot).
+- A full 137/38/50 corpus run on Android. The current evidence is the same core,
+  the 10k/100k FFI differential, the five-class smoke suite, and the 23-case
+  golden snapshot. The hosted nightly 100k run passed on 2026-11-22
+  (run 44977074666).
 
 **Exit gate:** one implementation, Android accuracy equals desktop, zero
 conformance drift. The Kotlin engine is deleted; the FFI/conformance evidence
@@ -762,12 +769,13 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 |---|---|---|
 | 2026-11-21 | Old plan baseline | 73 core + 11 desktop passing; no Git repository |
 | 2026-11-22 | Plan rebuild | Verdict-led v2; old Phase 1–5 numbering retired |
-| 2026-11-22 | Recorded baseline | 111 core, 16 desktop, 9 IME, 12 FFI unit + 1 conformance, 9 bench; bench PASS; workflows Untested |
-| 2026-11-22 | Phase 0 | Partial: harness, reproducibility fingerprint, and versioned conformance snapshot exist; licensed corpora, domain slices, LID, end-to-end p99/cold-start/memory, UI paint, competitor scorecard missing |
-| 2026-11-22 | Phase 1 | Complete (local): one core, Kotlin predictor deleted, profile v3, crash isolation, 10k CI + 100k nightly, five-class Android matrix, 23-case golden parity; first hosted nightly run pending |
+| 2026-11-22 | Recorded baseline | 114 core, 16 desktop, 9 IME, 12 FFI unit + 1 conformance, 9 bench, 97 mobile; bench PASS; workflows Untested |
+| 2026-11-22 | Phase 0 | Partial: harness, reproducibility, conformance, LID/code-switch, 20 synthetic domain slices, cold-start/memory, and competitor scorecard exist; licensed corpora and UI-paint/battery traces blocked |
+| 2026-11-22 | Phase 1 | Complete: one core, Kotlin predictor deleted, profile v3, crash isolation, 10k CI + 100k hosted nightly, five-class Android matrix, 23-case golden parity |
 | 2026-11-22 | Conformance slice | Reproducibility fingerprint (9 bench tests), 23-case snapshot replayed through UniFFI and Android, `sync-conformance.ps1`, `nightly.yml` 100k job |
+| 2026-11-22 | Phase 0 lab | LID 40 cases / 117 tokens at 99.1%, mixed 14/14; 20 domains / 60 cases; cold p50 0.560 / p95 0.643 ms; RSS 4.8 MB; scorecard added |
 | 2026-11-22 | Phase 2 | Partial: runtime trait, budget, no-op reranker, and shadow comparison exist; backends, Tier 1, and model manager missing |
-| 2026-11-22 | Phase 3 | Not started |
+| 2026-11-22 | Phase 3 | Partial: script + romanized-Bengali LID floor and mixed scoring; 20 language packs, neural LID, and code-switch ranking missing |
 | 2026-11-22 | Phase 4 | Partial: rule grammar/spellfix; GEC/style missing |
 | 2026-11-22 | Phase 5 | Partial/early: TSF IME and UIA assist exist; verified workflows, pixel ghost, signing, P0 fixes missing |
 | 2026-11-22 | Phases 6–9 | Not started |

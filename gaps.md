@@ -289,7 +289,7 @@ This is now a headline gap, not a language-count footnote.
 | 3.2.3 | **Suggestion latency** | ✅ instant | ✅ instant/balanced | ◐ **Improved:** 80 ms poll + one stable tick, so the local offer starts after ~80–160 ms plus UIA read; Balanced editor debounce is 45 ms. Still timer-driven, so the p95 target needs a UI trace. | P0 |
 | 3.2.4 | **Semantic/sentence completion** | ◐ 18 words | ✅ sentence + next sentence | ◐ 18-word phrase chains | P2 |
 | 3.2.5 | **Steering/frequency controls** | ◐ | ✅ | ◐ timing + shown count | P2 |
-| 3.2.6 | **Domain tuning** | ✅ 68 domains | ✗ | ✗ | P2 |
+| 3.2.6 | **Domain tuning** | ✅ 68 domains | ✗ | ◐ 20 synthetic domain slices / 60 cases (avg top-1 3.3%); coverage fixtures, not tuned or licensed corpora | P2 |
 | 3.2.7 | **Local model option** | ✗ | ✅ Gemma/Qwen/GGUF | ◐ Ollama/LM Studio, no bundled model | P2 |
 | 3.2.8 | **Benchmark harness** | ✅ | ✅ | ✅ **`core/examples/predict_bench.rs`**, 640 calls: release p50 0.6682 ms, p95 2.0516 ms, mean 0.9195 ms, 0 blocked, 190 non-empty | P0 |
 
@@ -469,7 +469,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 |---|---|---|---|
 | 3.8.1 | **Docs contradict the product** | ◐ README counts corrected and `docs/implementation-status.md` added; `implementation-plan.md` now owns scope; `docs/architecture.md` still needs the same truth pass | P0 |
 | 3.8.2 | **No CI** | ✅ **Added** `.github/workflows/ci.yml` for core (format + tests + benchmark), desktop (web build + Rust tests + installer on `main`), and Android (debug APK). `.github/workflows/release.yml` builds tagged/manual releases and publishes them to the public `rjruet/compilot-release` repository. Hosted CI passes; the release workflow build jobs passed a dry-run. Publishing is pending `RELEASE_REPO_TOKEN` and signing secrets | P0 |
-| 3.8.3 | **No latency benchmark** | ✅ `core/examples/predict_bench.rs`; release p50 0.6682 ms, p95 2.0516 ms over 640 Auto-language calls. It does not yet pass `context`. The external ghost-paint trace is still unmeasured | P0 |
+| 3.8.3 | **No latency benchmark** | ✅ `core/examples/predict_bench.rs` + `startup_bench`; cold p50 0.560 / p95 0.643 ms, first predict p50 0.007 ms, RSS 4.8 MB. The external ghost-paint/UI trace and battery profile are still unmeasured | P0 |
 | 3.8.4 | **No Android tests** | ✅ Instrumented core tests pass 3/3 on API 26, API 30, API 34 phone, API 34 tablet, and API 34 low-RAM; API 30 passes the 23-case desktop golden snapshot (4/4). The keyboard UI surface and full 137/38/50 corpus on-device remain open | P1 |
 | 3.8.5 | **No end-to-end UI checks** | ◐ The checks are written in §2.5 and `docs/implementation-status.md`; none has been executed | P0 |
 | 3.8.6 | **App block list bypassed in assist** | ✅ Fixed: PID → process image name becomes `app_id`, which reaches `Privacy::check`; a blocked process gets no offer | P0 |
@@ -480,8 +480,10 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.8.11 | **CSP disabled** | ✗ `desktop/src-tauri/tauri.conf.json` still has `"csp": null` | P1 |
 | 3.8.12 | **Android release hardening** | ✗ `android/app/build.gradle.kts`: no signing config, `isMinifyEnabled = false` | P1 |
 | 3.8.13 | **Engine duplication** | ✅ Kotlin predictor deleted; Android uses the Rust core through UniFFI. A 10k CI differential, a 100k nightly run, and a 23-case cross-platform conformance snapshot guard the boundary | P2 |
-| 3.8.14 | **Test-count inconsistency** | ✅ README, `docs/implementation-status.md`, and this file now record 111 core + 16 desktop + 9 IME + 12 FFI unit + 1 conformance + 9 bench | P1 |
+| 3.8.14 | **Test-count inconsistency** | ✅ README, `docs/implementation-status.md`, and this file now record 114 core + 16 desktop + 9 IME + 12 FFI unit + 1 conformance + 9 bench + 97 mobile | P1 |
 | 3.8.16 | **No reproducibility or conformance snapshot** | ✅ `bench` compares two evaluations with a quality-only fingerprint; `bench/conformance/snapshot.json` is replayed through UniFFI and mirrored into the Android instrumented asset; `sync-conformance.ps1` regenerates both and checks their hash | P1 |
+| 3.8.17 | **No LID, domain, or competitor dashboard** | ✅ LID 40 cases / 117 tokens at 99.1% (mixed 14/14); 20 synthetic domain slices / 60 cases; dated `docs/competitor-scorecard.md` with 27 sources | P1 |
+| 3.8.18 | **No licensed corpora** | ✗ Current corpora are hand-authored synthetic seeds; production licensed/consented corpora are blocked on data rights. See `bench/corpora/LICENSE-NOTES.md` | P0 |
 | 3.8.15 | **No i18n framework** | UI strings hard-coded English | P2 |
 
 ---

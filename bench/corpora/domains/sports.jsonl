@@ -1,0 +1,3 @@
+{"textBefore":"The team won the ","expected":["championship","opening game"],"split":"seed","note":"synthetic sports slice"}
+{"textBefore":"He scored in the ","expected":["final minute","second half"],"split":"seed","note":"synthetic sports slice"}
+{"textBefore":"The coach called a ","expected":["timeout","meeting with the team"],"split":"seed","note":"synthetic sports slice"}

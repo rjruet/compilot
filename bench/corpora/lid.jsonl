@@ -1,0 +1,40 @@
+{"text":"I am bhalo","expected":["english","english","romanized_bengali"],"note":"mixed English + romanized Bengali"}
+{"text":"আমি ভালো আছি","expected":["bengali","bengali","bengali"],"note":"pure Bengali"}
+{"text":"I will call you পরে","expected":["english","english","english","english","bengali"],"note":"English with Bengali tail"}
+{"text":"ami kemon acho","expected":["romanized_bengali","romanized_bengali","romanized_bengali"],"note":"romanized Bengali"}
+{"text":"The meeting is at noon","expected":["english","english","english","english","english"],"note":"English"}
+{"text":"kothay jao","expected":["romanized_bengali","romanized_bengali"],"note":"romanized question"}
+{"text":"Please review the contract","expected":["english","english","english","english"],"note":"English"}
+{"text":"dhonnobad bhai","expected":["romanized_bengali","romanized_bengali"],"note":"romanized thanks"}
+{"text":"I am reading বাংলা","expected":["english","english","english","bengali"],"note":"code-switch"}
+{"text":"tumi kemon achho","expected":["romanized_bengali","romanized_bengali","romanized_bengali"],"note":"romanized Bengali"}
+{"text":"she is my bon","expected":["english","english","english","romanized_bengali"],"note":"English + kinship"}
+{"text":"আমার নাম Rahim","expected":["bengali","bengali","english"],"note":"Bengali + Latin name"}
+{"text":"book and school","expected":["english","english","english"],"note":"English oo/sh guard"}
+{"text":"bangla and english","expected":["romanized_bengali","english","english"],"note":"mixed language names"}
+{"text":"kemon achho","expected":["romanized_bengali","romanized_bengali"],"note":"romanized greeting"}
+{"text":"I need pani","expected":["english","english","romanized_bengali"],"note":"mixed water"}
+{"text":"আমি office e jai","expected":["bengali","english","english","romanized_bengali"],"note":"Bengali with English noun"}
+{"text":"khub bhalo","expected":["romanized_bengali","romanized_bengali"],"note":"romanized praise"}
+{"text":"hello world","expected":["english","english"],"note":"English"}
+{"text":"amar bari","expected":["romanized_bengali","romanized_bengali"],"note":"romanized home"}
+{"text":"I love বাংলা gaan","expected":["english","english","bengali","romanized_bengali"],"note":"code-switch"}
+{"text":"tumi kothay","expected":["romanized_bengali","romanized_bengali"],"note":"romanized question"}
+{"text":"dhaka is big","expected":["romanized_bengali","english","english"],"note":"romanized place"}
+{"text":"onek dhonnobad","expected":["romanized_bengali","romanized_bengali"],"note":"romanized thanks"}
+{"text":"I will get back","expected":["english","english","english","english"],"note":"English"}
+{"text":"আমি ভালো","expected":["bengali","bengali"],"note":"Bengali"}
+{"text":"bhalo achhi","expected":["romanized_bengali","romanized_bengali"],"note":"romanized"}
+{"text":"amar nam ki","expected":["romanized_bengali","romanized_bengali","romanized_bengali"],"note":"romanized question"}
+{"text":"this is my bari","expected":["english","english","english","romanized_bengali"],"note":"English + home"}
+{"text":"khub sundor","expected":["romanized_bengali","romanized_bengali"],"note":"romanized praise"}
+{"text":"I am bhalo today","expected":["english","english","romanized_bengali","english"],"note":"code-switch"}
+{"text":"school e jai","expected":["english","english","romanized_bengali"],"note":"English noun + romanized verb"}
+{"text":"kemon achho bhai","expected":["romanized_bengali","romanized_bengali","romanized_bengali"],"note":"romanized greeting"}
+{"text":"amar gaan","expected":["romanized_bengali","romanized_bengali"],"note":"romanized song"}
+{"text":"I will call you","expected":["english","english","english","english"],"note":"English"}
+{"text":"পরে","expected":["bengali"],"note":"Bengali later"}
+{"text":"bhalo","expected":["romanized_bengali"],"note":"romanized good"}
+{"text":"I am ভালো","expected":["english","english","bengali"],"note":"code-switch"}
+{"text":"tumi kemon","expected":["romanized_bengali","romanized_bengali"],"note":"romanized"}
+{"text":"The contract is ready","expected":["english","english","english","english"],"note":"English"}

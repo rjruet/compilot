@@ -1,0 +1,3 @@
+{"textBefore":"Please complete the onboarding ","expected":["checklist","paperwork"],"split":"seed","note":"synthetic hr slice"}
+{"textBefore":"Your application is currently ","expected":["under review","being processed"],"split":"seed","note":"synthetic hr slice"}
+{"textBefore":"The position offers a ","expected":["competitive salary","generous benefits package"],"split":"seed","note":"synthetic hr slice"}

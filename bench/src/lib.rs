@@ -22,12 +22,13 @@ use std::fs;
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use lekhok_core::language::{classify_text, DetectedLanguage};
 use lekhok_core::{Engine, FieldKind, Language, PredictRequest, Preferences, SuggestionKind};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// On-disk report schema. Bump when a metric changes meaning.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 // ---------------------------------------------------------------------------
 // Corpus types
@@ -85,11 +86,23 @@ pub struct GrammarCase {
     pub note: Option<String>,
 }
 
+/// One language-ID case: `expected` is one label per Unicode word in `text`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LidCase {
+    pub text: String,
+    pub expected: Vec<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct Corpus {
     pub next: Vec<NextCase>,
     pub typos: Vec<TypoCase>,
     pub grammar: Vec<GrammarCase>,
+    pub lid: Vec<LidCase>,
+    pub domains: BTreeMap<String, Vec<NextCase>>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize, Serialize)]
@@ -98,6 +111,24 @@ pub struct CorpusSummary {
     pub next_cases: usize,
     pub typo_cases: usize,
     pub grammar_cases: usize,
+    #[serde(default)]
+    pub lid_cases: usize,
+    #[serde(default)]
+    pub domain_slices: usize,
+    #[serde(default)]
+    pub domain_cases: usize,
+}
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LidStats {
+    pub cases: usize,
+    pub tokens: usize,
+    pub correct: usize,
+    pub accuracy: f64,
+    pub mixed_cases: usize,
+    pub mixed_correct: usize,
+    pub mixed_accuracy: f64,
 }
 
 // ---------------------------------------------------------------------------
@@ -209,6 +240,10 @@ pub struct Report {
     pub typos_bengali: TypoStats,
     #[serde(default)]
     pub grammar_bengali: GrammarStats,
+    #[serde(default)]
+    pub lid: LidStats,
+    #[serde(default)]
+    pub domains: BTreeMap<String, NextStats>,
     pub latency_ms: LatencyStats,
     pub blocked_predictions: u64,
     pub failures: Failures,
@@ -255,8 +290,34 @@ pub struct Thresholds {
     pub english_top3: f64,
     #[serde(default)]
     pub min_english_cases: usize,
+    /// Language-ID coverage and accuracy floors.
+    #[serde(default = "default_min_lid_cases")]
+    pub min_lid_cases: usize,
+    #[serde(default = "default_lid_accuracy")]
+    pub lid_accuracy: f64,
+    /// Domain-slice coverage: number of slices and minimum cases per slice.
+    #[serde(default = "default_min_domain_slices")]
+    pub min_domain_slices: usize,
+    #[serde(default = "default_min_domain_cases")]
+    pub min_domain_cases_per_slice: usize,
     /// Absolute drop allowed against the stored baseline on any 0..1 metric.
     pub regression_tolerance: f64,
+}
+
+fn default_min_lid_cases() -> usize {
+    20
+}
+
+fn default_lid_accuracy() -> f64 {
+    0.95
+}
+
+fn default_min_domain_slices() -> usize {
+    20
+}
+
+fn default_min_domain_cases() -> usize {
+    2
 }
 
 impl Default for Thresholds {
@@ -283,6 +344,10 @@ impl Default for Thresholds {
             english_top1: 0.0,
             english_top3: 0.0,
             min_english_cases: 0,
+            min_lid_cases: default_min_lid_cases(),
+            lid_accuracy: default_lid_accuracy(),
+            min_domain_slices: default_min_domain_slices(),
+            min_domain_cases_per_slice: default_min_domain_cases(),
             regression_tolerance: 0.02,
         }
     }
@@ -314,6 +379,32 @@ pub fn check_report(
             "grammar corpus too small: {} < {} cases",
             report.corpus.grammar_cases, thresholds.min_grammar_cases
         ));
+    }
+    if report.corpus.lid_cases < thresholds.min_lid_cases {
+        failures.push(format!(
+            "LID corpus too small: {} < {} cases",
+            report.corpus.lid_cases, thresholds.min_lid_cases
+        ));
+    }
+    if report.lid.cases > 0 && report.lid.accuracy + f64::EPSILON < thresholds.lid_accuracy {
+        failures.push(format!(
+            "LID accuracy {:.4} below floor {:.4}",
+            report.lid.accuracy, thresholds.lid_accuracy
+        ));
+    }
+    if report.corpus.domain_slices < thresholds.min_domain_slices {
+        failures.push(format!(
+            "domain slices too few: {} < {}",
+            report.corpus.domain_slices, thresholds.min_domain_slices
+        ));
+    }
+    for (name, stats) in &report.domains {
+        if stats.cases < thresholds.min_domain_cases_per_slice {
+            failures.push(format!(
+                "domain slice {name} too small: {} < {} cases",
+                stats.cases, thresholds.min_domain_cases_per_slice
+            ));
+        }
     }
     if let Some(heldout) = report.next_by_split.get("heldout") {
         if heldout.cases < thresholds.min_heldout_cases {
@@ -496,12 +587,55 @@ pub fn load_corpus(dir: &Path) -> Result<Corpus, String> {
             corpus.typos.extend(load_jsonl::<TypoCase>(&path)?);
         } else if name == "grammar.jsonl" {
             corpus.grammar.extend(load_jsonl::<GrammarCase>(&path)?);
+        } else if name == "lid.jsonl" {
+            corpus.lid.extend(load_jsonl::<LidCase>(&path)?);
         }
     }
     if !saw_next {
         return Err(format!("{}: no *_next.jsonl files", dir.display()));
     }
-    for case in &corpus.next {
+    validate_next_cases(&corpus.next, dir)?;
+
+    let domains_dir = dir.join("domains");
+    if domains_dir.is_dir() {
+        let mut domain_paths: Vec<_> = fs::read_dir(&domains_dir)
+            .map_err(|error| format!("{}: {error}", domains_dir.display()))?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("jsonl"))
+            .collect();
+        domain_paths.sort();
+        for path in domain_paths {
+            let Some(name) = path.file_stem().and_then(|value| value.to_str()) else {
+                continue;
+            };
+            let cases = load_jsonl::<NextCase>(&path)?;
+            validate_next_cases(&cases, &domains_dir)?;
+            corpus.domains.insert(name.to_string(), cases);
+        }
+    }
+
+    for case in &corpus.lid {
+        let tokens = classify_text(&case.text);
+        if tokens.len() != case.expected.len() {
+            return Err(format!(
+                "lid case has {} tokens but {} expected labels: {}",
+                tokens.len(),
+                case.expected.len(),
+                case.text
+            ));
+        }
+        for label in &case.expected {
+            if DetectedLanguage::parse(label).is_none() {
+                return Err(format!("unknown LID label {label:?} in {:?}", case.text));
+            }
+        }
+    }
+    Ok(corpus)
+}
+
+fn validate_next_cases(cases: &[NextCase], dir: &Path) -> Result<(), String> {
+    for case in cases {
         if case.expected.is_empty() {
             return Err(format!(
                 "{}: next case has no expected continuations: {}",
@@ -510,7 +644,7 @@ pub fn load_corpus(dir: &Path) -> Result<Corpus, String> {
             ));
         }
     }
-    Ok(corpus)
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -910,6 +1044,8 @@ pub fn evaluate(corpus: &Corpus) -> Result<Report, String> {
     } else {
         grammar_fp as f64 * 100.0 / grammar_clean_words as f64
     };
+    let lid = evaluate_lid(corpus);
+    let domains = evaluate_domains(corpus)?;
 
     Ok(Report {
         schema: SCHEMA_VERSION,
@@ -921,6 +1057,9 @@ pub fn evaluate(corpus: &Corpus) -> Result<Report, String> {
             next_cases: corpus.next.len(),
             typo_cases: corpus.typos.len(),
             grammar_cases: corpus.grammar.len(),
+            lid_cases: corpus.lid.len(),
+            domain_slices: corpus.domains.len(),
+            domain_cases: corpus.domains.values().map(Vec::len).sum(),
         },
         next: overall.finish(),
         next_by_language: by_language
@@ -958,10 +1097,90 @@ pub fn evaluate(corpus: &Corpus) -> Result<Report, String> {
         },
         typos_bengali: evaluate_bengali_typos(corpus),
         grammar_bengali: evaluate_bengali_grammar(corpus),
+        lid,
+        domains,
         latency_ms: latency_from(latency),
         blocked_predictions: blocked,
         failures,
     })
+}
+
+fn evaluate_lid(corpus: &Corpus) -> LidStats {
+    let mut stats = LidStats {
+        cases: corpus.lid.len(),
+        ..Default::default()
+    };
+    for case in &corpus.lid {
+        let classified = classify_text(&case.text);
+        let mut case_correct = 0usize;
+        let mut has_english = false;
+        let mut has_bengali = false;
+        for ((_, actual), expected) in classified.iter().zip(case.expected.iter()) {
+            let Some(expected) = DetectedLanguage::parse(expected) else {
+                continue;
+            };
+            stats.tokens += 1;
+            if *actual == expected {
+                stats.correct += 1;
+                case_correct += 1;
+            }
+            match expected {
+                DetectedLanguage::English => has_english = true,
+                DetectedLanguage::Bengali | DetectedLanguage::RomanizedBengali => {
+                    has_bengali = true
+                }
+                DetectedLanguage::Other => {}
+            }
+        }
+        if has_english && has_bengali {
+            stats.mixed_cases += 1;
+            if case_correct == case.expected.len() {
+                stats.mixed_correct += 1;
+            }
+        }
+    }
+    stats.accuracy = if stats.tokens == 0 {
+        0.0
+    } else {
+        stats.correct as f64 / stats.tokens as f64
+    };
+    stats.mixed_accuracy = if stats.mixed_cases == 0 {
+        0.0
+    } else {
+        stats.mixed_correct as f64 / stats.mixed_cases as f64
+    };
+    stats
+}
+
+fn evaluate_domains(corpus: &Corpus) -> Result<BTreeMap<String, NextStats>, String> {
+    let mut output = BTreeMap::new();
+    for (name, cases) in &corpus.domains {
+        let mut engine = Engine::new();
+        let mut preferences = engine.preferences().clone();
+        preferences.suggestions_shown = preferences.suggestions_shown.max(3);
+        engine.set_preferences(preferences);
+        let mut accumulator = NextAccumulator::default();
+        for case in cases {
+            let request = request_for(case)?;
+            let prediction = engine.predict(&request);
+            let matched = first_match(&case.expected, &prediction.suggestions);
+            let savings = matched
+                .map(|(rank, expected_index)| {
+                    if rank == 1 {
+                        continuation_savings(
+                            &prediction.suggestions[rank - 1],
+                            &case.expected[expected_index],
+                        )
+                    } else {
+                        0.0
+                    }
+                })
+                .unwrap_or(0.0);
+            accumulator.record(matched.map(|(rank, _)| rank), savings);
+        }
+        output.insert(name.clone(), accumulator.finish());
+    }
+    Ok(output)
 }
 
 /// Whether a case contains Bengali script. Used to keep a separate slice for
@@ -1144,6 +1363,8 @@ pub fn deterministic_fingerprint(report: &Report) -> String {
         "typosBengali": report.typos_bengali,
         "grammar": report.grammar,
         "grammarBengali": report.grammar_bengali,
+        "lid": report.lid,
+        "domains": report.domains,
         "blockedPredictions": report.blocked_predictions,
         "failures": report.failures,
     })
@@ -1154,8 +1375,13 @@ pub fn deterministic_fingerprint(report: &Report) -> String {
 pub fn summary_lines(report: &Report) -> Vec<String> {
     vec![
         format!(
-            "corpus: next={} typos={} grammar={}",
-            report.corpus.next_cases, report.corpus.typo_cases, report.corpus.grammar_cases
+            "corpus: next={} typos={} grammar={} lid={} domains={} domain_cases={}",
+            report.corpus.next_cases,
+            report.corpus.typo_cases,
+            report.corpus.grammar_cases,
+            report.corpus.lid_cases,
+            report.corpus.domain_slices,
+            report.corpus.domain_cases
         ),
         format!(
             "next: top1={:.1}% top3={:.1}% mrr={:.3} savings={:.1}% blocked={}",
@@ -1197,6 +1423,25 @@ pub fn summary_lines(report: &Report) -> Vec<String> {
             report.grammar.recall * 100.0,
             report.grammar.f0_5,
             report.grammar.false_fixes_per_100_words
+        ),
+        format!(
+            "lid: accuracy={:.1}% mixed={}/{} ({:.1}%) tokens={}",
+            report.lid.accuracy * 100.0,
+            report.lid.mixed_correct,
+            report.lid.mixed_cases,
+            report.lid.mixed_accuracy * 100.0,
+            report.lid.tokens
+        ),
+        format!(
+            "domains: {} slices, top1 average={:.1}%",
+            report.domains.len(),
+            if report.domains.is_empty() {
+                0.0
+            } else {
+                report.domains.values().map(|stats| stats.top1).sum::<f64>()
+                    / report.domains.len() as f64
+                    * 100.0
+            }
         ),
         format!(
             "bengali typos: cases={} precision={:.1}% recall={:.1}% false/100w={:.2}",
@@ -1292,6 +1537,9 @@ mod tests {
             next_cases: 100,
             typo_cases: 100,
             grammar_cases: 100,
+            lid_cases: 100,
+            domain_slices: 20,
+            domain_cases: 60,
         };
         report.next.top1 = 0.30;
         report.latency_ms.p95_ms = 80.0;
@@ -1312,6 +1560,9 @@ mod tests {
             next_cases: 100,
             typo_cases: 100,
             grammar_cases: 100,
+            lid_cases: 100,
+            domain_slices: 20,
+            domain_cases: 60,
         };
         report.next.top1 = 0.50;
         let mut baseline = report.clone();

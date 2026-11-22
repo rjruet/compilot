@@ -1,0 +1,3 @@
+{"textBefore":"Press the button to ","expected":["start","continue"],"split":"seed","note":"synthetic gaming slice"}
+{"textBefore":"The patch notes mention ","expected":["a new map","balance changes"],"split":"seed","note":"synthetic gaming slice"}
+{"textBefore":"Players can unlock the ","expected":["new character","achievement"],"split":"seed","note":"synthetic gaming slice"}

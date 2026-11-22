@@ -10,7 +10,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ### Done
 
-- [x] Core engine tests: **111 passed, 1 ignored** (the ignored test needs the network).
+- [x] Core engine tests: **114 passed, 1 ignored** (the ignored test needs the network).
 - [x] Deterministic tie-breaking for equal-scoring predictions.
 - [x] High-confidence-only finished-word spelling correction.
 - [x] Punctuation-preserving `review_line`.
@@ -56,7 +56,11 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Held-out top-1 **7.5%**, top-3 **15.0%**, MRR **0.113**.
 - [x] Typos: precision **100%**, recall **100%**.
 - [x] Grammar: precision **100%**, recall **100%**, F0.5 **1.000**.
-- [x] Latency: p50 **0.086 ms**, p95 **0.428 ms**, p99 **0.684 ms**.
+- [x] Latency: p50 **0.107 ms**, p95 **0.618 ms**, p99 **0.650 ms**.
+- [x] LID/code-switch: 40 cases / 117 tokens at **99.1%**; mixed 14/14.
+- [x] Domain coverage: **20 synthetic slices / 60 cases** (avg top-1 3.3%).
+- [x] Cold start: p50 **0.560 ms**, p95 **0.643 ms**; first predict p50 **0.007 ms**; RSS **4.8 MB**.
+- [x] Dated competitor scorecard (`docs/competitor-scorecard.md`, 27 sources).
 - [x] Gate result: **PASS**.
 - [x] Baseline and thresholds are stored in the repo.
 - [x] Reproducibility: two evaluations of the same corpus produce an identical
@@ -267,15 +271,23 @@ These platforms are intentionally deferred.
 - [x] Third-party Chrome verification.
 - [x] Android native-core and inline-suggestion foundation.
 - [x] Profile schema v3, atomic writes, and migration/rejection tests.
-- [x] FFI 10k CI + 100k nightly differential and panic isolation.
+- [x] FFI 10k CI + hosted 100k nightly differential and panic isolation.
 - [x] Duplicate Kotlin predictor removed; one Rust core.
 - [x] Android five-class instrumented matrix (3/3 each).
 - [x] 23-case golden parity snapshot on Android API 30 (4/4).
+- [x] LID/code-switch scoring (40 cases, 99.1%; mixed 14/14).
+- [x] 20 synthetic domain slices / 60 cases.
+- [x] Cold start, first predict, and working-set probe.
+- [x] Dated competitor scorecard.
 
 ### To do later
 
+- [ ] Licensed/consented production corpora.
+- [ ] Full input-to-paint p99, UI paint, and battery traces.
 - [ ] Full 137/38/50 corpus run on Android.
 - [ ] Bring English suggestions to the system-wide IME.
+- [ ] Phase 2 concrete model backend/Tier 1 model.
+- [ ] Phase 3 20 language packs and neural LID/code-switch ranking.
 - [ ] All-platform feature parity.
 - [ ] Commit/push and CI green for the current checkpoint.
 
@@ -287,9 +299,14 @@ These platforms are intentionally deferred.
 - [x] `bench/` crate, fixed seeds, stored thresholds/baseline.
 - [x] English, Bengali, typo, and grammar slices with a CI gate.
 - [x] Deterministic repeatable runs and a stored JSON report.
-- [ ] Romanized-Bengali, mixed EN–BN code-switch, and 20 domain slices.
+- [x] Romanized-Bengali, mixed EN–BN code-switch, and 20 domain slices.
+- [x] LID scoring (99.1% token accuracy; mixed 14/14).
+- [x] Cold start / memory probe (p50 0.560 ms; RSS 4.8 MB).
+- [x] Competitor scorecard with dates/sources.
 - [x] Conformance request/response snapshot corpus (23 cases, FFI + Android).
 - [x] Reproducibility test across two runs.
+- [ ] Licensed/consented production corpora (blocked on data rights; see `bench/corpora/LICENSE-NOTES.md`).
+- [ ] Full input-to-paint p99, UI paint, and battery traces.
 
 **Phase 1 — one core, one truth**
 - [x] `core-ffi` UniFFI surface and Android native-core bridge.
@@ -350,11 +367,12 @@ android\gradlew.bat :app:connectedDebugAndroidTest   # API 26/30/34 phone, table
 Latest local results:
 
 ```text
-core:      111 passed, 1 ignored
-ffi:        12 unit + 1 conformance passed (+ 100k nightly)
+core:      114 passed, 1 ignored
+mobile:     97 passed (no AI/network)
+ffi:        12 unit + 1 conformance passed (+ hosted 100k nightly)
 desktop:    16 passed
 tsf ime:     9 passed
 android:     3 tests × 5 device classes + 4 tests on API 30 passed
-bench:      9 tests passed; gate PASS
+bench:      9 tests passed; gate PASS; LID 99.1%; 20 domains
 tsf status: registered machine-wide and installed for this user
 ```

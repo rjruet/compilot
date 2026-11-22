@@ -1,0 +1,3 @@
+{"textBefore":"Your order has been ","expected":["shipped","confirmed"],"split":"seed","note":"synthetic retail slice"}
+{"textBefore":"Add the item to ","expected":["your cart","the shopping cart"],"split":"seed","note":"synthetic retail slice"}
+{"textBefore":"Free shipping on orders ","expected":["over fifty dollars","above the minimum"],"split":"seed","note":"synthetic retail slice"}

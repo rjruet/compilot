@@ -1,0 +1,3 @@
+{"textBefore":"The bill passed the ","expected":["Senate","committee stage"],"split":"seed","note":"synthetic government slice"}
+{"textBefore":"Residents are encouraged to ","expected":["vote","attend the meeting"],"split":"seed","note":"synthetic government slice"}
+{"textBefore":"The agency issued a ","expected":["public notice","new regulation"],"split":"seed","note":"synthetic government slice"}

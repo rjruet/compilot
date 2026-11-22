@@ -73,6 +73,46 @@ Wall time of `Engine::predict` per case. Grammar review is on demand and is not
 in the latency figure. CI allows 10 ms p95 on a shared runner; the product
 target is <50 ms end-to-end including the shell.
 
+### LID and code-switch
+
+`lid.jsonl` contains one JSON object per line:
+
+```json
+{"text":"I am bhalo","expected":["english","english","romanized_bengali"],"note":"mixed"}
+```
+
+`expected` has exactly one label per Unicode word: `english`, `bengali`,
+`romanized_bengali`, or `other`. The harness reports token accuracy and a
+mixed/code-switch subset. The current floor is `lidAccuracy: 0.95` with at least
+20 cases. This is a lexicon + script classifier, not a trained LID model; see
+`core/src/language.rs`.
+
+### Domain slices
+
+`bench/corpora/domains/*.jsonl` holds 20 synthetic domain corpora (60 cases):
+legal, medical, technology, social, finance, education, news, sports, travel,
+food, retail, support, HR, real estate, automotive, gaming, entertainment,
+science, government, and personal. They use the normal next-word schema and are
+reported per slice. These are hand-authored, not licensed production corpora;
+the report is a coverage/dashboard signal, not a quality claim. The gate requires
+20 slices with at least two cases each.
+
+### Cold start and memory
+
+```powershell
+cargo run --release --manifest-path core/Cargo.toml --example startup_bench
+```
+
+The probe creates 20 engines, takes the first prediction on each, and reports
+p50/p95/max cold-start and first-prediction times. On Windows it also reports the
+process working set. Latest local result:
+
+```text
+cold_start_ms: p50=0.560 p95=0.643 max=0.715
+first_predict_ms: p50=0.007 p95=0.011 max=0.040
+working_set_mb: 4.8
+```
+
 ## Corpus schema
 
 `bench/corpora/*_next.jsonl`:
