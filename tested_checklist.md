@@ -10,7 +10,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ### Done
 
-- [x] Core engine tests: **107 passed, 1 ignored** (the ignored test needs the network).
+- [x] Core engine tests: **111 passed, 1 ignored** (the ignored test needs the network).
 - [x] Deterministic tie-breaking for equal-scoring predictions.
 - [x] High-confidence-only finished-word spelling correction.
 - [x] Punctuation-preserving `review_line`.
@@ -56,7 +56,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Held-out top-1 **7.5%**, top-3 **15.0%**, MRR **0.113**.
 - [x] Typos: precision **100%**, recall **100%**.
 - [x] Grammar: precision **100%**, recall **100%**, F0.5 **1.000**.
-- [x] Latency: p50 **0.042 ms**, p95 **0.268 ms**, p99 **0.318 ms**.
+- [x] Latency: p50 **0.105 ms**, p95 **0.624 ms**, p99 **1.328 ms**.
 - [x] Gate result: **PASS**.
 - [x] Baseline and thresholds are stored in the repo.
 
@@ -294,7 +294,9 @@ These platforms are intentionally deferred.
 - [x] Crash-isolation test (engine panic → blocked result → next prediction works).
 
 **Phase 2 — neural tier**
-- [ ] Runtime trait and llama.cpp / ORT / Core ML / NNAPI backends.
+- [x] Runtime trait, explicit latency/memory budget, no-op reranker, and
+      shadow-mode comparison (baseline stays visible; candidate is recorded).
+- [ ] Concrete llama.cpp / ORT / Core ML / NNAPI backends.
 - [ ] Tier 1 reranker/generator, prefix cache, cancellation, model manager.
 - [ ] Shadow-mode, ablation, latency, memory, battery, and quality gates.
 
@@ -333,7 +335,7 @@ android\gradlew.bat :app:connectedDebugAndroidTest   # Pixel_8 API 34
 Latest local results:
 
 ```text
-core:      107 passed, 1 ignored
+core:      111 passed, 1 ignored
 ffi:        12 passed (+ 100k long-run local)
 desktop:    16 passed
 tsf ime:     9 passed

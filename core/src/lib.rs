@@ -17,6 +17,7 @@ pub mod model;
 pub mod predictor;
 pub mod privacy;
 pub mod profile;
+pub mod runtime;
 pub mod tokenizer;
 pub mod translit;
 
@@ -28,4 +29,7 @@ pub use model::{
     Stats, Suggestion, SuggestionKind, Timing,
 };
 pub use privacy::PrivacyPolicy;
+pub use runtime::{
+    shadow_compare, Backend, NoopReranker, RerankRequest, Reranker, RuntimeBudget, ShadowOutcome,
+};
 pub use translit::transliterate;
