@@ -1,8 +1,8 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-11-21
-**Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), measured against [gaps.md](../gaps.md).
-**Build:** desktop v0.1.0 (Tauri v2, Windows), Android IME v0.1.0.
+**Snapshot date:** 2026-11-22
+**Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, and the roadmap in [verdict-1.md](opencode/verdict-1.md).
+**Build:** desktop v0.1.0 (Tauri v2, Windows), Android IME v0.1.0, Windows TSF text service v0.1.0.
 
 Status vocabulary (same as `gaps.md`):
 
@@ -27,14 +27,15 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 
 | Suite | Command | Result |
 |---|---|---|
-| Core | `cargo test` in `core` | **99 passed, 0 failed, 1 ignored** |
+| Core | `cargo test` in `core` | **101 passed, 0 failed, 1 ignored** |
 | Desktop shell | `cargo test` in `desktop/src-tauri` | **16 passed, 0 failed** |
+| Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **9 passed; keys + Avro/UniBijoy buffers** |
 | Bench harness | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **gate PASS; 137 next, 38 typo, 50 grammar cases** |
 | FFI bridge | `cargo test --manifest-path core-ffi/Cargo.toml` | **10 passed; transliteration, gating, determinism** |
 | Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **80 passed; AI/network layer excluded** |
 | Web build | `npm run build` in `desktop` | **exit 0, no TypeScript errors** |
 | Desktop build | `cargo build --target-dir target-verify` in `desktop/src-tauri` | **exit 0** |
-| Android build | `:app:assembleDebug` in `android` | **exit 0; debug APK produced** |
+| Android build | `:app:assembleDebug` in `android` (JDK 21) | **exit 0; debug APK rebuilt with current core `.so`** |
 
 `core/examples/predict_bench.rs`, release, 640 calls:
 
@@ -56,13 +57,30 @@ including 12 Bengali), grammar F0.5 1.000 (50 cases, including 13 Bengali),
 predict p95 0.39 ms. The held-out number is the honest quality baseline and the
 target for the Phase 2 neural tier; see `bench/README.md`.
 
+## Windows TSF IME update (2026-11-22)
+
+`windows-ime/` is a real TSF text service, not a prediction overlay:
+
+- Avro and UniBijoy profiles are registered under English (United States),
+  installed for the current user, and listed in Win+Space.
+- Live per-key Bengali, Backspace recomposition, Space/`?`/Enter commitment, and
+  English passthrough were verified in a RichEdit control and in Chrome.
+- The release DLL and installer were rebuilt and reinstalled; the installer now
+  retires a loaded DLL safely instead of failing.
+- The uninstall → reinstall cycle was exercised end to end; a loaded old DLL had
+  to be moved before the folder could be removed, which matches Windows loader
+  behaviour.
+- The Android core and debug APK were rebuilt after the final transliteration
+  change. Device tests are blocked because no ADB device/emulator is attached.
+
 ## What is implemented today
 
 | Capability | Status | Notes |
 |---|---|---|
 | Local prediction engine | **Partial** | N-gram over small seed corpora, 18-word phrases, EN + BN. 99 core tests; held-out top1 7.5% in `bench/`. |
 | English/Bengali language handling | **Partial** | `Auto` keeps the caret script first and can return the other script as an alternative. Explicit English/Bengali locks still filter. Unit-tested; no UI check. |
-| Avro phonetic + UniBijoy in the playground | **Partial** | Mapping and per-word conversion work in Lekhok's own editor. External apps still type Latin and replace on `Tab`. |
+| Avro phonetic + UniBijoy in the playground | **Partial** | Mapping and per-word conversion work in Lekhok's own editor. The system-wide direct path is now the TSF IME below. |
+| Windows TSF IME (system-wide Bengali) | **Partial** | `windows-ime/` registers Avro and UniBijoy under `en-US`; live per-key Bengali, backspace recompose, space/`?`/Enter commit, Win+Space switching. Verified in a RichEdit control and in Chrome; Notepad/Word and 32-bit hosts are pending. |
 | OS-wide UIA ghost line (opt-in) | **Partial** | Settings → Write anywhere; reads before-caret text, the suffix, and a 600-character backward context window where UIA supports character ranges (plus value/Scintilla fallbacks). Semantic field roles now distinguish password, email headers, URL, number/OTP and code surfaces. Draws an overlay at the caret and an exact `old → new` label for fixes. `Ctrl+Alt+F` forces a line review. Implemented and unit-tested; never verified in a named editor. |
 | Mid-line acceptance | **Implemented, unverified** | The reader no longer refuses a caret with text after it; accept compares the suffix and leaves it untouched; a mid-word append is refused. |
 | Per-app controls and privacy | **Implemented, unverified** | PID → process name → `app_id`; `disabled_apps` / `set_app_enabled` commands; Settings Apps section; engine gate before prediction; privacy block list now applies to the external path. |
@@ -113,10 +131,13 @@ every result.
 
 - **UIA value-only fields are append-only.** Without a caret range, Lekhok cannot
   replace mid-field text safely; it appends or offers nothing.
-- **No direct Bengali input outside Lekhok's own editor.** External apps type
-  Latin first; `Tab` replaces the finished word. That is transliteration, not
-  UniBijoy, and the UI must not call it UniBijoy typing until the key-level input
-  track (Phase 2) lands.
+- **Bengali direct input now exists through the TSF IME, but coverage is not
+  universal.** `windows-ime/` provides Avro and UniBijoy system-wide; verified in a
+  RichEdit control and Chrome. Notepad/Word, 32-bit hosts, elevated windows, the
+  secure desktop, and sign-out persistence remain unverified. The UIA overlay is
+  still a separate English-suggestion path.
+- **No system-wide English suggestions in the TSF IME.** English uses the normal
+  US keyboard; the ghost/candidate UI is still a Lekhok-desktop/UIA feature.
 - **No site-level Gmail rule yet.** Support is intended to be host
   `mail.google.com` + compose body only; Search, To, Cc, Bcc and Subject are out
   of scope but not yet enforced.

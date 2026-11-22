@@ -13,6 +13,8 @@ Thumbs.db
 /bench/target/
 /desktop/src-tauri/target*/
 /desktop/src-tauri/target-*/
+/windows-ime/target/
+/windows-ime/target-*/
 
 # --- Generated evaluation output (keep baseline.json) ---
 /bench/results/

@@ -105,6 +105,30 @@ jobs:
       - name: Run desktop tests
         run: cargo test --manifest-path desktop/src-tauri/Cargo.toml
 
+  windows-ime:
+    name: Windows TSF IME (tests + release DLL)
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows-ime
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path windows-ime/Cargo.toml --all -- --check
+
+      - name: Run IME tests
+        run: cargo test --manifest-path windows-ime/Cargo.toml
+
+      - name: Build the release DLL
+        run: cargo build --release --manifest-path windows-ime/Cargo.toml
+
   ffi:
     name: FFI (UniFFI surface)
     runs-on: ubuntu-latest

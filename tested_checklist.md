@@ -1,0 +1,315 @@
+# Lekhok — all-platform tested checklist
+
+**Date:** 2026-11-22  
+**Rule:** a box is checked **only** when the item was actually tested and passed.
+Unchecked items are either not done or not yet verified; they are for later work.
+
+---
+
+## 1. Shared core and transliteration
+
+### Done
+
+- [x] Core engine tests: **101 passed, 1 ignored** (the ignored test needs the network).
+- [x] Deterministic tie-breaking for equal-scoring predictions.
+- [x] High-confidence-only finished-word spelling correction.
+- [x] Punctuation-preserving `review_line`.
+- [x] Avro phonetic rules with **94 conformance assertions**.
+- [x] Common-word dictionary for forms pure rules cannot reach
+      (`dhonnobad` → ধন্যবাদ, `school` → স্কুল, `bhalo` → ভালো).
+- [x] UniBijoy positional layout and composition rules.
+- [x] Bengali typo slice: 12 cases at 100% precision/recall.
+- [x] Bengali grammar slice: 13 cases at F0.5 1.000.
+- [x] FFI surface tests: **10 passed**.
+- [x] Offline IME build excludes the AI/network feature
+      (`lekhok-core` with `default-features = false`).
+
+### To do later
+
+- [ ] Full dictionary + local/BYOK-AI hybrid verified end to end.
+- [ ] Larger common-word dictionary and Bengali morphology.
+- [ ] Improve held-out next-word top-1 (currently 7.5%).
+- [ ] Shared cross-platform conformance corpus for Avro and UniBijoy.
+
+---
+
+## 2. Benchmark and quality gates
+
+### Done
+
+- [x] Phase 0 corpus: **137 next-word / 38 typo / 50 grammar** cases.
+- [x] English next-word top-1 **96.6%**, top-3 **98.3%**, MRR **0.975**.
+- [x] Held-out top-1 **7.5%**, top-3 **15.0%**, MRR **0.113**.
+- [x] Typos: precision **100%**, recall **100%**.
+- [x] Grammar: precision **100%**, recall **100%**, F0.5 **1.000**.
+- [x] Latency: p50 **0.080 ms**, p95 **0.531 ms**, p99 **0.685 ms**.
+- [x] Gate result: **PASS**.
+- [x] Baseline and thresholds are stored in the repo.
+
+### To do later
+
+- [ ] Bench gate green on CI for the current commit.
+- [ ] Larger held-out English and Bengali corpora.
+- [ ] On-device Android latency/memory benchmark.
+- [ ] Desktop IME latency benchmark through TSF.
+
+---
+
+## 3. Windows desktop app (Tauri)
+
+### Done
+
+- [x] Desktop tests: **16 passed**.
+- [x] English inline ghost suggestion verified (`I will get ba` → `bad`).
+- [x] Tab accepts the ghost suggestion.
+- [x] Inline ghost text only; no suggestion strip.
+- [x] Writing-language “বাংলা” selection follows phonetic typing.
+- [x] Desktop settings persist in `desktop-settings.json`.
+- [x] Avro/UniBijoy selector exists in the playground.
+- [x] AI configuration exists; Ollama `qwen2.5:0.5b` is reachable.
+- [x] Web UI builds with `npm run build`.
+- [x] Desktop app builds and tests locally.
+
+### To do later
+
+- [ ] Re-verify desktop playground **live per-letter** Bengali conversion
+      end to end.
+- [ ] Verify AI suggestions end to end (`assistEnabled` is currently off).
+- [ ] Verify the opt-in “Write anywhere” UIA overlay in a third-party app.
+- [ ] Verify the floating typing bar and global shortcut UX.
+- [ ] Test desktop English/Bengali suggestions after the core rewrite.
+- [ ] Bundle the TSF IME in the desktop installer.
+- [ ] Test on a clean Windows user profile.
+
+---
+
+## 4. Windows TSF IME (system-wide)
+
+### Done
+
+- [x] Release DLL builds (`lekhok_ime.dll`).
+- [x] Installed at `%LOCALAPPDATA%\Lekhok\IME\lekhok_ime.dll`.
+- [x] HKLM COM registration and `ThreadingModel=Apartment`.
+- [x] Both TSF profiles registered:
+      Avro `{9C2E4D71-3B5A-4F08-A6D2-8E1B7C5F0A93}`,
+      UniBijoy `{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}`.
+- [x] Both profiles enabled in HKCU (`Enable=1`).
+- [x] Both profiles in the `en-US` input list.
+- [x] `status.ps1` reports a healthy install.
+- [x] Installer UAC flow works for the machine-wide registration.
+- [x] Avro live conversion in a real RichEdit control:
+      `ami` → আমি, `bangla` → বাংলা, `bhalO` → ভালো, `bybohar` → ব্যবহার,
+      `orrko` → অর্ক, `aZDmin` → অ্যাডমিন, `k,,` → ক্.
+- [x] Backspace recomposes: আমি → আম → আ → empty.
+- [x] Boundary keys commit correctly: Space, `?`, Enter (CRLF).
+- [x] UniBijoy live: `jd` → কি, Backspace → ক, Space commits.
+- [x] Win+Space cycle: US → Avro → UniBijoy → US.
+- [x] English passthrough on US: `abc` → `abc`.
+- [x] Third-party **Chrome** test:
+      Avro `ami` → আমি, `bangla` → বাংলা, `k,,` → ক্;
+      UniBijoy `jd` → কি; US `abc` → `abc`.
+- [x] Release rebuilt with the final common-word dictionary and reinstalled.
+- [x] Dictionary verified with the installed release:
+      `ami bhalo achhi` → আমি ভালো আছি, `dhonnobad` → ধন্যবাদ,
+      `school` → স্কুল.
+- [x] Uninstall → reinstall end to end: input tips removed/restored, HKLM
+      registration removed/recreated, folder removed/restored.
+- [x] Installer hot-replaces a loaded DLL by retiring it to
+      `lekhok_ime.old-<timestamp>.dll`, so new processes pick up the new build.
+
+### To do later
+
+- [ ] Run one fresh Notepad process check with the dictionary build.
+- [ ] Build and test the 32-bit (`i686`) TSF DLL.
+- [ ] Test elevated apps and the secure desktop.
+- [ ] Test persistence after sign-out/reboot.
+- [ ] Add system-wide **English suggestions / ghost text** to the TSF UI.
+- [ ] Add a TSF candidate window / display attributes.
+- [ ] Integrate the TSF IME into the desktop installer.
+
+---
+
+## 5. Android keyboard (IME)
+
+### Done (verified in the earlier Android session)
+
+- [x] Debug APK builds.
+- [x] Release APK builds.
+- [x] Native Rust core loads through UniFFI/JNA
+      (`LekhokEngine: native Rust core loaded`).
+- [x] Kotlin `KotlinBilingualEngine` fallback exists.
+- [x] English inline ghost suggestion and Tab acceptance in Chrome
+      (`ba` → `back`, Tab → `back `).
+- [x] One-shot suggestion acceptance.
+- [x] Bengali phonetic composing text while typing.
+- [x] Inline ghost text; the white suggestion strip is removed.
+- [x] Sensitive URL bars are blocked from suggestions.
+- [x] No typed-text logs.
+- [x] CI Android debug-APK job exists.
+- [x] Android core rebuilt after the final transliteration/dictionary change
+      (`scripts/build-android-core.ps1`, three ABIs).
+- [x] Debug APK rebuilt against the new `liblekhok_core_ffi.so` files.
+- [x] Gradle build succeeds with JDK 21 (the local JDK 25 is unsupported by
+      this Gradle/Kotlin combination).
+
+### To do later
+
+- [ ] Re-run the Chrome `ba` → `back` and Bengali tests on a device
+      (blocked: `adb devices` currently lists no device/emulator).
+- [ ] Verify the Tab key / long-press-Tab-as-Shift behaviour on device.
+- [ ] Check whether UniBijoy is available and tested on Android.
+- [ ] Test WhatsApp, Chrome, Settings, and a chat app end to end.
+- [ ] Test all-field-kind privacy blocking on device.
+- [ ] Sign the release APK.
+- [ ] Measure on-device latency and memory.
+- [ ] Add Android to the shared Avro/UniBijoy conformance run.
+
+---
+
+## 6. iOS, macOS, and Linux
+
+These platforms are intentionally deferred.
+
+### To do later
+
+- [ ] iOS keyboard extension.
+- [ ] macOS input method.
+- [ ] Linux IBus/Fcitx input method.
+- [ ] Shared core packaging for each platform.
+- [ ] Platform-specific privacy and sandbox review.
+
+---
+
+## 7. Privacy and security
+
+### Done
+
+- [x] The Windows TSF IME has no network client compiled in.
+- [x] The Android IME uses the offline core and does not log typed text.
+- [x] No global Windows keyboard hook; only TSF key events while the profile is
+      active.
+- [x] The TSF service runs in-process in the target application.
+- [x] AI is opt-in, local or BYOK, and not on the per-keystroke path.
+- [x] Debug logging is opt-in and records counts/status, never typed characters.
+
+### To do later
+
+- [ ] Runtime network-capture audit of the Windows IME.
+- [ ] Runtime network-capture audit of the Android IME.
+- [ ] Security review of the TSF COM registration and HKLM footprint.
+- [ ] Review behaviour in elevated apps and on the secure desktop.
+- [ ] Code-sign the DLL and the Android APK.
+- [ ] Document the threat model and data-flow diagram.
+
+---
+
+## 8. Packaging, CI, and documentation
+
+### Done
+
+- [x] CI jobs exist for core, bench, desktop, FFI, and Android.
+- [x] New `windows-ime` CI job added (format, tests, release DLL).
+- [x] `docs/windows-tsf-ime.md` documents build/install/use/troubleshooting.
+- [x] `install.ps1`, `uninstall.ps1`, and `status.ps1` parse-check clean.
+- [x] Installer and status scripts were exercised on this machine.
+- [x] `tested_checklist.md` exists (this file).
+
+### To do later
+
+- [ ] CI green for the current commit/push.
+- [ ] Desktop installer includes the TSF DLL and runs registration.
+- [ ] Release versioning and changelog.
+- [ ] Sign and timestamp Windows binaries.
+- [ ] Clean-profile install test.
+- [ ] Update the README with the Windows Bengali IME path.
+
+---
+
+## 9. Phase 1 readiness
+
+### Done
+
+- [x] Shared offline core with Avro, UniBijoy, English prediction, typos, and
+      grammar.
+- [x] Phase 0 benchmark gate.
+- [x] Windows Bengali TSF foundation with live Avro and UniBijoy.
+- [x] Third-party Chrome verification.
+- [x] Android native-core and inline-suggestion foundation.
+
+### To do later
+
+- [ ] Run the Android device regression (blocked: no device attached).
+- [ ] Bring English suggestions to the system-wide IME.
+- [ ] All-platform feature parity.
+- [ ] Commit/push and CI green for the current checkpoint.
+- [ ] Start `docs/opencode/verdict-1.md` Phase 1: profile schema v3,
+      one-core differential tests, and crash isolation.
+
+---
+
+## 10. Alignment with `docs/opencode/verdict-1.md`
+
+**Phase 0 — measurement lab**
+- [x] `bench/` crate, fixed seeds, stored thresholds/baseline.
+- [x] English, Bengali, typo, and grammar slices with a CI gate.
+- [x] Deterministic repeatable runs and a stored JSON report.
+- [ ] Romanized-Bengali, mixed EN–BN code-switch, and 20 domain slices.
+- [ ] Conformance request/response snapshot corpus.
+
+**Phase 1 — one core, one truth**
+- [x] `core-ffi` UniFFI surface and Android native-core bridge.
+- [x] Shared transliteration and UniBijoy layout live in `core`.
+- [x] Windows TSF input path built as the primary direct-input path.
+- [ ] Delete/replace the Kotlin engine fallback with a thin adapter.
+- [ ] Profile schema v3 with migration and atomic-write tests.
+- [ ] Rust ↔ Kotlin differential test (100k requests).
+- [ ] Full Unicode/span/profile property and fuzz suite.
+- [ ] Android instrumented tests on five device classes.
+- [ ] Formal crash-isolation test (engine panic → keyboard stays alive).
+
+**Phase 2 — neural tier**
+- [ ] Runtime trait and llama.cpp / ORT / Core ML / NNAPI backends.
+- [ ] Tier 1 reranker/generator, prefix cache, cancellation, model manager.
+- [ ] Shadow-mode, ablation, latency, memory, battery, and quality gates.
+
+**Phase 3 — multilingual**
+- [ ] Per-token language ID and code-switch ranking.
+- [ ] 20 language packs with per-language evaluation.
+- [ ] Spelling/noisy-channel + Bengali-specific rules.
+
+**Phase 4 — grammar and style**
+- [x] Rule grammar floor on the current slice (F0.5 1.000).
+- [ ] Neural GEC, false-correction budget, and per-app style profiles.
+
+**Phase 5 — Windows excellence**
+- [x] TSF/IME primary path with Avro and UniBijoy.
+- [ ] UIA + `SendInput` fallback hardening.
+- [ ] Automation harness for Notepad, Word, Chrome/Gmail, Slack, VS Code.
+- [ ] Stale-offer, soak, rollback, and signed-installer tests.
+
+**Phase 6–9 — macOS/Linux, iOS, scale, field proof**
+- [ ] All items; intentionally later.
+
+---
+
+## Evidence commands
+
+```powershell
+cargo test  --manifest-path core/Cargo.toml
+cargo test  --manifest-path core-ffi/Cargo.toml
+cargo test  --manifest-path desktop/src-tauri/Cargo.toml
+cargo test  --manifest-path windows-ime/Cargo.toml
+cargo run --release --manifest-path bench/Cargo.toml -- --check
+powershell -ExecutionPolicy Bypass -File windows-ime\scripts\status.ps1
+```
+
+Latest local results:
+
+```text
+core:      101 passed, 1 ignored
+ffi:        10 passed
+desktop:    16 passed
+tsf ime:     9 passed
+bench:      PASS
+tsf status: registered machine-wide and installed for this user
+```
