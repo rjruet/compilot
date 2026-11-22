@@ -167,9 +167,12 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Debug APK rebuilt against the new `liblekhok_core_ffi.so` files.
 - [x] Gradle build succeeds with JDK 21 (the local JDK 25 is unsupported by
       this Gradle/Kotlin combination).
-- [x] Instrumented tests on **Pixel_8 API 34**: 3 passed — native core load,
-      English completion (`ba` → `back`), Avro (`ami` → আমি, `bangla` → বাংলা,
-      `bhalo` → ভালো, `k,,` → ক্), and password-field blocking.
+- [x] Instrumented tests on the full five-class matrix, **3/3 on each**:
+      API 26 phone (Android 8.0), API 30 phone (Android 11), API 34 phone,
+      API 34 tablet (2560×1600), and API 34 low-RAM profile.
+- [x] The tests cover native core load, English completion (`ba` → `back`),
+      Avro (`ami` → আমি, `bangla` → বাংলা, `bhalo` → ভালো, `k,,` → ক্), and
+      password-field blocking.
 
 ### To do later
 
@@ -180,8 +183,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] Check whether UniBijoy is available and tested on Android.
 - [ ] Test WhatsApp, Chrome, Settings, and a chat app end to end.
 - [ ] Test all-field-kind privacy blocking on device.
-- [ ] Expand instrumented tests to five device classes (API 26, 30, 34,
-      low-RAM, tablet).
+- [ ] Add a full benchmark/golden-corpus parity test on Android (the five-class
+      smoke suite passes; corpus-wide Android = desktop is the remaining gate).
 - [ ] Sign the release APK.
 - [ ] Measure on-device latency and memory.
 - [ ] Add Android to the shared Avro/UniBijoy conformance run.
@@ -289,8 +292,9 @@ These platforms are intentionally deferred.
       there is no second implementation to drift).
 - [x] Deterministic Unicode/profile fuzz smoke.
 - [ ] Full property/fuzz suite with coverage and shrinkers.
-- [x] Android instrumented tests on Pixel_8 API 34 (3 passed).
-- [ ] Five-device-class matrix (API 26, 30, 34, low-RAM, tablet).
+- [x] Android instrumented tests on five device classes (API 26, 30, 34 phone,
+      API 34 tablet, API 34 low-RAM; 3/3 each).
+- [ ] Full benchmark/golden-corpus parity test on Android.
 - [x] Crash-isolation test (engine panic → blocked result → next prediction works).
 
 **Phase 2 — neural tier**
@@ -329,7 +333,7 @@ cargo test  --manifest-path desktop/src-tauri/Cargo.toml
 cargo test  --manifest-path windows-ime/Cargo.toml
 cargo run --release --manifest-path bench/Cargo.toml -- --check
 powershell -ExecutionPolicy Bypass -File windows-ime\scripts\status.ps1
-android\gradlew.bat :app:connectedDebugAndroidTest   # Pixel_8 API 34
+android\gradlew.bat :app:connectedDebugAndroidTest   # API 26/30/34 phone, tablet, low-RAM
 ```
 
 Latest local results:
@@ -339,7 +343,7 @@ core:      111 passed, 1 ignored
 ffi:        12 passed (+ 100k long-run local)
 desktop:    16 passed
 tsf ime:     9 passed
-android:     3 instrumented passed (Pixel_8 API 34)
+android:     3 instrumented tests × 5 device classes passed
 bench:      PASS
 tsf status: registered machine-wide and installed for this user
 ```
