@@ -40,6 +40,7 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 | Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **3 tests passed on each class; API 30 additionally passes the 23-case desktop golden snapshot (4 tests)** |
 | LID / domains | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **40 LID cases / 117 tokens at 99.1%; mixed 14/14; 20 domain slices / 60 cases** |
 | Cold start / memory | `cargo run --release --manifest-path core/Cargo.toml --example startup_bench` | **cold p50 0.560 / p95 0.643 ms; first predict p50 0.007 ms; RSS 4.8 MB** |
+| Preview release | `gh release view v0.1.1 --repo rjruet/compilot-release` | **prerelease published; assets match SHA256SUMS; Android/Windows install/uninstall passed; rollback hash verified** |
 
 `core/examples/predict_bench.rs`, release, 640 calls:
 
@@ -60,6 +61,22 @@ figures: seed-split next-word top1 97.9% (regression only), **held-out top1
 including 12 Bengali), grammar F0.5 1.000 (50 cases, including 13 Bengali),
 bench p95 0.62 ms (predict_bench p95 2.05 ms over 640 calls). The held-out number is the honest quality baseline and the
 target for the Phase 2 neural tier; see `bench/README.md`.
+
+## Preview release v0.1.1 (2026-11-22)
+
+- Published [v0.1.1](https://github.com/rjruet/compilot-release/releases/tag/v0.1.1)
+  as a GitHub **prerelease**: unsigned Windows installer/portable ZIP plus a
+  debug-signed Android APK.
+- Build: release workflow run 44980828582 passed the version check, Windows
+  installer build, and Android build; the token-gated publish job was skipped.
+  The artifacts were published manually because `RELEASE_REPO_TOKEN` is absent.
+- Verification: downloaded assets match `SHA256SUMS.txt`; Authenticode status is
+  `NotSigned` as labelled; Android clean install → launch → uninstall passed;
+  Windows app install → launch → uninstall passed (the pre-existing TSF IME
+  directory remains separately installed); the prior `v0.1.0-preview` installer
+  still downloads and matches its recorded SHA-256.
+- Stable is **not** released: no Authenticode/keystore secrets, and
+  Notepad/Gmail/Word remain Untested.
 
 ## Phase 0 measurement-lab update (2026-11-22)
 

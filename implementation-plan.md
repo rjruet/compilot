@@ -774,6 +774,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-22 | Phase 1 | Complete: one core, Kotlin predictor deleted, profile v3, crash isolation, 10k CI + 100k hosted nightly, five-class Android matrix, 23-case golden parity |
 | 2026-11-22 | Conformance slice | Reproducibility fingerprint (9 bench tests), 23-case snapshot replayed through UniFFI and Android, `sync-conformance.ps1`, `nightly.yml` 100k job |
 | 2026-11-22 | Phase 0 lab | LID 40 cases / 117 tokens at 99.1%, mixed 14/14; 20 domains / 60 cases; cold p50 0.560 / p95 0.643 ms; RSS 4.8 MB; scorecard added |
+| 2026-11-22 | Preview v0.1.1 | Published prerelease on `rjruet/compilot-release`; checksums, Android clean install/uninstall, Windows app install/uninstall, and previous-preview rollback hash verified. Unsigned Windows + debug Android; stable not released |
 | 2026-11-22 | Phase 2 | Partial: runtime trait, budget, no-op reranker, and shadow comparison exist; backends, Tier 1, and model manager missing |
 | 2026-11-22 | Phase 3 | Partial: script + romanized-Bengali LID floor and mixed scoring; 20 language packs, neural LID, and code-switch ranking missing |
 | 2026-11-22 | Phase 4 | Partial: rule grammar/spellfix; GEC/style missing |
