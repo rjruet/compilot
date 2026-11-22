@@ -166,15 +166,21 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Debug APK rebuilt against the new `liblekhok_core_ffi.so` files.
 - [x] Gradle build succeeds with JDK 21 (the local JDK 25 is unsupported by
       this Gradle/Kotlin combination).
+- [x] Instrumented tests on **Pixel_8 API 34**: 3 passed — native core load,
+      English completion (`ba` → `back`), Avro (`ami` → আমি, `bangla` → বাংলা,
+      `bhalo` → ভালো, `k,,` → ক্), and password-field blocking.
 
 ### To do later
 
-- [ ] Re-run the Chrome `ba` → `back` and Bengali tests on a device
-      (blocked: `adb devices` currently lists no device/emulator).
+- [ ] Re-run the full IME UI flow (Chrome/WhatsApp) on the emulator; the core
+      instrumented tests pass, but the keyboard surface itself is not yet in the
+      automated matrix.
 - [ ] Verify the Tab key / long-press-Tab-as-Shift behaviour on device.
 - [ ] Check whether UniBijoy is available and tested on Android.
 - [ ] Test WhatsApp, Chrome, Settings, and a chat app end to end.
 - [ ] Test all-field-kind privacy blocking on device.
+- [ ] Expand instrumented tests to five device classes (API 26, 30, 34,
+      low-RAM, tablet).
 - [ ] Sign the release APK.
 - [ ] Measure on-device latency and memory.
 - [ ] Add Android to the shared Avro/UniBijoy conformance run.
@@ -281,7 +287,8 @@ These platforms are intentionally deferred.
 - [ ] Rust ↔ Kotlin differential test (100,000 requests).
 - [x] Deterministic Unicode/profile fuzz smoke.
 - [ ] Full property/fuzz suite with coverage and shrinkers.
-- [ ] Android instrumented tests on five device classes.
+- [x] Android instrumented tests on Pixel_8 API 34 (3 passed).
+- [ ] Five-device-class matrix (API 26, 30, 34, low-RAM, tablet).
 - [x] Crash-isolation test (engine panic → blocked result → next prediction works).
 
 **Phase 2 — neural tier**
@@ -318,6 +325,7 @@ cargo test  --manifest-path desktop/src-tauri/Cargo.toml
 cargo test  --manifest-path windows-ime/Cargo.toml
 cargo run --release --manifest-path bench/Cargo.toml -- --check
 powershell -ExecutionPolicy Bypass -File windows-ime\scripts\status.ps1
+android\gradlew.bat :app:connectedDebugAndroidTest   # Pixel_8 API 34
 ```
 
 Latest local results:
@@ -327,6 +335,7 @@ core:      107 passed, 1 ignored
 ffi:        12 passed
 desktop:    16 passed
 tsf ime:     9 passed
+android:     3 instrumented passed (Pixel_8 API 34)
 bench:      PASS
 tsf status: registered machine-wide and installed for this user
 ```

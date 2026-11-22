@@ -36,6 +36,7 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 | Web build | `npm run build` in `desktop` | **exit 0, no TypeScript errors** |
 | Desktop build | `cargo build --target-dir target-verify` in `desktop/src-tauri` | **exit 0** |
 | Android build | `:app:assembleDebug` in `android` (JDK 21) | **exit 0; debug APK rebuilt with current core `.so`** |
+| Android instrumented | `:app:connectedDebugAndroidTest` on Pixel_8 API 34 | **3 passed; native core, English completion, Avro, password blocking** |
 
 `core/examples/predict_bench.rs`, release, 640 calls:
 
@@ -86,7 +87,7 @@ target for the Phase 2 neural tier; see `bench/README.md`.
 | Per-app controls and privacy | **Implemented, unverified** | PID → process name → `app_id`; `disabled_apps` / `set_app_enabled` commands; Settings Apps section; engine gate before prediction; privacy block list now applies to the external path. |
 | BYOK AI | **Partial** | Opt-in, OpenAI-compatible/Anthropic/Google endpoints, key in Windows Credential Manager, secret refusal and review-before-replace. Assist now receives read-only surrounding context, supports mixed English/Bengali, starts after a 520 ms idle gate, and preserves a mid-line suffix. Live endpoint/UI verification pending. |
 | Floating bar | **Partial** | Solid palette in dark/light/colorful, live `App · mode · support` header, per-app switches. Still missing selection-aware actions, bar-level undo, and a command palette. |
-| Android IME | **Partial** | Offline keyboard, no `INTERNET` permission, local completion/spellfix plus high-confidence English/Bengali grammar suggestions, debug APK builds. Not device-tested; no release signing or minification. |
+| Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Instrumented core tests pass on Pixel_8 API 34; the keyboard surface, five-device matrix, release signing and minification remain pending. No `INTERNET` permission. |
 
 ## Phase 1 slice — implemented, verification pending
 

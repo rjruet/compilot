@@ -24,6 +24,7 @@ android {
         targetSdk = 35
         versionCode = releaseVersionCode
         versionName = releaseVersionName
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -65,4 +66,6 @@ android {
 // No network library is packaged; the IME still declares no INTERNET permission.
 dependencies {
     implementation("net.java.dev.jna:jna:5.17.0@aar")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }
