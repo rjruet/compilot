@@ -1,0 +1,3 @@
+{"textBefore":"The patient reports severe ","expected":["headache","abdominal pain"],"split":"seed","note":"synthetic medical slice"}
+{"textBefore":"Take one tablet twice ","expected":["daily","a day"],"split":"seed","note":"synthetic medical slice"}
+{"textBefore":"Blood pressure is within ","expected":["normal limits","the target range"],"split":"seed","note":"synthetic medical slice"}

@@ -1,0 +1,3 @@
+{"textBefore":"Thank you for contacting ","expected":["our support team","customer service"],"split":"seed","note":"synthetic support slice"}
+{"textBefore":"Could you please provide ","expected":["your order number","more details"],"split":"seed","note":"synthetic support slice"}
+{"textBefore":"We are unable to ","expected":["reproduce the issue","process your request"],"split":"seed","note":"synthetic support slice"}

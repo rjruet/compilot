@@ -1,0 +1,3 @@
+{"textBefore":"The film received positive ","expected":["reviews","reactions"],"split":"seed","note":"synthetic entertainment slice"}
+{"textBefore":"The season finale airs ","expected":["next week","on Sunday"],"split":"seed","note":"synthetic entertainment slice"}
+{"textBefore":"Tickets for the concert ","expected":["are sold out","go on sale"],"split":"seed","note":"synthetic entertainment slice"}

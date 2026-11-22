@@ -1,0 +1,3 @@
+{"textBefore":"Check the engine oil ","expected":["level","before driving"],"split":"seed","note":"synthetic automotive slice"}
+{"textBefore":"The check engine light ","expected":["is on","came on again"],"split":"seed","note":"synthetic automotive slice"}
+{"textBefore":"Replace the brake pads ","expected":["when they wear down","every thirty thousand miles"],"split":"seed","note":"synthetic automotive slice"}

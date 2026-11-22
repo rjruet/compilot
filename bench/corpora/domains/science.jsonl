@@ -1,0 +1,3 @@
+{"textBefore":"The experiment was conducted ","expected":["under controlled conditions","at room temperature"],"split":"seed","note":"synthetic science slice"}
+{"textBefore":"Researchers observed a significant ","expected":["increase","difference"],"split":"seed","note":"synthetic science slice"}
+{"textBefore":"The results suggest that ","expected":["the treatment works","further study is needed"],"split":"seed","note":"synthetic science slice"}

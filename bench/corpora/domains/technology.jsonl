@@ -1,0 +1,3 @@
+{"textBefore":"The server failed to ","expected":["start","respond"],"split":"seed","note":"synthetic technology slice"}
+{"textBefore":"Please update the firmware ","expected":["immediately","to the latest version"],"split":"seed","note":"synthetic technology slice"}
+{"textBefore":"The database connection pool ","expected":["is exhausted","needs tuning"],"split":"seed","note":"synthetic technology slice"}

@@ -1,0 +1,3 @@
+{"textBefore":"The parties hereby agree to ","expected":["arbitrate","resolve the dispute"],"split":"seed","note":"synthetic legal slice"}
+{"textBefore":"Please review the attached ","expected":["agreement","contract"],"split":"seed","note":"synthetic legal slice"}
+{"textBefore":"This clause shall survive ","expected":["termination","the closing date"],"split":"seed","note":"synthetic legal slice"}

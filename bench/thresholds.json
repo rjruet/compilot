@@ -20,5 +20,9 @@
   "englishTop1": 0.7,
   "englishTop3": 0.8,
   "minEnglishCases": 50,
+  "minLidCases": 20,
+  "lidAccuracy": 0.95,
+  "minDomainSlices": 20,
+  "minDomainCasesPerSlice": 2,
   "regressionTolerance": 0.02
 }

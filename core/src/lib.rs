@@ -12,6 +12,7 @@ pub mod adaptive;
 pub mod ai;
 pub mod engine;
 pub mod grammar;
+pub mod language;
 pub mod layout;
 pub mod model;
 pub mod predictor;
@@ -24,6 +25,7 @@ pub mod translit;
 #[cfg(feature = "ai")]
 pub use ai::{AiAction, AiActionRequest, AiConfig, AiResult, ApiFormat};
 pub use engine::{Engine, Status};
+pub use language::{classify_text, classify_token, summarise, DetectedLanguage, LanguageSummary};
 pub use model::{
     BengaliScheme, BlockReason, FieldKind, Language, PredictRequest, Prediction, Preferences,
     Stats, Suggestion, SuggestionKind, Timing,

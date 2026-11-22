@@ -27,17 +27,19 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 
 | Suite | Command | Result |
 |---|---|---|
-| Core | `cargo test` in `core` | **111 passed, 0 failed, 1 ignored** |
+| Core | `cargo test` in `core` | **114 passed, 0 failed, 1 ignored** |
 | Desktop shell | `cargo test` in `desktop/src-tauri` | **16 passed, 0 failed** |
 | Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **9 passed; keys + Avro/UniBijoy buffers** |
 | Bench harness | `cargo test` in `bench` | **9 passed; reproducibility fingerprint included** |
 | Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **gate PASS; 137 next, 38 typo, 50 grammar cases** |
 | FFI bridge | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 1 conformance passed; 10k differential and panic isolation in CI; 100k long-run in `nightly.yml`** |
-| Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **94 passed; AI/network layer excluded** |
+| Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **97 passed; AI/network layer excluded** |
 | Web build | `npm run build` in `desktop` | **exit 0, no TypeScript errors** |
 | Desktop build | `cargo build --target-dir target-verify` in `desktop/src-tauri` | **exit 0** |
 | Android build | `:app:assembleDebug` in `android` (JDK 21) | **exit 0; debug APK rebuilt with current core `.so`** |
 | Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **3 tests passed on each class; API 30 additionally passes the 23-case desktop golden snapshot (4 tests)** |
+| LID / domains | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **40 LID cases / 117 tokens at 99.1%; mixed 14/14; 20 domain slices / 60 cases** |
+| Cold start / memory | `cargo run --release --manifest-path core/Cargo.toml --example startup_bench` | **cold p50 0.560 / p95 0.643 ms; first predict p50 0.007 ms; RSS 4.8 MB** |
 
 `core/examples/predict_bench.rs`, release, 640 calls:
 
@@ -59,6 +61,22 @@ including 12 Bengali), grammar F0.5 1.000 (50 cases, including 13 Bengali),
 bench p95 0.62 ms (predict_bench p95 2.05 ms over 640 calls). The held-out number is the honest quality baseline and the
 target for the Phase 2 neural tier; see `bench/README.md`.
 
+## Phase 0 measurement-lab update (2026-11-22)
+
+- LID: 40 hand-authored cases / 117 tokens, **99.1%** token accuracy; mixed
+  EN–BN subset **14/14 (100%)**. This is a lexicon + script classifier, not a
+  trained model.
+- Domain coverage: **20 synthetic slices / 60 cases**; average top-1 is 3.3%.
+  The slice is a coverage dashboard, not a quality claim, and the files are not
+  licensed production data.
+- Cold start: p50 **0.560 ms**, p95 **0.643 ms**; first prediction p50
+  **0.007 ms**; working set **4.8 MB**.
+- Competitor scorecard: `docs/competitor-scorecard.md` (dated 2026-11-22, 27
+  sources; vendor claims vs measured vs unknown).
+- Licensed/consented corpora remain blocked on data rights; see
+  `bench/corpora/LICENSE-NOTES.md`. UI paint and battery traces remain
+  unverified.
+
 ## Conformance and reproducibility (2026-11-22)
 
 - `bench` compares two evaluations of the same corpus with a quality-only
@@ -71,7 +89,8 @@ target for the Phase 2 neural tier; see `bench/README.md`.
   API 30 (23 golden cases plus the three smoke tests).
 - `scripts/sync-conformance.ps1` regenerates both copies and checks their SHA-256.
 - The 100,000-request FFI↔core differential is scheduled in
-  `.github/workflows/nightly.yml`; the first hosted run is still pending.
+  `.github/workflows/nightly.yml`; the first hosted run passed on 2026-11-22
+  (run 44977074666).
 
 ## Windows TSF IME update (2026-11-22)
 

@@ -1,0 +1,3 @@
+{"textBefore":"Preheat the oven to ","expected":["350 degrees","180 degrees"],"split":"seed","note":"synthetic food slice"}
+{"textBefore":"Add a pinch of ","expected":["salt","black pepper"],"split":"seed","note":"synthetic food slice"}
+{"textBefore":"Serve immediately with ","expected":["rice","a side salad"],"split":"seed","note":"synthetic food slice"}

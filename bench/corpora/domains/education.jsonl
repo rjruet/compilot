@@ -1,0 +1,3 @@
+{"textBefore":"The students were asked ","expected":["to submit","to read the chapter"],"split":"seed","note":"synthetic education slice"}
+{"textBefore":"The final exam will ","expected":["cover","take place"],"split":"seed","note":"synthetic education slice"}
+{"textBefore":"Please submit your assignment ","expected":["by Friday","before the deadline"],"split":"seed","note":"synthetic education slice"}

@@ -1,10 +1,13 @@
 {
-  "schema": 1,
-  "generatedAtMs": 1795284519505,
+  "schema": 2,
+  "generatedAtMs": 1795315453485,
   "corpus": {
     "nextCases": 137,
     "typoCases": 38,
-    "grammarCases": 50
+    "grammarCases": 50,
+    "lidCases": 40,
+    "domainSlices": 20,
+    "domainCases": 60
   },
   "next": {
     "cases": 137,
@@ -108,12 +111,183 @@
     "f0_5": 1.0,
     "falseFixesPer100Words": 0.0
   },
+  "lid": {
+    "cases": 40,
+    "tokens": 117,
+    "correct": 116,
+    "accuracy": 0.9914529914529915,
+    "mixedCases": 14,
+    "mixedCorrect": 14,
+    "mixedAccuracy": 1.0
+  },
+  "domains": {
+    "automotive": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "education": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "entertainment": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "finance": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "food": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "gaming": {
+      "cases": 3,
+      "hits": 1,
+      "top1": 0.0,
+      "top3": 0.3333333333333333,
+      "mrr": 0.1111111111111111,
+      "keystrokeSavings": 0.0
+    },
+    "government": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "hr": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "legal": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "medical": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "news": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "personal": {
+      "cases": 3,
+      "hits": 2,
+      "top1": 0.6666666666666666,
+      "top3": 0.6666666666666666,
+      "mrr": 0.6666666666666666,
+      "keystrokeSavings": 0.6666666666666666
+    },
+    "real-estate": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "retail": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "science": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "social": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "sports": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "support": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "technology": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    },
+    "travel": {
+      "cases": 3,
+      "hits": 0,
+      "top1": 0.0,
+      "top3": 0.0,
+      "mrr": 0.0,
+      "keystrokeSavings": 0.0
+    }
+  },
   "latencyMs": {
     "samples": 175,
-    "meanMs": 0.1245382857142857,
-    "p50Ms": 0.0712,
-    "p95Ms": 0.3944,
-    "p99Ms": 0.6685000000000001
+    "meanMs": 0.07656457142857144,
+    "p50Ms": 0.0458,
+    "p95Ms": 0.2501,
+    "p99Ms": 0.30210000000000004
   },
   "blockedPredictions": 0,
   "failures": {

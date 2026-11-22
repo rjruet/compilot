@@ -1,0 +1,3 @@
+{"textBefore":"I need to pick up ","expected":["groceries","the kids"],"split":"seed","note":"synthetic personal slice"}
+{"textBefore":"Let me know when you ","expected":["get home","are free"],"split":"seed","note":"synthetic personal slice"}
+{"textBefore":"I will call you ","expected":["tomorrow","later tonight"],"split":"seed","note":"synthetic personal slice"}
