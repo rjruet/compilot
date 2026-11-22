@@ -460,6 +460,16 @@ mod tests {
 
     #[test]
     fn ffi_matches_the_core_for_ten_thousand_requests() {
+        differential_requests(10_000);
+    }
+
+    #[test]
+    #[ignore = "100k long-run conformance; run locally with --ignored"]
+    fn ffi_matches_the_core_for_one_hundred_thousand_requests() {
+        differential_requests(100_000);
+    }
+
+    fn differential_requests(requests: usize) {
         let ffi = LekhokEngine::new(None);
         let mut direct = Engine::new();
         let words = [
@@ -469,7 +479,7 @@ mod tests {
         let kinds = ["normal", "chat", "search", "code", "url"];
         let languages = ["auto", "english", "bengali"];
 
-        for index in 0..10_000 {
+        for index in 0..requests {
             let count = index % 6;
             let text = (0..count)
                 .map(|step| words[(index + step * 7) % words.len()])

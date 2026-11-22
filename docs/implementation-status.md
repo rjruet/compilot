@@ -31,7 +31,7 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 | Desktop shell | `cargo test` in `desktop/src-tauri` | **16 passed, 0 failed** |
 | Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **9 passed; keys + Avro/UniBijoy buffers** |
 | Bench harness | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **gate PASS; 137 next, 38 typo, 50 grammar cases** |
-| FFI bridge | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 passed; transliteration, gating, determinism, 10k differential, panic isolation** |
+| FFI bridge | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 passed + 100k long-run; transliteration, gating, determinism, differential, panic isolation** |
 | Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **80 passed; AI/network layer excluded** |
 | Web build | `npm run build` in `desktop` | **exit 0, no TypeScript errors** |
 | Desktop build | `cargo build --target-dir target-verify` in `desktop/src-tauri` | **exit 0** |

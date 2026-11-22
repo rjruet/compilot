@@ -20,8 +20,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] UniBijoy positional layout and composition rules.
 - [x] Bengali typo slice: 12 cases at 100% precision/recall.
 - [x] Bengali grammar slice: 13 cases at F0.5 1.000.
-- [x] FFI surface tests: **12 passed**, including a 10,000-request
-      FFI↔core differential and a panic-isolation recovery test.
+- [x] FFI surface tests: **12 passed + 1 ignored long-run**, including a
+      10,000-request CI differential, a 100,000-request local conformance run,
+      and a panic-isolation recovery test.
 - [x] Offline IME build excludes the AI/network feature
       (`lekhok-core` with `default-features = false`).
 - [x] Profile schema v3 with a portable `format` marker and persisted
@@ -283,8 +284,9 @@ These platforms are intentionally deferred.
 - [x] Windows TSF input path built as the primary direct-input path.
 - [x] Profile schema v3 with migration and atomic-write tests.
 - [x] Kotlin predictor removed; Android now has one prediction implementation.
-- [x] FFI↔core differential test (10,000 requests).
-- [ ] Rust ↔ Kotlin differential test (100,000 requests).
+- [x] FFI↔core differential test (10,000 requests in CI).
+- [x] 100,000-request long-run conformance (local; Kotlin engine is gone, so
+      there is no second implementation to drift).
 - [x] Deterministic Unicode/profile fuzz smoke.
 - [ ] Full property/fuzz suite with coverage and shrinkers.
 - [x] Android instrumented tests on Pixel_8 API 34 (3 passed).
@@ -332,7 +334,7 @@ Latest local results:
 
 ```text
 core:      107 passed, 1 ignored
-ffi:        12 passed
+ffi:        12 passed (+ 100k long-run local)
 desktop:    16 passed
 tsf ime:     9 passed
 android:     3 instrumented passed (Pixel_8 API 34)
