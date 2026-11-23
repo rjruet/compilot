@@ -1,0 +1,47 @@
+{
+  "model": "tier1-linear-v1",
+  "modelVersion": 1,
+  "splits": [
+    {
+      "split": "heldout",
+      "baseline": {
+        "cases": 40,
+        "top1": 3,
+        "top3": 6,
+        "reciprocalRank": 4.75
+      },
+      "tier1": {
+        "cases": 40,
+        "top1": 3,
+        "top3": 6,
+        "reciprocalRank": 4.75
+      },
+      "top1Delta": 0.0,
+      "top3Delta": 0.0,
+      "mrrDelta": 0.0
+    },
+    {
+      "split": "seed",
+      "baseline": {
+        "cases": 97,
+        "top1": 95,
+        "top3": 96,
+        "reciprocalRank": 95.5
+      },
+      "tier1": {
+        "cases": 97,
+        "top1": 95,
+        "top3": 96,
+        "reciprocalRank": 95.5
+      },
+      "top1Delta": 0.0,
+      "top3Delta": 0.0,
+      "mrrDelta": 0.0
+    }
+  ],
+  "baselineTop1": 0.5271907216494846,
+  "tier1Top1": 0.5271907216494846,
+  "top1Delta": 0.0,
+  "gatePass": true,
+  "gateNote": "Tier 1 did not regress held-out/seed top-1 by more than 0.5 points"
+}

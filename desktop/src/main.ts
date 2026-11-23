@@ -1,3 +1,5 @@
+import { paintSample, shouldSample } from "./paint.js";
+
 export {};
 
 type FieldKind =
@@ -281,6 +283,11 @@ let currentSuggestion: Suggestion | null = null;
 let visibleSuggestions: Suggestion[] = [];
 let demoFieldKind: FieldKind = "normal";
 let refreshTimer = 0;
+
+// Phase 0 paint telemetry. Only keystroke-driven paints are sampled; an
+// occasional sample keeps the invoke overhead off the normal typing path.
+let keystrokeAt: number | null = null;
+let paintSamples = 0;
 
 const blockedMessages: Record<string, string> = {
   paused: "Lekhok is paused. Resume above to bring suggestions back.",
@@ -999,6 +1006,28 @@ function ghostSuffix(): string | null {
   return `${separator}${suggestion.text}`;
 }
 
+function beginPaintMeasurement(): void {
+  keystrokeAt = performance.now();
+}
+
+/**
+ * Record a keystroke→paint sample after the browser has actually painted the
+ * updated ghost/suggestion. The desktop command stores the histogram; the
+ * sample is dropped if the UI never painted (for example, a blocked field).
+ */
+function finishPaintMeasurement(renderStart: number): void {
+  const started = keystrokeAt;
+  keystrokeAt = null;
+  if (started === null) return;
+  paintSamples += 1;
+  if (!shouldSample(paintSamples)) return;
+  window.requestAnimationFrame(() => {
+    const sample = paintSample(started, renderStart, performance.now());
+    if (!sample) return;
+    void invoke("record_paint", { ...sample }).catch(() => undefined);
+  });
+}
+
 /** Draw the rest of the sentence inline, like ghost text in the reference app. */
 function renderGhost(): void {
   const suffix = ghostSuffix();
@@ -1112,15 +1141,19 @@ async function refresh(): Promise<void> {
   }
 
   if (prediction.blocked) {
+    const renderStart = performance.now();
     hideSuggestion();
     showBlocked(prediction.blocked);
+    finishPaintMeasurement(renderStart);
     return;
   }
 
+  const renderStart = performance.now();
   hideBlocked();
   visibleSuggestions = prediction.suggestions;
   currentSuggestion = prediction.suggestions[0] ?? null;
   renderSuggestions();
+  finishPaintMeasurement(renderStart);
 }
 
 async function acceptSuggestion(firstWordOnly: boolean): Promise<void> {
@@ -1249,6 +1282,7 @@ function wireDragHandles(): void {
 
 function wireEvents(): void {
   editor.addEventListener("input", (event) => {
+    if (keystrokeAt === null) beginPaintMeasurement();
     void invoke("record_keystroke").catch(() => undefined);
     const input = event as InputEvent;
     const value = editor.value;
@@ -1296,6 +1330,9 @@ function wireEvents(): void {
   });
 
   editor.addEventListener("keydown", (event) => {
+    if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) {
+      beginPaintMeasurement();
+    }
     if (tryUnibijoyKey(event)) return;
     if (
       event.key === "Backspace" &&

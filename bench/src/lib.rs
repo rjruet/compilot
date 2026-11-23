@@ -1474,6 +1474,48 @@ pub fn summary_lines(report: &Report) -> Vec<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn every_corpus_file_declares_its_rights() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpora");
+        let manifest_text = fs::read_to_string(root.join("manifest.json")).expect("manifest");
+        let manifest: serde_json::Value =
+            serde_json::from_str(&manifest_text).expect("manifest JSON");
+        let entries = manifest["corpora"]
+            .as_array()
+            .expect("corpora array")
+            .iter()
+            .filter_map(|entry| entry["file"].as_str())
+            .collect::<Vec<_>>();
+        for entry in fs::read_dir(&root).expect("corpora dir") {
+            let path = entry.expect("entry").path();
+            if path.extension().and_then(|value| value.to_str()) != Some("jsonl") {
+                continue;
+            }
+            let name = path.file_name().unwrap().to_string_lossy();
+            assert!(
+                entries.iter().any(|listed| *listed == name),
+                "{name} is missing from manifest.json"
+            );
+        }
+        assert!(
+            entries.iter().any(|entry| entry.ends_with('/')),
+            "directory-backed corpora must be declared too"
+        );
+        for entry in manifest["corpora"].as_array().unwrap() {
+            assert_eq!(
+                entry["productionData"].as_bool(),
+                Some(false),
+                "no synthetic corpus may be labelled production data"
+            );
+            assert!(
+                entry["rights"]
+                    .as_str()
+                    .is_some_and(|rights| !rights.is_empty()),
+                "every corpus needs a rights label"
+            );
+        }
+    }
+
     fn suggestion(text: &str, replace_chars: usize) -> lekhok_core::Suggestion {
         lekhok_core::Suggestion {
             text: text.to_string(),

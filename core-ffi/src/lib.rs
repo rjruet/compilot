@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 #[cfg(test)]
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
 
 use lekhok_core::{
     BlockReason, Engine, FieldKind, Language, PredictRequest, Suggestion, SuggestionKind,
@@ -99,7 +99,11 @@ fn blocked_prediction(reason: &str) -> FfiPrediction {
 }
 
 #[cfg(test)]
-static PANIC_ON_PREDICT: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    /// Test-only panic injection. Thread-local so one test cannot make a
+    /// concurrent prediction test fail with an "internal" block.
+    static PANIC_ON_PREDICT: Cell<bool> = const { Cell::new(false) };
+}
 
 /// Snapshot of the counters the shell shows in its status panel.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -154,7 +158,7 @@ impl LekhokEngine {
 
     fn predict_inner(&self, request: FfiRequest) -> FfiPrediction {
         #[cfg(test)]
-        if PANIC_ON_PREDICT.swap(false, Ordering::SeqCst) {
+        if PANIC_ON_PREDICT.with(|flag| flag.replace(false)) {
             panic!("injected prediction panic");
         }
         let mut engine = self.engine();
@@ -446,7 +450,7 @@ mod tests {
     #[test]
     fn a_prediction_panic_is_contained_and_the_engine_survives() {
         let engine = LekhokEngine::new(None);
-        PANIC_ON_PREDICT.store(true, Ordering::SeqCst);
+        PANIC_ON_PREDICT.with(|flag| flag.set(true));
         let prediction = engine.predict(request("I will get ba"));
         assert_eq!(prediction.blocked.as_deref(), Some("internal"));
         assert!(prediction.suggestions.is_empty());

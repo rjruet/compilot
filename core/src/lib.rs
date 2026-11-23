@@ -10,28 +10,41 @@
 pub mod adaptive;
 #[cfg(feature = "ai")]
 pub mod ai;
+pub mod digest;
 pub mod engine;
 pub mod grammar;
+pub mod langpack;
 pub mod language;
 pub mod layout;
+pub mod metrics;
 pub mod model;
+pub mod model_manager;
 pub mod predictor;
 pub mod privacy;
 pub mod profile;
 pub mod runtime;
+pub mod style;
+pub mod tier1;
 pub mod tokenizer;
 pub mod translit;
 
 #[cfg(feature = "ai")]
 pub use ai::{AiAction, AiActionRequest, AiConfig, AiResult, ApiFormat};
 pub use engine::{Engine, Status};
+pub use langpack::{LanguagePack, PackToken, ScriptClass};
 pub use language::{classify_text, classify_token, summarise, DetectedLanguage, LanguageSummary};
+pub use metrics::{
+    BatteryTrace, LatencyHistogram, LatencySnapshot, PaintSample, ReliabilityCounters,
+};
 pub use model::{
     BengaliScheme, BlockReason, FieldKind, Language, PredictRequest, Prediction, Preferences,
     Stats, Suggestion, SuggestionKind, Timing,
 };
+pub use model_manager::{ModelError, ModelManager, ModelManifest, ModelState};
 pub use privacy::PrivacyPolicy;
 pub use runtime::{
     shadow_compare, Backend, NoopReranker, RerankRequest, Reranker, RuntimeBudget, ShadowOutcome,
 };
+pub use style::{EditGroup, Snippet, SnippetBook, Style, StyleProfile};
+pub use tier1::Tier1Reranker;
 pub use translit::transliterate;

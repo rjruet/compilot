@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assist;
+mod site_rules;
 mod voice;
 
 use std::io::Read;
@@ -11,6 +12,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lekhok_core::ai::{self, AiActionRequest, AiConfig, AiError, AiResult};
+use lekhok_core::metrics::{LatencyHistogram, LatencySnapshot};
 use lekhok_core::{Engine, Language, PredictRequest, Prediction, Preferences, Status, Suggestion};
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -42,6 +44,23 @@ static PREVIOUS_FOREGROUND: AtomicIsize = AtomicIsize::new(0);
 
 struct AppState {
     engine: Mutex<Engine>,
+    paint: PaintState,
+}
+
+/// Phase 0 paint telemetry. The webview reports a real `requestAnimationFrame`
+/// delta; the native shell reports the keystroke timestamp. No text is stored.
+struct PaintState {
+    keystroke_to_paint: Mutex<LatencyHistogram>,
+    paint: Mutex<LatencyHistogram>,
+}
+
+impl Default for PaintState {
+    fn default() -> Self {
+        Self {
+            keystroke_to_paint: Mutex::new(LatencyHistogram::new(20_000)),
+            paint: Mutex::new(LatencyHistogram::new(20_000)),
+        }
+    }
 }
 
 /// Desktop-only shell preferences. Input preferences (timing, length) live in
@@ -149,6 +168,43 @@ fn forget(state: State<'_, AppState>, word: String) {
 #[tauri::command]
 fn status(state: State<'_, AppState>) -> Status {
     state.engine.lock().unwrap().status()
+}
+
+/// Record one real keystroke→paint sample. `keystroke_to_paint_ms` comes from
+/// the native input timestamp; `paint_ms` is the webview's rAF delta. Values
+/// are bounded and non-finite samples are ignored by the histogram.
+#[tauri::command]
+fn record_paint(state: State<'_, AppState>, keystroke_to_paint_ms: f64, paint_ms: f64) {
+    if let Ok(mut histogram) = state.paint.keystroke_to_paint.lock() {
+        histogram.record(keystroke_to_paint_ms);
+    }
+    if let Ok(mut histogram) = state.paint.paint.lock() {
+        histogram.record(paint_ms);
+    }
+}
+
+/// Read the Phase 0 paint dashboard. An empty trace reports count 0; it never
+/// fabricates a passing p95.
+#[tauri::command]
+fn paint_metrics(state: State<'_, AppState>) -> serde_json::Value {
+    let keystroke_to_paint: LatencySnapshot = state
+        .paint
+        .keystroke_to_paint
+        .lock()
+        .map(|histogram| histogram.snapshot())
+        .unwrap_or_default();
+    let paint: LatencySnapshot = state
+        .paint
+        .paint
+        .lock()
+        .map(|histogram| histogram.snapshot())
+        .unwrap_or_default();
+    serde_json::json!({
+        "keystrokeToPaint": keystroke_to_paint,
+        "paint": paint,
+        "budgetMs": 40.0,
+        "passes": keystroke_to_paint.count > 0 && keystroke_to_paint.p95_ms <= 40.0,
+    })
 }
 
 // --- BYOK AI actions -------------------------------------------------------
@@ -1343,6 +1399,7 @@ fn main() {
             engine.set_preferences(preferences);
             app.manage(AppState {
                 engine: Mutex::new(engine),
+                paint: PaintState::default(),
             });
 
             // Keep the login item in step with the saved preference.
@@ -1422,6 +1479,8 @@ fn main() {
             resume,
             forget,
             status,
+            record_paint,
+            paint_metrics,
             ai_get_config,
             ai_save_config,
             ai_clear_key,

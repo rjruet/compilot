@@ -1,0 +1,31 @@
+﻿{
+  "capturedAt": "2026-11-23T17:05:06.370Z",
+  "build": "tauri-dev-debug",
+  "surface": "editor-webview",
+  "host": {
+    "platform": "win32",
+    "release": "10.0.26200",
+    "arch": "x64"
+  },
+  "phrase": "I will get back to you shortly and send the report today. Please review the meeting notes and confirm the next steps. The team will share an update tomorrow morning. Thank you for your help with the launch. We should check the final numbers before Friday.",
+  "metrics": {
+    "budgetMs": 40,
+    "keystrokeToPaint": {
+      "count": 69,
+      "maxMs": 37.10000000055879,
+      "meanMs": 22.672463768161833,
+      "p50Ms": 22.299999999813735,
+      "p95Ms": 33.69999999925494,
+      "p99Ms": 37.10000000055879
+    },
+    "paint": {
+      "count": 69,
+      "maxMs": 14.199999999254942,
+      "meanMs": 9.665217391282752,
+      "p50Ms": 11.299999999813735,
+      "p95Ms": 13.600000000558794,
+      "p99Ms": 14.199999999254942
+    },
+    "passes": true
+  }
+}

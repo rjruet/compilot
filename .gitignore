@@ -16,11 +16,15 @@ Thumbs.db
 /windows-ime/target/
 /windows-ime/target-*/
 
-# --- Generated evaluation output (keep baseline.json) ---
-/bench/results/
+# --- Generated evaluation output (keep baseline.json and reviewed evidence) ---
+/bench/results/*
+!/bench/results/ablation.json
+!/bench/results/langpacks.json
 
 # --- Tauri generated schemas ---
 /desktop/src-tauri/gen/schemas/
+# TSF installer payload is staged from windows-ime before a bundle build.
+/desktop/src-tauri/tsf-payload/
 
 # --- Node ---
 /desktop/node_modules/

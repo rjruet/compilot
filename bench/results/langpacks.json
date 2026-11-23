@@ -1,0 +1,171 @@
+{
+  "cases": 60,
+  "tokens": 238,
+  "classified": 238,
+  "correct": 238,
+  "accuracy": 1.0,
+  "coverage": 1.0,
+  "perLanguage": {
+    "ar": {
+      "cases": 3,
+      "tokens": 10,
+      "classified": 10,
+      "correct": 10,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "bn": {
+      "cases": 3,
+      "tokens": 10,
+      "classified": 10,
+      "correct": 10,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "de": {
+      "cases": 3,
+      "tokens": 15,
+      "classified": 15,
+      "correct": 15,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "el": {
+      "cases": 3,
+      "tokens": 10,
+      "classified": 10,
+      "correct": 10,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "en": {
+      "cases": 3,
+      "tokens": 17,
+      "classified": 17,
+      "correct": 17,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "es": {
+      "cases": 3,
+      "tokens": 14,
+      "classified": 14,
+      "correct": 14,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "fa": {
+      "cases": 3,
+      "tokens": 12,
+      "classified": 12,
+      "correct": 12,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "fr": {
+      "cases": 3,
+      "tokens": 15,
+      "classified": 15,
+      "correct": 15,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "he": {
+      "cases": 3,
+      "tokens": 8,
+      "classified": 8,
+      "correct": 8,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "hi": {
+      "cases": 3,
+      "tokens": 11,
+      "classified": 11,
+      "correct": 11,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "id": {
+      "cases": 3,
+      "tokens": 15,
+      "classified": 15,
+      "correct": 15,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "ms": {
+      "cases": 3,
+      "tokens": 16,
+      "classified": 16,
+      "correct": 16,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "pt": {
+      "cases": 3,
+      "tokens": 15,
+      "classified": 15,
+      "correct": 15,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "ru": {
+      "cases": 3,
+      "tokens": 10,
+      "classified": 10,
+      "correct": 10,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "ta": {
+      "cases": 3,
+      "tokens": 10,
+      "classified": 10,
+      "correct": 10,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "te": {
+      "cases": 3,
+      "tokens": 8,
+      "classified": 8,
+      "correct": 8,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "tr": {
+      "cases": 3,
+      "tokens": 11,
+      "classified": 11,
+      "correct": 11,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "uk": {
+      "cases": 3,
+      "tokens": 9,
+      "classified": 9,
+      "correct": 9,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "ur": {
+      "cases": 3,
+      "tokens": 11,
+      "classified": 11,
+      "correct": 11,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    },
+    "vi": {
+      "cases": 3,
+      "tokens": 11,
+      "classified": 11,
+      "correct": 11,
+      "accuracy": 1.0,
+      "coverage": 1.0
+    }
+  },
+  "missingPacks": []
+}

@@ -68,6 +68,13 @@ jobs:
       - name: Run accuracy gate
         run: cargo run --release --manifest-path bench/Cargo.toml -- --check
 
+      - name: Run 20-pack language-ID gate
+        run: cargo run --release --manifest-path bench/Cargo.toml --bin langpacks
+
+      # Shadow-only Tier 1 must not regress top-1 and must not change the UI.
+      - name: Run Tier 1 ablation gate
+        run: cargo run --release --manifest-path bench/Cargo.toml --bin ablation
+
   desktop:
     name: Desktop (web build + Tauri tests)
     runs-on: windows-latest
@@ -97,6 +104,10 @@ jobs:
       - name: Build web UI
         working-directory: desktop
         run: npm run build
+
+      - name: Run paint telemetry tests
+        working-directory: desktop
+        run: npm test
 
       - name: Check formatting
         run: cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check
@@ -229,6 +240,10 @@ jobs:
       - name: Build NSIS installer
         working-directory: desktop
         run: npx tauri build
+
+      - name: Verify the TSF payload is bundled
+        shell: pwsh
+        run: ./scripts/verify-tsf-bundle.ps1
 
       - name: Package portable build
         shell: pwsh

@@ -1,0 +1,40 @@
+# Stage the Windows TSF IME for the desktop installer.
+# Runs before `tauri build`; the payload is a build artifact and is gitignored.
+param(
+    [string]$Destination = ""
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($Destination)) {
+    $Destination = Join-Path $root "desktop\src-tauri\tsf-payload"
+}
+$cargo = Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe"
+if (-not (Test-Path $cargo)) { $cargo = "cargo" }
+
+Push-Location $root
+try {
+    & $cargo build --release --manifest-path windows-ime/Cargo.toml
+    if ($LASTEXITCODE -ne 0) { throw "windows-ime release build failed" }
+}
+finally {
+    Pop-Location
+}
+
+$dll = Join-Path $root "windows-ime\target\release\lekhok_ime.dll"
+if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) {
+    throw "release DLL not found: $dll"
+}
+
+if (Test-Path -LiteralPath $Destination) {
+    Remove-Item -LiteralPath $Destination -Recurse -Force
+}
+New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+Copy-Item -LiteralPath $dll -Destination (Join-Path $Destination "lekhok_ime.dll") -Force
+Copy-Item -LiteralPath (Join-Path $root "windows-ime\scripts\install.ps1") -Destination $Destination -Force
+Copy-Item -LiteralPath (Join-Path $root "windows-ime\scripts\uninstall.ps1") -Destination $Destination -Force
+Copy-Item -LiteralPath (Join-Path $root "windows-ime\scripts\status.ps1") -Destination $Destination -Force
+
+$hash = (Get-FileHash -LiteralPath (Join-Path $Destination "lekhok_ime.dll") -Algorithm SHA256).Hash
+Write-Host "TSF payload staged: $Destination"
+Write-Host "  lekhok_ime.dll SHA256: $hash"

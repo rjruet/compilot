@@ -90,3 +90,72 @@ fn snapshot_matches_the_ffi_surface() {
         }
     }
 }
+
+/// The full 137/38/50 corpus is frozen the same way. This test proves the
+/// snapshot still matches the FFI surface; the Android copy proves the device
+/// reads the same bytes.
+#[test]
+fn full_snapshot_matches_the_ffi_surface() {
+    let snapshot_path = manifest_dir().join("../bench/conformance/full.json");
+    let android_path = manifest_dir().join("../android/app/src/androidTest/assets/core_full.json");
+    let snapshot = read(&snapshot_path);
+    let android = read(&android_path);
+    assert_eq!(
+        snapshot, android,
+        "the Android full asset and bench snapshot must be regenerated together"
+    );
+    assert_eq!(snapshot["schema"], 2);
+    assert_eq!(snapshot["counts"]["predictions"], 175);
+    assert_eq!(snapshot["counts"]["grammar"], 50);
+
+    let engine = LekhokEngine::new(None);
+    let predictions = snapshot["predictions"]
+        .as_array()
+        .expect("prediction cases");
+    for (index, case) in predictions.iter().enumerate() {
+        let actual = engine.predict(FfiRequest {
+            text_before: case["textBefore"].as_str().expect("textBefore").to_string(),
+            context: case["context"].as_str().map(str::to_string),
+            app_id: Some("instrumented-test".into()),
+            field_kind: case["fieldKind"].as_str().expect("fieldKind").to_string(),
+            language: case["language"].as_str().expect("language").to_string(),
+        });
+        assert_eq!(
+            actual.blocked,
+            case["blocked"].as_str().map(str::to_string),
+            "blocked at full case {index}"
+        );
+        let expected = case["suggestions"].as_array().expect("suggestions");
+        assert_eq!(
+            actual.suggestions.len(),
+            expected.len(),
+            "count at full case {index}"
+        );
+        for (suggestion_index, expected) in expected.iter().enumerate() {
+            let actual = &actual.suggestions[suggestion_index];
+            assert_eq!(
+                actual.text,
+                expected["text"].as_str().expect("text"),
+                "text at full case {index}/{suggestion_index}"
+            );
+            assert_eq!(
+                actual.replace_chars,
+                expected["replaceChars"].as_u64().expect("replaceChars") as u32,
+                "replaceChars at full case {index}/{suggestion_index}"
+            );
+        }
+    }
+
+    let grammar = snapshot["grammar"].as_array().expect("grammar cases");
+    for (index, case) in grammar.iter().enumerate() {
+        let actual = engine.review_line(
+            case["text"].as_str().expect("text").to_string(),
+            case["context"].as_str().map(str::to_string),
+        );
+        assert_eq!(
+            actual,
+            case["result"].as_str().map(str::to_string),
+            "grammar at full case {index}"
+        );
+    }
+}

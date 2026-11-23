@@ -10,9 +10,11 @@
 //! Everything here is pure and offline.
 
 use crate::model::Suggestion;
+use serde::{Deserialize, Serialize};
 
 /// Concrete model backend. `None` means Tier 0 only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Backend {
     None,
     LlamaCpp,

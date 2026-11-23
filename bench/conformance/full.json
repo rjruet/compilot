@@ -1,0 +1,3245 @@
+{
+  "counts": {
+    "grammar": 50,
+    "predictions": 175
+  },
+  "generatedBy": "core-ffi/examples/full_golden.rs",
+  "grammar": [
+    {
+      "context": null,
+      "result": "he doesn't know",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "he dont know"
+    },
+    {
+      "context": null,
+      "result": "she doesn't care",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "she dont care"
+    },
+    {
+      "context": null,
+      "result": "I have a plan",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "I has a plan"
+    },
+    {
+      "context": null,
+      "result": "he has a car",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "he have a car"
+    },
+    {
+      "context": null,
+      "result": "they were late",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "they was late"
+    },
+    {
+      "context": null,
+      "result": "we are ready",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "we is ready"
+    },
+    {
+      "context": null,
+      "result": "he is ready",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "he are ready"
+    },
+    {
+      "context": null,
+      "result": "I was there",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "i were there"
+    },
+    {
+      "context": null,
+      "result": "I can't go",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "i cant go"
+    },
+    {
+      "context": null,
+      "result": "you're welcome",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "youre welcome"
+    },
+    {
+      "context": null,
+      "result": "should have called",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "should of called"
+    },
+    {
+      "context": null,
+      "result": "could have been",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "could of been"
+    },
+    {
+      "context": null,
+      "result": "you're welcome",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "your welcome"
+    },
+    {
+      "context": null,
+      "result": "you're right",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "your right"
+    },
+    {
+      "context": null,
+      "result": "there is a problem",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "their is a problem"
+    },
+    {
+      "context": null,
+      "result": "a lot of work",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "alot of work"
+    },
+    {
+      "context": null,
+      "result": "the report",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "the the report"
+    },
+    {
+      "context": null,
+      "result": "we should go",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "we we should go"
+    },
+    {
+      "context": null,
+      "result": "I think so",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "i think so"
+    },
+    {
+      "context": null,
+      "result": "আমাকে দেখো",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "আমারকে দেখো"
+    },
+    {
+      "context": null,
+      "result": "তোমাকে বলো",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "তোমারকে বলো"
+    },
+    {
+      "context": null,
+      "result": "আপনাকে বলছি",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "আপনারকে বলছি"
+    },
+    {
+      "context": null,
+      "result": "তাকে দেখলাম",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "তারকে দেখলাম"
+    },
+    {
+      "context": null,
+      "result": "এখানে আসো",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "এখানকে আসো"
+    },
+    {
+      "context": null,
+      "result": "ওখানে যাও",
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "ওখানকে যাও"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "আমাকে দেখো"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "তোমাকে বলো"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "আপনাকে ধন্যবাদ"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "আমি ভালো আছি।"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "আমরা কাল দেখা করব।"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "I have a plan"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "she has a car"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "they were late"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "we have a plan"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "he is ready"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "I am available tomorrow."
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "you're welcome"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "there is a problem"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "a lot of work"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "I think so"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "The report is ready."
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "I went to the office today"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "He doesn't know."
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "We are ready."
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "She was late."
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "I will send the details."
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "Please find the attached document."
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "Thank you for your message."
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "আমি ভালো আছি।"
+    },
+    {
+      "context": null,
+      "result": null,
+      "source": "bench/corpora/grammar.jsonl",
+      "text": "আপনাকে ধন্যবাদ।"
+    }
+  ],
+  "predictions": [
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "message"
+        }
+      ],
+      "textBefore": "Thank you for your "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "shortly"
+        }
+      ],
+      "textBefore": "I will get back to you "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "document"
+        }
+      ],
+      "textBefore": "Please find the attached "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "hearing from you"
+        }
+      ],
+      "textBefore": "Looking forward to "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "have any questions"
+        }
+      ],
+      "textBefore": "Let me know if you "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "shortly"
+        }
+      ],
+      "textBefore": "See you "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "due on friday"
+        }
+      ],
+      "textBefore": "The report is "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "meeting next week"
+        }
+      ],
+      "textBefore": "Could we schedule a "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "help"
+        }
+      ],
+      "textBefore": "Thanks again for your "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "regards"
+        }
+      ],
+      "textBefore": "Best "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "regards"
+        }
+      ],
+      "textBefore": "Kind "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "package"
+        }
+      ],
+      "textBefore": "Please receive the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "spacecraft to mars"
+        }
+      ],
+      "textBefore": "SpaceX will launch an unmanned "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "sentence",
+          "replaceChars": 0,
+          "text": "jumps over the lazy dog"
+        }
+      ],
+      "textBefore": "The quick brown fox "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "document is attached"
+        }
+      ],
+      "textBefore": "Let's meet at the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "report right now"
+        }
+      ],
+      "textBefore": "I am working on the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "meet tomorrow"
+        }
+      ],
+      "textBefore": "I think we should "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "good idea"
+        }
+      ],
+      "textBefore": "I think it is a "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "at noon"
+        }
+      ],
+      "textBefore": "The meeting is "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "attached"
+        }
+      ],
+      "textBefore": "The document is "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "doing today"
+        }
+      ],
+      "textBefore": "How are you "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "home today"
+        }
+      ],
+      "textBefore": "I am working from "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "details"
+        }
+      ],
+      "textBefore": "I will send you the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "tomorrow"
+        }
+      ],
+      "textBefore": "I will call you "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "on time"
+        }
+      ],
+      "textBefore": "I will be there "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "tomorrow afternoon"
+        }
+      ],
+      "textBefore": "I am available "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "delay"
+        }
+      ],
+      "textBefore": "I am sorry for the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "time"
+        }
+      ],
+      "textBefore": "Please confirm the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "details"
+        }
+      ],
+      "textBefore": "Please send me the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "reply"
+        }
+      ],
+      "textBefore": "Sorry for the late "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "check this"
+        }
+      ],
+      "textBefore": "Could you please "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "call me"
+        }
+      ],
+      "textBefore": "Can you please "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "today"
+        }
+      ],
+      "textBefore": "We need to finish this "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "you shortly"
+        }
+      ],
+      "textBefore": "Let me check and get back to "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "minute"
+        }
+      ],
+      "textBefore": "Do you have a "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "me"
+        }
+      ],
+      "textBefore": "That sounds good to "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "all"
+        }
+      ],
+      "textBefore": "No problem at "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "day"
+        }
+      ],
+      "textBefore": "Have a great "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "everyone"
+        }
+      ],
+      "textBefore": "Good morning "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "soon"
+        }
+      ],
+      "textBefore": "Talk to you "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "file"
+        }
+      ],
+      "textBefore": "I have attached the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "version"
+        }
+      ],
+      "textBefore": "Here is the updated "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "noon"
+        }
+      ],
+      "textBefore": "The meeting is at "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "afternoon"
+        }
+      ],
+      "textBefore": "I will read it this "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "office"
+        }
+      ],
+      "textBefore": "Let us meet at the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "help"
+        }
+      ],
+      "textBefore": "Thanks for your message and "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "tomorrow"
+        }
+      ],
+      "textBefore": "We should talk about it "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "think"
+        }
+      ],
+      "textBefore": "Please let me know what you "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "tomorrow"
+        }
+      ],
+      "textBefore": "Can we schedule a meeting "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "that"
+        }
+      ],
+      "textBefore": "I am not sure about "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "word_completion",
+          "replaceChars": 2,
+          "text": "back"
+        }
+      ],
+      "textBefore": "I will get ba"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "word_completion",
+          "replaceChars": 6,
+          "text": "attached"
+        }
+      ],
+      "textBefore": "Please find the attach"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 4,
+          "text": "for"
+        }
+      ],
+      "textBefore": "Looking forw"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "word_completion",
+          "replaceChars": 4,
+          "text": "working"
+        }
+      ],
+      "textBefore": "I am work"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "word_completion",
+          "replaceChars": 5,
+          "text": "document"
+        }
+      ],
+      "textBefore": "The docum"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "word_completion",
+          "replaceChars": 5,
+          "text": "schedule"
+        }
+      ],
+      "textBefore": "Could we sched"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "word_completion",
+          "replaceChars": 4,
+          "text": "message"
+        }
+      ],
+      "textBefore": "Thank you for your mess"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 4,
+          "text": "there"
+        }
+      ],
+      "textBefore": "I will be ther"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "english",
+      "maxWords": 6,
+      "source": "bench/corpora/en_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "word_completion",
+          "replaceChars": 5,
+          "text": "questions"
+        }
+      ],
+      "textBefore": "Let me know if you have any quest"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "অফিসে আছি"
+        }
+      ],
+      "textBefore": "আমি "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "অনেক ধন্যবাদ"
+        }
+      ],
+      "textBefore": "আপনাকে "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "দেখা হবে"
+        }
+      ],
+      "textBefore": "কাল "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "করছি"
+        }
+      ],
+      "textBefore": "আমি কাজ "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "কখন আসবেন"
+        }
+      ],
+      "textBefore": "আপনি "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "অফিসে যাব"
+        }
+      ],
+      "textBefore": "আমি আজ "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "দেখা করব"
+        }
+      ],
+      "textBefore": "আমি কাল "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "একটা ইমেইল পাঠান"
+        }
+      ],
+      "textBefore": "দয়া করে "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "ব্যস্ত আছি"
+        }
+      ],
+      "textBefore": "আমি এখন "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "কাল মিটিং করব"
+        }
+      ],
+      "textBefore": "আমরা "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "আছি"
+        }
+      ],
+      "textBefore": "আমি ভালো "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "শেষ হবে"
+        }
+      ],
+      "textBefore": "কাজটা কাল "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "পাঠিয়ে দিচ্ছি"
+        }
+      ],
+      "textBefore": "রিপোর্টটা "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "সমস্যা নেই"
+        }
+      ],
+      "textBefore": "কোনো "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "দেখা হবে"
+        }
+      ],
+      "textBefore": "ঠিক আছে, "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "অপেক্ষা করুন"
+        }
+      ],
+      "textBefore": "একটু "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "রাত্রি"
+        }
+      ],
+      "textBefore": "শুভ "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "করতে পারি"
+        }
+      ],
+      "textBefore": "আমি সাহায্য "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "কী দরকার"
+        }
+      ],
+      "textBefore": "আপনার "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "খুব ভালো"
+        }
+      ],
+      "textBefore": "আজ আবহাওয়া "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "আছি"
+        }
+      ],
+      "textBefore": "আমি অফিসে "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "আসবেন"
+        }
+      ],
+      "textBefore": "আপনি কখন "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "দিচ্ছি"
+        }
+      ],
+      "textBefore": "পাঠিয়ে "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "করব"
+        }
+      ],
+      "textBefore": "আমরা দেখা "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 6,
+          "text": "ধন্যবাদ"
+        }
+      ],
+      "textBefore": "ধন্যবা"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "word_completion",
+          "replaceChars": 2,
+          "text": "ভালো"
+        }
+      ],
+      "textBefore": "আমি ভা"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "next_word",
+          "replaceChars": 0,
+          "text": "you"
+        }
+      ],
+      "textBefore": "I would like to "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "next_word",
+          "replaceChars": 0,
+          "text": "you"
+        }
+      ],
+      "textBefore": "We are pleased to "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "next_word",
+          "replaceChars": 0,
+          "text": "you"
+        }
+      ],
+      "textBefore": "The invoice is attached to "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "next_word",
+          "replaceChars": 0,
+          "text": "you"
+        }
+      ],
+      "textBefore": "Please do not hesitate to "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "document is attached"
+        }
+      ],
+      "textBefore": "Could you send me the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "The shipment will arrive "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "document is attached"
+        }
+      ],
+      "textBefore": "I apologize for the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "help"
+        }
+      ],
+      "textBefore": "We have received your "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "document is attached"
+        }
+      ],
+      "textBefore": "Thank you for taking the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "next_word",
+          "replaceChars": 0,
+          "text": "at"
+        }
+      ],
+      "textBefore": "The deadline for the project is "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "document is attached"
+        }
+      ],
+      "textBefore": "Can you confirm the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "next_word",
+          "replaceChars": 0,
+          "text": "you"
+        }
+      ],
+      "textBefore": "We would be happy to "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "The meeting has been "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "I have a few "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "next_word",
+          "replaceChars": 0,
+          "text": "it"
+        }
+      ],
+      "textBefore": "This is a reminder about "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "document"
+        }
+      ],
+      "textBefore": "Please review the attached "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "sentence",
+          "replaceChars": 0,
+          "text": "the report is at the office"
+        }
+      ],
+      "textBefore": "I am writing to confirm "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "anything"
+        }
+      ],
+      "textBefore": "Let me know if you need "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "sentence",
+          "replaceChars": 0,
+          "text": "the report is at the office"
+        }
+      ],
+      "textBefore": "The project is on "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "document is attached"
+        }
+      ],
+      "textBefore": "We need to discuss the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "next_word",
+          "replaceChars": 0,
+          "text": "is"
+        }
+      ],
+      "textBefore": "Looking forward to meeting "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "sentence",
+          "replaceChars": 0,
+          "text": "get back to you shortly"
+        }
+      ],
+      "textBefore": "Thank you for your patience and "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "next_word",
+          "replaceChars": 0,
+          "text": "you"
+        }
+      ],
+      "textBefore": "Could we move the meeting to "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "I will follow up "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "help"
+        }
+      ],
+      "textBefore": "Please let me know your "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "sentence",
+          "replaceChars": 0,
+          "text": "on the report is at the"
+        }
+      ],
+      "textBefore": "The team is working "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "document is attached"
+        }
+      ],
+      "textBefore": "Thank you for the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "document is attached"
+        }
+      ],
+      "textBefore": "I wanted to ask about the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "help"
+        }
+      ],
+      "textBefore": "We appreciate your "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/en_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "sentence",
+          "replaceChars": 0,
+          "text": "get back to you shortly"
+        }
+      ],
+      "textBefore": "Best wishes and "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "আপনার সাহায্যের জন্য "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "আমি একটি "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "আজকের "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "আপনি কি "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "আমার "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_heldout_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "একটা ইমেইল পাঠান"
+        }
+      ],
+      "textBefore": "অনুগ্রহ করে "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "আমরা একটি "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "এই "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "আমি একটি নতুন "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "bengali",
+      "maxWords": 6,
+      "source": "bench/corpora/bn_heldout_next.jsonl",
+      "suggestions": [],
+      "textBefore": "তিনি "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/mixed_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "shortly"
+        }
+      ],
+      "textBefore": "I will get back to you "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/mixed_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "অনেক ধন্যবাদ"
+        }
+      ],
+      "textBefore": "আপনাকে "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/mixed_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "regards"
+        }
+      ],
+      "textBefore": "Best "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/mixed_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "রাত্রি"
+        }
+      ],
+      "textBefore": "শুভ "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/mixed_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "message"
+        }
+      ],
+      "textBefore": "Thank you for your "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/mixed_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "অফিসে আছি"
+        }
+      ],
+      "textBefore": "আমি "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/mixed_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "document"
+        }
+      ],
+      "textBefore": "Please find the attached "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/mixed_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "দেখা হবে"
+        }
+      ],
+      "textBefore": "কাল "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/mixed_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "report right now"
+        }
+      ],
+      "textBefore": "I am working on the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/mixed_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "সমস্যা নেই"
+        }
+      ],
+      "textBefore": "কোনো "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/mixed_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "details"
+        }
+      ],
+      "textBefore": "I will send you the "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/mixed_next.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "phrase",
+          "replaceChars": 0,
+          "text": "কাল মিটিং করব"
+        }
+      ],
+      "textBefore": "আমরা "
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 7,
+          "text": "receive"
+        }
+      ],
+      "textBefore": "I will recieve"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 7,
+          "text": "receive"
+        }
+      ],
+      "textBefore": "Please recieve"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 6,
+          "text": "friend"
+        }
+      ],
+      "textBefore": "my freind"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 5,
+          "text": "their"
+        }
+      ],
+      "textBefore": "on thier"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 8,
+          "text": "separate"
+        }
+      ],
+      "textBefore": "two seperate"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 10,
+          "text": "definitely"
+        }
+      ],
+      "textBefore": "will definately"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 7,
+          "text": "occurred"
+        }
+      ],
+      "textBefore": "it occured"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 7,
+          "text": "because"
+        }
+      ],
+      "textBefore": "just becuase"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 4,
+          "text": "which"
+        }
+      ],
+      "textBefore": "which wich"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 7,
+          "text": "tomorrow"
+        }
+      ],
+      "textBefore": "see you tomorow"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 6,
+          "text": "message"
+        }
+      ],
+      "textBefore": "this mesage"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 7,
+          "text": "meeting"
+        }
+      ],
+      "textBefore": "our metting"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 7,
+          "text": "response"
+        }
+      ],
+      "textBefore": "no reponse"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 11,
+          "text": "attachment"
+        }
+      ],
+      "textBefore": "the attachement"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 7,
+          "text": "ধন্যবাদ"
+        }
+      ],
+      "textBefore": "অনেক ধন্নবাদ"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 8,
+          "text": "বাংলাদেশ"
+        }
+      ],
+      "textBefore": "আমি বাংলাদেস"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 7,
+          "text": "ধন্যবাদ"
+        }
+      ],
+      "textBefore": "ধন্নবাদ"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 8,
+          "text": "বাংলাদেশ"
+        }
+      ],
+      "textBefore": "বাংলাদেস"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 0.8999999761581421,
+          "kind": "correction",
+          "replaceChars": 8,
+          "text": "বাংলাদেশ"
+        }
+      ],
+      "textBefore": "আমার দেশ বাংলাদেস"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "ধন্যবাদ"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "বাংলাদেশ"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "আমি ভালো আছি"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "আপনাকে ধন্যবাদ"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "আমরা কাল দেখা করব"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "hello"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "the report"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "a message"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "the meeting"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "tomorrow"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "the office"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "the document"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "thanks"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "please"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "available"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [
+        {
+          "confidence": 1.0,
+          "kind": "word_completion",
+          "replaceChars": 8,
+          "text": "scheduled"
+        }
+      ],
+      "textBefore": "the schedule"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "the response"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "ধন্যবাদ"
+    },
+    {
+      "blocked": null,
+      "context": null,
+      "delayMs": 120,
+      "fieldKind": "normal",
+      "language": "auto",
+      "maxWords": 6,
+      "source": "bench/corpora/typos.jsonl",
+      "suggestions": [],
+      "textBefore": "বাংলাদেশ"
+    }
+  ],
+  "schema": 2
+}

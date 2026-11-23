@@ -77,15 +77,17 @@ These are the last recorded numbers, not a claim that the current working tree i
 
 | Suite | Last recorded result |
 |---|---|
-| `core` tests | 107 passed, 0 failed, 1 ignored |
-| `desktop/src-tauri` tests | 16 passed, 0 failed |
+| `core` tests | 145 passed, 0 failed, 1 ignored (library; `--all-targets` run separately) |
+| `desktop/src-tauri` tests | 20 passed, 0 failed |
 | `windows-ime` tests | 9 passed; keys, Avro and UniBijoy buffers |
-| `core-ffi` tests | 12 passed; transliteration, gating, determinism, differential, panic isolation |
-| Mobile core (`--no-default-features`) | 90 passed; AI/network layer excluded |
-| `bench --check` | PASS; 137 next, 38 typo, 50 grammar cases; p95 0.624 ms |
-| `predict_bench`, release, 640 calls | p50 0.6682 ms, p95 2.0516 ms, mean 0.9195 ms, 0 blocked |
+| `core-ffi` tests | 12 unit + 2 conformance passed; transliteration, gating, determinism, differential, panic isolation, full snapshot |
+| Mobile core (`--no-default-features`) | 128 passed; AI/network layer excluded |
+| `bench` tests | 10 passed; corpus-rights manifest included |
+| `bench --check` | PASS; 137 next, 38 typo, 50 grammar cases; p95 0.635 ms on the recorded run |
+| `langpacks` gate | PASS; 20 packs, 60 synthetic cases, 100% classified-token accuracy, 100% coverage |
+| `ablation` gate | PASS; Tier 1 stays shadow-only, 0.0 top-1 delta |
 | Web build | exit 0 |
-| Android debug APK | build succeeded; Rust core packaged |
+| Android debug APK | build succeeded; Rust core packaged; androidTest Kotlin compiles |
 
 **Bench quality baseline:**
 
@@ -103,23 +105,23 @@ The gap between the seed and held-out splits is the central quality problem Phas
 - Notepad, Gmail in Chrome, and Word are all **Untested** for the OS-wide assist path.
 - The Windows TSF IME is verified only in a RichEdit control and Chrome. Notepad, Word, 32-bit hosts, elevated windows, and the secure desktop remain unverified.
 - No row in the compatibility matrix is **Verified**, so the v0.2 release gate is not met.
-- The Android IME has no `INTERNET` permission and is not device-tested.
-- CSP is still `null`; signing is configured in CI but not exercised; no auto-update.
+- The Android IME has no `INTERNET` permission; five-class smoke tests pass, and the full-corpus device run is pending.
+- CSP is restrictive but not runtime-verified; signing is configured in CI but not exercised; no auto-update.
 
 ### 2.4 Phase position
 
 | Phase | Position | Meaning |
 |---|---|---|
-| 0 — Measurement lab | **Partial** | Harness, CI gate, and baseline exist; licensed corpora, domain slices, conformance snapshots, end-to-end p99/cold-start/memory, and UI paint metrics are missing |
-| 1 — One core | **Partial** | FFI bridge, Android native core, profile v3, FFI panic isolation, and a 10k differential exist; a scheduled 100k run, 5-class Android matrix, and full transliteration centralisation are missing |
-| 2 — Neural tier | **Partial** | Runtime trait, explicit budget, no-op reranker, and shadow comparison exist; concrete backends, Tier 1 model, and model manager are missing |
-| 3 — Multilingual | **Not started** | EN + BN only; no LID, 20-language packs, or code-switch evaluation |
-| 4 — Grammar/style | **Partial** | Rule grammar and spellfix exist; no GEC model, style system, or acceptance A/B |
-| 5 — Windows excellence | **Partial/early** | TSF IME and UIA assist exist; verified workflows, pixel-matched ghost text, per-site rules, signing, and P0 policy fixes are missing |
-| 6 — macOS/Linux | **Not started** | No shells |
-| 7 — iOS | **Not started** | No extension |
-| 8 — Scale/assurance | **Not started** | No 80+ language packs, WCAG audit, SBOM, rollback, or v1.0 reliability evidence |
-| 9 — Prove against field | **Not started** | No external A/B or published benchmark scorecard |
+| 0 — Measurement lab | **Partial** | Harness, CI gate, baseline, corpus-rights manifest, cold start/memory, and paint/battery report primitives exist; licensed corpora and real paint/battery traces are missing |
+| 1 — One core | **Complete (code); device run pending** | FFI bridge, Android native core, profile v3, panic isolation, 10k/100k differential, five-class matrix, and a full 137/38/50 snapshot asset exist; the full-corpus device run is untested |
+| 2 — Neural tier | **Scaffold+** | Runtime trait, budget, SHA-256 model manager, checked-in linear Tier 1 asset, shadow comparison, and ablation gate exist; no trained neural backend and no accuracy lift |
+| 3 — Multilingual | **Partial** | 20 language packs, sentence-level LID, romanized-Bengali floor, and synthetic per-language slices exist; no licensed per-language corpora, neural LID, or full code-switch ranking |
+| 4 — Grammar/style | **Partial** | Rule grammar/spellfix plus style profiles, snippets, and undo groups exist; no GEC model or acceptance A/B |
+| 5 — Windows excellence | **Partial** | TSF IME and UIA assist exist; the TSF payload is now bundled in the NSIS installer with install/uninstall hooks. No Verified workflow, clean-profile test, or TSF English suggestions |
+| 6 — macOS/Linux | **Scaffold only** | InputMethodKit and IBus source scaffolds exist; neither is built or tested |
+| 7 — iOS | **Scaffold only** | Keyboard-extension source + local-only Info.plist exist; not built or tested |
+| 8 — Scale/assurance | **Partial (tooling)** | Audit/SBOM/reproducible-build scripts, dependency policy, reduced-motion and ARIA fixes exist; no audit run, WCAG audit, or 80+ languages |
+| 9 — Prove against field | **Partial (harness)** | Blind A/B report and model-promotion gate exist; no external A/B or published scorecard |
 
 ---
 
@@ -264,8 +266,10 @@ Still missing:
 - Licensed/consented benchmark corpora; the current corpora are hand-authored
   synthetic seeds. See `bench/corpora/LICENSE-NOTES.md`; this is blocked on data
   rights.
-- Full input-to-paint p99, UI paint, and battery traces. Engine p99, cold start,
-  and process memory are measured; the desktop paint/battery harness is not.
+- Native OS-keystroke→ghost paint, external UIA paint, and battery traces. The
+  primitives, report harness, desktop commands, webview caller, and a real
+  editor trace exist (`bench/traces/desktop-paint-2026-11-23.json`), but the
+  native/external traces are still missing.
 
 **Exit gate:** dashboards/reports exist, thresholds are written, and every later phase is judged against them. The held-out split stays frozen and out of training.
 
@@ -273,7 +277,7 @@ Still missing:
 
 ### Phase 1 — One core, one truth (verdict weeks 3–9)
 
-**Status: Complete (local + hosted nightly).**
+**Status: Complete (code); full-corpus device run pending.**
 
 Already present:
 
@@ -291,13 +295,16 @@ Already present:
   API 30 (4/4 including the existing core tests).
 - Transliteration and UniBijoy layout live in `core`; the TSF service and
   Android both consume them.
+- A full 137/38/50 snapshot (`bench/conformance/full.json`, 175 prediction +
+  50 grammar cases) is generated through UniFFI and mirrored in the Android
+  instrumented assets; `FullCorpusInstrumentedTest` compiles.
 
 Residual measurement (not a code gap):
 
-- A full 137/38/50 corpus run on Android. The current evidence is the same core,
-  the 10k/100k FFI differential, the five-class smoke suite, and the 23-case
-  golden snapshot. The hosted nightly 100k run passed on 2026-11-22
-  (run 44977074666).
+- Run `FullCorpusInstrumentedTest` on the five device classes. The current
+  evidence is the same core, the 10k/100k FFI differential, the five-class
+  smoke suite, the 23-case golden snapshot, and the full snapshot asset. The
+  hosted nightly 100k run passed on 2026-11-22 (run 44977074666).
 
 **Exit gate:** one implementation, Android accuracy equals desktop, zero
 conformance drift. The Kotlin engine is deleted; the FFI/conformance evidence
@@ -307,19 +314,24 @@ above is the drift gate.
 
 ### Phase 2 — Neural tier that beats n-grams (verdict weeks 9–18)
 
-**Status: Partial.**
+**Status: Scaffold+ — model lifecycle and a shadow-only linear tier exist; no trained neural backend and no accuracy lift.**
 
 Already present:
 
 - `core/src/runtime.rs`: `Backend`, `RuntimeBudget`, `RerankRequest`, `Reranker`, `NoopReranker`, and `shadow_compare`.
 - Shadow mode keeps the baseline offer visible while recording the candidate.
 - Unit tests cover the no-op path, change detection, same/unavailable outcomes, and the default budget.
+- `core/src/digest.rs`: dependency-free SHA-256 with known vectors.
+- `core/src/model_manager.rs`: manifest, length/checksum verification, backend support, memory gate, idle unload, and fail-closed fallback.
+- `core/src/tier1.rs` + `core/models/tier1-linear-v1.json`: a checked-in linear feature model, explicit weights, shadow ranking, and a conservative promotion margin that keeps the untrained model out of the visible UI.
+- `bench --bin ablation`: Tier 0 vs Tier 0+Tier 1 on the frozen corpora; the recorded run is 0.0 top-1 delta and the gate passes because no UI change is made.
 
 Still missing:
 
-- Concrete llama.cpp / ORT / Core ML / NNAPI backends.
-- Tier 1 reranker/generator, prefix cache, cancellation, and model manager.
-- Shadow-mode corpus comparison, ablation, and the full latency/memory/battery quality gates.
+- Concrete llama.cpp / ORT / Core ML / NNAPI execution backends.
+- A trained Tier 1 reranker/generator that actually beats the n-gram floor, prefix cache, cancellation, token healing, and Tier 2.
+- A real model download/update path and hardware-gated model manager UI.
+- An accuracy jump: the held-out top-1 is still 7.5%, and the linear tier does not change it.
 
 Build:
 
@@ -346,15 +358,22 @@ Build:
 
 ### Phase 3 — Multilingual and code-switching (verdict weeks 14–24)
 
-**Status: Not started.**
+**Status: Partial — 20 packs and a sentence-level LID floor exist; data and ranking are not production-grade.**
 
-Build:
+Already present:
 
-- Per-token language ID; unified EN/BN/romanized vocabulary; code-switch-aware ranking.
-- Romanized Bengali normalization and ambiguity handling.
-- Language packs: 20 languages with per-language dictionaries and evaluation slices.
-- Spelling: noisy-channel plus neural reranker; Bengali-specific rules.
-- Golden tests for every transliteration/UniBijoy mapping and composition rule.
+- `core/src/langpack.rs`: 20 language packs (EN, BN, ES, FR, DE, PT, HI, UR, AR, RU, TR, ID, MS, FA, TA, TE, EL, HE, UK, VI), script detection, ambiguous-token handling, sentence-level evidence, and per-script code-switch segmentation.
+- `bench/corpora/languages.jsonl`: 60 synthetic cases, three per pack.
+- `bench --bin langpacks`: per-pack accuracy/coverage dashboard and a 98% accuracy / 50% coverage gate. Recorded run: **100% accuracy, 100% coverage, 60 cases** (synthetic).
+- `Predictor::next_bilingual` now weights the non-caret script by its share of the recent context instead of a fixed 0.72.
+
+Still missing:
+
+- Licensed or consented per-language corpora; the current slices are hand-authored.
+- Neural LID and per-language dictionaries/morphology.
+- Code-switch-aware ranking beyond the context-share weight.
+- Spelling precision/recall and CER gates on held-out text.
+- Published per-language scores that are not synthetic.
 
 **Gates:**
 
@@ -370,18 +389,20 @@ Build:
 
 ### Phase 4 — Grammar and style (verdict weeks 18–28)
 
-**Status: Partial.**
+**Status: Partial — rules, style profiles, and snippets exist; no GEC model.**
 
 Already present:
 
 - Rule-based grammar and spellfix with span-scoped edits.
 - Caret-nearest edit selection and suffix preservation.
+- `core/src/style.rs`: neutral/formal/concise/friendly profiles, conservative contraction expansion, filler removal, snippet table with a hard budget, and undo `EditGroup`s.
+- Unit tests for no-op defaults, false-trigger resistance, snippet validation, and code-point boundaries.
 
 Build:
 
 - Small GEC model scoped to word/phrase; the rule layer stays as the fast floor.
-- Per-app tone/style profiles and custom instructions.
-- Snippets/expansions and undo grouping.
+- Per-app tone/style profiles wired into the desktop/Android shells (the core types exist; the settings surface does not).
+- Snippets/expansions in the shell UI and undo grouping on the accept path.
 - False-correction suppression: only offer when confidence and context agree.
 
 **Gates:**
@@ -397,20 +418,28 @@ Build:
 
 ### Phase 5 — Windows excellence (verdict weeks 22–32)
 
-**Status: Partial/early.**
+**Status: Partial — TSF bundle install/uninstall and Notepad/WPS/Chrome TSF input pass on the host; Gmail/Word/clean-profile and the three assist workflows are not Verified.**
 
 Already present:
 
 - Windows TSF text service with Avro and UniBijoy profiles.
+- Host NSIS install/reinstall/uninstall: `/S` exit 0; both profiles/input tips; uninstall removed HKLM/HKCU/tips, with the loaded-DLL folder caveat.
+- Notepad Avro `ami bhalo achhi` → আমি ভালো আছি; UniBijoy `jd` → কি.
+- WPS Office 64-bit and Chrome contenteditable both convert `jd` → কি (supplemental).
 - UIA assist path with caret reading, suffix preservation, app identity, per-app switches, and a floating bar.
+- `desktop/src-tauri/src/site_rules.rs`: Gmail compose-body scoping; Search, To/Cc/Bcc and Subject are blocked before a field is read. Unit-tested; live UIA verification pending.
+- Restrictive CSP in `tauri.conf.json` (replacing `null`); runtime verification pending.
 - Solid palette and no gradients.
+- `record_paint` / `paint_metrics` Tauri commands plus a webview caller that samples 1 in 8 keystroke-driven paints after `requestAnimationFrame`; a real editor trace is checked in (p95 33.7 ms), while external UIA/native traces are still missing.
+- TSF installer bundle: `scripts/stage-windows-ime.ps1` stages the release DLL and scripts into `tsf-payload`; `windows/ime-hooks.nsh` registers on post-install and unregisters on pre-uninstall. Installer built and inspected; hash recorded in `docs/implementation-status.md`.
 
 Build:
 
 - TSF/IME as the primary path; UIA + `SendInput` as fallback.
 - Pixel-matched ghost text in the target app’s font, with mid-line acceptance.
-- Per-app and per-site rules; Gmail compose-body scoping; block Search, To/Cc/Bcc, and Subject.
-- Tray, autostart, pause, and floating-bar parity.
+- Clean-user install/uninstall/rollback test for the bundled TSF profile.
+- System-wide English suggestions in the TSF path.
+- Per-site rules beyond Gmail; tray, autostart, pause, and floating-bar parity.
 - Signed installer, install/uninstall/rollback tests.
 - Fix the known P0 policy defects before calling this phase complete.
 
@@ -440,7 +469,13 @@ Build:
 
 ### Phase 6 — macOS + Linux (verdict weeks 26–38)
 
-**Status: Not started.**
+**Status: Scaffold only.**
+
+Already present:
+
+- `platforms/macos/`: InputMethodKit controller + bundle plist scaffold with a single `LekhokCoreBridge` seam.
+- `platforms/linux/`: IBus engine C scaffold + meson build file.
+- `platforms/README.md`: platform contract, local-only iOS rule, and gate list.
 
 Build:
 
@@ -462,13 +497,18 @@ Build:
 
 ### Phase 7 — iOS, designed to its limits (verdict weeks 32–44)
 
-**Status: Not started.**
+**Status: Scaffold only.**
+
+Already present:
+
+- `platforms/ios/`: `KeyboardViewController.swift` and an extension `Info.plist` with `RequestsOpenAccess` false, no network client, and no cross-app context.
 
 Build:
 
 - Keyboard extension: Tier 0 plus the smallest viable Tier 1 model, target ≤ 40 MB; App Group storage; mmap.
 - No network (`RequestsOpenAccess` off), no cross-app context, no mic — by design.
 - Suggestion bar, Bengali layouts, transliteration, and learning inside the extension.
+- Link the shared Rust core and replace the scaffold candidate action.
 
 **Gates:**
 
@@ -484,13 +524,20 @@ Build:
 
 ### Phase 8 — Scale to 80+ languages, accessibility, assurance (verdict weeks 38–50)
 
-**Status: Not started.**
+**Status: Partial — assurance tooling and basic accessibility are in the tree; nothing audited.**
+
+Already present:
+
+- `deny.toml` dependency/licence/source policy.
+- `scripts/audit.ps1`, `scripts/sbom.ps1`, `scripts/reproducible-build.ps1`.
+- `prefers-reduced-motion` handling and ARIA labels in the desktop shell.
+- Core reliability counters (`crash_free_rate`, `anr_rate`) with the v1.0 gate arithmetic.
 
 Build:
 
 - Multilingual model and language packs to 80+ languages, each with an evaluation slice and dictionary.
 - Screen-reader pass, 200% scaling, contrast, reduced motion, RTL, Bengali rendering.
-- Security: `cargo-deny`, dependency audit, secret scanning, fuzz corpus in CI, SBOM, reproducible builds.
+- Run `cargo-deny`, generate and review an SBOM, fuzz corpus in CI, reproducible builds.
 - Release engineering: Windows/macOS signing, notarization, Android keystore, update channel with rollback.
 
 **Gates:**
@@ -507,12 +554,19 @@ Build:
 
 ### Phase 9 — Prove it against the field (continuous from Phase 2)
 
-**Status: Not started.**
+**Status: Partial — harness exists; no field data.**
+
+Already present:
+
+- `bench --bin ab_report`: blind A/B JSONL report with ties both ways, duplicate-participant rejection, and latency percentiles.
+- `scripts/promote-model.ps1`: shadow → canary → full plan that refuses a top-1 regression.
+- `bench/traces/README.md`: required capture schema and the rule that an empty trace cannot pass.
+
+Still missing:
 
 - Blind human A/B on the same hardware and documents: Lekhok vs Lightkey, Foretype, TypeSeer, Typeahead.
-- Publish a reproducible benchmark: corpus, harness, numbers, versions, dates.
-- Track competitor releases quarterly and re-run the scorecard.
-- Model promotion: shadow → 5% canary → 100%, with automatic rollback on accuracy, latency, or privacy gates.
+- A published reproducible benchmark: corpus, harness, numbers, versions, dates.
+- Quarterly competitor tracking and a live canary/rollback run.
 
 **Gate:** an external reader can reproduce the numbers without our help.
 
@@ -735,14 +789,90 @@ Manual workflow checks (record pass/fail, Windows/app/browser versions, and note
 
 ## 11. Immediate next actions
 
-1. **Freeze the baseline:** run every suite in §10 and store the first post-rebuild benchmark snapshot.
-2. **Close the P0 policy defects** in the Windows trust blockers list before any further coverage work.
-3. **Verify the three workflows:** Notepad, Gmail/Chrome, Word; record versions and pass/fail.
-4. **Finish Phase 0:** licensed corpora, 20 domain slices, LID, conformance snapshots, end-to-end p99/cold start/memory, UI paint metrics, reproducibility.
-5. **Finish Phase 1:** schedule the 100k differential gate, run the Android five-device matrix, and finish transliteration centralisation. Profile v3, FFI crash isolation, and the 10k CI differential are already in place.
-6. **Harden the release surface:** signing, updater, CSP, Android release signing/minify, privacy policy, support route, changelog.
-7. **Ratify the decision register** in §0.1 so engineering does not re-litigate free-vs-trial, iOS-local-vs-cloud, or UIA-vs-extension.
-8. **Publish the competitor scorecard** with versions and dates, then re-run it quarterly.
+1. **Verify the TSF bundle:** install the NSIS build on a clean Windows profile, confirm both Bengali profiles register, then uninstall and confirm they disappear. Run `scripts/verify-tsf-bundle.ps1` before each installer build.
+2. **Verify the three workflows:** Notepad, Gmail/Chrome, Word; record versions and pass/fail before any commit that includes desktop input changes.
+3. **Run the Android full-corpus test** (`FullCorpusInstrumentedTest`) on the five device classes and record the result.
+4. **Decide the Phase 2 backend:** choose llama.cpp or ORT and a 0.3–1B asset, then train/evaluate a Tier 1 model that actually beats the 7.5% held-out top-1. The current linear asset stays shadow-only.
+5. **Replace synthetic data:** obtain licensed/consented EN/BN and 20-pack slices; keep the held-out split frozen.
+6. **Harden the release surface:** Authenticode + Android keystore secrets, `RELEASE_REPO_TOKEN`, auto-update, and rollback exercise.
+7. **Add system-wide English suggestions** to the TSF path.
+8. **Run assurance gates:** `cargo-deny`, reviewed SBOM, WCAG/accessibility audit, and reproducible-build comparison.
+
+---
+
+## 11.1 Test prerequisites and gate schedule
+
+This section records what must be available before each gate and when a full-proof
+pass is required. A checklist item is not a per-commit requirement; it becomes
+mandatory at its gate.
+
+### What must be available now (Gate 1)
+
+| Need | Why | Blocking? |
+|---|---|---|
+| Clean Windows VM with a snapshot, or permission to uninstall the existing TSF IME | TSF registration is machine-wide (`HKLM`); a new user profile alone is not a clean install | Yes |
+| Admin/UAC access in that environment | `regsvr32` registration needs elevation | Yes |
+| Chrome + a Gmail account | Gmail compose-body workflow | Yes for the Gmail row |
+| Desktop Microsoft Word | Word workflow; Word Online is not equivalent for UIA | Yes for the Word row |
+| Notepad | Built into Windows | No |
+| Sign out/in or reboot | Verify profiles survive and appear in Win+Space | Yes for persistence |
+| Evidence capture | Windows/app/browser versions, pass/fail, screenshots, installer hash | Recommended |
+
+Signing certificates are **not** required for Gate 1; an unsigned preview
+installer is sufficient.
+
+### What can wait
+
+| Item | Needed when |
+|---|---|
+| Windows Authenticode PFX + password | Before a **stable** release; previews may stay unsigned |
+| Android keystore + alias/passwords | Before a signed Android release |
+| `RELEASE_REPO_TOKEN` | Automated publishing only; not local tests |
+| Android devices/emulators | Five-class full-corpus run |
+| Licensed/consented corpora | Before publishing real Phase 0/3 scores |
+| Chosen Tier 1 model asset/runtime | Before Phase 2 accuracy work |
+| Mac, Linux, iPhone + SDKs | Phases 6–7 testing |
+| External A/B participants/documents | Phase 9 claims |
+| NVDA/screen reader + contrast tooling | Phase 8 accessibility audit |
+
+### Gate schedule
+
+| Gate | Required before | Full-proof scope |
+|---|---|---|
+| **1 — Current batch** | Any commit of the Windows input/packaging changes | TSF install → UAC registration → both profiles → uninstall; Notepad/Gmail/Word ten checks; password, disabled-app, stale-offer, suffix, `Esc`, `Ctrl+Z`, themes; core/mobile/desktop/IME/FFI/bench counts; evidence recorded |
+| **2 — Next preview** | Publishing a preview | Clean install/uninstall, Android 175+50 corpus on API 26/30/34 phone, 34 tablet, 34 low-RAM; SHA-256; launch; rollback to v0.1.1; no-network check; unsigned/debug labels; hosted CI green |
+| **3 — Stable** | Any stable release | Three workflows **Verified**; Authenticode + Android keystore exercised; `RELEASE_REPO_TOKEN`; privacy/support/changelog current; rollback; no open P0; crash-free/ANR and accessibility baseline |
+| **4 — Phase exit** | Closing each phase | Phase 0 licensed corpora + real paint/battery; Phase 1 device parity; Phase 2 real model + ablation + latency/memory/battery + rollback; Phase 3 licensed language data + LID/spelling gates; Phase 4 GEC + false-fix budget + A/B; Phase 5 Verified workflows + pixel ghost + TSF English + signed installer; Phase 6 macOS/Linux builds and platform tests; Phase 7 iOS matrix + no-network proof; Phase 8 `cargo-deny` + SBOM + WCAG 2.2 AA + 80+ languages + reproducible builds; Phase 9 external blind A/B + reproducible scorecard |
+| **5 — Continuous** | Ongoing | Quarterly competitor scorecard; release-candidate corpus rerun; signing and rollback re-check before every stable tag |
+
+### Clean-profile truth
+
+TSF registration is machine-wide. A new Windows user only tests the per-user
+input list and HKCU flags. A true clean install requires a VM snapshot with no
+Lekhok TSF registration, or uninstalling the existing TSF IME and restoring it
+afterward. The current development machine has the separate TSF IME installed,
+so it cannot prove a clean install as-is.
+
+### Hosted-CI truth
+
+`scripts/verify-tsf-bundle.ps1` runs in the `desktop-installer` job, which is
+currently gated to `main` pushes, and in the manual/tagged release workflow. It
+does not run on a normal feature-branch PR unless that workflow condition is
+widened.
+
+### Recommended Gate 1 sequence
+
+1. Create and snapshot a clean Windows VM.
+2. Install `Lekhok_0.1.1_x64-setup.exe`.
+3. Approve UAC once; verify both Bengali profiles in Win+Space.
+4. Run the ten checks in Notepad, Gmail/Chrome, and Word.
+5. Uninstall; verify profiles, HKCU flags, HKLM COM/TIP keys, and
+   `%LOCALAPPDATA%\Lekhok\IME`.
+6. Restore the snapshot.
+7. Record evidence, then commit/push and let CI run.
+
+Until step 6 is complete, the TSF bundle is **code-complete but not
+compatibility-verified**.
 
 ---
 
@@ -782,6 +912,21 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-22 | Phases 6–9 | Not started |
 | 2026-11-22 | Docs cleanup | Removed `docs/mvp-scope.md` and `docs/opencode/verdict-1.audit.md`; references now point to this plan and `docs/implementation-status.md` |
 | 2026-11-22 | Workflow skill | `.claude/skills/lekhok-dev-workflow/SKILL.md` added; every development step now follows test → docs → commit → push → CI → release |
-| 2026-11-22 | Release gate | Not met: zero Verified workflows; CSP null; no auto-update; signing not exercised |
+| 2026-11-22 | Release gate | Not met: zero Verified workflows; CSP runtime unverified; no auto-update; signing not exercised |
+| 2026-11-22 | Phase 2 code batch | SHA-256 digest, model manager (checksum/memory/idle unload), linear Tier 1 asset, shadow ranking, conservative promotion margin, ablation binary; recorded delta 0.0, model stays shadow-only |
+| 2026-11-22 | Phase 3 code batch | 20 language packs, sentence-level LID with ambiguous-token handling, per-script code-switch segmentation, context-share ranking weight, 60 synthetic cases at 100% accuracy/coverage |
+| 2026-11-22 | Phase 4 code batch | Style profiles, conservative contraction/filler rules, snippet table, undo groups; unit-tested, not wired to a settings UI |
+| 2026-11-22 | Phase 0/1 code batch | Corpus-rights manifest gate, paint/battery/reliability primitives, desktop paint commands, full 137/38/50 conformance snapshot + Android asset (175 prediction + 50 grammar cases) |
+| 2026-11-22 | Phase 5 code batch | Gmail site rules (compose allowed; Search/To/Cc/Bcc/Subject blocked), restrictive CSP, UIA title plumbing, paint commands; live checks pending |
+| 2026-11-22 | Phases 6–7 | InputMethodKit, IBus and iOS keyboard-extension scaffolds added; not built or tested |
+| 2026-11-22 | Phases 8–9 | cargo-deny policy, audit/SBOM/reproducible-build scripts, blind A/B report, model-promotion gate; no audit or field run yet |
+| 2026-11-22 | Phase 5 TSF bundle | `stage-windows-ime.ps1` stages the release DLL/scripts; NSIS post-install registration and pre-uninstall unregistration; installer built at 2.98 MiB with `tsf-payload` resources; unsigned preview. Clean-profile install/UI checks pending |
+| 2026-11-22 | Gate 1 prep | Windows Sandbox feature enabled (reboot pending); `scripts/prepare-gate1-sandbox.ps1` + `scripts/gate1-sandbox.ps1` staged the installer and a disposable install/registration/uninstall harness. Gate 1 install test not yet run |
+| 2026-11-22 | Gate 1 attempt 1 | FAIL: installer exit 0, payload/DLL copied, but no HKLM TSF registration and no input tips; Sandbox has no `notepad.exe`, so the harness stopped before uninstall. `install.ps1` logging and unattended cleanup added; retest pending |
+| 2026-11-22 | Gate 1 attempt 2 | FAIL before registration: Sandbox constrained PowerShell rejected `Test-Path -PathType Leaf` in ` install.ps1`; file checks changed to `[System.IO.File]::Exists`; installer rebuild/retest in progress |
+| 2026-11-23 | Gate 1 attempt 3 | FAIL: `install.ps1` relaunched in 64-bit PowerShell and ran 64-bit `regsvr32`, but HKLM TSF keys were still absent. Windows Sandbox appears to block unsigned COM/TSF registration; full Windows VM required. Installer hash `7F89B88B…FE26` |
+| 2026-11-23 | Phase 0 paint trace | Editor trace captured: 69 samples, p50 22.3 ms, p95 33.7 ms, p99 37.1 ms, paint p95 13.6 ms; 40 ms budget PASS. Tauri dev debug, WebView2 157, Windows 11 x64 26200. External/native ghost trace still pending |
+| 2026-11-23 | Gate 1 host | Installer `/S` exit 0; both profiles/tips. Notepad Avro/UniBijoy, WPS 64-bit, Chrome contenteditable PASS. Uninstall removed HKLM/HKCU/tips; loaded-DLL folder remained. Reinstall restored. Gmail/64-bit Word/clean profile pending |
+| 2026-11-22 | Test batch | Core 145, mobile 128, desktop 20, TSF 9, FFI 12+2, bench 10; bench gate PASS; LID 100% synthetic; ablation PASS at 0.0 delta; Android debug + androidTest compile PASS |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*

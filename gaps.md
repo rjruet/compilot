@@ -477,10 +477,10 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.8.8 | **Whole-line grammar offers** | ✅ Fixed: `grammar::local_edits` + caret-scoped engine suggestions; `check()` remains for compatibility | P0 |
 | 3.8.9 | **Forgotten seed words can return** | ✅ Fixed: `apply_profile` re-applies `forgotten` after `merge_seed`; test added | P2 |
 | 3.8.10 | **Dead per-app disable** | ✅ Fixed: Tauri commands, Settings UI, assist `app_id`, engine gate, tests | P1 |
-| 3.8.11 | **CSP disabled** | ✗ `desktop/src-tauri/tauri.conf.json` still has `"csp": null` | P1 |
-| 3.8.12 | **Android release hardening** | ✗ `android/app/build.gradle.kts`: no signing config, `isMinifyEnabled = false` | P1 |
-| 3.8.13 | **Engine duplication** | ✅ Kotlin predictor deleted; Android uses the Rust core through UniFFI. A 10k CI differential, a 100k nightly run, and a 23-case cross-platform conformance snapshot guard the boundary | P2 |
-| 3.8.14 | **Test-count inconsistency** | ✅ README, `docs/implementation-status.md`, and this file now record 114 core + 16 desktop + 9 IME + 12 FFI unit + 1 conformance + 9 bench + 97 mobile | P1 |
+| 3.8.11 | **CSP disabled** | ✅ Fixed: `tauri.conf.json` has a restrictive `default-src 'self'` policy; runtime screen check pending | P1 |
+| 3.8.12 | **Android release hardening** | ◐ `build.gradle.kts` has a keystore-driven signing config and minify/shrink enabled; a real signed release is untested | P1 |
+| 3.8.13 | **Engine duplication** | ✅ Kotlin predictor deleted; Android uses the Rust core through UniFFI. A 10k CI differential, a 100k nightly run, and 23-case + full-corpus conformance snapshots guard the boundary | P2 |
+| 3.8.14 | **Test-count inconsistency** | ✅ Updated: 145 core + 20 desktop + 9 IME + 12 FFI unit + 2 conformance + 10 bench + 128 mobile | P1 |
 | 3.8.16 | **No reproducibility or conformance snapshot** | ✅ `bench` compares two evaluations with a quality-only fingerprint; `bench/conformance/snapshot.json` is replayed through UniFFI and mirrored into the Android instrumented asset; `sync-conformance.ps1` regenerates both and checks their hash | P1 |
 | 3.8.17 | **No LID, domain, or competitor dashboard** | ✅ LID 40 cases / 117 tokens at 99.1% (mixed 14/14); 20 synthetic domain slices / 60 cases; dated `docs/competitor-scorecard.md` with 27 sources | P1 |
 | 3.8.18 | **No licensed corpora** | ✗ Current corpora are hand-authored synthetic seeds; production licensed/consented corpora are blocked on data rights. See `bench/corpora/LICENSE-NOTES.md` | P0 |
@@ -518,7 +518,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 6. **Privacy architecture.** No telemetry, no account, no network on Android, credential-manager key storage, secret scanning, and password/finance app patterns.
 7. **Free.** Lightkey and Typeahead are paid. Free + local + Bengali is a clear position.
 8. **Core interaction.** `Tab` accepts, `→` takes one word, `Esc` dismisses, 18-word phrases are configurable.
-9. **Small, understandable build.** 2.7 MB NSIS installer, no runtime dependencies, a Rust core with 93 tests plus 16 desktop shell tests, and a dependency-free Kotlin IME.
+9. **Small, understandable build.** 2.98 MB NSIS installer with the TSF payload, no runtime dependencies, a Rust core with 145 tests plus 20 desktop shell tests, and a dependency-free Kotlin IME.
 
 ---
 
@@ -526,16 +526,16 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 
 ### P0 — required for the niche-first release
 
-1. **Bengali direct-input spike.** ⏳ Open. A key-level hook + `SendInput` Unicode reusing `core/src/layout.rs`; test in Notepad, Chrome/Gmail, and Word. If the hook is unreliable, spike a TSF/IME path. Do not call Latin-then-Tab "UniBijoy typing".
+1. **Bengali direct-input spike.** ✅ TSF/IME path built and verified in RichEdit + Chrome; Notepad/Word/32-bit/elevated/secure-desktop remain pending.
 2. **Preview/accept integrity.** ✅ Implemented for local and AI offers (exact `base`/`replacement`, `old → new` label, same plan typed, suffix preserved mid-line).
 3. **Mid-sentence acceptance.** ✅ Implemented (before/suffix read, suffix compared on accept, suffix never touched).
 4. **Focused typo/grammar correction.** ◐ Grammar is caret-scoped; typo quality (adjacency, Bengali dictionary, accept/reject learning) is still open.
-5. **Latency work.** ◐ 80 ms + 1 tick shipped; local engine p95 is 0.33 ms. Each tick can read up to 600 characters of earlier field text, and AI refinement starts after a 520 ms idle gate. Event-driven UIA changes, worker-thread prediction, cached candidates and external eye-to-screen p95 are still open.
-6. **Niche-first workflows.** ◐ Per-app disable, process/app block enforcement, and password exclusion are implemented; the §2.5 UI verification and site/editor rules are open.
+5. **Latency work.** ◐ 80 ms + 1 tick shipped; paint telemetry commands exist; a real external trace is still missing.
+6. **Niche-first workflows.** ◐ Per-app disable, process/app block enforcement, password exclusion and Gmail site rules are implemented; the §2.5 UI verification is open.
 7. **Floating bar redesign.** ◐ Solid palette, context header, and per-app switches shipped; selection-aware actions, preview/accept/undo in the bar, and a command palette remain.
-8. **Free-release trust surface.** ⏳ Open. Signing, auto-update, privacy policy, terms, support email, changelog, signed Android release.
-9. **Multilingual language-pack architecture.** ⏳ Open. Start EN + BN; registry, per-language profiles, UI strings, fonts; no hard-coded `Language` pair.
-10. **CI, benchmarks, docs truth.** ◐ CI workflow and benchmark added; README counts corrected; the remaining doc truth pass and a hosted CI run are open.
+8. **Free-release trust surface.** ◐ CSP is restrictive, Android release signing config exists, and changelog/privacy/support files exist; Windows Authenticode, a real Android keystore build, auto-update and rollback proof are open.
+9. **Multilingual language-pack architecture.** ◐ 20 packs, sentence-level LID and synthetic per-language slices exist; licensed data, neural LID and full code-switch ranking remain open.
+10. **CI, benchmarks, docs truth.** ◐ CI workflow and benchmark exist; this batch updates counts and adds corpus-rights/LID/ablation gates. Hosted CI must still be run on the new commit.
 
 ### P1 — parity after the niche release
 
@@ -569,8 +569,8 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 5. **Whole-line grammar offers.** ✅ `grammar::local_edits` returns spans; the engine emits caret-scoped suggestions; the overlay shows the exact change.
 6. **Forgotten seed words.** ✅ `apply_profile` re-applies `forgotten` after `merge_seed`; regression test added.
 7. **Dead per-app feature.** ✅ Commands, Settings Apps section, `app_id` from the assist loop, engine gate.
-8. **CSP.** ⏳ Open. Replace `"csp": null` with a restrictive policy; keep `withGlobalTauri` only if the UI needs it.
-9. **Android release config.** ⏳ Open. Add a signing config, enable minification/shrinking, and document the Play Store data-safety answers.
+8. **CSP.** ✅ Replaced `"csp": null` with a restrictive `default-src 'self'` policy plus IPC/asset allowances. Runtime verification in every desktop screen is still pending.
+9. **Android release config.** ◐ Signing config reads `ANDROID_KEYSTORE_*` and release builds enable minification/shrinking; a real keystore-signed release has not been produced or installed.
 10. **Remove gradients.** ✅ Replaced with a solid palette in all three themes; `styles.css` contains no `gradient`.
 11. **Bengali wording in the UI.** ◐ The README and this document describe the current path as transliteration; the in-app wording still needs the same pass.
 12. **Locale honesty.** ◐ Still to document: Android BN-BD versus the Windows voice path's BN-IN.
@@ -611,6 +611,9 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 This appendix adds only gaps that were not already explicit in the audit above. It was produced by re-reading the Lightkey and Typeahead product pages, checking TypeSeer, Foretype, Keystroke, Microsoft SwiftKey and Gboard as additional comparators, and then verifying each claim against the repository. Competitor statements are their published claims, not independent benchmarks.
 
 **Verification performed for this appendix**
+
+> Historical record from the pass that produced this appendix. Current counts
+> are in Appendix C.
 
 - `core`: `cargo test` — **93 passed, 0 failed, 1 ignored**.
 - `desktop/src-tauri`: `cargo test` — **16 passed, 0 failed**.
@@ -745,6 +748,8 @@ These are not removed from the gap analysis; they remain real gaps or unverified
 
 ### B.3 Verification record
 
+> Historical record from this pass; current counts are in Appendix C.
+
 | Check | Result |
 |---|---|
 | `core` tests | **93 passed, 0 failed, 1 ignored** |
@@ -766,3 +771,75 @@ These are not removed from the gap analysis; they remain real gaps or unverified
 - `desktop/web/index.html` — updated Write-anywhere and AI setup wording.
 - `android/app/src/main/java/com/lekhok/keyboard/BilingualEngine.kt` — local grammar corrections for English and Bengali.
 - `android/app/src/main/java/com/lekhok/keyboard/LekhokImeService.kt` — correction-aware acceptance spacing.
+
+---
+
+## Appendix C — 2026-11-22 code-level phase batch
+
+This batch adds code and local evidence. It does not claim a phase is done when
+the remaining work needs a model, an SDK, licensed data, a device, or a UI pass.
+
+### C.1 New code and gates
+
+| Area | Artifact | Local evidence | Still open |
+|---|---|---|---|
+| Phase 0 | `core/src/metrics.rs`, `bench/src/bin/paint_report.rs`, desktop `record_paint`/`paint_metrics` + webview caller, `bench/corpora/manifest.json` | Unit tests; manifest test; 3 paint tests; `npm run build` + 20 desktop tests | Real paint/battery traces; licensed corpora |
+| Phase 1 | `core-ffi/examples/full_golden.rs`, `bench/conformance/full.json`, Android `core_full.json`, `FullCorpusInstrumentedTest` | 175 prediction + 50 grammar cases generated; Android test compiles | Five-class device run |
+| Phase 2 | `core/src/digest.rs`, `model_manager.rs`, `tier1.rs`, `models/tier1-linear-v1.json`, `bench --bin ablation` | Model-manager/Tier1 tests; 0.0 top-1 delta; shadow-only | Trained backend, accuracy lift, real runtime |
+| Phase 3 | `core/src/langpack.rs`, `bench/corpora/languages.jsonl`, `bench --bin langpacks` | 60 synthetic cases, 100% classified accuracy/coverage | Licensed data, neural LID, real scores |
+| Phase 4 | `core/src/style.rs` | Style/snippet/undo tests | GEC, settings wiring, A/B |
+| Phase 5 | `desktop/src-tauri/src/site_rules.rs`, window-title plumbing, CSP, paint commands, `scripts/stage-windows-ime.ps1`, `windows/ime-hooks.nsh` | 20 desktop tests; installer built with `tsf-payload` and hooks; host install/reinstall/uninstall PASS; Notepad/WPS/Chrome contenteditable TSF PASS | Live Gmail UIA, 64-bit Word, clean profile, TSF English, Verified workflows |
+| Phase 6 | `platforms/macos/`, `platforms/linux/` | None | SDK builds and platform tests |
+| Phase 7 | `platforms/ios/` | None | Xcode build and device matrix |
+| Phase 8 | `deny.toml`, `scripts/audit.ps1`, `scripts/sbom.ps1`, `scripts/reproducible-build.ps1`, reduced-motion/ARIA | Scripts exist; no audit run | `cargo-deny`, SBOM review, WCAG audit |
+| Phase 9 | `bench/src/bin/ab_report.rs`, `scripts/promote-model.ps1` | Harness paths | External A/B, published scorecard |
+
+### C.2 New or changed gaps
+
+1. **Tier 1 is not useful yet.** The linear model changes shadow rankings but is
+   deliberately blocked from the visible list; held-out top-1 remains 7.5%.
+2. **20-pack LID is synthetic.** 100% on 60 hand-authored cases is a floor and a
+   regression check, not a product-quality claim. Shared Malay/Indonesian words
+   are still ambiguous.
+3. **Full corpus device evidence is not recorded.** The snapshot and Android
+   test exist; the five-class run is pending.
+4. **Gmail rules are unit-tested, not live-tested.** The UIA title/role signals
+   need a real Chrome/Gmail pass before the row can move to Verified.
+5. **CSP runtime is unverified.** A restrictive policy can break a screen that
+   worked with `null`; every desktop screen must be exercised.
+6. **Platform scaffolds do not build here.** macOS/Linux/iOS need their SDKs and
+   a core static library/C ABI.
+7. **Assurance tooling has not run.** `cargo-deny` is not installed; the SBOM
+   script has not produced a reviewed release SBOM.
+8. **A/B and promotion are not exercised.** No external participant data, no
+   canary deployment, no rollback drill.
+9. **Desktop paint caller and editor trace are in place.** The webview samples
+   1 in 8 keystroke-driven paints and records after `requestAnimationFrame`.
+   A real editor trace (69 samples, p95 33.7 ms, p99 37.1 ms, 40 ms budget
+   PASS) is checked in; native OS-keystroke→ghost and external UIA traces are
+   still missing.
+10. **TSF installer bundling now passes on the host.** Host install/reinstall
+    `/S` exit 0; both profiles and input tips registered. Uninstall removed
+    HKLM/HKCU/profile/tips; the IME folder remained while a loaded DLL held it.
+    Clean-profile install, Gmail, and 64-bit Word remain unverified.
+11. **Windows Sandbox is not a valid TSF registration target.** Attempts 1–3
+    failed at registration even after 64-bit relaunch and 64-bit `regsvr32`.
+    Use a full Windows VM or host for this gate. The host path now passes
+    install/uninstall; Notepad, WPS 64-bit, and Chrome contenteditable show
+    Bengali. Gmail/Word/clean profile remain pending.
+
+### C.3 Recorded test counts
+
+```text
+core library:  145 passed, 1 ignored
+mobile core:   128 passed
+ffi:            12 unit + 2 conformance passed
+desktop:        20 passed
+windows-ime:     9 passed
+bench:          10 passed
+LID 20-pack:    60 synthetic cases, 100% classified-token accuracy
+ablation:       0.0 top-1 delta, gate PASS, shadow-only
+android:        assembleDebug + compileDebugAndroidTestKotlin PASS
+installer:      2.98 MiB; tsf-payload + hooks present; SHA256 7F89B88B...FE26; install test pending
+paint:          editor trace 69 samples; p95 33.7 ms, p99 37.1 ms; 40 ms budget PASS
+```
