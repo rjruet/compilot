@@ -206,6 +206,16 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] AI Assist model actions fail closed with a clear “verified model pack
       required” state; no fake AI output.
 - [x] Android `:app:testDebugUnitTest :app:assembleDebug` passes on JDK 21.
+- [x] Assistant seed corpus: 24 rows across English, Bengali, mixed, Banglish,
+      reply, and phonetic; schema validator passes.
+- [x] Optional floating AI button service compiles: draggable overlay,
+      foreground notification, Stop action, Settings entry point.
+- [x] Model-pack verifier: size, SHA-256, id/version, minimum RAM; 4 JVM tests.
+- [x] Local personalization: accept/reject/undo/ignore rewards and context
+      ranking; 4 JVM tests.
+- [x] Android privacy guard: no `INTERNET`/network permission, no cleartext
+      traffic; overlay permission explicit.
+- [x] 12 Android JVM tests pass (4 intent parser, 4 model pack, 4 personalization).
 
 ### To do later
 
@@ -224,9 +234,13 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] Measure on-device latency and memory.
 - [ ] Add Android to the shared Avro/UniBijoy conformance run.
 - [ ] Device-test AI Assist from Chrome, Gmail, WhatsApp, and a notes app.
-- [ ] Add the optional floating button for Gboard-active use.
+- [ ] Device-test the optional floating button, overlay permission denial, drag,
+      Stop action, and battery impact.
 - [ ] Add notification-listener previews after a Play-policy review.
 - [ ] Add and verify an on-device model pack before enabling model actions.
+- [ ] Wire `LocalPersonalization` to the suggestion/action path and test reset.
+- [ ] Expand the assistant corpus to the planned 800 rows and review 10%.
+- [ ] Run the privacy guard in CI and complete the Play data-safety review.
 
 ---
 

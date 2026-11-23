@@ -41,7 +41,9 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 | Android build | `:app:assembleDebug` in `android` (JDK 21) | **exit 0; debug APK rebuilt with current core `.so`** |
 | Android test compile | `:app:compileDebugAndroidTestKotlin` | **exit 0; full-corpus test compiles** |
 | Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **last recorded: 3 tests passed on each class; full 175+50 corpus run is pending** |
-| Android AI Assist | `:app:testDebugUnitTest :app:assembleDebug` (JDK 21) | **4 parser tests passed; debug APK builds; model actions disabled until a verified pack** |
+| Android AI Assist | `:app:testDebugUnitTest :app:assembleDebug` (JDK 21) | **12 JVM tests passed (intent parser, model-pack verifier, local bandit); debug APK builds; model actions disabled until a verified pack** |
+| Assistant corpus | `cargo test --manifest-path bench/Cargo.toml --test assistant_corpus` | **1 schema test passed; 24 seed rows across six categories** |
+| Android privacy guard | `scripts/check-android-privacy.ps1` | **PASS: no `INTERNET`/network permission, no cleartext traffic; overlay permission explicit** |
 | LID / domains | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **40 LID cases / 117 tokens at 99.1%; mixed 14/14; 20 domain slices / 60 cases** |
 | 20-pack LID | `cargo run --release --manifest-path bench/Cargo.toml --bin langpacks` | **60 synthetic cases / 100% classified-token accuracy / 100% coverage** |
 | Tier 1 ablation | `cargo run --release --manifest-path bench/Cargo.toml --bin ablation` | **0.0 top-1 delta; model stays shadow-only** |
@@ -258,16 +260,20 @@ Still not verified: clean Windows profile, Gmail signed-in compose body, and
 | BYOK AI | **Partial** | Opt-in, OpenAI-compatible/Anthropic/Google endpoints, key in Windows Credential Manager, secret refusal and review-before-replace. Assist now receives read-only surrounding context, supports mixed English/Bengali, starts after a 520 ms idle gate, and preserves a mid-line suffix. Live endpoint/UI verification pending. |
 | Floating bar | **Partial** | Solid palette in dark/light/colorful, live `App · mode · support` header, per-app switches. Still missing selection-aware actions, bar-level undo, and a command palette. |
 | Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Instrumented core tests pass on five device classes and the 23-case desktop golden corpus passes on API 30; a full 175+50 case snapshot and test are in the tree, but the full-corpus device run, keyboard UI surface, release signing and minification verification remain pending. No `INTERNET` permission. |
-| Android AI Assist | **Partial** | Explicit `ACTION_PROCESS_TEXT` and `ACTION_SEND` entry points; preview, Copy, and process-text Replace. Model actions are disabled with a clear “verified model pack required” state. No model, overlay, or network yet. 4 parser tests pass; APK builds. |
+| Android AI Assist | **Partial** | Explicit `ACTION_PROCESS_TEXT` and `ACTION_SEND` entry points; preview, Copy, and process-text Replace. Model actions are disabled with a clear “verified model pack required” state. Overlay service, model-pack verifier, and local bandit foundations are present; 12 JVM tests pass. No model file or device UI test yet. |
 
-## Assistant workstream A0/A2 (2026-11-23)
+## Assistant workstream A0–A7 foundations (2026-11-24)
 
 - `docs/assistant-privacy.md` defines allowed sources, memory-only retention, persisted data, controls, Android permissions, Windows sources, and the threat model.
 - `AiAssistActivity` accepts selected text (`ACTION_PROCESS_TEXT`) and shared text (`ACTION_SEND`).
 - Process-text results can be returned to the editor through `Intent.EXTRA_PROCESS_TEXT`; shared text is copy-only.
-- `AssistIntentParser` rejects blank or mismatched intents. 4 JVM tests pass.
-- All model actions show a “model pack not installed” state. No fake AI output is produced.
-- Model actions, overlay button, notification listener, Windows assistant, and personalization remain pending.
+- `AssistIntentParser` rejects blank or mismatched intents; 4 JVM tests pass.
+- `bench/assistant/` has a 24-row seed corpus and a schema validator (1 Rust test).
+- `FloatingAssistService` provides an optional draggable overlay button with a foreground notification, Stop action, and Settings entry point.
+- `ModelPackVerifier` checks model-pack size, SHA-256, id/version, and minimum RAM; 4 JVM tests pass.
+- `LocalPersonalization` implements accept/reject/undo/ignore rewards and per-app/language/tone ranking; 4 JVM tests pass.
+- `scripts/check-android-privacy.ps1` rejects network permissions and cleartext traffic.
+- Model file/runtime, notification listener, Windows TSF assistant, device UI tests, and full store/privacy audit remain pending.
 
 ## Phase 1 slice — implemented, verification pending
 

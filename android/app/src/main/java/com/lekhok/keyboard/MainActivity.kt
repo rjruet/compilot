@@ -1,10 +1,14 @@
 package com.lekhok.keyboard
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
@@ -22,6 +26,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var testField: EditText
     private lateinit var chooseButton: Button
+    private lateinit var overlayStatus: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,6 +103,36 @@ class MainActivity : Activity() {
         )
 
         root.addView(
+            stepText("4. Optional: floating AI Assist button for use with another keyboard."),
+        )
+        overlayStatus = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(240, 180, 41))
+            setPadding(0, 0, 0, dp(6))
+        }
+        root.addView(overlayStatus, matchWidth())
+        root.addView(
+            primaryButton("Enable floating AI button") {
+                enableFloatingAssist()
+            },
+        )
+        root.addView(
+            secondaryButton("Stop floating AI button") {
+                stopService(Intent(this, FloatingAssistService::class.java))
+                refreshOverlayStatus()
+            },
+        )
+        root.addView(
+            TextView(this).apply {
+                text = "Uses Android's overlay permission. The button only opens the " +
+                    "assistant; it cannot read another keyboard or other apps."
+                textSize = 12f
+                setTextColor(Color.rgb(150, 156, 176))
+                setPadding(0, dp(6), 0, 0)
+            },
+        )
+
+        root.addView(
             TextView(this).apply {
                 text = "If the picker does not open, tap the text box above and use the " +
                     "keyboard button in the navigation bar."
@@ -123,6 +158,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateStatus()
+        refreshOverlayStatus()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -189,6 +225,45 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun refreshOverlayStatus() {
+        if (!::overlayStatus.isInitialized) return
+        overlayStatus.text = if (Settings.canDrawOverlays(this)) {
+            "Overlay permission granted. The button opens the explicit AI Assist screen."
+        } else {
+            "Overlay permission not granted. Select text → AI Assist or Share → AI Assist still works."
+        }
+    }
+
+    private fun enableFloatingAssist() {
+        if (!Settings.canDrawOverlays(this)) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName"),
+            )
+            try {
+                startActivity(intent)
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 41)
+        }
+
+        val service = Intent(this, FloatingAssistService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(service)
+        } else {
+            startService(service)
+        }
+        overlayStatus.text = "Floating AI button started."
+    }
+
     private fun stepText(text: String): TextView =
         TextView(this).apply {
             this.text = text
@@ -203,6 +278,17 @@ class MainActivity : Activity() {
             textSize = 13.5f
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.rgb(99, 102, 241))
+            setOnClickListener { onClick() }
+            minHeight = dp(46)
+            layoutParams = matchWidth().apply { topMargin = dp(5) }
+        }
+
+    private fun secondaryButton(label: String, onClick: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            textSize = 13.5f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(32, 37, 54))
             setOnClickListener { onClick() }
             minHeight = dp(46)
             layoutParams = matchWidth().apply { topMargin = dp(5) }

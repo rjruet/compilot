@@ -82,7 +82,40 @@ The keyboard itself declares **no `INTERNET`** permission.
 | Feedback poisoning | Bounded rewards; exploration cap; offline replay; reset |
 | Crash dumps containing text | Disable text-bearing crash payloads; redact logs |
 
-## 7. Out of scope for v1
+## 7. Model pack rules
+
+- The keyboard package stays free of `INTERNET`.
+- A model pack is data, not executable code.
+- The manifest carries id, version, SHA-256, byte size, minimum RAM, languages,
+  and capabilities.
+- `ModelPackVerifier` checks the file exists, size matches, SHA-256 matches,
+  id/version are non-empty, and `minRamMb` is positive.
+- A pack that fails verification is not loaded; the keyboard falls back to
+  Tier 0/compact behavior.
+- Signature verification is a release gate for third-party packs; the current
+  slice verifies size/hash and leaves signed-manifest verification pending.
+
+## 8. Verification
+
+Run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/check-android-privacy.ps1
+```
+
+It fails if the Android manifest gains `INTERNET`, `ACCESS_NETWORK_STATE`,
+`ACCESS_WIFI_STATE`, or `usesCleartextTraffic="true"`.
+
+The Android unit suite covers:
+
+- `AssistIntentParser` (4 tests)
+- `ModelPackVerifier` (4 tests)
+- `LocalPersonalization` (4 tests)
+
+Device tests for selection/share, the floating button, overlay denial, battery,
+and notification previews remain pending.
+
+## 9. Out of scope for v1
 
 - Reading Gboard’s keystrokes
 - Reading arbitrary app databases

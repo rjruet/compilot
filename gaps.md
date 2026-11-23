@@ -490,13 +490,13 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 
 | # | Gap | Evidence | Priority |
 |---|---|---|---|
-| 3.9.1 | **No explicit selected-text/share assistant** | ◐ Android `ACTION_PROCESS_TEXT` and `ACTION_SEND` are wired to `AiAssistActivity`; 4 parser tests pass; APK builds. Device/UI check pending | P0 |
+| 3.9.1 | **No explicit selected-text/share assistant** | ◐ Android `ACTION_PROCESS_TEXT` and `ACTION_SEND` are wired to `AiAssistActivity`; 12 JVM tests pass; APK builds. Device/UI check pending | P0 |
 | 3.9.2 | **No preview/apply contract for actions** | ◐ Preview, Copy and process-text Replace exist; model actions fail closed until a verified pack is installed | P0 |
-| 3.9.3 | **No on-device writer model** | ○ Not started; no compact model, model pack, or action backend | P0 |
-| 3.9.4 | **No floating button when another keyboard is active** | ○ Not started; needs `SYSTEM_ALERT_WINDOW`, foreground service, and a Play-policy review | P1 |
-| 3.9.5 | **No Windows assistant panel** | ○ Not started; caret chip, global shortcut, TSF suggestions, and UIA fallback are pending | P0 |
-| 3.9.6 | **No local personalization loop** | ○ Not started; no feedback schema, bandit, per-app style weights, or reset flow | P1 |
-| 3.9.7 | **No assistant privacy audit** | ◐ Source/retention/threat matrix drafted in `docs/assistant-privacy.md`; no network or permission audit yet | P0 |
+| 3.9.3 | **No on-device writer model** | ○ Partial: model-pack manifest with SHA-256, size and RAM verification (4 tests); no model file or runtime yet | P0 |
+| 3.9.4 | **No floating button when another keyboard is active** | ○ Partial: draggable overlay service, foreground notification, Stop action, Settings entry; device and Play-policy review pending | P1 |
+| 3.9.5 | **No Windows assistant panel** | ○ Partial: existing AI actions panel, floating bar, and global shortcuts; caret chip, TSF English suggestions, and the five-app matrix pending | P0 |
+| 3.9.6 | **No local personalization loop** | ○ Partial: local contextual-bandit rewards, per-context ranking, and reset (4 tests); not wired to suggestions yet | P1 |
+| 3.9.7 | **No assistant privacy audit** | ◐ Source/retention/threat matrix plus Android privacy guard script; full store, network, and permission audit pending | P0 |
 | 3.9.8 | **No notification previews** | ○ Deferred to a later release; requires notification access and Play disclosure | P2 |
 
 ---

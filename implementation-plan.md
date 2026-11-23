@@ -591,12 +591,16 @@ This workstream adds the private writing assistant on top of the existing Tier 0
 
 **Immediate slice:** A0 + A1 + the Android entry points (A2). Do not start with model download or a mouse-following overlay.
 
-**Current status (2026-11-23):**
+**Current status (2026-11-24):**
 
 - **A0:** draft complete in `docs/assistant-privacy.md`.
-- **A1:** not started; no assistant corpus yet.
-- **A2:** Android `AiAssistActivity` accepts `ACTION_PROCESS_TEXT` and `ACTION_SEND`, shows a preview, supports Read-only Copy and process-text Replace, and keeps model actions explicitly disabled until a verified model pack exists. 4 JVM parser tests pass; debug APK builds.
-- **A3–A7:** not started.
+- **A1:** seed corpus in `bench/assistant/` (24 rows across six categories) and a schema validator test; not the full 800-row corpus, and the 10% human review is pending.
+- **A2:** Android `AiAssistActivity` accepts `ACTION_PROCESS_TEXT` and `ACTION_SEND`, shows a preview, supports Copy and process-text Replace, and keeps model actions explicitly disabled until a verified model pack exists. 4 JVM parser tests pass; debug APK builds.
+- **A3:** optional Android floating button service, draggable overlay, foreground notification with Stop, and Settings entry point. Compile-only; no device test yet.
+- **A4:** the existing Windows AI actions panel, floating bar, and global shortcuts cover the explicit-action part. TSF English suggestions, caret chip, and the five-app compatibility matrix remain pending.
+- **A5:** model-pack manifest and SHA-256/size/RAM verifier with 4 JVM tests. No model runtime or actual model file yet.
+- **A6:** local contextual-bandit foundation with accept/reject/undo/ignore rewards and 4 JVM tests. Not wired to suggestions yet.
+- **A7:** Android privacy guard script checks for `INTERNET`/network permissions and cleartext traffic; full store/privacy audit remains pending.
 
 **Non-negotiables:**
 
@@ -967,5 +971,6 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-22 | Test batch | Core 145, mobile 128, desktop 20, TSF 9, FFI 12+2, bench 10; bench gate PASS; LID 100% synthetic; ablation PASS at 0.0 delta; Android debug + androidTest compile PASS |
 | 2026-11-23 | Assistant A0/A2 | Privacy/source matrix drafted; Android `ACTION_PROCESS_TEXT` + `ACTION_SEND` AI Assist activity with preview, Copy and process-text Replace; 4 JVM parser tests pass; debug APK builds. Model actions intentionally disabled until A5; A1/A3–A7 pending |
 | 2026-11-23 | CI fix | TSF payload directory kept in clean checkouts with `.gitkeep` so Tauri's `tsf-payload/*` resource glob resolves before staging; desktop tests 20/20 pass locally |
+| 2026-11-24 | Assistant A1/A3/A5/A6/A7 | 24-row seed corpus + schema validator; Android floating-button service and settings; model-pack SHA-256/size/RAM verifier; local bandit rewards; Android privacy guard. 12 Android JVM tests pass; debug APK builds; privacy script passes. Device/model/Windows gates still pending |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*
