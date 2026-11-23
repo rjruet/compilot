@@ -1922,6 +1922,15 @@ async function wireTauriEvents() {
         await event.listen("lekhok-assist-context", (message) => {
             renderAssistContext(message.payload);
         });
+        await event.listen("lekhok-ai-assist-open", () => {
+            const card = document.querySelector(".ai-card");
+            if (card) {
+                card.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+            aiStatus.textContent =
+                "AI Assist opened. Paste or select text, choose an action, then run. Nothing is sent until you run it.";
+            aiAction.focus();
+        });
         await event.listen("lekhok-voice-state", (message) => {
             const { state, message: text } = message.payload;
             if (state === "inserted")

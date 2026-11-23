@@ -64,7 +64,8 @@ The keyboard itself declares **no `INTERNET`** permission.
 ## 5. Windows sources
 
 - **TSF** for supported editors; UIA overlay fallback.
-- **Global shortcut** for selected or pasted text.
+- **Global shortcut** `Ctrl+Alt+A` opens the assistant panel for selected or
+  pasted text.
 - **Clipboard** only on explicit action.
 - No background reading of unfocused windows.
 - No screen OCR in v1.

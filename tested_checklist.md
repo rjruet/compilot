@@ -89,6 +89,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Desktop settings persist in `desktop-settings.json`.
 - [x] Avro/UniBijoy selector exists in the playground.
 - [x] AI configuration exists; Ollama `qwen2.5:0.5b` is reachable.
+- [x] `Ctrl+Alt+A` opens the AI actions panel and focuses the action picker.
 - [x] Web UI builds with `npm run build`.
 - [x] Desktop app builds and tests locally.
 - [x] NSIS installer includes the TSF payload (`tsf-payload/lekhok_ime.dll` and
@@ -103,6 +104,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] Re-verify desktop playground **live per-letter** Bengali conversion
       end to end.
 - [ ] Verify AI suggestions end to end (`assistEnabled` is currently off).
+- [ ] Add the caret-adjacent AI chip and test it in Word, Notepad, Chrome,
+      Edge, and WhatsApp Desktop.
+- [ ] Add TSF English suggestions and record the five-app compatibility matrix.
 - [ ] Verify the opt-in “Write anywhere” UIA overlay in a third-party app.
 - [ ] Verify the floating typing bar and global shortcut UX.
 - [ ] Test desktop English/Bengali suggestions after the core rewrite.

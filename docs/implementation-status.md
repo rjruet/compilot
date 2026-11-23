@@ -273,7 +273,8 @@ Still not verified: clean Windows profile, Gmail signed-in compose body, and
 - `ModelPackVerifier` checks model-pack size, SHA-256, id/version, and minimum RAM; 4 JVM tests pass.
 - `LocalPersonalization` implements accept/reject/undo/ignore rewards and per-app/language/tone ranking; 4 JVM tests pass.
 - `scripts/check-android-privacy.ps1` rejects network permissions and cleartext traffic.
-- Model file/runtime, notification listener, Windows TSF assistant, device UI tests, and full store/privacy audit remain pending.
+- Windows `Ctrl+Alt+A` opens the AI actions panel and focuses the action picker; it uses explicit selection/paste, not background reading.
+- Model file/runtime, notification listener, TSF English suggestions, caret chip, device UI tests, and full store/privacy audit remain pending.
 
 ## Phase 1 slice — implemented, verification pending
 

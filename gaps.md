@@ -494,7 +494,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.9.2 | **No preview/apply contract for actions** | ◐ Preview, Copy and process-text Replace exist; model actions fail closed until a verified pack is installed | P0 |
 | 3.9.3 | **No on-device writer model** | ○ Partial: model-pack manifest with SHA-256, size and RAM verification (4 tests); no model file or runtime yet | P0 |
 | 3.9.4 | **No floating button when another keyboard is active** | ○ Partial: draggable overlay service, foreground notification, Stop action, Settings entry; device and Play-policy review pending | P1 |
-| 3.9.5 | **No Windows assistant panel** | ○ Partial: existing AI actions panel, floating bar, and global shortcuts; caret chip, TSF English suggestions, and the five-app matrix pending | P0 |
+| 3.9.5 | **No Windows assistant panel** | ○ Partial: existing AI actions panel, floating bar, global shortcuts, and new `Ctrl+Alt+A` AI Assist entry; caret chip, TSF English suggestions, and the five-app matrix pending | P0 |
 | 3.9.6 | **No local personalization loop** | ○ Partial: local contextual-bandit rewards, per-context ranking, and reset (4 tests); not wired to suggestions yet | P1 |
 | 3.9.7 | **No assistant privacy audit** | ◐ Source/retention/threat matrix plus Android privacy guard script; full store, network, and permission audit pending | P0 |
 | 3.9.8 | **No notification previews** | ○ Deferred to a later release; requires notification access and Play disclosure | P2 |

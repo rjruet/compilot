@@ -411,6 +411,9 @@ fn parse_language_shortcut(value: &str) -> Result<Shortcut, String> {
     if parsed.mods == toggle.mods && parsed.key == Code::KeyP {
         return Err("Ctrl+Alt+P already pauses the ghost line. Pick another combination.".into());
     }
+    if parsed.mods == toggle.mods && parsed.key == Code::KeyA {
+        return Err("Ctrl+Alt+A already opens AI Assist. Pick another combination.".into());
+    }
     Ok(parsed)
 }
 
@@ -1364,6 +1367,15 @@ fn main() {
                         toggle_assist(app);
                         return;
                     }
+                    // Ctrl+Alt+A opens the explicit AI Assist panel. It does
+                    // not read the focused app; the user selects or pastes text.
+                    let is_ai_assist =
+                        Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA);
+                    if *shortcut == is_ai_assist {
+                        let _ = apply_window_mode(app, "full");
+                        let _ = app.emit("lekhok-ai-assist-open", ());
+                        return;
+                    }
                     // Ctrl+Alt+F: check the focused line right now — spelling,
                     // grammar, and (when enabled) an AI continuation.
                     let is_review =
@@ -1435,6 +1447,11 @@ fn main() {
             // and an AI continuation when AI is enabled and the line is clean.
             let review = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyF);
             let _ = app.global_shortcut().register(review);
+
+            // Ctrl+Alt+A opens the explicit AI Assist panel for selected or
+            // pasted text. It never reads the focused app in the background.
+            let ai_assist = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA);
+            let _ = app.global_shortcut().register(ai_assist);
 
             // The user's language shortcut (Ctrl+Alt+L by default) cycles
             // Auto → English → বাংলা. If a saved combination can no longer be

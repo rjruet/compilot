@@ -597,7 +597,7 @@ This workstream adds the private writing assistant on top of the existing Tier 0
 - **A1:** seed corpus in `bench/assistant/` (24 rows across six categories) and a schema validator test; not the full 800-row corpus, and the 10% human review is pending.
 - **A2:** Android `AiAssistActivity` accepts `ACTION_PROCESS_TEXT` and `ACTION_SEND`, shows a preview, supports Copy and process-text Replace, and keeps model actions explicitly disabled until a verified model pack exists. 4 JVM parser tests pass; debug APK builds.
 - **A3:** optional Android floating button service, draggable overlay, foreground notification with Stop, and Settings entry point. Compile-only; no device test yet.
-- **A4:** the existing Windows AI actions panel, floating bar, and global shortcuts cover the explicit-action part. TSF English suggestions, caret chip, and the five-app compatibility matrix remain pending.
+- **A4:** the existing Windows AI actions panel, floating bar, and global shortcuts cover the explicit-action part. `Ctrl+Alt+A` now opens the AI Assist panel for selected/pasted text. TSF English suggestions, caret chip, and the five-app compatibility matrix remain pending.
 - **A5:** model-pack manifest and SHA-256/size/RAM verifier with 4 JVM tests. No model runtime or actual model file yet.
 - **A6:** local contextual-bandit foundation with accept/reject/undo/ignore rewards and 4 JVM tests. Not wired to suggestions yet.
 - **A7:** Android privacy guard script checks for `INTERNET`/network permissions and cleartext traffic; full store/privacy audit remains pending.
@@ -972,5 +972,6 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-23 | Assistant A0/A2 | Privacy/source matrix drafted; Android `ACTION_PROCESS_TEXT` + `ACTION_SEND` AI Assist activity with preview, Copy and process-text Replace; 4 JVM parser tests pass; debug APK builds. Model actions intentionally disabled until A5; A1/A3–A7 pending |
 | 2026-11-23 | CI fix | TSF payload directory kept in clean checkouts with `.gitkeep` so Tauri's `tsf-payload/*` resource glob resolves before staging; desktop tests 20/20 pass locally |
 | 2026-11-24 | Assistant A1/A3/A5/A6/A7 | 24-row seed corpus + schema validator; Android floating-button service and settings; model-pack SHA-256/size/RAM verifier; local bandit rewards; Android privacy guard. 12 Android JVM tests pass; debug APK builds; privacy script passes. Device/model/Windows gates still pending |
+| 2026-11-24 | Assistant A4 shortcut | `Ctrl+Alt+A` opens the Windows AI Assist panel and focuses the action picker; explicit selection/paste only. Desktop tests 20/20 and web build pass. TSF English suggestions, caret chip, and five-app matrix pending |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*
