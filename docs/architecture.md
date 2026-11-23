@@ -30,8 +30,8 @@ accept / Tab ──► `observe` ──► counts update ──► profile.json 
 - `core/src/model.rs` defines the wire types (`PredictRequest`, `Prediction`,
   `FieldKind`, `SuggestionKind`, `Preferences`, `Stats`).
 - `core/src/profile.rs` persists words, bigrams, trigrams and settings to a JSON
-  profile on disk. The Android IME currently keeps an equivalent profile in
-  `SharedPreferences` because it does not yet link the Rust core.
+  profile on disk. Android uses the same Rust core through UniFFI and the same
+  version-3 profile schema; there is no separate Kotlin predictor.
 
 ## Script ranking and explicit language locks
 
@@ -50,13 +50,38 @@ other. Every candidate path in `predictor.rs` passes through
 This lets a bilingual user type "আমি" and "I" in the same session while keeping
 the most relevant script first.
 
+## Language identification and 20 packs
+
+`core/src/langpack.rs` is the Phase 3 floor:
+
+- 20 packs: EN, BN, ES, FR, DE, PT, HI, UR, AR, RU, TR, ID, MS, FA, TA, TE,
+  EL, HE, UK, VI.
+- Each pack carries a script, high-frequency words and a few spelling markers.
+- `classify_text` first collects unambiguous evidence per script, then assigns
+  ambiguous or unknown tokens to that script's dominant pack. A word shared by
+  two packs is not credited to whichever pack happens to be first.
+- `Predictor::next_bilingual` weights the non-caret script by its share of the
+  recent context, so a genuinely mixed line lets both scripts compete.
+
+The per-language dashboard is `bench --bin langpacks`; its 60 cases are
+synthetic and must not be presented as licensed benchmark data.
+
+## Optional neural tier
+
+`core/src/runtime.rs` defines the `Reranker` contract. `core/src/model_manager.rs`
+owns the lifecycle: manifest, SHA-256, size, backend support, memory gate, idle
+unload, and fail-closed fallback. `core/src/tier1.rs` is a checked-in linear
+feature model used in shadow mode. Its promotion margin is deliberately
+unreachable, so `predict_reranked` returns the Tier 0 order until a trained
+asset is evaluated. The ablation report is `bench --bin ablation`.
+
 ## Learning and pruning
 
 - `observe` records word counts, bigrams and trigrams; the core prunes to
   bounded maps (see `predictor.rs` / `profile.rs`) so the profile stays small.
 - `forget` removes a learned word and every pair/triple that contains it.
-- Android uses 900 words / 1500 bigrams / 900 trigrams, encoded as JSON arrays in
-  `SharedPreferences`, written every 3 observations and on input finish.
+- Android writes the same profile JSON through the Rust core; it no longer keeps a
+  separate Kotlin count map.
 
 ## Adaptive timing
 
@@ -101,9 +126,24 @@ Tauri v2: Rust commands in `desktop/src-tauri/src/main.rs`, TypeScript UI in
 `window.__TAURI__.core.invoke`. It has an editor, and an opt-in **Write anywhere**
 overlay (`assist.rs`) that reads the focused field and up to 600 characters of
 nearby context through Windows UI Automation, classifies common private field
-roles, and types accepted text with `SendInput`. It is not a TSF/IME service:
-direct Bengali keystrokes in other apps, browser-host scoping, and text-change
-events instead of polling are still open.
+roles, and types accepted text with `SendInput`. `site_rules.rs` scopes Gmail to
+the compose body and blocks Search/To/Cc/Bcc/Subject before a field is read. The
+desktop CSP is restrictive rather than `null`. It is not a TSF/IME service:
+direct Bengali keystrokes in other apps still come from `windows-ime/`, and
+browser-host scoping beyond Gmail plus text-change events instead of polling
+remain open.
+
+The editor webview samples 1 in 8 keystroke-driven paints after
+`requestAnimationFrame` and sends `record_paint`; `paint_metrics` reports the
+histogram. No text or app identity is included, and an empty trace reports
+count 0 and cannot pass.
+
+### Windows TSF
+
+`windows-ime/` is the system-wide Bengali service. It consumes the same Rust
+transliteration/layout code as Android. The desktop installer now stages the
+payload and registers it through NSIS hooks; the clean-profile install path is
+still unverified.
 
 ### Android
 
@@ -111,12 +151,12 @@ events instead of polling are still open.
 
 - `LekhokImeService.kt` — `InputMethodService`; programmatic keyboard, two
   layouts, suggestion bar, privacy gate, learning hook.
-- `BilingualEngine.kt` — Kotlin mirror of the Layer A behaviour. It is
-  deliberately dependency-free (no Compose, no network libraries) so the IME
-  starts fast and the APK stays small. It includes local completion, spellfix
-  and high-confidence English/Bengali grammar suggestions.
+- `EngineFacade.kt` / `lekhok_core_ffi.kt` — the UniFFI bridge to the one Rust
+  core. The duplicate Kotlin predictor has been removed; a native-load failure
+  disables suggestions while typing continues.
 - `MainActivity.kt` — enable/choose keyboard steps and privacy summary.
 
-The Kotlin engine exists because the Rust core is not yet bridged. See
-[android-core-bridge.md](android-core-bridge.md); when that lands, `BilingualEngine`
-becomes a thin adapter over UniFFI and the two implementations stop drifting.
+Android uses the same prediction, privacy and profile code as desktop. The
+instrumented suite covers API 26, 30, 34 phone, API 34 tablet and API 34 low-RAM,
+plus a 23-case smoke snapshot. A full 175+50 case snapshot and test are in the
+tree; the five-class device run is still pending.

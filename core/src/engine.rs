@@ -13,6 +13,7 @@ use crate::model::{
 use crate::predictor::{Counts, Predictor};
 use crate::privacy::PrivacyPolicy;
 use crate::profile::{self, ProfileFile};
+use crate::runtime::{shadow_compare, RerankRequest, Reranker, RuntimeBudget, ShadowOutcome};
 use crate::tokenizer;
 
 /// The desktop surfaces the shell knows how to name. Every one starts disabled:
@@ -399,6 +400,48 @@ impl Engine {
         }
     }
 
+    /// Produce a Tier 0 prediction, run an optional Tier 1 reranker in shadow
+    /// mode, and return both the visible prediction and the shadow outcome.
+    ///
+    /// The reranker can only reorder candidates that Tier 0 produced; it can
+    /// never inject a new suggestion. When the reranker is unavailable, exceeds
+    /// its budget, or returns an empty list, the baseline is unchanged.
+    pub fn predict_reranked(
+        &mut self,
+        request: &PredictRequest,
+        reranker: &dyn Reranker,
+    ) -> (Prediction, ShadowOutcome) {
+        let mut prediction = self.predict(request);
+        if prediction.suggestions.is_empty() {
+            return (prediction, ShadowOutcome::Unavailable);
+        }
+        let context = match request.context.as_deref() {
+            Some(prefix) if !prefix.is_empty() => format!("{prefix}{}", request.text_before),
+            _ => request.text_before.clone(),
+        };
+        let baseline = prediction.suggestions.clone();
+        let candidate = reranker.rerank(RerankRequest {
+            context: &context,
+            candidates: &baseline,
+            budget: RuntimeBudget::default(),
+        });
+        let outcome = shadow_compare(&baseline, candidate.clone());
+        if let Some(mut ranked) = candidate {
+            // Enforce the Offer contract: a reranker may reorder, but it must
+            // not invent text that Tier 0 did not offer.
+            let allowed: std::collections::HashSet<String> = baseline
+                .iter()
+                .map(|suggestion| suggestion.text.to_lowercase())
+                .collect();
+            ranked.retain(|suggestion| allowed.contains(&suggestion.text.to_lowercase()));
+            ranked.truncate(baseline.len());
+            if ranked.len() == baseline.len() && !ranked.is_empty() {
+                prediction.suggestions = ranked;
+            }
+        }
+        (prediction, outcome)
+    }
+
     /// Spelling fix for a finished word. Only explicit high-confidence typos
     /// are rewritten here; general edit-distance guessing is reserved for the
     /// live, in-progress path in `predict`.
@@ -620,6 +663,37 @@ mod tests {
             .nth(chars)
             .map(|(index, _)| index)
             .unwrap_or(text.len())
+    }
+
+    struct InjectingReranker;
+
+    impl Reranker for InjectingReranker {
+        fn name(&self) -> &'static str {
+            "injecting-test"
+        }
+
+        fn rerank(&self, _request: RerankRequest<'_>) -> Option<Vec<Suggestion>> {
+            Some(vec![Suggestion {
+                text: "evil".into(),
+                kind: SuggestionKind::NextWord,
+                confidence: 1.0,
+                replace_chars: 0,
+            }])
+        }
+    }
+
+    #[test]
+    fn a_reranker_cannot_inject_or_drop_candidates() {
+        let mut engine = Engine::new();
+        let baseline = Engine::new().predict(&request("I will get ba"));
+        let (prediction, outcome) =
+            engine.predict_reranked(&request("I will get ba"), &InjectingReranker);
+        assert_eq!(prediction.suggestions, baseline.suggestions);
+        assert!(prediction
+            .suggestions
+            .iter()
+            .all(|suggestion| suggestion.text != "evil"));
+        assert!(matches!(outcome, ShadowOutcome::Changed { .. }));
     }
 
     #[test]

@@ -968,10 +968,16 @@ impl Predictor {
         } else {
             Script::Latin
         };
+        let secondary_scale = Self::secondary_script_scale(context, secondary);
         let mut out =
             self.next_for_target(context, max_words, limit.saturating_mul(2), primary, 1.0);
-        let mut other =
-            self.next_for_target(context, max_words, limit.saturating_mul(2), secondary, 0.72);
+        let mut other = self.next_for_target(
+            context,
+            max_words,
+            limit.saturating_mul(2),
+            secondary,
+            secondary_scale,
+        );
         out.append(&mut other);
         out.sort_by(|a, b| {
             b.score
@@ -983,6 +989,24 @@ impl Predictor {
         out.retain(|candidate| seen.insert(candidate.text.to_lowercase()));
         out.truncate(limit);
         out
+    }
+
+    /// Weight the non-caret script by how much of the recent context already
+    /// uses it. A purely English line keeps Bengali alternatives quiet; a line
+    /// that is already code-switching lets them compete.
+    fn secondary_script_scale(context: &[String], secondary: Script) -> f32 {
+        let recent: Vec<Script> = context
+            .iter()
+            .rev()
+            .take(6)
+            .map(|word| tokenizer::script_of(word))
+            .filter(|script| *script != Script::Other)
+            .collect();
+        if recent.is_empty() {
+            return 0.72;
+        }
+        let matches = recent.iter().filter(|script| **script == secondary).count();
+        0.55 + 0.4 * (matches as f32 / recent.len() as f32)
     }
 
     fn next_for_target(
@@ -1472,6 +1496,20 @@ mod tests {
             tokenizer::script_of(&both[0].text),
             Script::Latin,
             "the caret script should stay first: {both:?}"
+        );
+    }
+
+    #[test]
+    fn mixed_context_raises_the_secondary_script_weight() {
+        let english = words("hello there friend");
+        assert!(
+            Predictor::secondary_script_scale(&english, Script::Bengali) < 0.6,
+            "a pure English line must not promote Bengali"
+        );
+        let mixed = vec!["hello".to_string(), "আমি".to_string(), "ভালো".to_string()];
+        assert!(
+            Predictor::secondary_script_scale(&mixed, Script::Bengali) > 0.7,
+            "a line already using Bengali should let it compete"
         );
     }
 

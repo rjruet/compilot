@@ -166,18 +166,24 @@ fn app_name(app_id: &str) -> String {
 }
 
 fn context_for(field: &FocusedField) -> AssistContext {
+    let site =
+        crate::site_rules::classify(&field.app_id, &field.window_title, "", field.field_kind);
     // None of the launch workflows has passed the §2.5 UI gate yet. Say
-    // "unverified" until a real Notepad/Gmail/Word pass is recorded; Chrome
-    // host scoping is not implemented, so the app label is the whole browser.
-    let support = if matches!(field.app_id.as_str(), "notepad" | "winword" | "chrome") {
-        "Launch workflow (unverified)"
+    // "unverified" until a real Notepad/Gmail/Word pass is recorded.
+    let support = if site.surface == crate::site_rules::Surface::GmailCompose {
+        format!("{} (unverified)", site.label)
+    } else if matches!(
+        field.app_id.as_str(),
+        "notepad" | "winword" | "chrome" | "msedge"
+    ) {
+        "Launch workflow (unverified)".to_string()
     } else {
-        "Untested"
+        "Untested".to_string()
     };
     AssistContext {
         app_id: field.app_id.clone(),
         app_name: app_name(&field.app_id),
-        support: support.to_string(),
+        support,
         mode: if field.exact { "caret" } else { "value" }.to_string(),
     }
 }
@@ -1130,6 +1136,8 @@ struct FocusedField {
     target: isize,
     /// Lowercase process image stem, e.g. "notepad", "winword", "chrome".
     app_id: String,
+    /// Top-level window title, used only for per-site rules. Never logged.
+    window_title: String,
     /// Semantic role inferred from the surface, not merely "password or not".
     field_kind: FieldKind,
     /// Approximate text size of the focused field, taken from the caret box.
@@ -1188,6 +1196,28 @@ fn automation() -> Option<windows::Win32::UI::Accessibility::IUIAutomation> {
 /// preferences both match against this, so an inaccessible process gets the
 /// synthetic id `pid:<n>` and is still treated as an unknown surface.
 #[cfg(windows)]
+#[cfg(windows)]
+fn window_title(hwnd: isize) -> String {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextLengthW, GetWindowTextW};
+    if hwnd == 0 {
+        return String::new();
+    }
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    let length = unsafe { GetWindowTextLengthW(hwnd) };
+    if length <= 0 {
+        return String::new();
+    }
+    let mut buffer = vec![0u16; length as usize + 1];
+    let copied = unsafe { GetWindowTextW(hwnd, &mut buffer) };
+    String::from_utf16_lossy(&buffer[..copied.max(0) as usize])
+}
+
+#[cfg(not(windows))]
+fn window_title(_hwnd: isize) -> String {
+    String::new()
+}
+
 fn process_name(pid: u32) -> Option<String> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{
@@ -1355,6 +1385,12 @@ fn read_focused_field() -> Option<FocusedField> {
     // window handle. The process id still identifies the surface well enough
     // to notice when focus moved to another application or field.
     let target = if target == 0 { pid as isize } else { target };
+    let title = window_title(target);
+    let site = crate::site_rules::classify(&app_id, &title, &name, field_kind);
+    if site.blocked {
+        trace(format!("site rule blocked: {}", site.label));
+        return None;
+    }
     // Scintilla (Notepad++, SciTE) exposes no TextPattern and surfaces as a
     // Pane, not an Edit; read it through its own window messages before the
     // control-type filter would discard it.
@@ -1424,6 +1460,7 @@ fn read_focused_field() -> Option<FocusedField> {
         caret,
         target,
         app_id,
+        window_title: title,
         field_kind,
         font_px,
         dark,
@@ -1777,6 +1814,7 @@ fn read_scintilla_field(
             caret: Some(caret),
             target,
             app_id: app_id.to_string(),
+            window_title: window_title(target),
             field_kind: if is_code_editor(app_id) {
                 FieldKind::Code
             } else {

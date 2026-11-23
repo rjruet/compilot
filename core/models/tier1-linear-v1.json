@@ -1,0 +1,19 @@
+{
+  "schema": "lekhok.tier1.linear.v1",
+  "version": 1,
+  "trainedOn": "synthetic-seed-split-only",
+  "minMargin": 10.0,
+  "notes": "Explicit feature model used by the Phase 2 shadow/ablation path. Weights are hand-set and must be replaced by a trained asset only after the held-out corpus is frozen.",
+  "weights": {
+    "bias": -0.4,
+    "prior": 0.55,
+    "contextOverlap": 2.2,
+    "prefixSimilarity": 1.1,
+    "scriptMatch": 0.65,
+    "length": -0.12,
+    "confidence": 0.8,
+    "repetition": -0.5,
+    "sentence": 0.25,
+    "correction": 0.35
+  }
+}

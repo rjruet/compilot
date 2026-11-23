@@ -31,10 +31,37 @@
 param(
     [switch]$Build,
     [switch]$DebugBuild,
-    [switch]$Force
+    [switch]$Force,
+    # Absolute path to a DLL shipped by an installer. When set, skip the repo
+    # build/source lookup and install this file instead.
+    [string]$SourceDll,
+    # Validate the payload and exit without copying files or touching the
+    # registry. Used by installer smoke tests and CI.
+    [switch]$VerifyOnly
 )
 
 $ErrorActionPreference = 'Stop'
+
+# NSIS is a 32-bit process, so its PowerShell hook is 32-bit too. TSF is a
+# 64-bit COM server: regsvr32 and the HKLM checks must run in the 64-bit
+# registry view. Relaunch once through Sysnative when needed.
+if (-not [Environment]::Is64BitProcess) {
+    $ps64 = Join-Path $env:WINDIR 'Sysnative\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not [IO.File]::Exists($ps64)) {
+        throw '64-bit PowerShell is required to register the TSF service.'
+    }
+    $forward = @()
+    foreach ($name in $PSBoundParameters.Keys) {
+        $value = $PSBoundParameters[$name]
+        if ($value -is [switch]) {
+            if ($value.IsPresent) { $forward += "-$name" }
+        } else {
+            $forward += @("-$name", "$value")
+        }
+    }
+    & $ps64 -NoLogo -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @forward
+    exit $LASTEXITCODE
+}
 
 $nativePreference = Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue
 if ($null -ne $nativePreference) {
@@ -51,16 +78,33 @@ function Get-NativeRegsvr32 {
     $systemRoot = if ($env:SystemRoot) { $env:SystemRoot } else { $env:windir }
     if (-not [Environment]::Is64BitProcess) {
         $sysnative = Join-Path $systemRoot 'Sysnative\regsvr32.exe'
-        if (Test-Path -LiteralPath $sysnative -PathType Leaf) {
+        if ([System.IO.File]::Exists($sysnative)) {
             return $sysnative
         }
         throw 'This is a 32-bit PowerShell session and the 64-bit regsvr32.exe is not reachable. Start 64-bit PowerShell and rerun this script.'
     }
     $regsvr = Join-Path $systemRoot 'System32\regsvr32.exe'
-    if (-not (Test-Path -LiteralPath $regsvr -PathType Leaf)) {
+    if (-not [System.IO.File]::Exists($regsvr)) {
         throw "64-bit regsvr32.exe was not found at $regsvr."
     }
     return $regsvr
+}
+
+function Test-RegistryKey {
+    param([string]$Path)
+    if ($Path.StartsWith('HKLM:\')) {
+        $root = [Microsoft.Win32.Registry]::LocalMachine
+        $sub = $Path.Substring(6)
+    } elseif ($Path.StartsWith('HKCU:\')) {
+        $root = [Microsoft.Win32.Registry]::CurrentUser
+        $sub = $Path.Substring(6)
+    } else {
+        return $false
+    }
+    $key = $root.OpenSubKey($sub)
+    if ($null -eq $key) { return $false }
+    $key.Close()
+    return $true
 }
 
 function Test-SameFile {
@@ -160,15 +204,18 @@ try {
     if ($Build -and $DebugBuild) {
         throw '-Build and -DebugBuild cannot be combined.'
     }
+    if (-not [string]::IsNullOrWhiteSpace($SourceDll) -and ($Build -or $DebugBuild)) {
+        throw '-SourceDll cannot be combined with -Build or -DebugBuild.'
+    }
 
     if ($Build) {
-        if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) {
+        if (-not [System.IO.File]::Exists($manifest)) {
             throw "Cargo manifest not found: $manifest"
         }
         $cargo = (Get-Command cargo -ErrorAction SilentlyContinue).Source
         if ([string]::IsNullOrWhiteSpace($cargo)) {
             $fallback = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'
-            if (Test-Path -LiteralPath $fallback -PathType Leaf) {
+            if ([System.IO.File]::Exists($fallback)) {
                 $cargo = $fallback
             }
         }
@@ -189,21 +236,40 @@ try {
     }
 
     $configuration = if ($DebugBuild) { 'debug' } else { 'release' }
-    $source = Join-Path $repoRoot "windows-ime\target\$configuration\lekhok_ime.dll"
-    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-        $hint = if ($DebugBuild) {
+    $source = if (-not [string]::IsNullOrWhiteSpace($SourceDll)) {
+        [IO.Path]::GetFullPath($SourceDll)
+    } else {
+        Join-Path $repoRoot "windows-ime\target\$configuration\lekhok_ime.dll"
+    }
+    if (-not [System.IO.File]::Exists($source)) {
+        $hint = if (-not [string]::IsNullOrWhiteSpace($SourceDll)) {
+            "The installer payload is missing: $source"
+        } elseif ($DebugBuild) {
             'cargo build --manifest-path windows-ime/Cargo.toml'
         } else {
             'cargo build --release --manifest-path windows-ime/Cargo.toml'
         }
-        throw "DLL not found: $source`nBuild it first: $hint`nor rerun with -Build."
+        throw "DLL not found: $source`n$hint"
+    }
+
+    if ($VerifyOnly) {
+        $hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+        Write-Host "TSF payload verified: $source"
+        Write-Host "SHA256: $hash"
+        exit 0
     }
 
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+    # Diagnostics: status and error text only; never typed text. The transcript
+    # is capped by the install session and lives beside the DLL.
+    $installLog = Join-Path $installDir 'install.log'
+    try { Start-Transcript -Path $installLog -Append | Out-Null } catch { }
+    Write-Host "install.ps1 admin=$(([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+    Write-Host "install.ps1 source=$SourceDll installDir=$installDir"
 
     $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
     $destinationHash = $null
-    if (Test-Path -LiteralPath $destination -PathType Leaf) {
+    if ([System.IO.File]::Exists($destination)) {
         $destinationHash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
     }
     $registeredPath = Get-HklmInProcPath
@@ -214,7 +280,7 @@ try {
     if ($alreadyCurrent) {
         Write-Host 'The installed DLL is already current and registered. Use -Force to reinstall.'
     } else {
-        if ($Force -and (Test-Path -LiteralPath $destination -PathType Leaf)) {
+        if ($Force -and ([System.IO.File]::Exists($destination))) {
             try { (Get-Item -LiteralPath $destination -Force).IsReadOnly = $false } catch { }
         }
         try {
@@ -239,8 +305,8 @@ try {
 
     # Remove a stale per-user COM key from older builds. TSF must resolve the
     # class from HKLM; an HKCU override can point new processes at an old DLL.
-    if (Test-Path -LiteralPath "HKCU:\Software\Classes\CLSID\$Clsid") {
-        Remove-Item -LiteralPath "HKCU:\Software\Classes\CLSID\$Clsid" -Recurse -Force
+    if (Test-RegistryKey "HKCU:\Software\Classes\CLSID\$Clsid") {
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree("Software\Classes\CLSID\$Clsid", $false)
         Write-Host 'Removed a stale per-user CLSID override.'
     }
 
@@ -261,7 +327,7 @@ try {
     $profilesHealthy = $true
     foreach ($profile in @($AvroProfile, $UniBijoyProfile)) {
         $key = "HKLM:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$profile"
-        if (-not (Test-Path -LiteralPath $key)) {
+        if (-not (Test-RegistryKey $key)) {
             $profilesHealthy = $false
         }
     }
@@ -296,10 +362,12 @@ try {
     Write-Host '  then choose Lekhok Bengali (Avro phonetic) or Lekhok Bengali (UniBijoy).'
     Write-Host ''
     Write-Host 'If the profiles are not listed yet, close and reopen the app. A sign-out is only needed if the language list did not refresh.'
+    try { Stop-Transcript | Out-Null } catch { }
     exit 0
 }
 catch {
     Write-Host ''
     Write-Host "Install failed: $($_.Exception.Message)" -ForegroundColor Red
+    try { Stop-Transcript | Out-Null } catch { }
     exit 1
 }

@@ -24,6 +24,10 @@ latency  p50 0.11 ms  p95 0.62 ms  p99 1.33 ms (175 samples)
 predict  p50 0.67 ms  p95 2.05 ms  mean 0.92 ms (640 calls)
 ```
 
+Latest local run on 2026-11-22 after the Phase 0–4 batch: `latency p50 0.082
+ms, p95 0.635 ms, p99 0.974 ms`; the gate still passes. Do not replace the
+stored baseline with a single quiet-machine run without a written comparison.
+
 The held-out result is the important one: the n-gram engine memorizes seeded
 phrases but generalizes poorly. Phase 2 adds the neural reranker and is gated
 on raising the held-out split, not the seed split.
@@ -97,7 +101,40 @@ reported per slice. These are hand-authored, not licensed production corpora;
 the report is a coverage/dashboard signal, not a quality claim. The gate requires
 20 slices with at least two cases each.
 
-### Cold start and memory
+### 20 language packs
+
+```powershell
+cargo run --release --manifest-path bench/Cargo.toml --bin langpacks
+```
+
+`languages.jsonl` has 60 synthetic cases, three for each of the 20 packs. The
+gate is 98% accuracy on classified tokens and at least 50% coverage. The
+recorded run is 100% / 100%; this is a hand-authored floor, not a product claim.
+
+### Corpus rights manifest
+
+`bench/corpora/manifest.json` lists every evaluation file and its rights. A test
+fails if a `.jsonl` file is not declared or if a synthetic file claims
+`productionData: true`. Licensed or consented text must be added to the manifest
+before it can replace the synthetic seeds.
+
+### Tier 1 ablation
+
+```powershell
+cargo run --release --manifest-path bench/Cargo.toml --bin ablation -- --out bench/results/ablation.json
+```
+
+Compares Tier 0 with the bundled linear Tier 1 asset on the frozen next-word
+corpora. The recorded run is **0.0 top-1 delta**. The model is intentionally
+shadow-only: its promotion margin is unreachable, so the visible list never
+changes. The gate fails if a future asset regresses top-1 by more than 0.5
+points.
+
+### Paint, battery, and A/B
+
+See `bench/traces/README.md`. `paint_report` refuses an empty trace; `ab_report`
+rejects duplicate participants and reports ties both ways. No real trace or
+external A/B result is checked in.
 
 ```powershell
 cargo run --release --manifest-path core/Cargo.toml --example startup_bench

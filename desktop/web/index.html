@@ -25,7 +25,7 @@
           </div>
         </div>
         <div class="topbar-actions">
-          <div class="status-pill" id="engineState">
+          <div class="status-pill" id="engineState" aria-live="polite">
             <span class="dot"></span>
             <span id="engineStateText">Starting…</span>
           </div>
@@ -55,6 +55,7 @@
                 id="editor"
                 spellcheck="false"
                 autocomplete="off"
+                aria-label="Prediction playground"
                 placeholder="Start typing… try “SpaceX will launch an unmanned ” or “I will get ba”"
               ></textarea>
             </div>

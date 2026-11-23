@@ -3,6 +3,7 @@ name = "lekhok-bench"
 version = "0.1.0"
 edition = "2021"
 publish = false
+default-run = "lekhok-bench"
 description = "Offline accuracy and latency harness for the Lekhok prediction core"
 
 [dependencies]

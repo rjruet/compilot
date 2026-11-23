@@ -1,6 +1,6 @@
 # Lekhok Windows TSF IME
 
-**Status: developer preview.** Built from `windows-ime/`, registered machine-wide and enabled for the current user; not part of the desktop/NSIS installer yet.
+**Status: developer preview.** Built from `windows-ime/`, registered machine-wide and enabled for the current user. The desktop NSIS installer now bundles the DLL and runs the same registration; that install path is built but not yet tested on a clean profile.
 
 ## What it is
 
@@ -64,10 +64,32 @@ never stop apps.
 powershell -ExecutionPolicy Bypass -File windows-ime\scripts\install.ps1 -Build
 # Install an existing release DLL; -DebugBuild for the debug DLL; -Force to reinstall
 powershell -ExecutionPolicy Bypass -File windows-ime\scripts\install.ps1
+# Verify a bundled payload without copying or registering anything
+powershell -ExecutionPolicy Bypass -File windows-ime\scripts\install.ps1 -SourceDll <dll> -VerifyOnly
 # Inspect, then remove
 powershell -ExecutionPolicy Bypass -File windows-ime\scripts\status.ps1
 powershell -ExecutionPolicy Bypass -File windows-ime\scripts\uninstall.ps1
 ```
+
+### Desktop installer bundle
+
+`npx tauri build` runs `scripts/stage-windows-ime.ps1`, which builds the release
+DLL and stages it with the install/uninstall scripts into
+`desktop/src-tauri/tsf-payload/`. The NSIS hooks run registration after the app
+files are copied and unregistration before they are removed. The payload is
+installed under `$INSTDIR\tsf-payload`; `install.ps1` still copies the DLL to
+`%LOCALAPPDATA%\Lekhok\IME` and elevates only the `regsvr32` step. A failed
+registration shows a warning but does not roll back the desktop app.
+
+The installer build is verified; the install/uninstall path is not. Test it on a
+clean Windows user profile before calling the bundle complete.
+
+Host smoke test (2026-11-23): NSIS `/S` install/reinstall exit 0, both profiles
+and input tips present. Notepad Avro `ami bhalo achhi ` → আমি ভালো আছি;
+UniBijoy `jd ` → কি. WPS Office 64-bit and Chrome contenteditable also produced
+কি. Uninstall removed HKLM/HKCU/profile/tips; the IME folder remained while a
+loaded DLL held it. Gmail, 64-bit Word, and a clean Windows profile remain
+untested.
 
 `install.ps1`:
 
@@ -78,6 +100,11 @@ powershell -ExecutionPolicy Bypass -File windows-ime\scripts\uninstall.ps1
 4. adds both profiles to the current user's English (United States) input list
    with `Set-WinUserLanguageList`, preserving existing keyboard layouts; and
 5. sets the per-user `Enable` flags for both profiles.
+
+When started from the 32-bit NSIS hook, the script relaunches itself through
+`Sysnative\WindowsPowerShell\v1.0\powershell.exe` so registration and the HKLM
+checks use the 64-bit registry view. It writes status-only diagnostics to
+`%LOCALAPPDATA%\Lekhok\IME\install.log`; typed text is never logged.
 
 On failure it prints the exact unwrapped `regsvr32` command and likely causes.
 If an app holds the old DLL open, the installer renames that file to

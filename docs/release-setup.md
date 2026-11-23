@@ -110,7 +110,7 @@ release repository are both live.
 
 Use **Actions -> Release -> Run workflow**:
 
-- `version`: `v0.1.0`
+- `version`: `v0.1.1`
 - `channel`: `preview`
 - `publish`: `true`
 
@@ -118,7 +118,7 @@ The workflow checks that the tag matches every version file, builds the unsigned
 or signed installer, builds the debug or signed APK, writes `SHA256SUMS.txt`, and
 creates a prerelease in `rjruet/compilot-release`.
 
-Only use a stable tag (`v0.1.0` pushed as a tag, or channel `stable`) after:
+Only use a stable tag (`v0.1.1` pushed as a tag, or channel `stable`) after:
 
 - Windows and Android signing secrets are configured.
 - The three `gaps.md` §2.5 workflows are Verified.
@@ -160,3 +160,7 @@ workflow only.
   Windows app install/uninstall passed, and the previous preview rollback asset
   hash matches. A true clean-Windows-user test is still pending because this
   profile already had the separate TSF IME installed.
+- The **unreleased** source installer now bundles the TSF payload and
+  install/uninstall hooks (`scripts/verify-tsf-bundle.ps1` passes). The
+  published v0.1.1 assets do not contain that change; a new preview is required
+  after the clean-profile install test and signing decision.

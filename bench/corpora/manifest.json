@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "updated": "2026-11-22",
+  "policy": "Every evaluation file must declare its rights. Only licensed or explicitly consented text may be presented as production data.",
+  "corpora": [
+    { "file": "en_next.jsonl", "kind": "next-word", "rights": "synthetic-hand-authored", "productionData": false },
+    { "file": "bn_next.jsonl", "kind": "next-word", "rights": "synthetic-hand-authored", "productionData": false },
+    { "file": "en_heldout_next.jsonl", "kind": "next-word", "split": "heldout", "rights": "synthetic-hand-authored", "productionData": false },
+    { "file": "bn_heldout_next.jsonl", "kind": "next-word", "split": "heldout", "rights": "synthetic-hand-authored", "productionData": false },
+    { "file": "mixed_next.jsonl", "kind": "next-word", "rights": "synthetic-hand-authored", "productionData": false },
+    { "file": "typos.jsonl", "kind": "typo", "rights": "synthetic-hand-authored", "productionData": false },
+    { "file": "grammar.jsonl", "kind": "grammar", "rights": "synthetic-hand-authored", "productionData": false },
+    { "file": "lid.jsonl", "kind": "language-id", "rights": "synthetic-hand-authored", "productionData": false },
+    { "file": "languages.jsonl", "kind": "language-id-20-pack", "rights": "synthetic-hand-authored", "productionData": false },
+    { "file": "domains/", "kind": "domain-coverage", "rights": "synthetic-hand-authored", "productionData": false }
+  ]
+}

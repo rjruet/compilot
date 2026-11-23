@@ -93,6 +93,10 @@ jobs:
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: npx tauri build
 
+      - name: Verify the TSF payload is bundled
+        shell: pwsh
+        run: ./scripts/verify-tsf-bundle.ps1
+
       - name: Sign Windows binaries (optional for previews)
         id: sign
         shell: pwsh

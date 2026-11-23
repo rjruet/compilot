@@ -2,7 +2,7 @@
 
 **Snapshot date:** 2026-11-22
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.0 (Tauri v2, Windows), Android IME v0.1.0, Windows TSF text service v0.1.0.
+**Build:** desktop v0.1.1 (Tauri v2, Windows), Android IME v0.1.1, Windows TSF text service v0.1.0.
 
 Status vocabulary (same as `gaps.md`):
 
@@ -27,20 +27,26 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 
 | Suite | Command | Result |
 |---|---|---|
-| Core | `cargo test` in `core` | **114 passed, 0 failed, 1 ignored** |
-| Desktop shell | `cargo test` in `desktop/src-tauri` | **16 passed, 0 failed** |
+| Core | `cargo test` in `core` (library) | **145 passed, 0 failed, 1 ignored** |
+| Desktop shell | `cargo test` in `desktop/src-tauri` | **20 passed, 0 failed** |
 | Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **9 passed; keys + Avro/UniBijoy buffers** |
-| Bench harness | `cargo test` in `bench` | **9 passed; reproducibility fingerprint included** |
-| Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **gate PASS; 137 next, 38 typo, 50 grammar cases** |
-| FFI bridge | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 1 conformance passed; 10k differential and panic isolation in CI; 100k long-run in `nightly.yml`** |
-| Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **97 passed; AI/network layer excluded** |
+| Bench harness | `cargo test` in `bench` | **10 passed; corpus-rights manifest included** |
+| Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **gate PASS; 137 next, 38 typo, 50 grammar, 40 LID cases** |
+| FFI bridge | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 2 conformance passed; 10k differential and panic isolation in CI; 100k long-run in `nightly.yml`** |
+| Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **128 passed; AI/network layer excluded** |
 | Web build | `npm run build` in `desktop` | **exit 0, no TypeScript errors** |
-| Desktop build | `cargo build --target-dir target-verify` in `desktop/src-tauri` | **exit 0** |
+| Paint unit tests | `npm test` in `desktop` | **3 passed; sample bounds and 1-in-8 cadence** |
+| Editor paint trace | `node scripts/paint-trace.mjs` with WebView2 CDP | **69 samples; p50 22.3 ms, p95 33.7 ms, p99 37.1 ms; 40 ms budget PASS** |
+| Desktop build | `cargo build` in `desktop/src-tauri` | **exit 0** |
 | Android build | `:app:assembleDebug` in `android` (JDK 21) | **exit 0; debug APK rebuilt with current core `.so`** |
-| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **3 tests passed on each class; API 30 additionally passes the 23-case desktop golden snapshot (4 tests)** |
+| Android test compile | `:app:compileDebugAndroidTestKotlin` | **exit 0; full-corpus test compiles** |
+| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **last recorded: 3 tests passed on each class; full 175+50 corpus run is pending** |
 | LID / domains | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **40 LID cases / 117 tokens at 99.1%; mixed 14/14; 20 domain slices / 60 cases** |
+| 20-pack LID | `cargo run --release --manifest-path bench/Cargo.toml --bin langpacks` | **60 synthetic cases / 100% classified-token accuracy / 100% coverage** |
+| Tier 1 ablation | `cargo run --release --manifest-path bench/Cargo.toml --bin ablation` | **0.0 top-1 delta; model stays shadow-only** |
 | Cold start / memory | `cargo run --release --manifest-path core/Cargo.toml --example startup_bench` | **cold p50 0.560 / p95 0.643 ms; first predict p50 0.007 ms; RSS 4.8 MB** |
 | Preview release | `gh release view v0.1.1 --repo rjruet/compilot-release` | **prerelease published; assets match SHA256SUMS; Android/Windows install/uninstall passed; rollback hash verified** |
+| TSF bundle installer | `npx tauri build` in `desktop` | **PASS; `Lekhok_0.1.1_x64-setup.exe` 2.98 MiB; hash `1E56AD6C…2229A`; `tsf-payload` + hooks present in generated NSIS; unsigned** |
 
 `core/examples/predict_bench.rs`, release, 640 calls:
 
@@ -55,11 +61,33 @@ mean_ms: 0.7173
 These counts and timings are automated evidence only. They do not establish editor
 compatibility, external paint latency, or Bengali input in other apps.
 
+## Phase 0–9 code batch (2026-11-22)
+
+This batch adds code and local evidence. It does **not** close any phase that
+needs a model, a platform SDK, licensed data, a signed build, or a real UI pass.
+
+| Area | Added | Evidence | Still pending |
+|---|---|---|---|
+| Phase 0 | `bench/corpora/manifest.json` rights gate; `core/src/metrics.rs` (p50/p95/p99, battery, reliability); `bench --bin paint_report`; desktop `record_paint`/`paint_metrics`; webview paint caller; trace schema | Core metrics tests; bench manifest test; 3 paint tests; `npm run build` + 20 desktop tests | Licensed corpora; real paint/battery trace |
+| Phase 1 | `core-ffi/examples/full_golden.rs`; `bench/conformance/full.json`; Android `core_full.json`; `FullCorpusInstrumentedTest` | 175 prediction + 50 grammar snapshot generated; Android test compiles | Device run on the five-class matrix |
+| Phase 2 | SHA-256 digest; model manager; linear Tier 1 asset; shadow ranking; ablation binary; promotion margin | `ablation` PASS at 0.0 delta; model stays shadow-only | Trained backend, real accuracy lift, llama.cpp/ORT/Core ML/NNAPI |
+| Phase 3 | 20 language packs; sentence-level LID; ambiguous-token handling; code-switch weighting | `langpacks` 60/60 synthetic cases, 100% accuracy/coverage | Licensed per-language data, neural LID, real per-language scores |
+| Phase 4 | Style profiles; snippets; undo groups | Unit tests | GEC model, settings UI, acceptance A/B |
+| Phase 5 | Gmail site rules; window-title plumbing; restrictive CSP; paint commands; TSF installer bundle + install/uninstall hooks | Desktop tests (20); installer built and NSIS inspected | Live UIA check, clean-profile TSF install/uninstall, TSF English suggestions, Verified workflows |
+| Phases 6–7 | macOS InputMethodKit, Linux IBus, iOS extension scaffolds | None | Any SDK build or device test |
+| Phase 8 | `deny.toml`; audit/SBOM/reproducible-build scripts; reduced motion; ARIA labels | Scripts compile-check not run | `cargo-deny`, SBOM review, WCAG audit, 80+ languages |
+| Phase 9 | Blind A/B report; model-promotion gate | Harness unit paths | External A/B, published scorecard, live canary |
+
+The Tier 1 model is deliberately **shadow-only**. Its conservative margin
+(10.0) is unreachable on the bundled asset, so `predict_reranked` returns the
+Tier 0 order exactly; the ablation reports 0.0 delta. This is honest scaffolding,
+not a neural accuracy claim.
+
 The Phase 0 accuracy gate lives in `bench/` and is run by CI. Current release
 figures: seed-split next-word top1 97.9% (regression only), **held-out top1
 7.5%**, **English slice top1 96.6%**, typo precision/recall 100% (38 cases,
 including 12 Bengali), grammar F0.5 1.000 (50 cases, including 13 Bengali),
-bench p95 0.62 ms (predict_bench p95 2.05 ms over 640 calls). The held-out number is the honest quality baseline and the
+bench p95 0.635 ms (predict_bench p95 2.05 ms over 640 calls). The held-out number is the honest quality baseline and the
 target for the Phase 2 neural tier; see `bench/README.md`.
 
 ## Preview release v0.1.1 (2026-11-22)
@@ -72,11 +100,61 @@ target for the Phase 2 neural tier; see `bench/README.md`.
   The artifacts were published manually because `RELEASE_REPO_TOKEN` is absent.
 - Verification: downloaded assets match `SHA256SUMS.txt`; Authenticode status is
   `NotSigned` as labelled; Android clean install → launch → uninstall passed;
-  Windows app install → launch → uninstall passed (the pre-existing TSF IME
-  directory remains separately installed); the prior `v0.1.0-preview` installer
+  Windows app install → launch → uninstall passed for the **published v0.1.1
+  assets** (the pre-existing TSF IME directory remains separately installed); the prior `v0.1.0-preview` installer
   still downloads and matches its recorded SHA-256.
 - Stable is **not** released: no Authenticode/keystore secrets, and
   Notepad/Gmail/Word remain Untested.
+
+## TSF installer bundle (2026-11-22)
+
+The desktop installer now carries the Windows TSF IME instead of requiring a
+separate install:
+
+- `scripts/stage-windows-ime.ps1` builds the release DLL and stages
+  `lekhok_ime.dll`, `install.ps1`, `uninstall.ps1`, and `status.ps1` into
+  `desktop/src-tauri/tsf-payload/` (gitignored build output).
+- `desktop/src-tauri/windows/ime-hooks.nsh` runs registration in
+  `NSIS_HOOK_POSTINSTALL` and unregistration in `NSIS_HOOK_PREUNINSTALL`.
+- `install.ps1` accepts `-SourceDll` for the bundled payload and `-VerifyOnly`
+  for a no-write smoke check; the staged DLL passed `-VerifyOnly` with SHA-256
+  `65468B745881C6E3CC924B357045A39947907D5D1209182A0B796B906615E8FF`.
+- Build result: `Lekhok_0.1.1_x64-setup.exe`, 2.98 MiB, SHA-256
+  `7F89B88B5DCB637F3EC3F797242525628492B897E7CE9792725C1B570C6BFE26`.
+- Generated `installer.nsi` contains all four payload files and both hooks;
+  `scripts/verify-tsf-bundle.ps1` passes against the built installer and now
+  runs in the CI installer and release jobs.
+- **Not installed/tested:** a clean-profile install, the UAC registration path,
+  the uninstall path, and the ten UI checks remain pending. The installer is
+  unsigned because `WINDOWS_CERTIFICATE_PFX_BASE64` is absent.
+
+### Gate 1 Windows Sandbox attempt (2026-11-22)
+
+The first disposable-sandbox run produced a **FAIL**, with useful evidence:
+
+- Installer hash matched the build; installer exit code **0**.
+- `tsf-payload` and `%LOCALAPPDATA%\Lekhok\IME\lekhok_ime.dll` were copied.
+- **No** HKLM `InProcServer32`, **no** HKLM TSF TIP, **no** HKCU Avro/UniBijoy
+  flags, and only the default input tip remained. TSF registration did not run
+  or did not succeed.
+- Windows Sandbox has **no `notepad.exe`**, so the harness aborted before the
+  uninstall step. The app therefore remained installed inside that disposable
+  session.
+- Report: `%TEMP%\lekhok-gate1\output\gate1-report.json`.
+- Retest in progress: `install.ps1` now writes `%LOCALAPPDATA%\Lekhok\IME\install.log`,
+  and the harness always attempts cleanup instead of stopping at the editor step.
+- Root cause from the second run's installer log: the Sandbox's constrained
+  PowerShell failed `Test-Path -LiteralPath … -PathType Leaf` with
+  “Cannot retrieve the dynamic parameters for the cmdlet.” `install.ps1` now
+  uses `[System.IO.File]::Exists` for file checks before registration.
+- Third run: `install.ps1` relaunched through
+  `Sysnative\WindowsPowerShell\v1.0\powershell.exe` and used 64-bit
+  `System32\regsvr32.exe`. `regsvr32` returned without an error, but the HKLM
+  `InProcServer32` and TSF TIP keys were still absent. Windows Sandbox appears
+  to block unsigned COM/TSF registration; this needs a **full Windows VM** with
+  UAC, not the Sandbox, to prove the installer path.
+- Current installer hash: `7F89B88B5DCB637F3EC3F797242525628492B897E7CE9792725C1B570C6BFE26`.
+  Uninstall/UI checks remain pending.
 
 ## Phase 0 measurement-lab update (2026-11-22)
 
@@ -91,8 +169,46 @@ target for the Phase 2 neural tier; see `bench/README.md`.
 - Competitor scorecard: `docs/competitor-scorecard.md` (dated 2026-11-22, 27
   sources; vendor claims vs measured vs unknown).
 - Licensed/consented corpora remain blocked on data rights; see
-  `bench/corpora/LICENSE-NOTES.md`. UI paint and battery traces remain
-  unverified.
+  `bench/corpora/LICENSE-NOTES.md`. External UIA/ghost paint and battery traces
+  remain unverified; the editor webview trace is captured separately below.
+
+## Gate 1 host test (2026-11-23)
+
+Host: Windows 11 Pro x64 build 26200. Installer hash
+`7F89B88B5DCB637F3EC3F797242525628492B897E7CE9792725C1B570C6BFE26`.
+
+- Backed up the existing TSF registry and DLL, then uninstalled the separate IME.
+- Ran the NSIS installer with `/S`; exit **0**. `status.ps1` then reported both
+  Avro/UniBijoy profiles and both input tips.
+- Notepad + Avro: `ami bhalo achhi ` produced **আমি ভালো আছি**; Backspace
+  reduced the text; `?` appended normally.
+- Notepad + UniBijoy: `jd ` produced **কি**.
+- WPS Office 64-bit: `jd ` produced **কি** (supplemental; not Microsoft Word).
+- Chrome contenteditable: `jd ` produced **কি** (supplemental; Gmail account not tested).
+- Uninstall `/S`: exit **0**; HKLM CLSID/TIP keys, HKCU flags, and input tips
+  were removed. `%LOCALAPPDATA%\Lekhok\IME` remained because a process held the
+  loaded DLL; this is the known loaded-DLL cleanup limit.
+- Reinstall `/S`: exit **0**; both profiles and tips returned.
+
+Still not verified: clean Windows profile, Gmail signed-in compose body, and
+64-bit Microsoft Word. Word 2007 on this host is 32-bit and cannot load the
+64-bit TSF DLL.
+
+## Desktop paint caller (2026-11-23)
+
+- The webview now starts a measurement on editor `keydown` (or `input` when no
+  keydown was seen), samples **1 in 8** keystroke-driven paints, and calls
+  `record_paint` after `requestAnimationFrame` confirms the frame was painted.
+- `paintMs` is the render-to-frame time; `keystrokeToPaintMs` starts at the key
+  event. No text, field content, or app identity is sent.
+- Verified locally: `npm run build` exit 0, **3 paint unit tests** pass, and
+  desktop tests **20 passed**.
+- Real editor trace captured on 2026-11-23:
+  `bench/traces/desktop-paint-2026-11-23.json` — 69 samples, p50 **22.3 ms**,
+  p95 **33.7 ms**, p99 **37.1 ms**, paint p95 **13.6 ms**, 40 ms budget
+  **PASS**. Build: Tauri dev debug, WebView2 157, Windows 11 x64 build 26200.
+- This trace is the **editor webview** path. The native OS-keystroke→ghost and
+  external UIA/ghost traces remain pending, as does battery.
 
 ## Conformance and reproducibility (2026-11-22)
 
@@ -131,16 +247,16 @@ target for the Phase 2 neural tier; see `bench/README.md`.
 
 | Capability | Status | Notes |
 |---|---|---|
-| Local prediction engine | **Partial** | N-gram over small seed corpora, 18-word phrases, EN + BN. 107 core tests; held-out top1 7.5% in `bench/`. |
+| Local prediction engine | **Partial** | N-gram over small seed corpora, 18-word phrases, EN + BN. 145 core library tests; held-out top1 7.5% in `bench/`. |
 | English/Bengali language handling | **Partial** | `Auto` keeps the caret script first and can return the other script as an alternative. Explicit English/Bengali locks still filter. Unit-tested; no UI check. |
 | Avro phonetic + UniBijoy in the playground | **Partial** | Mapping and per-word conversion work in Lekhok's own editor. The system-wide direct path is now the TSF IME below. |
-| Windows TSF IME (system-wide Bengali) | **Partial** | `windows-ime/` registers Avro and UniBijoy under `en-US`; live per-key Bengali, backspace recompose, space/`?`/Enter commit, Win+Space switching. Verified in a RichEdit control and in Chrome; Notepad/Word and 32-bit hosts are pending. |
+| Windows TSF IME (system-wide Bengali) | **Partial** | `windows-ime/` registers Avro and UniBijoy under `en-US`; live per-key Bengali, backspace recompose, space/`?`/Enter commit, Win+Space switching. Verified in a RichEdit control and in Chrome; Notepad/Word and 32-bit hosts are pending. The NSIS installer now bundles the TSF payload and registration hooks; install/uninstall remains unverified. |
 | OS-wide UIA ghost line (opt-in) | **Partial** | Settings → Write anywhere; reads before-caret text, the suffix, and a 600-character backward context window where UIA supports character ranges (plus value/Scintilla fallbacks). Semantic field roles now distinguish password, email headers, URL, number/OTP and code surfaces. Draws an overlay at the caret and an exact `old → new` label for fixes. `Ctrl+Alt+F` forces a line review. Implemented and unit-tested; never verified in a named editor. |
 | Mid-line acceptance | **Implemented, unverified** | The reader no longer refuses a caret with text after it; accept compares the suffix and leaves it untouched; a mid-word append is refused. |
 | Per-app controls and privacy | **Implemented, unverified** | PID → process name → `app_id`; `disabled_apps` / `set_app_enabled` commands; Settings Apps section; engine gate before prediction; privacy block list now applies to the external path. |
 | BYOK AI | **Partial** | Opt-in, OpenAI-compatible/Anthropic/Google endpoints, key in Windows Credential Manager, secret refusal and review-before-replace. Assist now receives read-only surrounding context, supports mixed English/Bengali, starts after a 520 ms idle gate, and preserves a mid-line suffix. Live endpoint/UI verification pending. |
 | Floating bar | **Partial** | Solid palette in dark/light/colorful, live `App · mode · support` header, per-app switches. Still missing selection-aware actions, bar-level undo, and a command palette. |
-| Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Instrumented core tests pass on five device classes and the 23-case desktop golden corpus passes on API 30; the keyboard UI surface, full 137/38/50 corpus on-device, release signing and minification remain pending. No `INTERNET` permission. |
+| Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Instrumented core tests pass on five device classes and the 23-case desktop golden corpus passes on API 30; a full 175+50 case snapshot and test are in the tree, but the full-corpus device run, keyboard UI surface, release signing and minification verification remain pending. No `INTERNET` permission. |
 
 ## Phase 1 slice — implemented, verification pending
 
@@ -169,7 +285,7 @@ workflows) is not met.
 | Workflow | Status | Next check |
 |---|---|---|
 | Notepad — document body | **Untested** | Run the ten manual checks; verify mid-sentence accept and `Ctrl+Z` undo. |
-| Gmail in Chrome — compose body | **Untested** | Verify the site rule does not leak into Search/To/Subject or the contenteditable caret box. |
+| Gmail in Chrome — compose body | **Untested** | Code-level site rule blocks Search/To/Cc/Bcc/Subject; run the ten checks and confirm the rule in the live UIA tree. |
 | Word — document body | **Untested** | Verify caret/line behaviour, font size/position, and undo grouping. |
 | Edge + Gmail — deferred | **Untested** | Same checks as Chrome; do not assume Chromium parity. |
 | WhatsApp Desktop — deferred | **Untested** | Electron UIA exposure varies; verify caret and suffix preservation. |
@@ -190,25 +306,32 @@ every result.
   RichEdit control and Chrome. Notepad/Word, 32-bit hosts, elevated windows, the
   secure desktop, and sign-out persistence remain unverified. The UIA overlay is
   still a separate English-suggestion path.
+- **The TSF IME now ships in the installer, but that path is unverified.**
+  The NSIS payload and hooks build and are present in the generated script; a
+  clean-profile install, UAC registration, uninstall, and upgrade/rollback test
+  have not been run. The separate `%LOCALAPPDATA%\Lekhok\IME` folder from older
+  installs is still handled by `install.ps1`.
 - **No system-wide English suggestions in the TSF IME.** English uses the normal
   US keyboard; the ghost/candidate UI is still a Lekhok-desktop/UIA feature.
-- **No site-level Gmail rule yet.** Support is intended to be host
-  `mail.google.com` + compose body only; Search, To, Cc, Bcc and Subject are out
-  of scope but not yet enforced.
-- **Browser site identity is still app-level only.** `app_id` is the process
-  name, so disabling Chrome disables every Chrome surface. Semantic labels now
-  block common To/Subject/email/URL/number/code roles, but `mail.google.com` +
-  compose-body host scoping is not implemented and the classifier needs live UIA
-  verification.
+- **Gmail site rules are implemented but not live-verified.** `site_rules.rs`
+  scopes Gmail to the compose body and blocks Search, To, Cc, Bcc and Subject
+  from the window title/field name; the UIA path needs a real Chrome/Gmail pass.
+- **Browser site identity is still title + role based.** `app_id` remains the
+  process name; the Gmail rule is the only site scoped today. Edge is treated as
+  a browser but has not been separately UI-tested.
 - **Signing is configured but not yet exercised.** CI builds the NSIS installer;
   the release workflow accepts Authenticode and Android keystore secrets and
   refuses a stable release without them. No certificate or keystore is committed.
 - **No auto-update yet.** The Tauri updater plugin and `latest.json` publication
   are not wired; Android updates remain manual because the IME has no
   `INTERNET` permission.
-- **Only core prediction is benchmarked.** External ghost paint, editor paint, and
-  correction precision/recall remain unmeasured.
-- **CSP is disabled** (`"csp": null` in `tauri.conf.json`).
+- **The editor webview path is measured; the native/external path is not.**
+  A real trace now covers key→paint inside the Lekhok editor (p95 33.7 ms).
+  External OS-keystroke→ghost paint, UIA overlay paint, and battery remain
+  unmeasured.
+- **CSP is now restrictive but unverified at runtime.** `tauri.conf.json` sets
+  `default-src 'self'` plus IPC/asset allowances; the desktop UI must be
+  exercised to prove every screen still loads.
 
 ## How to verify
 
