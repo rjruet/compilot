@@ -26,10 +26,11 @@ if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) {
     throw "release DLL not found: $dll"
 }
 
-if (Test-Path -LiteralPath $Destination) {
-    Remove-Item -LiteralPath $Destination -Recurse -Force
-}
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+# Preserve the tracked placeholder so the resources glob stays valid for tests.
+Get-ChildItem -LiteralPath $Destination -Force |
+    Where-Object { $_.Name -ne "README.txt" } |
+    Remove-Item -Recurse -Force
 Copy-Item -LiteralPath $dll -Destination (Join-Path $Destination "lekhok_ime.dll") -Force
 Copy-Item -LiteralPath (Join-Path $root "windows-ime\scripts\install.ps1") -Destination $Destination -Force
 Copy-Item -LiteralPath (Join-Path $root "windows-ime\scripts\uninstall.ps1") -Destination $Destination -Force
