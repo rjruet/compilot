@@ -966,5 +966,6 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-23 | Gate 1 host | Installer `/S` exit 0; both profiles/tips. Notepad Avro/UniBijoy, WPS 64-bit, Chrome contenteditable PASS. Uninstall removed HKLM/HKCU/tips; loaded-DLL folder remained. Reinstall restored. Gmail/64-bit Word/clean profile pending |
 | 2026-11-22 | Test batch | Core 145, mobile 128, desktop 20, TSF 9, FFI 12+2, bench 10; bench gate PASS; LID 100% synthetic; ablation PASS at 0.0 delta; Android debug + androidTest compile PASS |
 | 2026-11-23 | Assistant A0/A2 | Privacy/source matrix drafted; Android `ACTION_PROCESS_TEXT` + `ACTION_SEND` AI Assist activity with preview, Copy and process-text Replace; 4 JVM parser tests pass; debug APK builds. Model actions intentionally disabled until A5; A1/A3–A7 pending |
+| 2026-11-23 | CI fix | TSF payload directory kept in clean checkouts with `.gitkeep` so Tauri's `tsf-payload/*` resource glob resolves before staging; desktop tests 20/20 pass locally |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*

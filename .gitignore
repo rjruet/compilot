@@ -24,7 +24,9 @@ Thumbs.db
 # --- Tauri generated schemas ---
 /desktop/src-tauri/gen/schemas/
 # TSF installer payload is staged from windows-ime before a bundle build.
-/desktop/src-tauri/tsf-payload/
+# Keep the directory present in a clean checkout so Tauri's resource glob resolves.
+/desktop/src-tauri/tsf-payload/*
+!/desktop/src-tauri/tsf-payload/.gitkeep
 
 # --- Node ---
 /desktop/node_modules/

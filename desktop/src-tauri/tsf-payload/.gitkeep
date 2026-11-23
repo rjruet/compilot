@@ -1,0 +1,1 @@
+The real TSF payload is staged by scripts/stage-windows-ime.ps1 before a bundle build.
