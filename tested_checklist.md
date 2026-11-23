@@ -167,6 +167,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] Build and test the 32-bit (`i686`) TSF DLL.
 - [ ] Test elevated apps and the secure desktop.
 - [ ] Test persistence after sign-out/reboot.
+- [x] English suggestion provider foundation: 4 unit tests; no English TSF
+      profile or candidate UI yet.
 - [ ] Add system-wide **English suggestions / ghost text** to the TSF UI.
 - [ ] Add a TSF candidate window / display attributes.
 - [ ] Integrate the TSF IME into the desktop installer.
@@ -536,7 +538,7 @@ Latest local results (2026-11-22):
 core:      145 passed, 1 ignored (library); mobile 128 passed (no AI/network)
 ffi:        12 unit + 2 conformance passed (+ hosted 100k nightly)
 desktop:    20 passed
-tsf ime:     9 passed
+tsf ime:    13 passed
 bench:      10 tests passed; gate PASS; LID 99.1%; 20 domains
 20-pack:    60 synthetic cases; 100% classified-token accuracy; 100% coverage
 ablation:   PASS at 0.0 top-1 delta; Tier 1 shadow-only

@@ -12,6 +12,7 @@
 #![allow(linker_messages)]
 
 mod edit;
+pub mod english;
 mod globals;
 mod keys;
 mod register;

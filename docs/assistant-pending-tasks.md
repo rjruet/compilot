@@ -1,0 +1,99 @@
+# Assistant pending tasks
+
+**Status:** open after the `feat/ai-assistant` merge.
+**Base worktree:** `C:\My_Java_Home\keyboard\compilot` (main).
+**Rule:** each item is complete only with recorded evidence in `docs/implementation-status.md` and `tested_checklist.md`.
+
+## A1 — Corpus and benchmark
+
+- [ ] Expand `bench/assistant/corpus.jsonl` from the 24-row seed to the planned category counts.
+- [ ] Add licensed or explicitly consented Bengali/Banglish rows; update `bench/corpora/manifest.json` rights.
+- [ ] Have a human review at least 10% of Bengali and Banglish rows; record reviewer/date.
+- [ ] Freeze the `heldout` split.
+- [ ] Run `cargo test --manifest-path bench/Cargo.toml --test assistant_corpus`.
+- [ ] Add the assistant metrics table (top-1/top-5, script violations, latency, RSS) to the bench report.
+
+## A2 — Android entry points
+
+- [ ] Device-test `ACTION_PROCESS_TEXT` from Chrome, Gmail, WhatsApp, and a notes app.
+- [ ] Device-test `ACTION_SEND` from a messaging app.
+- [ ] Confirm process-text **Replace** returns the approved text and leaves the suffix intact.
+- [ ] Confirm shared text is **Copy-only**.
+- [ ] Confirm the model-missing state shows no fake output.
+- [ ] Record app versions and pass/fail in `tested_checklist.md`.
+
+## A3 — Android floating button
+
+- [ ] Device-test overlay permission grant, denial, and revocation.
+- [ ] Test drag, tap-to-open, Stop action, and notification behavior.
+- [ ] Verify the button is hidden or harmless over password/PIN/OTP screens.
+- [ ] Measure idle battery and memory while the overlay runs.
+- [ ] Review Google Play policy for `SYSTEM_ALERT_WINDOW` and foreground service type `specialUse`.
+- [ ] Run `powershell -ExecutionPolicy Bypass -File scripts/check-android-privacy.ps1`.
+
+## A4 — Windows assistant
+
+- [ ] Add a TSF English profile or candidate/display-attribute path.
+- [ ] Implement the accept path for TSF English suggestions.
+- [ ] Add the caret-adjacent AI chip; default off, opt-in.
+- [ ] Decide whether mouse-follow mode is needed; keep it opt-in.
+- [ ] Test `Ctrl+Alt+A` on the host.
+- [ ] Record the five-app matrix: Word, Notepad, Chrome, Edge, WhatsApp Desktop.
+- [ ] Keep the UIA + `SendInput` fallback for apps without TSF candidates.
+
+## A5 — On-device model
+
+- [ ] Choose the compact model only after Bengali/Banglish quality, p95, RSS, and battery tests.
+- [ ] Implement the model backend behind `core/src/runtime.rs` (`llama.cpp`/ORT/Core ML/NNAPI).
+- [ ] Bundle the compact model or deliver it through a Play asset pack without adding `INTERNET` to the keyboard.
+- [ ] Add a signed model-pack manifest and verify SHA-256/size/RAM in the app.
+- [ ] Wire `ModelPackVerifier` to the import/selection UI.
+- [ ] Add a richer model pack for actions on capable devices.
+- [ ] Add shadow mode, ablation, latency/memory/battery gates, and automatic fallback to Tier 0.
+
+## A6 — Personalization
+
+- [ ] Persist `LocalPersonalization` state locally and load it at startup.
+- [ ] Wire accept/reject/undo/ignore signals from suggestions and actions.
+- [ ] Add **Pause learning**, **Private mode**, and **Clear personalization** controls.
+- [ ] Add an export/delete path for personalization data.
+- [ ] Evaluate the bandit offline against a frozen replay before enabling it by default.
+- [ ] Add a reset/rollback test.
+
+## A7 — Privacy and release
+
+- [ ] Add `scripts/check-android-privacy.ps1` to CI.
+- [ ] Packet-capture the Android and Windows keyboard processes; confirm zero network.
+- [ ] Complete Play data-safety answers for overlay, notifications, and model packs.
+- [ ] Document the data-flow diagram and threat model in `docs/assistant-privacy.md`.
+- [ ] Run the full privacy audit after model integration.
+- [ ] Re-run the three Verified workflows before any stable release.
+
+## Immediate local gate
+
+```powershell
+cargo test --manifest-path core/Cargo.toml --all-targets
+cargo test --manifest-path core/Cargo.toml --no-default-features
+cargo test --manifest-path core-ffi/Cargo.toml
+cargo test --manifest-path windows-ime/Cargo.toml
+cargo test --manifest-path bench/Cargo.toml
+cargo run --release --manifest-path bench/Cargo.toml -- --check
+npm ci --prefix desktop
+npm run build --prefix desktop
+npm test --prefix desktop
+cargo test --manifest-path desktop/src-tauri/Cargo.toml
+$env:JAVA_HOME = "C:\Program Files\Java\jdk-21"
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+Push-Location android
+.\gradlew :app:testDebugUnitTest :app:assembleDebug
+Pop-Location
+powershell -ExecutionPolicy Bypass -File scripts/check-android-privacy.ps1
+```
+
+## Known release blockers
+
+- GitHub Actions billing/spending limit blocks CI jobs.
+- No verified Notepad/Gmail/Word workflow yet.
+- No real model file or model runtime.
+- No device test for the Android overlay or selection/share paths.
+- TSF English suggestions have a pure provider but no profile/candidate UI.
