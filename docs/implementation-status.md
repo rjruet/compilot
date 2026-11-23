@@ -29,7 +29,7 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 |---|---|---|
 | Core | `cargo test` in `core` (library) | **145 passed, 0 failed, 1 ignored** |
 | Desktop shell | `cargo test` in `desktop/src-tauri` | **20 passed, 0 failed** |
-| Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **9 passed; keys + Avro/UniBijoy buffers** |
+| Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **13 passed; keys + Avro/UniBijoy buffers + English suggestion provider** |
 | Bench harness | `cargo test` in `bench` | **10 passed; corpus-rights manifest included** |
 | Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **gate PASS; 137 next, 38 typo, 50 grammar, 40 LID cases** |
 | FFI bridge | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 2 conformance passed; 10k differential and panic isolation in CI; 100k long-run in `nightly.yml`** |
@@ -194,6 +194,14 @@ Still not verified: clean Windows profile, Gmail signed-in compose body, and
 64-bit Microsoft Word. Word 2007 on this host is 32-bit and cannot load the
 64-bit TSF DLL.
 
+## English suggester foundation (2026-11-23)
+
+- `windows-ime/src/english.rs` adds a bounded English context and queries the
+  shared Tier 0 engine for an English continuation.
+- It is pure and testable; it does not register a profile, show a candidate
+  list, or insert text. The TSF English profile/UI is still pending.
+- TSF tests: **13 passed** (9 existing + 4 English provider tests).
+
 ## Desktop paint caller (2026-11-23)
 
 - The webview now starts a measurement on editor `keydown` (or `input` when no
@@ -311,8 +319,10 @@ every result.
   clean-profile install, UAC registration, uninstall, and upgrade/rollback test
   have not been run. The separate `%LOCALAPPDATA%\Lekhok\IME` folder from older
   installs is still handled by `install.ps1`.
-- **No system-wide English suggestions in the TSF IME.** English uses the normal
-  US keyboard; the ghost/candidate UI is still a Lekhok-desktop/UIA feature.
+- **No system-wide English suggestions in the TSF IME yet.** The pure English
+  suggestion provider exists and is tested, but no English TSF profile,
+  candidate list, or accept path is registered. English still uses the normal
+  US keyboard; the ghost/candidate UI remains a desktop/UIA feature.
 - **Gmail site rules are implemented but not live-verified.** `site_rules.rs`
   scopes Gmail to the compose body and blocks Search, To, Cc, Bcc and Subject
   from the window title/field name; the UIA path needs a real Chrome/Gmail pass.

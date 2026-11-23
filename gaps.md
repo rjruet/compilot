@@ -827,6 +827,9 @@ the remaining work needs a model, an SDK, licensed data, a device, or a UI pass.
     Use a full Windows VM or host for this gate. The host path now passes
     install/uninstall; Notepad, WPS 64-bit, and Chrome contenteditable show
     Bengali. Gmail/Word/clean profile remain pending.
+12. **English TSF suggestions are still missing.** The pure provider
+    (`windows-ime/src/english.rs`) and 4 unit tests exist, but no English TSF
+    profile, candidate list, or accept path is registered.
 
 ### C.3 Recorded test counts
 
@@ -835,7 +838,7 @@ core library:  145 passed, 1 ignored
 mobile core:   128 passed
 ffi:            12 unit + 2 conformance passed
 desktop:        20 passed
-windows-ime:     9 passed
+windows-ime:    13 passed
 bench:          10 passed
 LID 20-pack:    60 synthetic cases, 100% classified-token accuracy
 ablation:       0.0 top-1 delta, gate PASS, shadow-only

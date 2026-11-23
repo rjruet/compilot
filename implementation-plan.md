@@ -79,7 +79,7 @@ These are the last recorded numbers, not a claim that the current working tree i
 |---|---|
 | `core` tests | 145 passed, 0 failed, 1 ignored (library; `--all-targets` run separately) |
 | `desktop/src-tauri` tests | 20 passed, 0 failed |
-| `windows-ime` tests | 9 passed; keys, Avro and UniBijoy buffers |
+| `windows-ime` tests | 13 passed; keys, Avro/UniBijoy buffers, English suggestion provider |
 | `core-ffi` tests | 12 unit + 2 conformance passed; transliteration, gating, determinism, differential, panic isolation, full snapshot |
 | Mobile core (`--no-default-features`) | 128 passed; AI/network layer excluded |
 | `bench` tests | 10 passed; corpus-rights manifest included |
@@ -432,6 +432,7 @@ Already present:
 - Solid palette and no gradients.
 - `record_paint` / `paint_metrics` Tauri commands plus a webview caller that samples 1 in 8 keystroke-driven paints after `requestAnimationFrame`; a real editor trace is checked in (p95 33.7 ms), while external UIA/native traces are still missing.
 - TSF installer bundle: `scripts/stage-windows-ime.ps1` stages the release DLL and scripts into `tsf-payload`; `windows/ime-hooks.nsh` registers on post-install and unregisters on pre-uninstall. Installer built and inspected; hash recorded in `docs/implementation-status.md`.
+- English suggestion provider foundation: `windows-ime/src/english.rs` keeps a bounded context and asks Tier 0 for an English continuation; 4 unit tests. No English profile or TSF candidate UI is registered yet.
 
 Build:
 
@@ -927,6 +928,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-23 | Gate 1 attempt 3 | FAIL: `install.ps1` relaunched in 64-bit PowerShell and ran 64-bit `regsvr32`, but HKLM TSF keys were still absent. Windows Sandbox appears to block unsigned COM/TSF registration; full Windows VM required. Installer hash `7F89B88B…FE26` |
 | 2026-11-23 | Phase 0 paint trace | Editor trace captured: 69 samples, p50 22.3 ms, p95 33.7 ms, p99 37.1 ms, paint p95 13.6 ms; 40 ms budget PASS. Tauri dev debug, WebView2 157, Windows 11 x64 26200. External/native ghost trace still pending |
 | 2026-11-23 | Gate 1 host | Installer `/S` exit 0; both profiles/tips. Notepad Avro/UniBijoy, WPS 64-bit, Chrome contenteditable PASS. Uninstall removed HKLM/HKCU/tips; loaded-DLL folder remained. Reinstall restored. Gmail/64-bit Word/clean profile pending |
+| 2026-11-23 | TSF English foundation | `windows-ime/src/english.rs` bounded English context + Tier 0 suggestion provider; 4 unit tests, TSF suite 13 passed. No profile/candidate UI yet |
 | 2026-11-22 | Test batch | Core 145, mobile 128, desktop 20, TSF 9, FFI 12+2, bench 10; bench gate PASS; LID 100% synthetic; ablation PASS at 0.0 delta; Android debug + androidTest compile PASS |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*
