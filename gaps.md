@@ -486,6 +486,19 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.8.18 | **No licensed corpora** | ✗ Current corpora are hand-authored synthetic seeds; production licensed/consented corpora are blocked on data rights. See `bench/corpora/LICENSE-NOTES.md` | P0 |
 | 3.8.15 | **No i18n framework** | UI strings hard-coded English | P2 |
 
+### 3.9 Assistant workstream
+
+| # | Gap | Evidence | Priority |
+|---|---|---|---|
+| 3.9.1 | **No explicit selected-text/share assistant** | ◐ Android `ACTION_PROCESS_TEXT` and `ACTION_SEND` are wired to `AiAssistActivity`; 4 parser tests pass; APK builds. Device/UI check pending | P0 |
+| 3.9.2 | **No preview/apply contract for actions** | ◐ Preview, Copy and process-text Replace exist; model actions fail closed until a verified pack is installed | P0 |
+| 3.9.3 | **No on-device writer model** | ○ Not started; no compact model, model pack, or action backend | P0 |
+| 3.9.4 | **No floating button when another keyboard is active** | ○ Not started; needs `SYSTEM_ALERT_WINDOW`, foreground service, and a Play-policy review | P1 |
+| 3.9.5 | **No Windows assistant panel** | ○ Not started; caret chip, global shortcut, TSF suggestions, and UIA fallback are pending | P0 |
+| 3.9.6 | **No local personalization loop** | ○ Not started; no feedback schema, bandit, per-app style weights, or reset flow | P1 |
+| 3.9.7 | **No assistant privacy audit** | ◐ Source/retention/threat matrix drafted in `docs/assistant-privacy.md`; no network or permission audit yet | P0 |
+| 3.9.8 | **No notification previews** | ○ Deferred to a later release; requires notification access and Play disclosure | P2 |
+
 ---
 
 ## 4. At a glance (updated)

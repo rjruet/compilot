@@ -20,6 +20,25 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".AiAssistActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/assist_name"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".LekhokImeService"
             android:exported="true"

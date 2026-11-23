@@ -4,4 +4,8 @@
     <string name="ime_name">Lekhok Keyboard</string>
     <string name="subtype_en">English</string>
     <string name="subtype_bn">বাংলা</string>
+    <string name="assist_name">AI Assist</string>
+    <string name="assist_title">AI Assist</string>
+    <string name="assist_privacy">Text stays on this device. It is used only for this request and is not saved.</string>
+    <string name="assist_model_missing">On-device model not installed yet. The entry point, preview, Copy and Replace work; model actions will be enabled by the verified model pack.</string>
 </resources>

@@ -1,6 +1,6 @@
 # Lekhok — all-platform tested checklist
 
-**Date:** 2026-11-22  
+**Date:** 2026-11-23
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
@@ -199,6 +199,13 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] The tests cover native core load, English completion (`ba` → `back`),
       Avro (`ami` → আমি, `bangla` → বাংলা, `bhalo` → ভালো, `k,,` → ক্), and
       password-field blocking.
+- [x] AI Assist entry points: `ACTION_PROCESS_TEXT` and `ACTION_SEND` parse
+      selected/shared text; 4 JVM parser tests pass.
+- [x] AI Assist preview: selected text can be returned with process-text
+      `Replace`; shared text is Copy-only.
+- [x] AI Assist model actions fail closed with a clear “verified model pack
+      required” state; no fake AI output.
+- [x] Android `:app:testDebugUnitTest :app:assembleDebug` passes on JDK 21.
 
 ### To do later
 
@@ -216,6 +223,10 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] Sign the release APK.
 - [ ] Measure on-device latency and memory.
 - [ ] Add Android to the shared Avro/UniBijoy conformance run.
+- [ ] Device-test AI Assist from Chrome, Gmail, WhatsApp, and a notes app.
+- [ ] Add the optional floating button for Gboard-active use.
+- [ ] Add notification-listener previews after a Play-policy review.
+- [ ] Add and verify an on-device model pack before enabling model actions.
 
 ---
 

@@ -572,6 +572,43 @@ Still missing:
 
 ---
 
+## 4A. Assistant workstream — Android and Windows
+
+This workstream adds the private writing assistant on top of the existing Tier 0/1 core. It does not replace the verdict phases; it runs alongside them.
+
+**Hard boundary:** the keyboard never reads another keyboard’s keystrokes and never reads other apps in the background. Context comes from the active field, selection, share, paste, or an explicit notification opt-in.
+
+| Stage | Deliverable | Gate |
+|---|---|---|
+| **A0. Consent and source matrix** | Source table, retention rules, sensitive-field policy, permission list, threat model | Privacy review signed off |
+| **A1. Corpus and benchmark** | English, Bengali, mixed, Banglish, phonetic; held-out split; 10% human review | Corpus locked; held-out frozen |
+| **A2. Android entry points** | `ACTION_PROCESS_TEXT`, `ACTION_SEND`, paste, preview, copy fallback | Works in supported apps; no accessibility injection |
+| **A3. Android overlay** | Optional floating button when another keyboard is active | Permission denial path works; battery measured |
+| **A4. Windows assistant** | TSF suggestions, UIA fallback, caret chip, global shortcut, preview | Compatibility matrix for Word, Notepad, Chrome, Edge, WhatsApp Desktop |
+| **A5. Model runtime** | Compact bundled model + verified richer model pack | Signature/hash verified; latency/memory gates |
+| **A6. Personalization** | Contextual bandit reranking; per-app style; pause/private/clear | No regression; reset works |
+| **A7. Privacy and release** | Network audit, permission audit, store disclosures, signing | Zero network in keyboard; privacy review passed |
+
+**Immediate slice:** A0 + A1 + the Android entry points (A2). Do not start with model download or a mouse-following overlay.
+
+**Current status (2026-11-23):**
+
+- **A0:** draft complete in `docs/assistant-privacy.md`.
+- **A1:** not started; no assistant corpus yet.
+- **A2:** Android `AiAssistActivity` accepts `ACTION_PROCESS_TEXT` and `ACTION_SEND`, shows a preview, supports Read-only Copy and process-text Replace, and keeps model actions explicitly disabled until a verified model pack exists. 4 JVM parser tests pass; debug APK builds.
+- **A3–A7:** not started.
+
+**Non-negotiables:**
+
+- Incoming messages, clipboard text, and drafts are memory-only for the active request.
+- Long-term storage is limited to the user dictionary, remembered phrases, style preferences, and feedback signals.
+- No `INTERNET` permission in the Android keyboard.
+- No auto-send and no silent replacement.
+- Password, PIN, OTP, card, and finance fields never get assistance or learning.
+- The base model stays fixed in v1; personalization is local reranking.
+
+---
+
 ## 5. Release cuts
 
 Release cuts are phase exits, not dates.
@@ -928,5 +965,6 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-23 | Phase 0 paint trace | Editor trace captured: 69 samples, p50 22.3 ms, p95 33.7 ms, p99 37.1 ms, paint p95 13.6 ms; 40 ms budget PASS. Tauri dev debug, WebView2 157, Windows 11 x64 26200. External/native ghost trace still pending |
 | 2026-11-23 | Gate 1 host | Installer `/S` exit 0; both profiles/tips. Notepad Avro/UniBijoy, WPS 64-bit, Chrome contenteditable PASS. Uninstall removed HKLM/HKCU/tips; loaded-DLL folder remained. Reinstall restored. Gmail/64-bit Word/clean profile pending |
 | 2026-11-22 | Test batch | Core 145, mobile 128, desktop 20, TSF 9, FFI 12+2, bench 10; bench gate PASS; LID 100% synthetic; ablation PASS at 0.0 delta; Android debug + androidTest compile PASS |
+| 2026-11-23 | Assistant A0/A2 | Privacy/source matrix drafted; Android `ACTION_PROCESS_TEXT` + `ACTION_SEND` AI Assist activity with preview, Copy and process-text Replace; 4 JVM parser tests pass; debug APK builds. Model actions intentionally disabled until A5; A1/A3–A7 pending |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*

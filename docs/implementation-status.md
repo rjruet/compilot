@@ -1,6 +1,6 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-11-22
+**Snapshot date:** 2026-11-23
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, and the roadmap in [verdict-1.md](opencode/verdict-1.md).
 **Build:** desktop v0.1.1 (Tauri v2, Windows), Android IME v0.1.1, Windows TSF text service v0.1.0.
 
@@ -41,6 +41,7 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 | Android build | `:app:assembleDebug` in `android` (JDK 21) | **exit 0; debug APK rebuilt with current core `.so`** |
 | Android test compile | `:app:compileDebugAndroidTestKotlin` | **exit 0; full-corpus test compiles** |
 | Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **last recorded: 3 tests passed on each class; full 175+50 corpus run is pending** |
+| Android AI Assist | `:app:testDebugUnitTest :app:assembleDebug` (JDK 21) | **4 parser tests passed; debug APK builds; model actions disabled until a verified pack** |
 | LID / domains | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **40 LID cases / 117 tokens at 99.1%; mixed 14/14; 20 domain slices / 60 cases** |
 | 20-pack LID | `cargo run --release --manifest-path bench/Cargo.toml --bin langpacks` | **60 synthetic cases / 100% classified-token accuracy / 100% coverage** |
 | Tier 1 ablation | `cargo run --release --manifest-path bench/Cargo.toml --bin ablation` | **0.0 top-1 delta; model stays shadow-only** |
@@ -257,6 +258,16 @@ Still not verified: clean Windows profile, Gmail signed-in compose body, and
 | BYOK AI | **Partial** | Opt-in, OpenAI-compatible/Anthropic/Google endpoints, key in Windows Credential Manager, secret refusal and review-before-replace. Assist now receives read-only surrounding context, supports mixed English/Bengali, starts after a 520 ms idle gate, and preserves a mid-line suffix. Live endpoint/UI verification pending. |
 | Floating bar | **Partial** | Solid palette in dark/light/colorful, live `App · mode · support` header, per-app switches. Still missing selection-aware actions, bar-level undo, and a command palette. |
 | Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Instrumented core tests pass on five device classes and the 23-case desktop golden corpus passes on API 30; a full 175+50 case snapshot and test are in the tree, but the full-corpus device run, keyboard UI surface, release signing and minification verification remain pending. No `INTERNET` permission. |
+| Android AI Assist | **Partial** | Explicit `ACTION_PROCESS_TEXT` and `ACTION_SEND` entry points; preview, Copy, and process-text Replace. Model actions are disabled with a clear “verified model pack required” state. No model, overlay, or network yet. 4 parser tests pass; APK builds. |
+
+## Assistant workstream A0/A2 (2026-11-23)
+
+- `docs/assistant-privacy.md` defines allowed sources, memory-only retention, persisted data, controls, Android permissions, Windows sources, and the threat model.
+- `AiAssistActivity` accepts selected text (`ACTION_PROCESS_TEXT`) and shared text (`ACTION_SEND`).
+- Process-text results can be returned to the editor through `Intent.EXTRA_PROCESS_TEXT`; shared text is copy-only.
+- `AssistIntentParser` rejects blank or mismatched intents. 4 JVM tests pass.
+- All model actions show a “model pack not installed” state. No fake AI output is produced.
+- Model actions, overlay button, notification listener, Windows assistant, and personalization remain pending.
 
 ## Phase 1 slice — implemented, verification pending
 
