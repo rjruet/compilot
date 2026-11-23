@@ -95,7 +95,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] NSIS installer includes the TSF payload (`tsf-payload/lekhok_ime.dll` and
       scripts) and install/uninstall hooks; `scripts/verify-tsf-bundle.ps1`
       passes, generated `installer.nsi` inspected, installer SHA-256
-      `7F89B88B�FE26`. The install path itself is not tested.
+      `70C13F55...F386BE` for the 2026-11-24 build. The install path itself is not re-tested with this build.
 - [x] `install.ps1 -SourceDll … -VerifyOnly` validates the staged DLL without
       copying or touching the registry (SHA-256 `65468B74…E8FF`).
 
@@ -167,10 +167,19 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] Build and test the 32-bit (`i686`) TSF DLL.
 - [ ] Test elevated apps and the secure desktop.
 - [ ] Test persistence after sign-out/reboot.
-- [x] English suggestion provider foundation: 4 unit tests; no English TSF
-      profile or candidate UI yet.
-- [ ] Add system-wide **English suggestions / ghost text** to the TSF UI.
-- [ ] Add a TSF candidate window / display attributes.
+- [x] English suggestion provider foundation: 4 unit tests.
+- [x] English TSF profile registers under en-US; `ITfCandidateListUIElement` plus
+      a caret-anchored tooltip fallback; Tab accepts, Esc dismisses, Backspace
+      edits the context; `ReplaceSession` replaces the typed prefix via
+      `replace_chars`. TSF suite **15 passed**.
+- [ ] Live Notepad/Chrome English suggestion UI check. The host input-profile
+      switch did not respond to injected Win+Space and the default-input
+      override did not take effect, so the Windows English workflow is **not
+      Verified**.
+- [ ] Add system-wide **English inline ghost text** to the TSF path (the
+      candidate list is implemented; inline ghost is still open).
+- [x] TSF candidate list / display attributes (element + tooltip fallback;
+      app-hosted candidate rendering is unverified).
 - [ ] Integrate the TSF IME into the desktop installer.
 
 ---
@@ -205,6 +214,20 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] The tests cover native core load, English completion (`ba` → `back`),
       Avro (`ami` → আমি, `bangla` → বাংলা, `bhalo` → ভালো, `k,,` → ক্), and
       password-field blocking.
+- [x] Gboard-style letter block with **Tab where Shift was** (tap accepts the
+      suggestion, long-press toggles capitals), `✕` delete, `↵` enter. The
+      double-encoded Bengali labels are fixed and `বাংলা` renders correctly
+      (2026-11-24, LDPlayer).
+- [x] Full **175 prediction + 50 grammar** corpus passes on LDPlayer 9
+      (`SM-G977N`, Android 9, x86_64): **5/5 instrumented tests, 0.447 s** on
+      the final layout build, and **5/5 in 1.279 s** on the integrated tree
+      (new main + both slices).
+- [x] Local APK artifacts: 4.66 MB debug; 3.80 MB minified release, **unsigned**
+      because no release keystore is present.
+- [x] Keyboard UI check on LDPlayer: English layout, caps toggle, phonetic
+      `ami` → আমি, direct Bengali page, symbols page.
+- [x] `KeyboardLayoutSourceTest`: **3/3 JVM tests** guard the encoding and the
+      Tab/✕/↵ key shape.
 - [x] AI Assist entry points: `ACTION_PROCESS_TEXT` and `ACTION_SEND` parse
       selected/shared text; 4 JVM parser tests pass.
 - [x] AI Assist preview: selected text can be returned with process-text
@@ -221,21 +244,26 @@ Unchecked items are either not done or not yet verified; they are for later work
       ranking; 4 JVM tests.
 - [x] Android privacy guard: no `INTERNET`/network permission, no cleartext
       traffic; overlay permission explicit.
-- [x] 12 Android JVM tests pass (4 intent parser, 4 model pack, 4 personalization).
+- [x] 15 Android JVM tests pass: 12 assistant (4 intent parser, 4 model pack,
+      4 personalization) + 3 layout/encoding.
 
 ### To do later
 
 - [ ] Re-run the full IME UI flow (Chrome/WhatsApp) on the emulator; the core
       instrumented tests pass, but the keyboard surface itself is not yet in the
       automated matrix.
-- [ ] Verify the Tab key / long-press-Tab-as-Shift behaviour on device.
+- [x] Verify the Tab key / long-press-Tab-as-capitals behaviour on device
+      (2026-11-24, LDPlayer).
 - [ ] Check whether UniBijoy is available and tested on Android.
 - [ ] Test WhatsApp, Chrome, Settings, and a chat app end to end.
 - [ ] Test all-field-kind privacy blocking on device.
 - [x] 23-case desktop-generated golden corpus passes on Android API 30 (4/4
       tests including the golden snapshot).
-- [ ] Run the full 137/38/50 corpus on Android (the same core, FFI differential,
-      five-class smoke suite, and golden snapshot are the current evidence).
+- [x] Run the full 137/38/50 corpus on Android on LDPlayer (5/5); the remaining
+      four device classes in the five-class matrix are still pending.
+- [ ] Treat the setup screen's "enabled but not selected" text as unreliable on
+      the LDPlayer ROM: its `Settings.Secure.DEFAULT_INPUT_METHOD` stays on the
+      built-in pinyin IME even while Lekhok is the active IME.
 - [ ] Sign the release APK.
 - [ ] Measure on-device latency and memory.
 - [ ] Add Android to the shared Avro/UniBijoy conformance run.
@@ -344,8 +372,11 @@ These platforms are intentionally deferred.
 
 - [ ] Licensed/consented production corpora.
 - [ ] Full input-to-paint p99, UI paint, and battery traces.
-- [ ] Full 137/38/50 corpus run on Android.
-- [ ] Bring English suggestions to the system-wide IME.
+- [x] Full 137/38/50 corpus run on Android on LDPlayer (5/5); four device
+      classes still need the same run.
+- [x] Bring English suggestions to the system-wide TSF IME (profile, candidate
+      element, tooltip fallback, replacement acceptance); the live Notepad/
+      Chrome UI check is still pending.
 - [ ] Phase 2 concrete model backend/Tier 1 model.
 - [ ] Phase 3 20 language packs and neural LID/code-switch ranking.
 - [ ] All-platform feature parity.
@@ -538,12 +569,12 @@ Latest local results (2026-11-22):
 core:      145 passed, 1 ignored (library); mobile 128 passed (no AI/network)
 ffi:        12 unit + 2 conformance passed (+ hosted 100k nightly)
 desktop:    20 passed
-tsf ime:    13 passed
+tsf ime:    15 passed
 bench:      10 tests passed; gate PASS; LID 99.1%; 20 domains
 20-pack:    60 synthetic cases; 100% classified-token accuracy; 100% coverage
 ablation:   PASS at 0.0 top-1 delta; Tier 1 shadow-only
 android:    assembleDebug + compileDebugAndroidTestKotlin PASS; device run pending
-installer:  2.98 MiB; TSF payload + hooks present; SHA256 7F89B88B...FE26; host install/reinstall/uninstall PASS
+installer:  3.07 MiB (2026-11-24); TSF payload + hooks present; SHA256 70C13F55...F386BE; host install/reinstall/uninstall PASS (earlier build)
 gate1 ui:   Notepad Avro/UniBijoy, WPS 64-bit, Chrome contenteditable PASS; Gmail/Word/clean profile pending
 paint:      editor trace 69 samples p95 33.7ms/p99 37.1ms PASS; 3 unit tests; external/native trace pending
 ```

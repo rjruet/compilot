@@ -14,8 +14,19 @@ if (-not (Test-Path $cargo)) { $cargo = "cargo" }
 
 Push-Location $root
 try {
-    & $cargo build --release --manifest-path windows-ime/Cargo.toml
-    if ($LASTEXITCODE -ne 0) { throw "windows-ime release build failed" }
+    # Cargo writes progress to stderr. With ErrorActionPreference=Stop, a cold
+    # cache turns the first "Compiling ..." line into a terminating PowerShell
+    # error even when the build succeeds. Capture the real exit code instead.
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $cargo build --release --manifest-path windows-ime/Cargo.toml
+        $buildExit = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousPreference
+    }
+    if ($buildExit -ne 0) { throw "windows-ime release build failed" }
 }
 finally {
     Pop-Location

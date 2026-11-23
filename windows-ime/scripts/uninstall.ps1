@@ -25,6 +25,7 @@ if ($null -ne $nativePreference) {
 $Clsid = '{6F3B0A52-7E4C-4A57-9E3B-2D7C1A9F4B61}'
 $AvroProfile = '{9C2E4D71-3B5A-4F08-A6D2-8E1B7C5F0A93}'
 $UniBijoyProfile = '{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}'
+$EnglishProfile = '{D5A7C2E1-4B96-4F38-8A1D-7C3E9B5F2A64}'
 $LangId = '0x00000409'
 $LangTag = 'en-US'
 
@@ -68,7 +69,8 @@ function Invoke-Unregistration {
 function Remove-LekhokInputTips {
     $tips = @(
         "0409:$Clsid$AvroProfile",
-        "0409:$Clsid$UniBijoyProfile"
+        "0409:$Clsid$UniBijoyProfile",
+        "0409:$Clsid$EnglishProfile"
     )
     try {
         $list = Get-WinUserLanguageList
@@ -133,7 +135,7 @@ if (Test-Path -LiteralPath "HKLM:\Software\Classes\CLSID\$Clsid") {
     Write-Host '  [done] HKLM CLSID removed.'
 }
 
-foreach ($profile in @($AvroProfile, $UniBijoyProfile)) {
+foreach ($profile in @($AvroProfile, $UniBijoyProfile, $EnglishProfile)) {
     $key = "HKCU:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$profile"
     if (Test-Path -LiteralPath $key) {
         Remove-Item -LiteralPath $key -Recurse -Force -ErrorAction SilentlyContinue

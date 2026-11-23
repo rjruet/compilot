@@ -35,7 +35,6 @@ class LekhokImeService : InputMethodService() {
 
     private sealed class KeyAction {
         data class Text(val text: String) : KeyAction()
-        object Shift : KeyAction()
         object Backspace : KeyAction()
         object Enter : KeyAction()
         object Space : KeyAction()
@@ -256,6 +255,12 @@ class LekhokImeService : InputMethodService() {
         }
     }
 
+    /**
+     * English and phonetic share the familiar Gboard arrangement: three letter
+     * rows with Shift and Backspace, then a control row. Tab is the one extra
+     * key; it accepts the current suggestion. Keeping Shift in the letter row
+     * stops a Gboard user from accepting a suggestion by accident.
+     */
     private fun englishRows(): List<List<KeyDef>> {
         fun letter(ch: Char) = KeyDef(
             label = if (shift) ch.uppercaseChar().toString() else ch.toString(),
@@ -266,63 +271,61 @@ class LekhokImeService : InputMethodService() {
         return listOf(
             "qwertyuiop".map(::letter),
             "asdfghjkl".map(::letter),
-            listOf(KeyDef("Tab", 1.3f, KeyAction.AcceptSuggestion)) +
+            listOf(KeyDef("Tab", 1.4f, KeyAction.AcceptSuggestion)) +
                 "zxcvbnm".map(::letter) +
-                KeyDef("âŒ«", 1.5f, KeyAction.Backspace),
+                KeyDef("✕", 1.5f, KeyAction.Backspace),
             latinBottomRow(),
         )
     }
 
     /**
-     * English keys serve both English and phonetic Bengali. In phonetic mode the
-     * `à¦¸` key switches to the direct Bengali board; the direct board shows `à¦«`
-     * to come back. The bar also names the active scheme.
+     * Gboard's bottom row plus the bilingual controls. The language key on the
+     * left taps between English and Bengali; long-pressing it swaps the Bengali
+     * scheme (Avro phonetic or direct). Tab sits next to ?123 and accepts the
+     * current suggestion.
      */
     private fun latinBottomRow(): List<KeyDef> {
         val phonetic = mode == Mode.BN_PHONETIC
-        val keys = mutableListOf(
-            KeyDef(if (phonetic) "EN" else "à¦¬à¦¾à¦‚à¦²à¦¾", 1.4f, KeyAction.SwitchLanguage),
-            KeyDef("?123", 1.2f, KeyAction.Symbols),
+        return listOf(
+            KeyDef(if (phonetic) "EN" else "বাংলা", 1.3f, KeyAction.SwitchLanguage),
+            KeyDef("?123", 1.0f, KeyAction.Symbols),
+            KeyDef(",", 0.8f, KeyAction.Text(",")),
+            KeyDef("space", 3.4f, KeyAction.Space),
+            KeyDef(".", 0.8f, KeyAction.Text(".")),
+            KeyDef("↵", 1.3f, KeyAction.Enter),
         )
-        if (phonetic) {
-            keys += KeyDef("à¦¸", 0.9f, KeyAction.ToggleScheme)
-        }
-        keys += KeyDef(",", 0.8f, KeyAction.Text(","))
-        keys += KeyDef("space", if (phonetic) 3.2f else 4f, KeyAction.Space)
-        keys += KeyDef(".", 0.8f, KeyAction.Text("."))
-        keys += KeyDef("â†µ", 1.4f, KeyAction.Enter)
-        return keys
     }
 
     private fun bengaliRows(): List<List<KeyDef>> {
-        // Two direct-input pages, toggled by â‡§: letters, then matras and the
-        // consonants/signs that do not fit on page one.
+        // Two direct-input pages, toggled by Shift: letters, then matras and
+        // the consonants/signs that do not fit on page one. A grapheme such as
+        // ড় is one key, not a letter plus a detached nukta.
         val pages = listOf(
             listOf(
-                "à¦…à¦†à¦‡à¦ˆà¦‰à¦Šà¦‹à¦à¦à¦“",
-                "à¦•à¦–à¦—à¦˜à¦™à¦šà¦›à¦œà¦à¦ž",
-                "à¦Ÿà¦ à¦¡à¦¢à¦£à¦¤à¦¥à¦¦à¦§à¦¨",
-                "à¦ªà¦«à¦¬à¦­à¦®à¦¯à¦°à¦²à¦¶à¦·",
+                "অআইঈউঊঋএঐও".map { it.toString() },
+                "কখগঘঙচছজঝঞ".map { it.toString() },
+                "টঠডঢণতথদধন".map { it.toString() },
+                "পফবভমযরলশষ".map { it.toString() },
             ),
             listOf(
-                "à¦¸à¦¹à¦¡à¦¼à¦¢à¦¼à¦¯à¦¼à§Žà¦‚à¦ƒà¦à§",
-                "à¦¾à¦¿à§€à§à§‚à§ƒà§‡à§ˆà§‹à§Œ",
-                "à§§à§¨à§©à§ªà§«à§¬à§­à§®à§¯à§¦",
-                "à¦”à¥¤,?!()-'\"",
+                listOf("স", "হ", "ড়", "ঢ়", "য়", "ৎ", "ং", "ঃ", "ঁ", "্"),
+                "ািীুূৃেৈোৌ".map { it.toString() },
+                "১২৩৪৫৬৭৮৯০".map { it.toString() },
+                listOf("“", "।", ",", "?", "!", "(", ")", "-", "'", "\""),
             ),
         )
         val rows = pages[if (shift) 1 else 0]
         return rows.map { row ->
-            row.map { ch -> KeyDef(ch.toString(), 1f, KeyAction.Text(ch.toString())) }
+            row.map { text -> KeyDef(text, 1f, KeyAction.Text(text)) }
         } + listOf(
             listOf(
-                KeyDef("Tab", 1.1f, KeyAction.AcceptSuggestion),
-                KeyDef("EN", 1.1f, KeyAction.SwitchLanguage),
-                KeyDef("?123", 1.1f, KeyAction.Symbols),
-                KeyDef("à¦«", 0.9f, KeyAction.ToggleScheme),
+                KeyDef("EN", 1.0f, KeyAction.SwitchLanguage),
+                KeyDef("Avro", 0.9f, KeyAction.ToggleScheme),
+                KeyDef("?123", 0.9f, KeyAction.Symbols),
+                KeyDef("Tab", 0.9f, KeyAction.AcceptSuggestion),
                 KeyDef("space", 2.6f, KeyAction.Space),
-                KeyDef(".", 0.8f, KeyAction.Text(".")),
-                KeyDef("â†µ", 1.2f, KeyAction.Enter),
+                KeyDef(".", 0.7f, KeyAction.Text(".")),
+                KeyDef("↵", 1.1f, KeyAction.Enter),
             ),
         )
     }
@@ -337,12 +340,12 @@ class LekhokImeService : InputMethodService() {
             row.map { ch -> KeyDef(ch.toString(), 1f, KeyAction.Text(ch.toString())) }
         } + listOf(
             listOf(
-                KeyDef("abc", 1.4f, KeyAction.Letters),
+                KeyDef("abc", 1.2f, KeyAction.Letters),
                 KeyDef(",", 0.8f, KeyAction.Text(",")),
-                KeyDef("Tab", 1.2f, KeyAction.AcceptSuggestion),
-                KeyDef("space", 3.0f, KeyAction.Space),
+                KeyDef("Tab", 0.9f, KeyAction.AcceptSuggestion),
+                KeyDef("space", 3.2f, KeyAction.Space),
                 KeyDef(".", 0.8f, KeyAction.Text(".")),
-                KeyDef("â†µ", 1.4f, KeyAction.Enter),
+                KeyDef("↵", 1.1f, KeyAction.Enter),
             ),
         )
     }
@@ -356,7 +359,10 @@ class LekhokImeService : InputMethodService() {
             typeface = Typeface.DEFAULT
             isClickable = true
             isFocusable = true
-            background = keyBackground(def.action !is KeyAction.Text)
+            background = keyBackground(
+                special = def.action !is KeyAction.Text,
+                active = def.action is KeyAction.AcceptSuggestion && shift,
+            )
             layoutParams = LinearLayout.LayoutParams(0, dp(52), def.weight).apply {
                 setMargins(dp(2), topMargin, dp(2), dp(3))
             }
@@ -373,7 +379,7 @@ class LekhokImeService : InputMethodService() {
             }
         }
         if (def.action is KeyAction.AcceptSuggestion) {
-            key.contentDescription = "Tab: accept the suggestion; long-press for shift"
+            key.contentDescription = "Tab: accept the suggestion; long-press for capitals"
             key.setOnLongClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 shift = !shift
@@ -381,12 +387,26 @@ class LekhokImeService : InputMethodService() {
                 true
             }
         }
+        if (def.action is KeyAction.SwitchLanguage) {
+            key.contentDescription = "Language; long-press to switch Bengali scheme"
+            key.setOnLongClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                toggleBengaliScheme()
+                true
+            }
+        }
         return key
     }
 
-    private fun keyBackground(special: Boolean): StateListDrawable {
+    private fun keyBackground(special: Boolean, active: Boolean = false): StateListDrawable {
         val normal = GradientDrawable().apply {
-            setColor(if (special) specialKeyColor else keyColor)
+            setColor(
+                when {
+                    active -> pressedColor
+                    special -> specialKeyColor
+                    else -> keyColor
+                },
+            )
             cornerRadius = dp(8).toFloat()
         }
         val pressed = GradientDrawable().apply {
@@ -402,10 +422,6 @@ class LekhokImeService : InputMethodService() {
     private fun handle(action: KeyAction) {
         when (action) {
             is KeyAction.Text -> typeText(action.text)
-            KeyAction.Shift -> {
-                shift = !shift
-                renderKeyboard()
-            }
             KeyAction.Backspace -> backspace()
             KeyAction.Enter -> enter()
             KeyAction.Space -> typeSpace()
@@ -672,7 +688,7 @@ class LekhokImeService : InputMethodService() {
         }
         ic.commitText(text, 1)
         val last = text.lastOrNull()
-        if (last != null && !last.isWhitespace() && !".!?;:à¥¤,".contains(last)) {
+        if (last != null && !last.isWhitespace() && !".!?;:।,".contains(last)) {
             ic.commitText(" ", 1)
         }
         suggestionsDismissed = true
@@ -842,7 +858,7 @@ class LekhokImeService : InputMethodService() {
         )
 
         val dismiss = TextView(this).apply {
-            text = "âœ•"
+            text = "✕"
             gravity = Gravity.CENTER
             setTextColor(Color.rgb(139, 144, 164))
             textSize = 12f
@@ -868,7 +884,7 @@ class LekhokImeService : InputMethodService() {
         }
         suggestionsBar.visibility = View.VISIBLE
         val label = TextView(this).apply {
-            text = if (mode == Mode.BN_PHONETIC) "à¦«à§‹à¦¨à§‡à¦Ÿà¦¿à¦•" else "à¦¸à¦°à¦¾à¦¸à¦°à¦¿"
+            text = if (mode == Mode.BN_PHONETIC) "ফোনেটিক" else "সরাসরি"
             setTextColor(Color.rgb(139, 144, 164))
             textSize = 12f
             gravity = Gravity.CENTER_VERTICAL
@@ -917,7 +933,7 @@ class LekhokImeService : InputMethodService() {
         val last = text.lastOrNull()
         val needsSpace = last != null &&
             !last.isWhitespace() &&
-            !".!?;:à¥¤,".contains(last)
+            !".!?;:।,".contains(last)
         ic.commitText(text + if (needsSpace) " " else "", 1)
         suggestionsDismissed = true
         refreshSuggestions()
@@ -934,7 +950,7 @@ class LekhokImeService : InputMethodService() {
             before.endsWith(".") ||
             before.endsWith("!") ||
             before.endsWith("?") ||
-            before.endsWith("à¥¤") ||
+            before.endsWith("।") ||
             before.endsWith("\n")
         if (!atStart) return text
         return text.replaceFirstChar {

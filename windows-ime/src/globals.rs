@@ -18,12 +18,17 @@ pub const GUID_PROFILE_AVRO: GUID = GUID::from_u128(0x9c2e4d71_3b5a_4f08_a6d2_8e
 /// Language profile for the UniBijoy positional layout.
 pub const GUID_PROFILE_UNIBIJOY: GUID = GUID::from_u128(0xb47d2e19_6a83_4c05_9f1d_3e8a5c7b2d64);
 
+/// Language profile for English next-word suggestions. This is an opt-in
+/// profile; the normal US keyboard remains untouched.
+pub const GUID_PROFILE_ENGLISH: GUID = GUID::from_u128(0xd5a7c2e1_4b96_4f38_8a1d_7c3e9b5f2a64);
+
 /// English (United States). The TIP is listed under the installed UI language,
 /// which is what makes it reachable with Win+Space on a default Windows setup.
 pub const LANGID_EN_US: u16 = 0x0409;
 
 pub const DESCRIPTION_AVRO: &str = "Lekhok Bengali (Avro phonetic)";
 pub const DESCRIPTION_UNIBIJOY: &str = "Lekhok Bengali (UniBijoy)";
+pub const DESCRIPTION_ENGLISH: &str = "Lekhok English (suggestions)";
 
 static DLL_INSTANCE: AtomicIsize = AtomicIsize::new(0);
 static REF_COUNT: AtomicU32 = AtomicU32::new(0);

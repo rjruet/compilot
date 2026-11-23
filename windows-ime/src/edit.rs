@@ -1,15 +1,16 @@
 //! TSF edit sessions. All document changes must happen inside
 //! `ITfEditSession::DoEditSession`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::mem::ManuallyDrop;
 use std::rc::Rc;
 
 use windows::core::{implement, Interface as _, BOOL};
+use windows::Win32::Foundation::{E_FAIL, RECT};
 use windows::Win32::UI::TextServices::{
     ITfComposition, ITfCompositionSink, ITfContext, ITfContextComposition, ITfEditSession,
     ITfEditSession_Impl, ITfInsertAtSelection, ITfRange, INSERT_TEXT_AT_SELECTION_FLAGS,
-    TF_AE_NONE, TF_ANCHOR_END, TF_SELECTION, TF_SELECTIONSTYLE,
+    TF_AE_NONE, TF_ANCHOR_END, TF_DEFAULT_SELECTION, TF_SELECTION, TF_SELECTIONSTYLE,
 };
 
 fn wide(text: &str) -> Vec<u16> {
@@ -138,6 +139,98 @@ impl ITfEditSession_Impl for InsertSession_Impl {
             let range =
                 insert.InsertTextAtSelection(ec, INSERT_TEXT_AT_SELECTION_FLAGS(0), &text)?;
             select_end(ec, &self.context, &range)?;
+        }
+        Ok(())
+    }
+}
+
+/// Replace the characters immediately before the caret with `text`.
+///
+/// The English provider reports how much of the half-typed word a completion
+/// covers. Inserting at the caret would duplicate that prefix, so acceptance
+/// extends the selection backwards by `replace_chars` before writing.
+#[implement(ITfEditSession)]
+pub struct ReplaceSession {
+    context: ITfContext,
+    text: String,
+    replace_chars: usize,
+}
+
+impl ReplaceSession {
+    pub fn new(context: ITfContext, text: String, replace_chars: usize) -> Self {
+        Self {
+            context,
+            text,
+            replace_chars,
+        }
+    }
+}
+
+impl ITfEditSession_Impl for ReplaceSession_Impl {
+    fn DoEditSession(&self, ec: u32) -> windows::core::Result<()> {
+        let text = wide(&self.text);
+        unsafe {
+            let mut selection = [TF_SELECTION::default()];
+            let mut fetched = 0u32;
+            self.context
+                .GetSelection(ec, TF_DEFAULT_SELECTION, &mut selection, &mut fetched)?;
+            if fetched == 0 {
+                return Err(windows::core::Error::from(E_FAIL));
+            }
+            let range = selection[0]
+                .range
+                .as_ref()
+                .cloned()
+                .ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+            range.Collapse(ec, TF_ANCHOR_END)?;
+            if self.replace_chars > 0 {
+                let mut shifted = 0i32;
+                range.ShiftStart(
+                    ec,
+                    -(self.replace_chars as i32),
+                    &mut shifted,
+                    std::ptr::null(),
+                )?;
+            }
+            range.SetText(ec, 0, &text)?;
+            select_end(ec, &self.context, &range)?;
+        }
+        Ok(())
+    }
+}
+
+/// Read the caret rectangle in screen coordinates without changing the
+/// document. The popup uses it to sit next to the caret.
+#[implement(ITfEditSession)]
+pub struct CaretRectSession {
+    context: ITfContext,
+    result: Rc<Cell<Option<RECT>>>,
+}
+
+impl CaretRectSession {
+    pub fn new(context: ITfContext, result: Rc<Cell<Option<RECT>>>) -> Self {
+        Self { context, result }
+    }
+}
+
+impl ITfEditSession_Impl for CaretRectSession_Impl {
+    fn DoEditSession(&self, ec: u32) -> windows::core::Result<()> {
+        unsafe {
+            let mut selection = [TF_SELECTION::default()];
+            let mut fetched = 0u32;
+            self.context
+                .GetSelection(ec, TF_DEFAULT_SELECTION, &mut selection, &mut fetched)?;
+            if fetched == 0 {
+                return Ok(());
+            }
+            let Some(range) = selection[0].range.as_ref().cloned() else {
+                return Ok(());
+            };
+            let view = self.context.GetActiveView()?;
+            let mut rect = RECT::default();
+            let mut clipped = BOOL(0);
+            view.GetTextExt(ec, &range, &mut rect, &mut clipped)?;
+            self.result.set(Some(rect));
         }
         Ok(())
     }
