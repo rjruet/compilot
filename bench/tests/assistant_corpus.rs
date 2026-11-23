@@ -5,12 +5,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 const CATEGORIES: &[&str] = &[
-    "english",
-    "bengali",
-    "mixed",
-    "banglish",
-    "reply",
-    "phonetic",
+    "english", "bengali", "mixed", "banglish", "reply", "phonetic",
 ];
 const SPLITS: &[&str] = &["adapt", "dev", "heldout"];
 
@@ -56,7 +51,10 @@ fn assistant_corpus_schema_is_valid() {
         assert!(!context.trim().is_empty(), "empty context on {id}");
         assert!(!target.trim().is_empty(), "empty target on {id}");
         assert!(!full.trim().is_empty(), "empty full on {id}");
-        assert!(full.contains(target), "full does not contain target on {id}");
+        assert!(
+            full.contains(target),
+            "full does not contain target on {id}"
+        );
 
         let source = row["source"].as_str().expect("source is a string");
         assert!(
