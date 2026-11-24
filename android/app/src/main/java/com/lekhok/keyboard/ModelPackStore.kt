@@ -9,23 +9,26 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
-/** One selected pack, stored in app-private storage. */
+/** One installed pack. One of several; one is active. */
 data class InstalledModelPack(
     val manifest: ModelPackManifest,
     val archive: File,
     val installedAt: Long,
+    val archiveBytes: Long = archive.length(),
 )
 
 /**
- * Local storage for one selected model pack.
+ * App-private storage for several model packs.
  *
- * Import copies the user-selected archive into app-private storage, verifies
- * it, and records the manifest. The Storage Access Framework grants read
- * access only for the selected URI; no storage permission or network is used.
+ * Import copies the SAF-selected archive, verifies it, adds or replaces the
+ * pack, and makes it active. Other packs stay installed so the user can switch
+ * between models. No storage permission, no network.
  */
 object ModelPackStore {
     private const val PREFS = "lekhok-model-pack"
-    private const val KEY_JSON = "installed"
+    private const val KEY_PACKS = "packs"
+    private const val KEY_ACTIVE = "active"
+    private const val LEGACY_KEY = "installed"
     private const val COPY_BUFFER = 64 * 1024
     private const val IMPORT_LIMIT = ModelPackArchive.MAX_MODEL_BYTES + 2L * 1024 * 1024
 
@@ -49,10 +52,7 @@ object ModelPackStore {
         }
     }
 
-    /**
-     * Verify and store an already-local archive. Used by the import path and
-     * by the instrumented test; never trusts the file name or caller.
-     */
+    /** Verify and store an archive; the new pack becomes active. */
     fun installFromFile(context: Context, source: File, deviceRamMb: Int): ModelPackCheck {
         val result = ModelPackArchive.verify(source, deviceRamMb)
         if (result !is ModelPackCheck.Valid) return result
@@ -61,10 +61,18 @@ object ModelPackStore {
         val target = File(dir, "${safeName(manifest.id)}-${safeName(manifest.version)}.lekhokmodel")
         return try {
             source.copyTo(target, overwrite = true)
-            writeSelection(context, manifest, target)
-            dir.listFiles()
-                ?.filter { it != target }
-                ?.forEach { it.delete() }
+            val current = packs(context).toMutableList()
+            val installed = InstalledModelPack(
+                manifest = manifest,
+                archive = target,
+                installedAt = System.currentTimeMillis(),
+                archiveBytes = target.length(),
+            )
+            val index = current.indexOfFirst {
+                it.manifest.id == manifest.id && it.manifest.version == manifest.version
+            }
+            if (index >= 0) current[index] = installed else current += installed
+            persist(context, current, target.absolutePath)
             result
         } catch (error: Exception) {
             target.delete()
@@ -74,40 +82,58 @@ object ModelPackStore {
         }
     }
 
-    fun installed(context: Context): InstalledModelPack? {
-        val text = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_JSON, null) ?: return null
-        return try {
-            val json = JSONObject(text)
-            val archive = File(json.getString("path"))
-            if (!archive.isFile || archive.length() != json.getLong("archiveBytes")) {
-                return null
-            }
-            InstalledModelPack(
-                manifest = ModelPackManifest(
-                    id = json.getString("id"),
-                    version = json.getString("version"),
-                    sha256 = json.getString("sha256"),
-                    bytes = json.getLong("bytes"),
-                    minRamMb = json.getInt("minRamMb"),
-                    languages = json.getJSONArray("languages").toStringList(),
-                    capabilities = json.getJSONArray("capabilities").toStringList(),
-                ),
-                archive = archive,
-                installedAt = json.optLong("installedAt", 0L),
-            )
-        } catch (_: Exception) {
-            null
+    /** Every verified, still-present pack, in import order. */
+    fun packs(context: Context): List<InstalledModelPack> {
+        val loaded = loadPacks(context)
+        val existing = loaded.filter { it.archive.isFile && it.archive.length() == it.archiveBytes }
+        if (existing.size != loaded.size) {
+            val active = activePath(context)
+                ?.takeIf { path -> existing.any { it.archive.absolutePath == path } }
+                ?: existing.firstOrNull()?.archive?.absolutePath
+            persist(context, existing, active)
         }
+        return existing
     }
 
-    fun remove(context: Context) {
-        val installed = installed(context)
-        installed?.archive?.delete()
+    /** The selected pack, or the first installed one if the selection is gone. */
+    fun active(context: Context): InstalledModelPack? {
+        val installed = packs(context)
+        if (installed.isEmpty()) return null
+        val selectedPath = activePath(context)
+        return installed.firstOrNull { it.archive.absolutePath == selectedPath }
+            ?: installed.first()
+    }
+
+    /** Backwards-compatible name for the active pack. */
+    fun installed(context: Context): InstalledModelPack? = active(context)
+
+    fun select(context: Context, pack: InstalledModelPack) {
+        if (!pack.archive.isFile) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_ACTIVE, pack.archive.absolutePath)
+            .apply()
+    }
+
+    fun remove(context: Context, pack: InstalledModelPack) {
+        pack.archive.delete()
+        val remaining = packs(context)
+            .filterNot { it.archive.absolutePath == pack.archive.absolutePath }
+            .toMutableList()
+        val selectedPath = activePath(context)
+        val nextActive = if (selectedPath == pack.archive.absolutePath) {
+            remaining.firstOrNull()?.archive?.absolutePath
+        } else {
+            selectedPath
+        }
+        persist(context, remaining, nextActive)
+    }
+
+    fun removeAll(context: Context) {
         File(context.filesDir, "model-packs").listFiles()?.forEach { it.delete() }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .remove(KEY_JSON)
+            .clear()
             .apply()
     }
 
@@ -118,23 +144,95 @@ object ModelPackStore {
         return (info.totalMem / (1024L * 1024L)).toInt()
     }
 
-    private fun writeSelection(context: Context, manifest: ModelPackManifest, archive: File) {
-        val json = JSONObject().apply {
-            put("id", manifest.id)
-            put("version", manifest.version)
-            put("sha256", manifest.sha256)
-            put("bytes", manifest.bytes)
-            put("minRamMb", manifest.minRamMb)
-            put("languages", JSONArray(manifest.languages))
-            put("capabilities", JSONArray(manifest.capabilities))
-            put("path", archive.absolutePath)
-            put("archiveBytes", archive.length())
-            put("installedAt", System.currentTimeMillis())
-        }
+    private fun activePath(context: Context): String? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE, null)
+
+    private fun loadPacks(context: Context): MutableList<InstalledModelPack> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_PACKS, null)
+        if (raw != null) {
+            return try {
+                parsePacks(JSONArray(raw))
+            } catch (_: Exception) {
+                mutableListOf()
+            }
+        }
+        // Migrate the single-pack schema from the first Track A build.
+        val legacy = prefs.getString(LEGACY_KEY, null) ?: return mutableListOf()
+        val pack = try {
+            packFromJson(JSONObject(legacy))
+        } catch (_: Exception) {
+            null
+        } ?: return mutableListOf()
+        val migrated = mutableListOf(pack)
+        persist(context, migrated, pack.archive.absolutePath)
+        prefs.edit().remove(LEGACY_KEY).apply()
+        return migrated
+    }
+
+    private fun parsePacks(array: JSONArray): MutableList<InstalledModelPack> {
+        val out = mutableListOf<InstalledModelPack>()
+        for (index in 0 until array.length()) {
+            val json = array.optJSONObject(index) ?: continue
+            val pack = try {
+                packFromJson(json)
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            out += pack
+        }
+        return out
+    }
+
+    private fun packFromJson(json: JSONObject): InstalledModelPack {
+        val archive = File(json.getString("path"))
+        val manifest = ModelPackManifest(
+            id = json.getString("id"),
+            version = json.getString("version"),
+            sha256 = json.getString("sha256"),
+            bytes = json.getLong("bytes"),
+            minRamMb = json.getInt("minRamMb"),
+            languages = json.getJSONArray("languages").toStringList(),
+            capabilities = json.getJSONArray("capabilities").toStringList(),
+        )
+        return InstalledModelPack(
+            manifest = manifest,
+            archive = archive,
+            installedAt = json.optLong("installedAt", 0L),
+            archiveBytes = json.optLong("archiveBytes", archive.length()),
+        )
+    }
+
+    private fun persist(
+        context: Context,
+        packs: List<InstalledModelPack>,
+        activePath: String?,
+    ) {
+        val array = JSONArray()
+        packs.forEach { array.put(packToJson(it)) }
+        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_JSON, json.toString())
-            .apply()
+            .putString(KEY_PACKS, array.toString())
+        if (activePath != null) {
+            editor.putString(KEY_ACTIVE, activePath)
+        } else {
+            editor.remove(KEY_ACTIVE)
+        }
+        editor.apply()
+    }
+
+    private fun packToJson(pack: InstalledModelPack): JSONObject = JSONObject().apply {
+        put("id", pack.manifest.id)
+        put("version", pack.manifest.version)
+        put("sha256", pack.manifest.sha256)
+        put("bytes", pack.manifest.bytes)
+        put("minRamMb", pack.manifest.minRamMb)
+        put("languages", JSONArray(pack.manifest.languages))
+        put("capabilities", JSONArray(pack.manifest.capabilities))
+        put("path", pack.archive.absolutePath)
+        put("archiveBytes", pack.archiveBytes)
+        put("installedAt", pack.installedAt)
     }
 
     private fun copyLimited(input: InputStream, output: OutputStream, limit: Long) {

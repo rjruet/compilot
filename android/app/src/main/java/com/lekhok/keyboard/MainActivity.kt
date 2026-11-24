@@ -13,7 +13,6 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
-import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -30,7 +29,7 @@ class MainActivity : Activity() {
     private lateinit var chooseButton: Button
     private lateinit var overlayStatus: TextView
     private lateinit var modelPackStatus: TextView
-    private lateinit var removePackButton: Button
+    private lateinit var modelPackList: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -137,7 +136,7 @@ class MainActivity : Activity() {
         )
 
         root.addView(
-            stepText("5. Optional: install an on-device model pack for AI actions."),
+            stepText("5. Model packs: install several, then choose the active one."),
         )
         modelPackStatus = TextView(this).apply {
             textSize = 12f
@@ -150,22 +149,27 @@ class MainActivity : Activity() {
                 pickModelPack()
             },
         )
-        removePackButton = secondaryButton("Remove model pack") {
-            ModelPackStore.remove(this)
-            refreshModelPackStatus()
-            Toast.makeText(this, "Model pack removed.", Toast.LENGTH_SHORT).show()
+        modelPackList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
-        root.addView(removePackButton)
+        root.addView(modelPackList, matchWidth())
         root.addView(
             TextView(this).apply {
                 text = "The pack is data only and is verified locally (size, SHA-256, " +
                     "minimum RAM). It cannot enable AI actions until the on-device " +
-                    "runtime ships."
+                    "runtime ships. The app has no INTERNET permission; build a pack " +
+                    "with scripts/build-model-pack.ps1 and import it."
                 textSize = 12f
                 setTextColor(Color.rgb(150, 156, 176))
                 setPadding(0, dp(4), 0, 0)
             },
         )
+        root.addView(
+            stepText("Open-source models for Bengali + English (import a pack built from the GGUF):"),
+        )
+        ModelCatalog.models.forEach { model ->
+            root.addView(catalogView(model))
+        }
 
         root.addView(
             TextView(this).apply {
@@ -342,30 +346,108 @@ class MainActivity : Activity() {
 
     private fun refreshModelPackStatus() {
         if (!::modelPackStatus.isInitialized) return
-        val pack = ModelPackStore.installed(this)
-        if (pack == null) {
+        val installed = ModelPackStore.packs(this)
+        val active = ModelPackStore.active(this)
+        if (installed.isEmpty()) {
             modelPackStatus.text = "No model pack installed. AI actions stay disabled."
             modelPackStatus.setTextColor(Color.rgb(150, 156, 176))
-            if (::removePackButton.isInitialized) {
-                removePackButton.visibility = View.GONE
+            if (::modelPackList.isInitialized) {
+                modelPackList.removeAllViews()
             }
             return
         }
-        val manifest = pack.manifest
-        val sizeText = when {
-            manifest.bytes >= 1024L * 1024L -> "${manifest.bytes / (1024L * 1024L)} MB"
-            manifest.bytes >= 1024L -> "${manifest.bytes / 1024L} KB"
-            else -> "${manifest.bytes} bytes"
+        val activeManifest = active?.manifest
+        modelPackStatus.text = if (activeManifest == null) {
+            "No active model pack. Choose one below."
+        } else {
+            "Active: ${activeManifest.id} ${activeManifest.version} · " +
+                "${sizeText(activeManifest.bytes)} · " +
+                activeManifest.languages.joinToString("/")
         }
-        val capabilities = manifest.capabilities.joinToString(", ").ifEmpty { "none declared" }
-        modelPackStatus.text = "Installed: ${manifest.id} ${manifest.version} · " +
-            "$sizeText · min RAM ${manifest.minRamMb} MB · $capabilities · " +
-            "SHA-256 verified, user-supplied (unsigned)."
         modelPackStatus.setTextColor(Color.rgb(61, 220, 151))
-        if (::removePackButton.isInitialized) {
-            removePackButton.visibility = View.VISIBLE
+        if (!::modelPackList.isInitialized) return
+        modelPackList.removeAllViews()
+        for (pack in installed) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            val isActive = active?.archive?.absolutePath == pack.archive.absolutePath
+            row.addView(
+                TextView(this).apply {
+                    text = "${pack.manifest.id} ${pack.manifest.version}\n" +
+                        "${sizeText(pack.manifest.bytes)} · " +
+                        "${pack.manifest.languages.joinToString("/")} · " +
+                        pack.manifest.capabilities.joinToString(", ")
+                            .ifEmpty { "no actions declared" }
+                    textSize = 12f
+                    setTextColor(Color.rgb(223, 227, 255))
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    )
+                },
+            )
+            if (isActive) {
+                row.addView(
+                    TextView(this).apply {
+                        text = "Active"
+                        textSize = 12f
+                        setTextColor(Color.rgb(61, 220, 151))
+                        setPadding(dp(8), 0, dp(8), 0)
+                    },
+                )
+            } else {
+                row.addView(
+                    smallButton("Use") {
+                        ModelPackStore.select(this, pack)
+                        refreshModelPackStatus()
+                    },
+                )
+            }
+            row.addView(
+                smallButton("Remove") {
+                    ModelPackStore.remove(this, pack)
+                    refreshModelPackStatus()
+                    Toast.makeText(this, "Model pack removed.", Toast.LENGTH_SHORT).show()
+                },
+            )
+            modelPackList.addView(row)
         }
     }
+
+    private fun sizeText(bytes: Long): String = when {
+        bytes >= 1024L * 1024L -> "${bytes / (1024L * 1024L)} MB"
+        bytes >= 1024L -> "${bytes / 1024L} KB"
+        else -> "$bytes bytes"
+    }
+
+    private fun smallButton(label: String, onClick: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(32, 37, 54))
+            minWidth = 0
+            setPadding(dp(8), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(36),
+            ).apply { marginStart = dp(4) }
+            setOnClickListener { onClick() }
+        }
+
+    private fun catalogView(model: CatalogModel): TextView =
+        TextView(this).apply {
+            text = "${model.name} · ${model.parameters} · ${model.license}\n" +
+                "${model.languages.joinToString(" / ")} · ~${model.quantizedMb} MB · " +
+                "min RAM ${model.minRamMb} MB\n${model.notes}"
+            textSize = 12f
+            setTextColor(Color.rgb(190, 196, 216))
+            setPadding(0, dp(6), 0, dp(6))
+        }
 
     private companion object {
         const val REQUEST_PICK_PACK = 42
