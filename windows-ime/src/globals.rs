@@ -15,7 +15,8 @@ pub const CLSID_LEKHOK_TEXT_SERVICE: GUID = GUID::from_u128(0x6f3b0a52_7e4c_4a57
 /// Language profile for Avro phonetic input.
 pub const GUID_PROFILE_AVRO: GUID = GUID::from_u128(0x9c2e4d71_3b5a_4f08_a6d2_8e1b7c5f0a93);
 
-/// Language profile for the UniBijoy positional layout.
+/// Language profile for classic Bijoy Unicode input. The historical
+/// `UniBijoy` constant name and GUID are persisted compatibility identifiers.
 pub const GUID_PROFILE_UNIBIJOY: GUID = GUID::from_u128(0xb47d2e19_6a83_4c05_9f1d_3e8a5c7b2d64);
 
 /// Language profile for English next-word suggestions. This is an opt-in
@@ -27,7 +28,7 @@ pub const GUID_PROFILE_ENGLISH: GUID = GUID::from_u128(0xd5a7c2e1_4b96_4f38_8a1d
 pub const LANGID_EN_US: u16 = 0x0409;
 
 pub const DESCRIPTION_AVRO: &str = "Lekhok Bengali (Avro phonetic)";
-pub const DESCRIPTION_UNIBIJOY: &str = "Lekhok Bengali (UniBijoy)";
+pub const DESCRIPTION_UNIBIJOY: &str = "Lekhok Bengali (Bijoy Classic Unicode)";
 pub const DESCRIPTION_ENGLISH: &str = "Lekhok English (suggestions)";
 
 static DLL_INSTANCE: AtomicIsize = AtomicIsize::new(0);
@@ -107,4 +108,25 @@ pub fn guid_string(guid: &GUID) -> String {
         guid.data4[6],
         guid.data4[7],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persisted_profile_guids_remain_stable() {
+        assert_eq!(
+            GUID_PROFILE_AVRO,
+            GUID::from_u128(0x9c2e4d71_3b5a_4f08_a6d2_8e1b7c5f0a93)
+        );
+        assert_eq!(
+            GUID_PROFILE_UNIBIJOY,
+            GUID::from_u128(0xb47d2e19_6a83_4c05_9f1d_3e8a5c7b2d64)
+        );
+        assert_eq!(
+            GUID_PROFILE_ENGLISH,
+            GUID::from_u128(0xd5a7c2e1_4b96_4f38_8a1d_7c3e9b5f2a64)
+        );
+    }
 }

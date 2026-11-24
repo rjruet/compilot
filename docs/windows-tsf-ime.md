@@ -9,22 +9,23 @@ text service loads in-process in the app that owns the focused text field,
 receives key events through TSF, and writes Unicode text into the document. It
 does not use a global keyboard hook or synthesise keys with `SendInput`.
 
-The DLL (`lekhok_ime.dll`) provides two TSF profiles under English (United States), language id `0x0409`:
+The DLL (`lekhok_ime.dll`) provides three TSF profiles under English (United States), language id `0x0409`:
 
 - **Lekhok Bengali (Avro phonetic)** — Latin keys transliterated by
   `core/src/translit.rs`.
-- **Lekhok Bengali (UniBijoy)** — the Unicode positional layout from
-  `core/src/layout.rs`.
+- **Lekhok Bengali (Bijoy Classic Unicode)** — the traditional positional Bijoy
+  layout from `core/src/layout.rs`. The profile GUID and persisted `unibijoy`
+  value remain unchanged for compatibility.
+- **Lekhok English (suggestions)** — normal US QWERTY typing plus an opt-in
+  Tier-0 candidate list/tooltip; Tab accepts and Esc dismisses.
 
-Both profiles come from the same DLL and are registered by its
-`DllRegisterServer`. UniBijoy/Unicode is a separate profile, not a phonetic
-mode; it is delivered by that same DLL. This manual covers the Bengali input
-path only. Prediction, AI continuation, and the UI Automation assist are
-separate desktop features.
+All three profiles come from the same DLL and are registered by its
+`DllRegisterServer`. This manual covers the input path; prediction, AI
+continuation, and the UI Automation assist are separate desktop features.
 
-English typing does not need the IME: switch back to the ordinary US keyboard
-with Win+Space and every app receives normal English. English suggestions and
-ghost text are currently a Lekhok-desktop feature, not part of this TSF service.
+The ordinary US keyboard remains available with Win+Space. The optional
+**Lekhok English (suggestions)** profile leaves QWERTY typing unchanged and adds
+a local candidate list; its live Notepad/Chrome UI check is still pending.
 
 ## Privacy
 
@@ -50,7 +51,9 @@ cargo build --release --manifest-path windows-ime/Cargo.toml
 cargo build --manifest-path windows-ime/Cargo.toml
 ```
 
-The first produces `windows-ime/target/release/lekhok_ime.dll`; the second produces the debug DLL at `windows-ime/target/debug/lekhok_ime.dll`. The MSVC build normally needs the x64 Visual C++ runtime.
+The first produces `windows-ime/target/release/lekhok_ime.dll`; the second
+produces the debug DLL at `windows-ime/target/debug/lekhok_ime.dll`. The MSVC
+build normally needs the x64 Visual C++ runtime.
 
 ## Install and remove
 
@@ -84,11 +87,14 @@ registration shows a warning but does not roll back the desktop app.
 The installer build is verified; the install/uninstall path is not. Test it on a
 clean Windows user profile before calling the bundle complete.
 
-Host smoke test (2026-11-23): NSIS `/S` install/reinstall exit 0, both profiles
-and input tips present. Notepad Avro `ami bhalo achhi ` → আমি ভালো আছি;
-UniBijoy `jd ` → কি. WPS Office 64-bit and Chrome contenteditable also produced
-কি. Uninstall removed HKLM/HKCU/profile/tips; the IME folder remained while a
-loaded DLL held it. Gmail, 64-bit Word, and a clean Windows profile remain
+Host smoke test (2026-11-24), Windows 11 Notepad: Avro
+`ami bhalo achhi ` → আমি ভালো আছি; Bijoy Classic `dj ` → কি, `cjf ` → কো,
+`gf ` → আ and `jgk ` → ক্ত (verified from clipboard Unicode codepoints);
+ordinary English `abc ` remained `abc`. The installed/staged release DLL SHA-256
+is `A7928D76D0C5ACF4A8F5E02CF059A36384756FEBC9D545C5BA66DCAC4A0D542D`.
+The final unsigned NSIS preview is 4,943,136 bytes, SHA-256
+`7991E8440D894E14D1775BDE2C6994F58894912DEDD2D3F65F40BF6EF50957EC`.
+Gmail, 64-bit Word, elevated/32-bit hosts and a clean Windows profile remain
 untested.
 
 `install.ps1`:
@@ -97,9 +103,9 @@ untested.
 2. runs the 64-bit `regsvr32.exe /s` on that copy, elevating only that step;
 3. verifies `HKLM\Software\Classes\CLSID\{6F3B0A52-7E4C-4A57-9E3B-2D7C1A9F4B61}\InProcServer32`
    points at the installed DLL;
-4. adds both profiles to the current user's English (United States) input list
+4. adds all three profiles to the current user's English (United States) input list
    with `Set-WinUserLanguageList`, preserving existing keyboard layouts; and
-5. sets the per-user `Enable` flags for both profiles.
+5. sets the per-user `Enable` flags for all three profiles.
 
 When started from the 32-bit NSIS hook, the script relaunches itself through
 `Sysnative\WindowsPowerShell\v1.0\powershell.exe` so registration and the HKLM
@@ -112,7 +118,7 @@ If an app holds the old DLL open, the installer renames that file to
 so new processes pick it up immediately; the old process keeps the renamed
 file until it exits.
 
-`uninstall.ps1` removes both profiles from the current user's input list, runs
+`uninstall.ps1` removes all three profiles from the current user's input list, runs
 `regsvr32.exe /u /s` with elevation, removes leftover per-user TSF flags, and
 deletes only `%LOCALAPPDATA%\Lekhok\IME`. Other Lekhok data under
 `%LOCALAPPDATA%\Lekhok` is kept.
@@ -121,8 +127,9 @@ deletes only `%LOCALAPPDATA%\Lekhok\IME`. Other Lekhok data under
 
 1. Click a text field in a TSF-aware app.
 2. Press **Win+Space** repeatedly, or click the language indicator on the task
-   bar, and choose **Lekhok Bengali (Avro phonetic)** or
-   **Lekhok Bengali (UniBijoy)**.
+   bar, and choose **Lekhok Bengali (Avro phonetic)**,
+   **Lekhok Bengali (Bijoy Classic Unicode)**, or
+   **Lekhok English (suggestions)**.
 3. Press Win+Space again to leave it; only one Lekhok profile is active.
 
 Both profiles are registered under **English (United States)**. Add that
@@ -149,20 +156,43 @@ punctuation, and existing Bengali pass through. This is rule-based Avro
 transliteration, not a full Avro dictionary, so a few English spellings that
 Avro's dictionary would correct follow the pure rules instead.
 
-## UniBijoy note
+## Bijoy Classic Unicode examples
 
-UniBijoy is the classic positional Bangla layout: each physical key carries a
-Bengali character. It is not phonetic and does not interpret English spelling.
-`j` is ক and `d` is ি, so `jd` produces **কি**; Shift and AltGr select the other
-layers (`Shift+j` is খ, `AltGr+d` is ই). The UniBijoy/Unicode profile is
-registered by the same DLL as Avro, so no separate install is needed.
+Bijoy Classic is the traditional positional Bangla layout. It is not phonetic
+and does not interpret English spelling. Pre-base vowels are typed before the
+consonant, and `g` converts vowel signs into independent vowels.
+
+| Type | Result |
+| --- | --- |
+| `d j` | কি |
+| `c j` | কে |
+| `c j f` | কো |
+| `c j X` | কৌ |
+| `g f` | আ |
+| `g d` | ই |
+| `g s` | উ |
+| `g c` | এ |
+| `g X` | ঔ |
+| `j g k` | ক্ত |
+| `q g j` | ঙ্ক |
+| `j g N g m` | ক্ষ্ম |
+| `j Q` | কং |
+| `p` / `P` | ড় / ঢ় |
+| `w` / `W` | য / য় |
+| `v` / `V` | র / ল |
+
+Shift selects the second letter. Classic Bijoy has no AltGr layer, so Ctrl/Alt
+shortcuts pass through. A pending pre-base sign owns the composition while
+rendering no visible text; Backspace removes the raw key and recomputes the
+whole word. The historical profile name/GUID and saved `unibijoy` value remain
+unchanged.
 
 ## Troubleshooting
 
 **The profile is not listed in Win+Space.** Close and reopen the app. If it is
 still absent, run `install.ps1 -Force` so the input list is written again, then
 sign out and back in if TSF still has not refreshed. Run `status.ps1`: it should
-show the installed DLL, a matching HKLM `InProcServer32`, both GUIDs under
+show the installed DLL, a matching HKLM `InProcServer32`, all three GUIDs under
 `HKLM:\Software\Microsoft\CTF\TIP\{6F3B0A52-7E4C-4A57-9E3B-2D7C1A9F4B61}`, and
 both tips in the English (United States) list. Also confirm English (United
 States) is in the Windows language list.
@@ -190,13 +220,14 @@ holding the DLL if uninstall reports a locked folder.
 ## Verification checklist
 
 - [ ] `status.ps1` reports the installed DLL and a matching HKLM `InProcServer32`.
-- [ ] Both Avro and UniBijoy profiles are present under the HKLM `CTF\TIP` key.
-- [ ] The English (United States) input tip list shows both Lekhok profiles.
+- [ ] All Avro, Bijoy Classic Unicode and English suggestion profiles are present under the HKLM `CTF\TIP` key.
+- [ ] The English (United States) input tip list shows all three Lekhok profiles.
 - [ ] In a 64-bit app (for example Notepad), Avro turns `ami` into আমি and
       `bangla` into বাংলা.
 - [ ] Backspace recomposes (`আমি` → `আম` → `আ` → empty), and Space or `?`
       commits the word and keeps the delimiter.
-- [ ] UniBijoy turns `jd` into কি and `Shift+j` into খ.
+- [ ] Bijoy Classic turns `d j` into কি, `c j f` into কো and `g f` into আ;
+      `Shift+j` gives খ.
 - [ ] Switching to the ordinary US keyboard with Win+Space gives Latin `abc`.
 - [ ] Switching apps keeps the profile working, with no Latin word left behind;
       `uninstall.ps1` removes the keys and folder, and `status.ps1` then reports

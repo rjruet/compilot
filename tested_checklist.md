@@ -1,8 +1,50 @@
 # Lekhok — all-platform tested checklist
 
-**Date:** 2026-11-23
+**Date:** 2026-11-24
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
+
+---
+
+## 2026-11-24 — integrated Windows slice
+
+- [x] Final gates: core **158 passed / 2 ignored**; mobile core **134 passed**;
+      desktop **32 passed / 1 ignored** (the ignored real-model smoke passed
+      separately); Windows IME **23 passed**; caret icon **21 unit tests passed**
+      plus the manually run ignored native-window contract; FFI **12 unit + 2
+      conformance passed / 1 ignored**; web build + **3 tests**; Android debug
+      build; all Cargo format checks and PowerShell parse checks.
+- [x] Bench gate **PASS**: p95 **0.779 ms**, held-out top1 **7.5%**, typos and
+      grammar **100%**, LID **99.1%**.
+- [x] Bijoy Classic Unicode persisted `unibijoy` profile, pure-composer rules,
+      exact Backspace, no AltGr, and the zero-width TSF fix. Notepad clipboard
+      codepoints passed for `dj `, `cjf `, `gf `, `jgk `, Avro, and English;
+      Bengali UIA `?` rendering is not authoritative.
+- [x] Current installed/staged TSF DLL SHA-256
+      `A7928D76D0C5ACF4A8F5E02CF059A36384756FEBC9D545C5BA66DCAC4A0D542D`;
+      Avro/Bijoy/English strings present; `status.ps1` GUID summary fixed;
+      stale staged payloads rejected by `verify-tsf-bundle.ps1`.
+- [x] OpenCode Zen/Go no-key catalogs: **HTTP 200 / 108 models** and
+      **HTTP 200 / 37 models**; both ignored core catalog tests passed. One
+      shared `opencode-api-key` account and schema-2 legacy migration are in
+      place.
+- [x] Windows `.lekhokmodel` verification, multi-pack store/select/remove,
+      llama.cpp `v1.0.0` (`b1b770d`) x64 inference, and idle unload; real
+      English/Bengali rewrite smoke passed in **184.68 s**.
+- [x] Native caret icon visible at the caret in live app/Notepad, focus
+      preserved on first clean app run, and click foregrounded
+      `lekhok-desktop`.
+- [x] Final unsigned NSIS preview: 4,943,136 bytes, SHA-256
+      `7991E8440D894E14D1775BDE2C6994F58894912DEDD2D3F65F40BF6EF50957EC`;
+      `verify-tsf-bundle.ps1` passed and the generated NSIS script contains the
+      TSF payload plus all llama.cpp DLLs, `LICENSE`, and `SOURCE.txt`.
+- [ ] Still unverified: keyed Zen/Go inference, full Gmail/Word workflows,
+      clean-profile installer, desktop model-pack UI, caret icon in
+      Word/Chrome/password fields, peak RSS, battery, ARM64, publisher
+      signatures, model quality corpus, and stable signing.
+
+No compatibility workflow is marked **Verified**; the checks above are scoped
+evidence, not the full ten-check app matrix.
 
 ---
 
@@ -10,21 +52,26 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ### Done
 
-- [x] Core engine tests: **145 passed, 1 ignored** (the ignored test needs the network).
+- [x] Core engine tests, final integrated gate: **158 passed, 2 ignored**.
 - [x] Deterministic tie-breaking for equal-scoring predictions.
 - [x] High-confidence-only finished-word spelling correction.
 - [x] Punctuation-preserving `review_line`.
 - [x] Avro phonetic rules with **94 conformance assertions**.
 - [x] Common-word dictionary for forms pure rules cannot reach
       (`dhonnobad` → ধন্যবাদ, `school` → স্কুল, `bhalo` → ভালো).
-- [x] UniBijoy positional layout and composition rules.
+- [x] Historical UniBijoy positional layout and composition rules (superseded by the Bijoy Classic Unicode composer below; persisted id remains `unibijoy`).
+- [x] Bijoy Classic Unicode pure composer: pre-base vowels, `g` conversion,
+      conjuncts, reph/phalas, exact Backspace, and direct input without AltGr;
+      the persisted `unibijoy` setting selects TSF profile GUID
+      `{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}`.
 - [x] Bengali typo slice: 12 cases at 100% precision/recall.
 - [x] Bengali grammar slice: 13 cases at F0.5 1.000.
 - [x] FFI surface tests: **12 unit + 2 conformance passed + 1 ignored long-run**,
       including a 10,000-request CI differential, a scheduled 100,000-request
       nightly run, and a panic-isolation recovery test.
 - [x] Offline IME build excludes the AI/network feature
-      (`lekhok-core` with `default-features = false`).
+      (`lekhok-core` with `default-features = false`); mobile-core tests:
+      **134 passed** in the final integrated gate.
 - [x] Profile schema v3 with a portable `format` marker and persisted
       `bengaliScheme` (`avro` / `unibijoy`).
 - [x] Atomic profile writes use a unique temp file + Windows `MoveFileExW`
@@ -43,7 +90,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] Full dictionary + local/BYOK-AI hybrid verified end to end.
 - [ ] Larger common-word dictionary and Bengali morphology.
 - [ ] Improve held-out next-word top-1 (currently 7.5%).
-- [ ] Shared cross-platform conformance corpus for Avro and UniBijoy.
+- [ ] Shared cross-platform conformance corpus for Avro and Bijoy Classic Unicode.
 
 ---
 
@@ -56,7 +103,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Held-out top-1 **7.5%**, top-3 **15.0%**, MRR **0.113**.
 - [x] Typos: precision **100%**, recall **100%**.
 - [x] Grammar: precision **100%**, recall **100%**, F0.5 **1.000**.
-- [x] Latency: p50 **0.107 ms**, p95 **0.618 ms**, p99 **0.650 ms**.
+- [x] Final integrated latency (2026-11-24): **p95 0.779 ms**; bench gate
+      **PASS**. Earlier local measurements (p50 0.107 ms, p95 0.618 ms,
+      p99 0.650 ms) are retained as history, not the current gate result.
 - [x] LID/code-switch: 40 cases / 117 tokens at **99.1%**; mixed 14/14.
 - [x] Domain coverage: **20 synthetic slices / 60 cases** (avg top-1 3.3%).
 - [x] Cold start: p50 **0.560 ms**, p95 **0.643 ms**; first predict p50 **0.007 ms**; RSS **4.8 MB**.
@@ -64,7 +113,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Gate result: **PASS**.
 - [x] Baseline and thresholds are stored in the repo.
 - [x] Reproducibility: two evaluations of the same corpus produce an identical
-      quality fingerprint (latency/timestamp excluded); **9 bench tests pass**.
+      quality fingerprint (latency/timestamp excluded); the reproducibility
+      test passes.
 - [x] Versioned conformance snapshot: 23 request → prediction cases replayed
       through the UniFFI surface and mirrored into the Android test asset.
 
@@ -81,41 +131,78 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ### Done
 
-- [x] Desktop tests: **20 passed**.
+- [x] Desktop tests, final integrated gate: **32 passed, 1 ignored**; the
+      ignored real-model smoke was run separately and passed.
 - [x] English inline ghost suggestion verified (`I will get ba` → `bad`).
 - [x] Tab accepts the ghost suggestion.
 - [x] Inline ghost text only; no suggestion strip.
 - [x] Writing-language “বাংলা” selection follows phonetic typing.
 - [x] Desktop settings persist in `desktop-settings.json`.
-- [x] Avro/UniBijoy selector exists in the playground.
+- [x] Avro/Bijoy Classic Unicode selector exists in the playground (stored positional value is `unibijoy`).
 - [x] AI configuration exists; Ollama `qwen2.5:0.5b` is reachable.
 - [x] `Ctrl+Alt+A` opens the AI actions panel and focuses the action picker.
-- [x] Web UI builds with `npm run build`.
+- [x] Web UI builds with `npm run build`; **3 tests passed** in the final gate.
 - [x] Desktop app builds and tests locally.
 - [x] NSIS installer includes the TSF payload (`tsf-payload/lekhok_ime.dll` and
       scripts) and install/uninstall hooks; `scripts/verify-tsf-bundle.ps1`
-      passes, generated `installer.nsi` inspected, installer SHA-256
-      `70C13F55...F386BE` for the 2026-11-24 build. The install path itself is not re-tested with this build.
+      passed on the earlier build, generated `installer.nsi` was inspected, and
+      that installer SHA-256 was `70C13F55...F386BE`. The final slice repaired
+      stale-payload acceptance in the verifier; see the current DLL evidence
+      below.
 - [x] `install.ps1 -SourceDll … -VerifyOnly` validates the staged DLL without
-      copying or touching the registry (SHA-256 `65468B74…E8FF`).
+      copying or touching the registry; the earlier check recorded SHA-256
+      `65468B74…E8FF`.
+- [x] Current installed/staged release DLL SHA-256
+      `A7928D76D0C5ACF4A8F5E02CF059A36384756FEBC9D545C5BA66DCAC4A0D542D`;
+      binary strings include Avro, Bijoy, and English. `status.ps1` GUID summary
+      bug fixed; `verify-tsf-bundle.ps1` rejects stale staged payloads.
+- [x] OpenCode is one provider with Zen/Go lanes and the shared Credential
+      Manager account `opencode-api-key`; schema-2 migration preserves old
+      config and safely migrates legacy `ai-api-key`; official endpoints and
+      session/`User-Agent` headers are implemented.
+- [x] No-key OpenCode catalog discovery: Zen **HTTP 200 / 108 models**, Go
+      **HTTP 200 / 37 models**; ignored core tests for both lanes passed.
+- [x] Windows `.lekhokmodel` parity: exact two-entry ZIP verification with
+      SHA-256, size, schema, RAM, language, and capability checks; multi-pack
+      store/select/remove; bundled llama.cpp `v1.0.0` (`b1b770d`) x64 DLLs;
+      lazy explicit-action inference and idle unload.
+- [x] Real Windows model smoke passed in **184.68 s**: English rewrite and
+      Bengali rewrite **আমি আজ খুব খুশি।** → **আমি অত্যন্ত আনন্দিত।**.
+- [x] Native caret AI icon: **21 unit tests passed**; ignored Windows
+      native-window contract test run manually and passed. Live app/Notepad:
+      icon visible at caret, focus preserved on first clean app run, click
+      foregrounded `lekhok-desktop`.
 
 ### To do later
 
 - [ ] Re-verify desktop playground **live per-letter** Bengali conversion
       end to end.
-- [ ] Verify AI suggestions end to end (`assistEnabled` is currently off).
-- [ ] Add the caret-adjacent AI chip and test it in Word, Notepad, Chrome,
-      Edge, and WhatsApp Desktop.
-- [ ] Add TSF English suggestions and record the five-app compatibility matrix.
+- [ ] Verify BYOK inference end to end with a real user key and the live assist
+      UI; no key was supplied for the OpenCode Zen/Go inference check.
+- [ ] Test the caret-adjacent AI chip in Word, Chrome, Edge, WhatsApp Desktop,
+      and password/sensitive fields; fail-closed metadata/unit tests exist, but
+      the sensitive-field UI check was not run.
+- [ ] Run the live TSF English suggestion UI check and record the five-app
+      compatibility matrix; the profile/candidate path is implemented.
 - [ ] Verify the opt-in “Write anywhere” UIA overlay in a third-party app.
 - [ ] Verify the floating typing bar and global shortcut UX.
 - [ ] Test desktop English/Bengali suggestions after the core rewrite.
-- [x] Bundled TSF install on the host: NSIS `/S` exit 0; both profiles and
-      input tips registered; reinstall after uninstall also exit 0.
+- [x] Bundled TSF install on the host: NSIS `/S` exit 0; all three profiles and
+      input tips registered at the English-profile checkpoint; reinstall after
+      uninstall also exit 0.
 - [x] Bundled TSF uninstall: HKLM CLSID/TIP, HKCU flags and input tips removed;
       `%LOCALAPPDATA%\Lekhok\IME` remained because a loaded DLL held it.
-- [x] Notepad + Avro: `ami bhalo achhi ` → **আমি ভালো আছি**; Backspace and `?`
-      checked. UniBijoy `jd ` → **কি**.
+- [x] Notepad clipboard-codepoint checks (2026-11-24): `dj ` → `U+0995 U+09BF
+      space` (কি), `cjf ` → `U+0995 U+09CB space` (কো), `gf ` → `U+0986 space`
+      (আ), `jgk ` → `U+0995 U+09CD U+09A4 space` (ক্ত); Avro
+      `ami bhalo achhi ` produced correct Bengali codepoints and English
+      `abc ` produced `abc`. Notepad UIA renders Bengali as `?` in this
+      automation, so codepoints are authoritative.
+- [x] Earlier Notepad + Avro: `ami bhalo achhi ` → **আমি ভালো আছি**; Backspace
+      and `?` checked. UniBijoy `jd ` → **কি**.
+- [ ] Full ten-check Notepad document-body workflow, including ghost accept,
+      suffix preservation, and `Ctrl+Z`; the scoped checks above do not make the
+      compatibility workflow Verified.
 - [x] WPS Office 64-bit: `jd ` → **কি** (supplemental, not Microsoft Word).
 - [x] Chrome contenteditable: `jd ` → **কি** (supplemental; Gmail not signed in).
 - [ ] Windows Sandbox is **not** a valid TSF registration target: attempts 1–3
@@ -123,6 +210,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] Gmail signed-in compose-body check.
 - [ ] 64-bit Microsoft Word check (Word 2007 on this host is 32-bit and cannot
       load the 64-bit TSF DLL).
+- [ ] Desktop model-pack UI, peak RSS, battery impact, ARM64, publisher
+      signatures, and a model quality corpus.
 - [ ] Test on a clean Windows user profile.
 
 ---
@@ -134,20 +223,26 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Release DLL builds (`lekhok_ime.dll`).
 - [x] Installed at `%LOCALAPPDATA%\Lekhok\IME\lekhok_ime.dll`.
 - [x] HKLM COM registration and `ThreadingModel=Apartment`.
-- [x] Both TSF profiles registered:
+- [x] Three TSF profiles registered under `en-US`:
       Avro `{9C2E4D71-3B5A-4F08-A6D2-8E1B7C5F0A93}`,
-      UniBijoy `{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}`.
-- [x] Both profiles enabled in HKCU (`Enable=1`).
-- [x] Both profiles in the `en-US` input list.
-- [x] `status.ps1` reports a healthy install.
+      Bijoy Classic Unicode/`unibijoy`
+      `{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}`, and the English suggestions
+      profile.
+- [x] Avro and Bijoy profiles enabled in HKCU (`Enable=1`); the English input
+      tip is present in the `en-US` input list.
+- [x] `status.ps1` reports the install; its GUID summary bug is fixed.
 - [x] Installer UAC flow works for the machine-wide registration.
+- [x] Persisted `unibijoy` setting selects the Bijoy Classic Unicode TSF profile
+      GUID; zero-width TSF composition fixed in `windows-ime/src/edit.rs`.
 - [x] Avro live conversion in a real RichEdit control:
       `ami` → আমি, `bangla` → বাংলা, `bhalO` → ভালো, `bybohar` → ব্যবহার,
       `orrko` → অর্ক, `aZDmin` → অ্যাডমিন, `k,,` → ক্.
 - [x] Backspace recomposes: আমি → আম → আ → empty.
 - [x] Boundary keys commit correctly: Space, `?`, Enter (CRLF).
 - [x] UniBijoy live: `jd` → কি, Backspace → ক, Space commits.
-- [x] Win+Space cycle: US → Avro → UniBijoy → US.
+- [x] Earlier Win+Space cycle before the English profile: US → Avro → UniBijoy
+      → US. The current three-profile live switching sequence is not separately
+      verified.
 - [x] English passthrough on US: `abc` → `abc`.
 - [x] Third-party **Chrome** test:
       Avro `ami` → আমি, `bangla` → বাংলা, `k,,` → ক্;
@@ -156,14 +251,16 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Dictionary verified with the installed release:
       `ami bhalo achhi` → আমি ভালো আছি, `dhonnobad` → ধন্যবাদ,
       `school` → স্কুল.
-- [x] Uninstall → reinstall end to end: input tips removed/restored, HKLM
-      registration removed/recreated, folder removed/restored.
+- [x] Earlier uninstall → reinstall end to end: input tips removed/restored,
+      HKLM registration removed/recreated, folder removed/restored in that run.
 - [x] Installer hot-replaces a loaded DLL by retiring it to
       `lekhok_ime.old-<timestamp>.dll`, so new processes pick up the new build.
+- [x] Final Windows IME suite: **23 passed**.
 
 ### To do later
 
-- [ ] Run one fresh Notepad process check with the dictionary build.
+- [x] Fresh Notepad process checks with the dictionary and final composition
+      build passed; authoritative clipboard codepoints are recorded in §3.
 - [ ] Build and test the 32-bit (`i686`) TSF DLL.
 - [ ] Test elevated apps and the secure desktop.
 - [ ] Test persistence after sign-out/reboot.
@@ -171,7 +268,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] English TSF profile registers under en-US; `ITfCandidateListUIElement` plus
       a caret-anchored tooltip fallback; Tab accepts, Esc dismisses, Backspace
       edits the context; `ReplaceSession` replaces the typed prefix via
-      `replace_chars`. TSF suite **15 passed**.
+      `replace_chars`. Final TSF suite: **23 passed** (15 in the earlier
+      English-profile slice).
 - [ ] Live Notepad/Chrome English suggestion UI check. The host input-profile
       switch did not respond to injected Win+Space and the default-input
       override did not take effect, so the Windows English workflow is **not
@@ -180,7 +278,8 @@ Unchecked items are either not done or not yet verified; they are for later work
       candidate list is implemented; inline ghost is still open).
 - [x] TSF candidate list / display attributes (element + tooltip fallback;
       app-hosted candidate rendering is unverified).
-- [ ] Integrate the TSF IME into the desktop installer.
+- [x] TSF IME integrated into the desktop installer; host install, uninstall,
+      and reinstall paths were exercised. Clean-profile behavior remains open.
 
 ---
 
@@ -188,7 +287,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ### Done (verified in the earlier Android session)
 
-- [x] Debug APK builds.
+- [x] Debug APK builds; final integrated `:app:assembleDebug` passed on JDK 21.
 - [x] Release APK builds.
 - [x] Native Rust core loads through UniFFI/JNA
       (`LekhokEngine: native Rust core loaded`).
@@ -239,8 +338,9 @@ Unchecked items are either not done or not yet verified; they are for later work
       Gemma 3 270M flagged) and the host pack builder
       `scripts/build-model-pack.ps1`; a `test-b` pack was built with it and
       imported successfully.
-- [x] Setup screen Install/Remove and installed status; AI Assist says
-      "runtime not implemented" instead of "model pack not installed".
+- [x] Setup screen Install/Remove and installed status. In the earlier import
+      slice, AI Assist said "runtime not implemented" instead of "model pack not
+      installed"; the later runtime smoke below supersedes that placeholder.
 - [x] Test-only pack imported on LDPlayer through the system picker: 703-byte
       archive, 4 KB payload, status `test-only 0.0.1 · 4 KB · min RAM 1 MB ·
       none declared · SHA-256 verified, user-supplied (unsigned)`.
@@ -283,7 +383,7 @@ Unchecked items are either not done or not yet verified; they are for later work
       automated matrix.
 - [x] Verify the Tab key / long-press-Tab-as-capitals behaviour on device
       (2026-11-24, LDPlayer).
-- [ ] Check whether UniBijoy is available and tested on Android.
+- [ ] Check whether Bijoy Classic Unicode is available and tested on Android.
 - [ ] Test WhatsApp, Chrome, Settings, and a chat app end to end.
 - [ ] Test all-field-kind privacy blocking on device.
 - [x] 23-case desktop-generated golden corpus passes on Android API 30 (4/4
@@ -295,12 +395,13 @@ Unchecked items are either not done or not yet verified; they are for later work
       built-in pinyin IME even while Lekhok is the active IME.
 - [ ] Sign the release APK.
 - [ ] Measure on-device latency and memory.
-- [ ] Add Android to the shared Avro/UniBijoy conformance run.
+- [ ] Add Android to the shared Avro/Bijoy Classic Unicode conformance run.
 - [ ] Device-test AI Assist from Chrome, Gmail, WhatsApp, and a notes app.
 - [ ] Device-test the optional floating button, overlay permission denial, drag,
       Stop action, and battery impact.
 - [ ] Add notification-listener previews after a Play-policy review.
-- [ ] Add and verify an on-device model pack before enabling model actions.
+- [x] Verified on-device model pack installed and used for real model actions;
+      actions remain disabled/fail-closed without a verified pack.
 - [ ] Wire `LocalPersonalization` to the suggestion/action path and test reset.
 - [ ] Expand the assistant corpus to the planned 800 rows and review 10%.
 - [ ] Run the privacy guard in CI and complete the Play data-safety review.
@@ -330,7 +431,8 @@ These platforms are intentionally deferred.
 - [x] No global Windows keyboard hook; only TSF key events while the profile is
       active.
 - [x] The TSF service runs in-process in the target application.
-- [x] AI is opt-in, local or BYOK, and not on the per-keystroke path.
+- [x] AI is opt-in, local or BYOK, and not on the per-keystroke path; local
+      model inference is explicit-action only and unloads when idle.
 - [x] Debug logging is opt-in and records counts/status, never typed characters.
 
 ### To do later
@@ -351,7 +453,9 @@ These platforms are intentionally deferred.
 - [x] CI jobs exist for core, bench, desktop, FFI, and Android.
 - [x] New `windows-ime` CI job added (format, tests, release DLL).
 - [x] `docs/windows-tsf-ime.md` documents build/install/use/troubleshooting.
-- [x] `install.ps1`, `uninstall.ps1`, and `status.ps1` parse-check clean.
+- [x] `install.ps1`, `uninstall.ps1`, `status.ps1`, and bundle verifier
+      parse-check clean; all PowerShell parse checks and all Cargo `fmt --check`
+      gates passed in the final integrated slice.
 - [x] Installer and status scripts were exercised on this machine.
 - [x] `tested_checklist.md` exists (this file).
 - [x] Version bumped to **0.1.1**; `node scripts/verify-version.mjs v0.1.1` passes.
@@ -370,7 +474,8 @@ These platforms are intentionally deferred.
 - [ ] Notepad/Gmail/Word Verified workflows before stable.
 - [ ] `RELEASE_REPO_TOKEN` configured so the release workflow can publish
       directly instead of the manual fallback.
-- [ ] Desktop installer includes the TSF DLL and runs registration.
+- [x] Desktop installer includes the TSF DLL and runs registration; the host
+      install/uninstall/reinstall path was exercised.
 - [ ] Code-sign the TSF DLL and Android release APK.
 - [ ] True clean-Windows-user install test (the current profile had the separate
       TSF IME installed).
@@ -381,10 +486,10 @@ These platforms are intentionally deferred.
 
 ### Done
 
-- [x] Shared offline core with Avro, UniBijoy, English prediction, typos, and
+- [x] Shared offline core with Avro, Bijoy Classic Unicode, English prediction, typos, and
       grammar.
 - [x] Phase 0 benchmark gate.
-- [x] Windows Bengali TSF foundation with live Avro and UniBijoy.
+- [x] Windows Bengali TSF foundation with live Avro and Bijoy Classic Unicode.
 - [x] Third-party Chrome verification.
 - [x] Android native-core and inline-suggestion foundation.
 - [x] Profile schema v3, atomic writes, and migration/rejection tests.
@@ -406,14 +511,15 @@ These platforms are intentionally deferred.
 - [x] Bring English suggestions to the system-wide TSF IME (profile, candidate
       element, tooltip fallback, replacement acceptance); the live Notepad/
       Chrome UI check is still pending.
-- [ ] Phase 2 concrete model backend/Tier 1 model.
+- [ ] Remaining Phase 2 backends (ORT/Core ML/NNAPI) and a trained Tier 1 model;
+      llama.cpp x64 runtime evidence now exists on Windows and Android x86_64.
 - [ ] Phase 3 20 language packs and neural LID/code-switch ranking.
 - [ ] All-platform feature parity.
 - [ ] Commit/push and CI green for the current checkpoint.
 
 ---
 
-## 10. Phase 0–9 program checklist (updated 2026-11-22)
+## 10. Phase 0–9 program checklist (updated 2026-11-24)
 
 A box is checked only for a command or code artifact that exists and was
 exercised locally. Platform SDK builds, device runs, licensed data, and UI
@@ -435,8 +541,9 @@ verification stay unchecked even when the source exists.
 - [x] Core latency/battery/reliability primitives and `paint_report` harness.
 - [x] Desktop `record_paint` / `paint_metrics` commands.
 - [x] Webview paint caller: samples 1 in 8 keystroke-driven paints and records
-      after `requestAnimationFrame`; `npm run build`, 3 paint unit tests, and 20
-      desktop tests pass.
+      after `requestAnimationFrame`; `npm run build` and 3 paint unit tests pass.
+      The final desktop suite is **32 passed / 1 ignored** (20 passed at the
+      original trace capture).
 - [x] Real editor key→paint trace: 69 samples, p95 **33.7 ms**, p99 **37.1 ms**,
       40 ms budget PASS (`bench/traces/desktop-paint-2026-11-23.json`).
 - [ ] Licensed/consented production corpora (blocked on data rights; see
@@ -447,7 +554,7 @@ verification stay unchecked even when the source exists.
 ### Phase 1 — one core, one truth
 
 - [x] `core-ffi` UniFFI surface and Android native-core bridge.
-- [x] Shared transliteration and UniBijoy layout live in `core`.
+- [x] Shared transliteration and Bijoy Classic Unicode layout live in `core`.
 - [x] Windows TSF input path built as the primary direct-input path.
 - [x] Profile schema v3 with migration and atomic-write tests.
 - [x] Kotlin predictor removed; Android now has one prediction implementation.
@@ -475,7 +582,11 @@ verification stay unchecked even when the source exists.
       explicit weights and a promotion margin.
 - [x] Ablation harness; recorded run is 0.0 top-1 delta, model stays shadow-only.
 - [x] Conservative `predict_reranked` that cannot inject new text.
-- [ ] Concrete llama.cpp / ORT / Core ML / NNAPI backends.
+- [x] Concrete llama.cpp `v1.0.0` (`b1b770d`) x64 runtime on Windows and Android
+      x86_64, with explicit-action inference and idle unload; real rewrite
+      smokes passed on both platforms.
+- [ ] ORT / Core ML / NNAPI backends and arm64 device validation (Android arm64
+      llama libraries are built but not device-tested).
 - [ ] A trained Tier 1 reranker/generator that beats the n-gram floor.
 - [ ] Prefix cache, cancellation, token healing, Tier 2, and hardware-gated
       model download/update.
@@ -510,7 +621,8 @@ verification stay unchecked even when the source exists.
 
 ### Phase 5 — Windows excellence
 
-- [x] TSF/IME primary path with Avro and UniBijoy.
+- [x] TSF/IME primary path with Avro, Bijoy Classic Unicode (`unibijoy`), and
+      English profiles.
 - [x] UIA assist with app identity, suffix preservation and per-app switches.
 - [x] Gmail site rules: compose body allowed; Search/To/Cc/Bcc/Subject blocked
       before a field is read (unit-tested).
@@ -520,12 +632,16 @@ verification stay unchecked even when the source exists.
 - [ ] Live Gmail/Chrome UIA check for the new site rules.
 - [ ] Automation harness for Notepad, Word, Chrome/Gmail, Slack, VS Code.
 - [ ] Ten manual checks per workflow; at least three Verified workflows.
-- [ ] Stale-offer, 8-hour soak, signed-installer, uninstall and rollback tests.
+- [x] Host TSF uninstall/reinstall exercised (including the known loaded-DLL
+      cleanup limit).
+- [ ] Stale-offer, 8-hour soak, signed-installer, and full upgrade/rollback tests.
 - [x] Bundle the TSF DLL in the desktop installer with post-install registration
       and pre-uninstall unregistration; installer built and NSIS inspected.
-- [ ] Install the bundled TSF into a clean Windows profile, verify both profiles,
-      uninstall, and check rollback.
-- [ ] System-wide English suggestions in the TSF path.
+- [ ] Install the bundled TSF into a clean Windows profile, verify all three
+      profiles, uninstall, and check rollback.
+- [x] System-wide English suggestions in the TSF path (profile, candidate
+      element, tooltip fallback, replacement acceptance, 23 passing TSF tests).
+- [ ] Live Notepad/Chrome English candidate UI and five-app compatibility matrix.
 - [ ] Pixel-matched ghost text and full per-site rules.
 
 ### Phase 6 — macOS + Linux
@@ -592,18 +708,22 @@ powershell -ExecutionPolicy Bypass -File windows-ime\scripts\status.ps1
 android\gradlew.bat :app:connectedDebugAndroidTest   # API 26/30/34 phone, tablet, low-RAM
 ```
 
-Latest local results (2026-11-22):
+Latest integrated local results (2026-11-24):
 
 ```text
-core:      145 passed, 1 ignored (library); mobile 128 passed (no AI/network)
-ffi:        12 unit + 2 conformance passed (+ hosted 100k nightly)
-desktop:    20 passed
-tsf ime:    15 passed
-bench:      10 tests passed; gate PASS; LID 99.1%; 20 domains
-20-pack:    60 synthetic cases; 100% classified-token accuracy; 100% coverage
-ablation:   PASS at 0.0 top-1 delta; Tier 1 shadow-only
-android:    assembleDebug + compileDebugAndroidTestKotlin PASS; device run pending
-installer:  3.07 MiB (2026-11-24); TSF payload + hooks present; SHA256 70C13F55...F386BE; host install/reinstall/uninstall PASS (earlier build)
-gate1 ui:   Notepad Avro/UniBijoy, WPS 64-bit, Chrome contenteditable PASS; Gmail/Word/clean profile pending
-paint:      editor trace 69 samples p95 33.7ms/p99 37.1ms PASS; 3 unit tests; external/native trace pending
+core:      158 passed, 2 ignored; mobile core 134 passed
+ffi:        12 unit + 2 conformance passed, 1 ignored
+desktop:    32 passed, 1 ignored; ignored real-model smoke run separately PASS
+tsf ime:    23 passed
+caret icon: 21 unit tests PASS; ignored native-window contract run manually PASS
+bench:      gate PASS; p95 0.779 ms; held-out top1 7.5%; typos/grammar 100%; LID 99.1%
+npm:        build PASS; 3 tests PASS
+android:    assembleDebug PASS (JDK 21)
+fmt/parse:  all Cargo fmt checks and PowerShell parse checks PASS
+opencode:   no-key Zen HTTP 200/108 models, Go HTTP 200/37 models; both ignored core catalog tests PASS; keyed inference unverified
+model:      Windows English/Bengali rewrite smoke PASS in 184.68 s
+tsf payload: installed/staged SHA256 A7928D76D0C5ACF4A8F5E02CF059A36384756FEBC9D545C5BA66DCAC4A0D542D; stale bundle payloads rejected
+notepad:    Bijoy/Avro/English clipboard-codepoint checks PASS; caret icon visible and click foregrounded desktop
+pending:    keyed Zen/Go inference, full Notepad/Gmail/Word workflows, clean-profile installer, desktop pack UI, caret Word/Chrome/password fields, RSS/battery/ARM64/signatures/quality corpus
+history:    editor paint trace 69 samples p95 33.7 ms/p99 37.1 ms PASS; external/native trace pending
 ```

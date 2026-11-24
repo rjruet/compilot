@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai_profiles;
 mod assist;
+mod local_model;
 mod site_rules;
 mod voice;
 
@@ -8,7 +10,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lekhok_core::ai::{self, AiActionRequest, AiConfig, AiError, AiResult};
@@ -24,9 +26,6 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-
-const AI_KEY_SERVICE: &str = "app.lekhok.desktop";
-const AI_KEY_ACCOUNT: &str = "ai-api-key";
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 static BAR_MODE: AtomicBool = AtomicBool::new(false);
@@ -77,13 +76,16 @@ struct DesktopSettings {
     /// Type Latin keys as Bengali words (`ami` → আমি) while বাংলা is selected.
     phonetic_typing: bool,
     /// How the Latin keyboard is read while বাংলা is selected: "phonetic"
-    /// (Avro-style, `ami` → আমি) or "unibijoy" (positional, `jd` → কি).
+    /// (Avro-style, `ami` → আমি) or "unibijoy" (classic positional, `dj` → কি).
     bengali_input: String,
     /// Opt-in OS-wide ghost suggestions. Off by default.
     assist_enabled: bool,
     /// Let the configured model correct and continue the current line while
     /// assisting. Only reachable when `assist_enabled` is on.
     assist_ai: bool,
+    /// Show a small AI entry icon beside editable carets. Metadata-only; it
+    /// never reads field text until the user opens the assistant.
+    floating_ai_enabled: bool,
 }
 
 impl Default for DesktopSettings {
@@ -103,6 +105,7 @@ impl Default for DesktopSettings {
             // A separate opt-in. Enabling Write anywhere must not silently
             // start sending the focused text to a model.
             assist_ai: false,
+            floating_ai_enabled: false,
         }
     }
 }
@@ -208,48 +211,34 @@ fn paint_metrics(state: State<'_, AppState>) -> serde_json::Value {
 }
 
 // --- BYOK AI actions -------------------------------------------------------
-// The key lives in Windows Credential Manager (or LEKHOK_AI_KEY as a fallback).
-// It is never written to the config file, returned to the webview, or logged.
+// The key lives in one Windows Credential Manager account shared by OpenCode
+// Zen/Go and the other presets. It is never written to the config file,
+// returned to the webview, or logged.
 
-fn ai_config_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("No app data folder: {error}"))?;
-    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    Ok(dir.join("ai-config.json"))
+fn ai_store(app: &tauri::AppHandle) -> Result<ai_profiles::AiProfileStore, String> {
+    ai_profiles::AiProfileStore::in_app_data(app)
 }
 
 fn load_ai_config(app: &tauri::AppHandle) -> AiConfig {
-    let Ok(path) = ai_config_path(app) else {
-        return AiConfig::default();
-    };
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<AiConfig>(&text).ok())
-        .unwrap_or_default()
+    match ai_store(app) {
+        Ok(store) => store.load().unwrap_or_else(|error| {
+            eprintln!("AI configuration unavailable: {error}");
+            AiConfig::default()
+        }),
+        Err(error) => {
+            eprintln!("AI configuration unavailable: {error}");
+            AiConfig::default()
+        }
+    }
 }
 
 fn save_ai_config(app: &tauri::AppHandle, config: &AiConfig) -> Result<(), String> {
-    let path = ai_config_path(app)?;
-    let text = serde_json::to_string_pretty(config).map_err(|error| error.to_string())?;
-    std::fs::write(path, text).map_err(|error| error.to_string())
-}
-
-fn keyring_entry() -> Result<keyring::Entry, keyring::Error> {
-    keyring::Entry::new(AI_KEY_SERVICE, AI_KEY_ACCOUNT)
+    ai_store(app)?.save_config(config)
 }
 
 /// Credential manager first, environment variable second (handy for CI).
 fn read_ai_key() -> Option<String> {
-    let stored = keyring_entry()
-        .ok()
-        .and_then(|entry| entry.get_password().ok());
-    stored.filter(|key| !key.trim().is_empty()).or_else(|| {
-        std::env::var("LEKHOK_AI_KEY")
-            .ok()
-            .filter(|key| !key.trim().is_empty())
-    })
+    ai_profiles::AiProfileStore::shared_credentials().read_key()
 }
 
 fn unix_now() -> u64 {
@@ -260,10 +249,9 @@ fn unix_now() -> u64 {
 }
 
 #[tauri::command]
-fn ai_get_config(app: tauri::AppHandle) -> AiConfig {
-    let mut config = load_ai_config(&app);
-    config.key_present = read_ai_key().is_some();
-    config
+fn ai_get_config(app: tauri::AppHandle) -> Result<AiConfig, String> {
+    let store = ai_store(&app)?;
+    Ok(store.with_key_state(store.load()?))
 }
 
 #[tauri::command]
@@ -273,78 +261,64 @@ fn ai_save_config(
     api_key: Option<String>,
 ) -> Result<AiConfig, String> {
     config.normalize();
-
-    if let Some(key) = api_key {
-        let key = key.trim();
-        if !key.is_empty() {
-            let entry = keyring_entry()
-                .map_err(|error| format!("Credential store unavailable: {error}"))?;
-            entry
-                .set_password(key)
-                .map_err(|error| format!("Could not save the key: {error}"))?;
-            config.key_hint = ai::masked_key(key);
-        }
+    let store = ai_store(&app)?;
+    if let Some(key) = api_key.as_deref() {
+        store.save_key(key)?;
     }
-
-    config.key_present = read_ai_key().is_some();
-    if !config.key_present {
-        config.key_hint.clear();
-    }
-    save_ai_config(&app, &config)?;
+    let config = store.with_key_state(config);
+    store.save_config(&config)?;
     Ok(config)
 }
 
 #[tauri::command]
 fn ai_clear_key(app: tauri::AppHandle) -> Result<AiConfig, String> {
-    if let Ok(entry) = keyring_entry() {
-        match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(error) => return Err(format!("Could not remove the key: {error}")),
-        }
-    }
-    let mut config = load_ai_config(&app);
-    config.key_present = read_ai_key().is_some();
-    if !config.key_present {
-        config.key_hint.clear();
-    }
-    save_ai_config(&app, &config)?;
-    Ok(config)
+    let store = ai_store(&app)?;
+    store.clear_key()?;
+    Ok(store.with_key_state(store.load()?))
 }
 
-/// Ask the configured endpoint which models it serves. Works without a key for
+/// Ask the active provider/lane which models it serves. Works without a key for
 /// local servers, so local model setup is one click plus one pick.
 #[tauri::command]
 async fn ai_list_models(app: tauri::AppHandle) -> Result<Vec<ai::ModelInfo>, String> {
-    let config = load_ai_config(&app);
-    let key = read_ai_key().unwrap_or_default();
-    tauri::async_runtime::spawn_blocking(move || ai::list_models(&config, &key))
-        .await
-        .map_err(|error| format!("Model lookup failed: {error}"))?
-        .map_err(|error| error.to_string())
+    let store = ai_store(&app)?;
+    let config = store.load()?;
+    let key = store.read_key().unwrap_or_default();
+    let session = config.opencode_session_id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        ai::list_models_with_session(&config, &key, &session)
+    })
+    .await
+    .map_err(|error| format!("Model lookup failed: {error}"))?
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 async fn ai_run(app: tauri::AppHandle, request: AiActionRequest) -> Result<AiResult, String> {
-    let mut config = load_ai_config(&app);
+    let store = ai_store(&app)?;
+    let mut config = store.load()?;
     if !config.enabled {
         return Err(AiError::Disabled.to_string());
     }
-    let key = read_ai_key().unwrap_or_default();
+    let key = store.read_key().unwrap_or_default();
+    let session = config.opencode_session_id.clone();
 
     // Validate before spending budget.
-    ai::prepare(&config, &key, &request).map_err(|error| error.to_string())?;
+    ai::prepare_with_session(&config, &key, &request, &session)
+        .map_err(|error| error.to_string())?;
     config
         .begin_request(unix_now())
         .map_err(|error| error.to_string())?;
 
     let config_for_call = config.clone();
-    let result =
-        tauri::async_runtime::spawn_blocking(move || ai::execute(&config_for_call, &key, &request))
-            .await
-            .map_err(|error| format!("AI task failed: {error}"))?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        ai::execute_with_session(&config_for_call, &key, &request, &session)
+    })
+    .await
+    .map_err(|error| format!("AI task failed: {error}"))?;
 
     // Persist the request count whether the call succeeded or not.
-    save_ai_config(&app, &config)?;
+    store.save_config(&config)?;
     result.map_err(|error| error.to_string())
 }
 
@@ -823,7 +797,7 @@ fn desktop_transliterate(text: String) -> String {
 }
 
 /// Bengali for a finished Latin word under the chosen input scheme:
-/// `ami` → আমি phonetically, `jd` → কি in UniBijoy. Pure and local.
+/// `ami` → আমি phonetically, `dj` → কি in Bijoy Classic Unicode. Pure and local.
 #[tauri::command]
 fn desktop_bengali_convert(text: String, scheme: String) -> String {
     if scheme == "unibijoy" {
@@ -833,7 +807,18 @@ fn desktop_bengali_convert(text: String, scheme: String) -> String {
     }
 }
 
-/// The whole UniBijoy key table, fetched once at startup so the editor can
+/// Replay physical Bijoy Classic Unicode keystrokes. The editor keeps the raw
+/// key/modifier sequence so Backspace and pending pre-base vowels recompute
+/// through the same pure core composer as the TSF service.
+#[tauri::command]
+fn desktop_bengali_render(keys: Vec<(String, bool)>) -> String {
+    lekhok_core::layout::render_keystrokes(
+        keys.into_iter()
+            .filter_map(|(key, shift)| key.chars().next().map(|key| (key, shift))),
+    )
+}
+
+/// The whole Bijoy Classic Unicode key table, fetched once at startup so the editor can
 /// type Bengali without a round-trip on every keystroke. Rows are
 /// `[key, normal, shift, altgr, altgrShift]`.
 #[tauri::command]
@@ -871,6 +856,18 @@ fn desktop_take_shortcut_warning() -> Option<String> {
         .lock()
         .ok()
         .and_then(|mut slot| slot.take())
+}
+
+pub(crate) fn open_ai_assist(app: &tauri::AppHandle) {
+    #[cfg(windows)]
+    {
+        let foreground = unsafe { GetForegroundWindow() };
+        if !foreground.is_null() {
+            PREVIOUS_FOREGROUND.store(foreground as isize, Ordering::SeqCst);
+        }
+    }
+    let _ = apply_window_mode(app, "full");
+    let _ = app.emit("lekhok-ai-assist-open", ());
 }
 
 #[tauri::command]
@@ -1012,6 +1009,46 @@ fn desktop_insert_text(text: String) -> Result<(), String> {
     }
     focus_previous_app();
     send_unicode(&text)
+}
+
+// --- Verified local model packs (.lekhokmodel) ------------------------------
+// This runtime is separate from Ollama. Packs are user-supplied and unsigned;
+// SHA-256/size/schema/RAM checks are integrity checks, not authentication.
+
+#[tauri::command]
+fn local_model_status(
+    state: State<'_, Arc<local_model::LocalModelRuntime>>,
+) -> Result<local_model::LocalModelStatus, String> {
+    state.status().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn local_model_select(
+    state: State<'_, Arc<local_model::LocalModelRuntime>>,
+    id: String,
+    version: String,
+) -> Result<local_model::LocalModelStatus, String> {
+    state
+        .select(&id, &version)
+        .map_err(|error| error.to_string())?;
+    state.status().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn local_model_remove(
+    state: State<'_, Arc<local_model::LocalModelRuntime>>,
+    id: String,
+    version: String,
+) -> Result<local_model::LocalModelStatus, String> {
+    state
+        .remove(&id, &version)
+        .map_err(|error| error.to_string())?;
+    state.status().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn local_model_unload(state: State<'_, Arc<local_model::LocalModelRuntime>>) {
+    state.unload();
 }
 
 // --- Free on-device models -------------------------------------------------
@@ -1343,6 +1380,7 @@ fn local_runtime_open_download() -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
@@ -1372,8 +1410,7 @@ fn main() {
                     let is_ai_assist =
                         Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA);
                     if *shortcut == is_ai_assist {
-                        let _ = apply_window_mode(app, "full");
-                        let _ = app.emit("lekhok-ai-assist-open", ());
+                        open_ai_assist(app);
                         return;
                     }
                     // Ctrl+Alt+F: check the focused line right now — spelling,
@@ -1403,6 +1440,19 @@ fn main() {
                 .app_data_dir()
                 .ok()
                 .map(|dir| dir.join("lekhok-profile.json"));
+            if let Some(app_data) = app.path().app_data_dir().ok() {
+                let bundled_runtime = app
+                    .path()
+                    .resource_dir()
+                    .ok()
+                    .map(|dir| dir.join("runtime").join(local_model::LLAMA_RUNTIME_DIR));
+                let runtime = Arc::new(local_model::LocalModelRuntime::with_bundled_runtime(
+                    app_data,
+                    bundled_runtime,
+                ));
+                runtime.start_idle_monitor();
+                app.manage(runtime);
+            }
             let settings = load_desktop_settings(app.handle());
 
             let mut engine = Engine::with_profile(profile_path);
@@ -1433,6 +1483,7 @@ fn main() {
                 eprintln!("assist window unavailable: {error}");
             }
             assist::start(app.handle());
+            assist::start_caret_icon(app.handle());
 
             // Ctrl+Alt+K opens or hides the floating typing bar from anywhere.
             let toggle = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK);
@@ -1503,6 +1554,13 @@ fn main() {
             ai_clear_key,
             ai_list_models,
             ai_run,
+            local_model::local_model_pick,
+            local_model::local_model_install,
+            local_model::local_model_run,
+            local_model_status,
+            local_model_select,
+            local_model_remove,
+            local_model_unload,
             local_models_list,
             local_model_pull,
             local_runtime_open_download,
@@ -1514,6 +1572,7 @@ fn main() {
             desktop_take_shortcut_warning,
             desktop_transliterate,
             desktop_bengali_convert,
+            desktop_bengali_render,
             desktop_bengali_layout,
             desktop_bengali_compose,
             desktop_set_window_mode,

@@ -12,7 +12,8 @@ endpoint, and press **Run on selection**.
 
 | `format` | Base URL example | Request path | Auth header |
 |---|---|---|---|
-| `openai_compatible` (default) | `https://opencode.ai/zen/v1` | `{base}/chat/completions` | `Authorization: Bearer <key>` |
+| `openai_compatible` (default) | `https://opencode.ai/inference/openai/v1` (Zen) | `{base}/chat/completions` | `Authorization: Bearer <key>` |
+| `openai_compatible` | `https://opencode.ai/inference/go/openai/v1` (Go) | `{base}/chat/completions` | `Authorization: Bearer <key>` |
 | `openai_compatible` | `https://openrouter.ai/api/v1` | `{base}/chat/completions` | `Authorization: Bearer <key>` |
 | `openai_compatible` | `https://api.openai.com/v1` | `{base}/chat/completions` | `Authorization: Bearer <key>` |
 | `openai_compatible` | `https://api.groq.com/openai/v1` | `{base}/chat/completions` | `Authorization: Bearer <key>` |
@@ -25,16 +26,28 @@ Base URLs without a trailing `/v1` are normalized. Plain `http://` is accepted
 **only** for loopback hosts (`localhost`, `127.0.0.1`) so local models work while
 remote keys are never sent in cleartext.
 
-The UI has presets for OpenCode Zen, OpenRouter, OpenAI, Anthropic, Google,
-Ollama and LM Studio; choose **Custom** for anything else. The model id is
-provider-specific — copy it from the provider's model list.
+The UI has one **OpenCode** provider with **Zen** and **Go** lanes. Both lanes
+keep independent base URLs and model ids but share one Console API key. Other
+presets remain OpenRouter, OpenAI, Anthropic, Google, Groq, DeepSeek, Ollama,
+LM Studio and llama.cpp; choose **Custom** for anything else.
+
+OpenCode model discovery uses:
+
+- Zen: `https://opencode.ai/inference/v1/models`
+- Go: `https://opencode.ai/inference/go/v1/models`
+
+The public catalogues are readable without a key. A key narrows the list to the
+workspace's available models. Inference always requires a key. Go requests also
+carry a stable `x-opencode-session` header and an identifiable `User-Agent`.
 
 ## Configuring
 
 Desktop → **AI actions** card:
 
-1. Pick a preset (or Custom) and the API format.
-2. Enter base URL and model id.
+1. Pick **OpenCode** and choose the active **Zen** or **Go** lane, or pick another
+   preset/Custom and its API format.
+2. For OpenCode, enter each lane's base URL and model id independently. For other
+   providers, enter the shared base URL and model fields.
 3. Paste the key into the password field and press **Save config**.
 4. Set a monthly request budget if you want a hard stop (0 = unlimited).
 5. Tick **Enable AI actions**.
@@ -46,12 +59,14 @@ without using the editor. **Remove key** deletes it from the credential store.
 
 ## Where the key lives
 
-- Windows Credential Manager, service `app.lekhok.desktop`, account `ai-api-key`
-  (Rust `keyring` crate, `windows-native` backend).
+- Windows Credential Manager, service `app.lekhok.desktop`, account
+  `opencode-api-key` for the shared OpenCode key (Rust `keyring` crate,
+  `windows-native` backend). The legacy `ai-api-key` entry is copied before it is
+  removed.
 - Development fallback: the `LEKHOK_AI_KEY` environment variable, read only when
   the credential store has no entry.
-- `ai-config.json` (app data dir) stores **no key** — only enabled flag, format,
-  base URL, model, token/temperature limits, timeout, budget and a masked hint
+- `ai-config.json` (app data dir) stores **no key** — only schema-2 provider/lane
+  settings, token/temperature limits, timeout, budget and a masked hint
   (`abcd…wxyz`) plus `key_present`.
 
 The key is read at the moment of a request. It is never:
@@ -93,6 +108,30 @@ The key is read at the moment of a request. It is never:
 | `Http` | DNS/TLS/timeout/status failure, sanitized |
 | `Upstream` | Provider returned an error body, truncated and redacted |
 | `Parse` | Response shape did not match the selected format |
+
+## Live endpoint evidence
+
+On 2026-11-24, the real public catalogues returned HTTP 200: Zen exposed 108
+models and Go exposed 37. Both core discovery tests passed. Authenticated
+Zen/Go rewrite inference remains **unverified** until a user enters a real
+Console key in the desktop UI; no key is stored in the repository or test logs.
+
+## Verified local model packs
+
+Settings → **Verified local model packs** mirrors the Android deployment flow on
+Windows:
+
+1. Build a `.lekhokmodel` ZIP with `scripts/build-model-pack.ps1` from an
+   open-source GGUF. The archive contains exactly `manifest.json` and `model.bin`.
+2. Install it through the desktop file picker.
+3. Lekhok verifies schema 1, id/version, exact byte size, SHA-256, minimum RAM,
+   languages and capabilities before copying it into app data.
+4. Select one active pack. The bundled x64 llama.cpp runtime loads it only for an
+   explicit action and unloads after an idle period.
+5. Choose **Verified local pack** as the AI source. No network request is made.
+
+Packs are user-supplied and **unsigned**. Publisher signatures, a quality corpus,
+peak-RSS/battery gates and Windows ARM64 remain future work.
 
 ## Ollama / LM Studio example
 

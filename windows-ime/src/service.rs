@@ -423,27 +423,25 @@ impl TextService {
         Ok(true)
     }
 
-    /// Insert or update one UniBijoy keystroke.
+    /// Insert or update one Bijoy Classic Unicode keystroke.
     fn feed_unibijoy(
         &self,
         context: &ITfContext,
         key: char,
         shift: bool,
-        altgr: bool,
         sink: &ITfCompositionSink,
     ) -> windows::core::Result<bool> {
-        let Some(_) = lekhok_core::layout::keystroke(key, shift, altgr) else {
+        let Some(_) = lekhok_core::layout::keystroke(key, shift, false) else {
             if self.composing() {
                 self.commit(context);
             }
             return Ok(false);
         };
-        self.buffer.borrow_mut().push_unibijoy(key, shift, altgr);
+        self.buffer.borrow_mut().push_unibijoy(key, shift, false);
         let text = self.buffer.borrow().text();
-        if text.is_empty() {
-            self.buffer.borrow_mut().backspace();
-            return Ok(false);
-        }
+        // A pending pre-base sign (for example `d`) or the conversion key
+        // (`g`) can own a non-empty raw buffer while rendering no text yet.
+        // Keep the composition alive instead of leaking the Latin key.
         if let Err(error) = self.refresh(context, text, sink) {
             globals::log(&format!("unibijoy refresh failed: {error:?}"));
             self.forget();
@@ -565,6 +563,16 @@ fn control_down() -> bool {
 
 fn alt_down() -> bool {
     key_down(VK_MENU.0 as i32)
+}
+
+/// Pure claim policy for the classic Bijoy profile. Ctrl and Alt, including
+/// AltGr, are application shortcuts; the layout has no AltGr layer.
+fn unibijoy_key_maps(base: Option<char>, shift: bool, control: bool, alt: bool) -> bool {
+    !control
+        && !alt
+        && base
+            .and_then(|key| lekhok_core::layout::keystroke(key, shift, false))
+            .is_some()
 }
 
 fn is_modifier(vk: u16) -> bool {
@@ -692,7 +700,6 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             self.refresh_scheme();
         }
         let scheme = self.scheme.get();
-        let altgr = control_down() && alt_down();
         if scheme == Scheme::English {
             if let Ok(context) = context.ok() {
                 if (vk == VK_TAB.0 || vk == VK_ESCAPE.0) && self.english_current.borrow().is_some()
@@ -706,7 +713,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         if scheme == Scheme::Avro && (control_down() || alt_down()) {
             return Ok(BOOL(0));
         }
-        if scheme == Scheme::UniBijoy && (control_down() || alt_down()) && !altgr {
+        if scheme == Scheme::UniBijoy && (control_down() || alt_down()) {
             return Ok(BOOL(0));
         }
 
@@ -729,7 +736,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 let Some(base) = keys::us_char(vk, false) else {
                     return Ok(BOOL(0));
                 };
-                let mapped = lekhok_core::layout::keystroke(base, shift, altgr).is_some();
+                let mapped = unibijoy_key_maps(Some(base), shift, false, false);
                 Ok(BOOL(mapped as i32))
             }
             Scheme::English => Ok(BOOL(0)),
@@ -763,11 +770,10 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             self.refresh_scheme();
         }
         let scheme = self.scheme.get();
-        let altgr = control_down() && alt_down();
         if scheme == Scheme::Avro && (control_down() || alt_down()) {
             return Ok(BOOL(0));
         }
-        if scheme == Scheme::UniBijoy && (control_down() || alt_down()) && !altgr {
+        if scheme == Scheme::UniBijoy && (control_down() || alt_down()) {
             return Ok(BOOL(0));
         }
 
@@ -833,14 +839,14 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                     }
                     return Ok(BOOL(0));
                 };
-                let mapped = lekhok_core::layout::keystroke(base, shift, altgr).is_some();
+                let mapped = lekhok_core::layout::keystroke(base, shift, false).is_some();
                 if self.composing() && !mapped {
                     self.commit(&context);
                     self.deliver_key(&context, vk, keys::us_char(vk, shift));
                     return Ok(BOOL(1));
                 }
                 Ok(BOOL(
-                    self.feed_unibijoy(&context, base, shift, altgr, &sink)? as i32,
+                    self.feed_unibijoy(&context, base, shift, &sink)? as i32
                 ))
             }
             Scheme::English => Ok(BOOL(0)),
@@ -874,5 +880,40 @@ impl ITfCompositionSink_Impl for TextService_Impl {
         globals::log("composition terminated by host");
         self.forget();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{unibijoy_key_maps, Scheme};
+
+    #[test]
+    fn classic_profile_claims_pending_prebase_keys() {
+        assert!(unibijoy_key_maps(Some('d'), false, false, false));
+        assert!(unibijoy_key_maps(Some('c'), false, false, false));
+        assert!(unibijoy_key_maps(Some('C'), true, false, false));
+        assert!(unibijoy_key_maps(Some('g'), false, false, false));
+        assert!(unibijoy_key_maps(Some('j'), false, false, false));
+    }
+
+    #[test]
+    fn ctrl_alt_and_altgr_shortcuts_pass_through() {
+        for key in ['d', 'j', 'c', 'g', '\\'] {
+            assert!(!unibijoy_key_maps(Some(key), false, true, false));
+            assert!(!unibijoy_key_maps(Some(key), false, false, true));
+            assert!(!unibijoy_key_maps(Some(key), false, true, true));
+        }
+    }
+
+    #[test]
+    fn classic_profile_does_not_claim_unmapped_keys() {
+        assert!(!unibijoy_key_maps(None, false, false, false));
+        assert!(!unibijoy_key_maps(Some(' '), false, false, false));
+    }
+
+    #[test]
+    fn scheme_identifiers_remain_compatible() {
+        assert_ne!(Scheme::Avro, Scheme::UniBijoy);
+        assert_ne!(Scheme::UniBijoy, Scheme::English);
     }
 }

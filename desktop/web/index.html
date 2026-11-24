@@ -152,7 +152,7 @@
                 <span>Bengali layout</span>
                 <select id="quickBengaliLayout">
                   <option value="phonetic">Avro phonetic</option>
-                  <option value="unibijoy">UniBijoy</option>
+                  <option value="unibijoy">Bijoy Classic (Unicode)</option>
                 </select>
               </label>
               <label class="field">
@@ -193,6 +193,13 @@
               local model (Ollama, LM Studio) or bring your own key for any provider.
             </p>
             <div class="ai-actions">
+              <label class="field">
+                <span>Run with</span>
+                <select id="aiSource">
+                  <option value="configured">Configured provider / server</option>
+                  <option value="lekhokmodel">Verified local pack</option>
+                </select>
+              </label>
               <label class="field">
                 <span>Action</span>
                 <select id="aiAction">
@@ -348,16 +355,17 @@
               <div class="shortcut-label">
                 <strong>Bengali keyboard</strong>
                 <small>
-                  How Latin keys become Bengali. <strong>UniBijoy</strong> is the
-                  classic positional Bijoy layout — one Bengali letter per key
-                  (<kbd>j</kbd> <kbd>d</kbd> → <strong lang="bn">কি</strong>),
-                  with <kbd>Shift</kbd> for the second letter.
+                  How Latin keys become Bengali. <strong>Bijoy Classic (Unicode)</strong>
+                  is the traditional positional Bijoy layout — one Bengali letter
+                  per key (<kbd>d</kbd> <kbd>j</kbd> → <strong lang="bn">কি</strong>),
+                  with <kbd>Shift</kbd> for the second letter and <kbd>g</kbd> for
+                  independent vowels.
                 </small>
               </div>
               <div class="shortcut-input">
                 <select id="bengaliInput" class="bar-select" aria-label="Bengali keyboard layout">
                   <option value="phonetic">Avro phonetic</option>
-                  <option value="unibijoy">UniBijoy</option>
+                  <option value="unibijoy">Bijoy Classic (Unicode)</option>
                 </select>
               </div>
             </div>
@@ -412,6 +420,18 @@
                   above. English and Bengali are handled independently, including mixed
                   text. A downloaded local model keeps it on this computer; a cloud key
                   sends it to your endpoint.
+                </small>
+              </span>
+            </label>
+            <label class="toggle-row">
+              <input id="floatingAiEnabled" type="checkbox" />
+              <span>
+                <strong>Show AI icon beside the text caret</strong>
+                <small>
+                  A small local icon appears only in editable text fields. It reads
+                  no text and sends nothing; click it to open the same AI Assist panel
+                  as <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>A</kbd>. Hidden in password,
+                  email, URL, code, number and finance fields.
                 </small>
               </span>
             </label>
@@ -470,6 +490,29 @@
             </div>
             <p class="ai-note app-status" id="appsStatus" data-tone="idle" role="status" aria-live="polite">
               Loading app controls…
+            </p>
+          </section>
+
+          <section class="sheet-section" id="localPackSection">
+            <div class="sheet-section-head">
+              <h3>Verified local model packs</h3>
+              <span class="muted">`.lekhokmodel` · SHA-256 verified · user-supplied and unsigned</span>
+            </div>
+            <p class="ai-note">
+              Install one or more Android-compatible model packs. The ZIP must contain exactly
+              <code>manifest.json</code> and <code>model.bin</code>. Ollama below remains a separate option.
+            </p>
+            <div class="local-runtime">
+              <span id="localPackRuntimeState">Checking pinned llama.cpp runtime…</span>
+              <div class="pause-group">
+                <button class="ghost" id="localPackInstall" type="button">Install pack…</button>
+                <button class="ghost" id="localPackRefresh" type="button">Refresh</button>
+                <button class="ghost" id="localPackUnload" type="button">Unload now</button>
+              </div>
+            </div>
+            <div class="local-model-list" id="localPackList"></div>
+            <p class="ai-note" id="localPackStatus" role="status" aria-live="polite">
+              No model is loaded until you run an explicit action.
             </p>
           </section>
 
@@ -533,7 +576,7 @@
               <div class="preset-group">
                 <span class="preset-label">Cloud · bring your own key</span>
                 <div class="preset-row">
-                  <button class="chip" type="button" data-preset="opencode">OpenCode Zen</button>
+                  <button class="chip" type="button" data-preset="opencode">OpenCode</button>
                   <button class="chip" type="button" data-preset="openrouter">OpenRouter</button>
                   <button class="chip" type="button" data-preset="openai">OpenAI</button>
                   <button class="chip" type="button" data-preset="anthropic">Anthropic</button>
@@ -544,6 +587,54 @@
               </div>
             </div>
 
+            <div class="opencode-panel" id="aiOpenCodePanel" hidden>
+              <div class="opencode-head">
+                <div>
+                  <strong>OpenCode lanes</strong>
+                  <small>One Console API key. Zen and Go keep separate URLs and models.</small>
+                </div>
+                <div class="lane-switch" role="group" aria-label="Active OpenCode lane">
+                  <button class="chip" id="aiLaneZen" type="button" data-lane="zen" aria-pressed="true">Zen</button>
+                  <button class="chip" id="aiLaneGo" type="button" data-lane="go" aria-pressed="false">Go</button>
+                </div>
+              </div>
+              <div class="lane-grid">
+                <div class="lane-card">
+                  <span class="preset-label">Zen</span>
+                  <label class="field">
+                    <span>Base URL</span>
+                    <input id="aiZenBaseUrl" type="text" spellcheck="false" placeholder="https://opencode.ai/inference/openai/v1" />
+                  </label>
+                  <label class="field">
+                    <span>Model id</span>
+                    <div class="input-with-button">
+                      <input id="aiZenModel" type="text" spellcheck="false" placeholder="Zen model id" list="aiZenModelList" />
+                      <button class="ghost" id="aiFindZenModels" type="button">Find models</button>
+                    </div>
+                    <datalist id="aiZenModelList"></datalist>
+                    <select id="aiZenModelPick" class="model-pick" aria-label="Zen models found" hidden></select>
+                  </label>
+                </div>
+                <div class="lane-card">
+                  <span class="preset-label">Go</span>
+                  <label class="field">
+                    <span>Base URL</span>
+                    <input id="aiGoBaseUrl" type="text" spellcheck="false" placeholder="https://opencode.ai/inference/go/openai/v1" />
+                  </label>
+                  <label class="field">
+                    <span>Model id</span>
+                    <div class="input-with-button">
+                      <input id="aiGoModel" type="text" spellcheck="false" placeholder="Go model id" list="aiGoModelList" />
+                      <button class="ghost" id="aiFindGoModels" type="button">Find models</button>
+                    </div>
+                    <datalist id="aiGoModelList"></datalist>
+                    <select id="aiGoModelPick" class="model-pick" aria-label="Go models found" hidden></select>
+                  </label>
+                </div>
+              </div>
+              <p class="ai-note" id="aiOpenCodeSummary">Both lanes use the shared key below.</p>
+            </div>
+
             <div class="ai-grid">
               <label class="field">
                 <span>Provider preset</span>
@@ -551,7 +642,7 @@
                   <option value="ollama">Ollama (local)</option>
                   <option value="lmstudio">LM Studio (local)</option>
                   <option value="llamacpp">llama.cpp (local)</option>
-                  <option value="opencode">OpenCode Zen</option>
+                  <option value="opencode">OpenCode (Zen / Go)</option>
                   <option value="openrouter">OpenRouter</option>
                   <option value="openai">OpenAI</option>
                   <option value="anthropic">Anthropic</option>
@@ -561,7 +652,7 @@
                   <option value="custom">Custom endpoint</option>
                 </select>
               </label>
-              <label class="field">
+              <label class="field" id="aiFormatField">
                 <span>API format</span>
                 <select id="aiFormat">
                   <option value="openai_compatible">OpenAI-compatible</option>
@@ -569,11 +660,11 @@
                   <option value="google">Google Gemini</option>
                 </select>
               </label>
-              <label class="field wide">
+              <label class="field wide" id="aiBaseUrlField">
                 <span>Base URL</span>
                 <input id="aiBaseUrl" type="text" spellcheck="false" placeholder="http://localhost:11434/v1" />
               </label>
-              <label class="field">
+              <label class="field" id="aiModelField">
                 <span>Model id</span>
                 <div class="input-with-button">
                   <input id="aiModel" type="text" spellcheck="false" placeholder="model id" list="aiModelList" />
@@ -610,9 +701,12 @@
               </div>
             </div>
             <p class="ai-note">
-              Ollama serves <code>http://localhost:11434/v1</code>; LM Studio uses
+              OpenCode Zen uses <code>https://opencode.ai/inference/openai/v1</code>;
+              Go uses <code>https://opencode.ai/inference/go/openai/v1</code> and requires
+              the session header sent automatically. Ollama serves
+              <code>http://localhost:11434/v1</code>; LM Studio uses
               <code>http://localhost:1234/v1</code>. <em>Find models</em> lists what the
-              server has installed so you can pick one. Keys never leave Credential Manager.
+              active endpoint serves. Keys never leave Credential Manager.
             </p>
           </section>
         </div>

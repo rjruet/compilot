@@ -24,6 +24,7 @@ try {
         'tsf-payload\lekhok_ime.dll',
         'tsf-payload\install.ps1',
         'tsf-payload\uninstall.ps1',
+        'tsf-payload\status.ps1',
         'NSIS_HOOK_POSTINSTALL',
         'NSIS_HOOK_PREUNINSTALL',
         'ime-hooks.nsh'
@@ -41,11 +42,20 @@ try {
         throw "staged payload not found: $payload"
     }
     $dllHash = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash
+    $releaseDll = "windows-ime/target/release/lekhok_ime.dll"
+    if (-not (Test-Path -LiteralPath $releaseDll -PathType Leaf)) {
+        throw "release DLL not found: $releaseDll"
+    }
+    $releaseHash = (Get-FileHash -LiteralPath $releaseDll -Algorithm SHA256).Hash
+    if ($dllHash -ne $releaseHash) {
+        throw "staged TSF payload is stale: staged $dllHash, release $releaseHash"
+    }
     $installerHash = (Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash
     Write-Host "TSF BUNDLE: PASS"
     Write-Host "  installer: $Installer"
     Write-Host "  installer SHA256: $installerHash"
     Write-Host "  payload SHA256:   $dllHash"
+    Write-Host "  release SHA256:   $releaseHash"
     Write-Host "  hooks: postinstall + preuninstall"
 }
 finally {

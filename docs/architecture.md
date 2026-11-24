@@ -93,7 +93,16 @@ sizes above.
 
 ## Optional AI layer
 
-`core/src/ai.rs` is provider-agnostic:
+`core/src/ai.rs` is provider-agnostic. OpenCode is one provider with two lanes
+that share a key but keep independent URLs/models:
+
+| Lane | Chat base | Model list |
+|---|---|---|
+| Zen | `https://opencode.ai/inference/openai/v1` | `https://opencode.ai/inference/v1/models` |
+| Go | `https://opencode.ai/inference/go/openai/v1` | `https://opencode.ai/inference/go/v1/models` |
+
+Both send `Authorization: Bearer`, an identifiable User-Agent and a stable
+`x-opencode-session`. Other formats remain:
 
 | Format | Request | Auth |
 |---|---|---|
@@ -103,8 +112,9 @@ sizes above.
 
 - Arbitrary base URL; `http://` allowed only for loopback hosts (Ollama, LM Studio).
 - The key is read at call time from Windows Credential Manager (service
-  `app.lekhok.desktop`, account `ai-api-key`), with a `LEKHOK_AI_KEY` env
-  fallback for development. It is never serialized to `ai-config.json`.
+  `app.lekhok.desktop`, account `opencode-api-key`), with a `LEKHOK_AI_KEY` env
+  fallback for development. Legacy `ai-api-key` credentials migrate only after a
+  successful copy. The key is never serialized to `ai-config.json`.
 - `prepare()` builds the request and validates input *before* budget is spent;
   `begin_request()` increments a 30-day rolling request counter.
 - Error text is sanitized: HTTP bodies are truncated and secret-looking values
@@ -117,6 +127,20 @@ review panel. The opt-in Write-anywhere assist may refine the focused text after
 a short idle pause; it sends that text plus read-only nearby context, and only
 offers a suffix-safe replacement that the writer must accept.
 
+## Verified Windows model packs
+
+`desktop/src-tauri/src/local_model.rs` mirrors the Android `.lekhokmodel` flow:
+a ZIP with exactly `manifest.json` and `model.bin`, verified for schema, exact
+size, SHA-256, minimum RAM, languages and capabilities before installation.
+Multiple packs live in app data; one is active.
+
+The Windows x64 bundle under `desktop/src-tauri/resources/runtime/` contains
+llama.cpp `v1.0.0` / `b1b770d`. `scripts/build-windows-llama.ps1` rebuilds the
+bundle from a pinned checkout. The runtime loads the selected GGUF only for an
+explicit action, clears KV state between actions, and unloads after 120 seconds
+idle. Ollama remains a separate localhost option. The IME process still has no
+network client.
+
 ## Shells
 
 ### Desktop
@@ -127,8 +151,11 @@ Tauri v2: Rust commands in `desktop/src-tauri/src/main.rs`, TypeScript UI in
 overlay (`assist.rs`) that reads the focused field and up to 600 characters of
 nearby context through Windows UI Automation, classifies common private field
 roles, and types accepted text with `SendInput`. `site_rules.rs` scopes Gmail to
-the compose body and blocks Search/To/Cc/Bcc/Subject before a field is read. The
-desktop CSP is restrictive rather than `null`. It is not a TSF/IME service:
+the compose body and blocks Search/To/Cc/Bcc/Subject before a field is read. A
+separate native, non-activating caret icon (`desktop/caret-icon/`) uses only
+focused-surface metadata and opens the explicit AI Assist panel on click; it
+never reads text while deciding whether to appear. The desktop CSP is restrictive
+rather than `null`. It is not a TSF/IME service:
 direct Bengali keystrokes in other apps still come from `windows-ime/`, and
 browser-host scoping beyond Gmail plus text-change events instead of polling
 remain open.
@@ -140,10 +167,10 @@ count 0 and cannot pass.
 
 ### Windows TSF
 
-`windows-ime/` is the system-wide Bengali service. It consumes the same Rust
-transliteration/layout code as Android. The desktop installer now stages the
-payload and registers it through NSIS hooks; the clean-profile install path is
-still unverified.
+`windows-ime/` is the system-wide Bengali/English service. It consumes the same
+Rust Avro transliterator and Bijoy Classic Unicode composer as the desktop
+playground. The desktop installer stages the payload and registers it through
+NSIS hooks; the clean-profile install path is still unverified.
 
 ### Android
 

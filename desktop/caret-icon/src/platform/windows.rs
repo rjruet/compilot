@@ -1,0 +1,693 @@
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread;
+
+use windows_sys::Win32::Foundation::{GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{
+    BeginPaint, CreateEllipticRgn, CreateSolidBrush, DeleteObject, Ellipse, EndPaint, FillRect,
+    InvalidateRect, SelectObject, SetWindowRgn, UpdateWindow, PAINTSTRUCT,
+};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows_sys::Win32::UI::HiDpi::{
+    SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
+    GetWindowLongPtrW, LoadCursorW, PostQuitMessage, PostThreadMessageW, RegisterClassExW,
+    SetCursor, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    TranslateMessage, UnregisterClassW, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HCURSOR,
+    HWND_TOPMOST, IDC_HAND, LWA_COLORKEY, MA_NOACTIVATE, MSG, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    SW_HIDE, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_NCDESTROY, WM_NULL, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+};
+
+use crate::{
+    Appearance, CaretIconConfig, CaretIconError, Dpi, IconEvent, IconEventReceiver, IconOptions,
+    IconPlacement, Rect,
+};
+
+const WINDOW_TITLE: &str = "Lekhok caret icon";
+static NEXT_WINDOW_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+type CommandResult = Result<(), CaretIconError>;
+
+enum Command {
+    Show {
+        placement: IconPlacement,
+        reply: Sender<CommandResult>,
+    },
+    UpdatePosition {
+        placement: IconPlacement,
+        reply: Sender<CommandResult>,
+    },
+    Hide {
+        reply: Sender<CommandResult>,
+    },
+    SetAppearance {
+        appearance: Appearance,
+        reply: Sender<CommandResult>,
+    },
+    Close {
+        reply: Sender<CommandResult>,
+    },
+}
+
+pub(crate) struct Handle {
+    commands: Sender<Command>,
+    thread_id: u32,
+    closed: AtomicBool,
+}
+
+impl Handle {
+    fn request(
+        &self,
+        make_command: impl FnOnce(Sender<CommandResult>) -> Command,
+    ) -> Result<(), CaretIconError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(CaretIconError::WorkerStopped);
+        }
+
+        let (reply, receiver) = mpsc::channel();
+        if self.commands.send(make_command(reply)).is_err() {
+            self.closed.store(true, Ordering::Release);
+            return Err(CaretIconError::WorkerStopped);
+        }
+        self.wake();
+        self.receive(receiver)
+    }
+
+    fn receive(&self, receiver: Receiver<CommandResult>) -> Result<(), CaretIconError> {
+        match receiver.recv_timeout(crate::COMMAND_TIMEOUT) {
+            Ok(result) => result,
+            Err(RecvTimeoutError::Timeout) => {
+                self.closed.store(true, Ordering::Release);
+                Err(CaretIconError::CommandTimedOut)
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                self.closed.store(true, Ordering::Release);
+                Err(CaretIconError::WorkerStopped)
+            }
+        }
+    }
+
+    fn wake(&self) {
+        // SAFETY: posting WM_NULL only wakes this worker's message loop. Failure
+        // means the thread already exited, which the reply receiver also detects.
+        unsafe {
+            PostThreadMessageW(self.thread_id, WM_NULL, 0, 0);
+        }
+    }
+}
+
+pub(crate) fn spawn(
+    config: CaretIconConfig,
+) -> Result<(Handle, IconEventReceiver), CaretIconError> {
+    let initial_size = config.options.physical_diameter(Dpi::STANDARD)?;
+    let (command_sender, command_receiver) = mpsc::channel();
+    let (event_sender, event_receiver) = mpsc::channel();
+    let (ready_sender, ready_receiver) = mpsc::channel();
+
+    thread::Builder::new()
+        .name("lekhok-caret-icon".to_owned())
+        .spawn(move || {
+            let thread_id = unsafe { GetCurrentThreadId() };
+            let setup = worker_setup(config, initial_size);
+            match setup {
+                Err(error) => {
+                    let _ = ready_sender.send(Err(error));
+                }
+                Ok(window) => {
+                    if ready_sender.send(Ok(thread_id)).is_err() {
+                        return;
+                    }
+                    window.run(command_receiver, event_sender);
+                }
+            }
+        })
+        .map_err(CaretIconError::ThreadSpawn)?;
+
+    let thread_id = ready_receiver
+        .recv()
+        .map_err(|_| CaretIconError::WorkerStopped)??;
+
+    Ok((
+        Handle {
+            commands: command_sender,
+            thread_id,
+            closed: AtomicBool::new(false),
+        },
+        event_receiver,
+    ))
+}
+
+fn worker_setup(
+    config: CaretIconConfig,
+    initial_size: u32,
+) -> Result<NativeWindow, CaretIconError> {
+    // Per-monitor awareness keeps the physical-pixel placement contract from
+    // being virtualized by Windows. This changes only the worker thread.
+    // SAFETY: the constant is a documented system DPI-awareness context.
+    if unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }.is_null()
+    {
+        return Err(last_error("SetThreadDpiAwarenessContext"));
+    }
+
+    NativeWindow::create(initial_size, config.options, config.appearance)
+}
+
+pub(crate) fn show_at(handle: &Handle, placement: IconPlacement) -> Result<(), CaretIconError> {
+    handle.request(|reply| Command::Show { placement, reply })
+}
+
+pub(crate) fn update_position(
+    handle: &Handle,
+    placement: IconPlacement,
+) -> Result<(), CaretIconError> {
+    handle.request(|reply| Command::UpdatePosition { placement, reply })
+}
+
+pub(crate) fn hide(handle: &Handle) -> Result<(), CaretIconError> {
+    handle.request(|reply| Command::Hide { reply })
+}
+
+pub(crate) fn set_appearance(
+    handle: &Handle,
+    appearance: Appearance,
+) -> Result<(), CaretIconError> {
+    handle.request(|reply| Command::SetAppearance { appearance, reply })
+}
+
+pub(crate) fn close(handle: &Handle) -> Result<(), CaretIconError> {
+    if handle.closed.swap(true, Ordering::AcqRel) {
+        return Ok(());
+    }
+
+    let (reply, receiver) = mpsc::channel();
+    if handle.commands.send(Command::Close { reply }).is_err() {
+        return Err(CaretIconError::WorkerStopped);
+    }
+    handle.wake();
+    handle.receive(receiver)
+}
+
+pub(crate) fn wake(handle: &Handle) {
+    handle.wake();
+}
+
+struct WindowState {
+    events: Sender<IconEvent>,
+    options: IconOptions,
+    appearance: Cell<Appearance>,
+    cursor: HCURSOR,
+    wants_visible: Cell<bool>,
+    visible: Cell<bool>,
+    last_placement: Cell<Option<IconPlacement>>,
+}
+
+struct NativeWindow {
+    hwnd: HWND,
+    instance: HINSTANCE,
+    class_name: Vec<u16>,
+    options: IconOptions,
+    appearance: Appearance,
+}
+
+impl NativeWindow {
+    fn create(
+        initial_size: u32,
+        options: IconOptions,
+        appearance: Appearance,
+    ) -> Result<Self, CaretIconError> {
+        // SAFETY: GetModuleHandleW with a null name returns this executable's
+        // module handle, which is valid for class and window creation.
+        let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+        if instance.is_null() {
+            return Err(last_error("GetModuleHandleW"));
+        }
+
+        let process_id = unsafe { GetCurrentProcessId() };
+        let window_id = NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed);
+        let class_name = to_wide(&format!("Lekhok.CaretIcon.{process_id}.{window_id}"));
+        let title = to_wide(WINDOW_TITLE);
+        let cursor = unsafe { LoadCursorW(instance, IDC_HAND) };
+
+        let class = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: CS_HREDRAW | CS_VREDRAW,
+            lpfnWndProc: Some(window_proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: instance,
+            hIcon: std::ptr::null_mut(),
+            hCursor: cursor,
+            hbrBackground: std::ptr::null_mut(),
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: class_name.as_ptr(),
+            hIconSm: std::ptr::null_mut(),
+        };
+
+        // SAFETY: all pointers in `class` remain valid through this call.
+        if unsafe { RegisterClassExW(&class) } == 0 {
+            return Err(last_error("RegisterClassExW"));
+        }
+
+        // SAFETY: the class was registered above. The window starts hidden;
+        // NOACTIVATE, TOOLWINDOW, TOPMOST, and LAYERED are the required shell
+        // contract. No owner is assigned, and TOOLWINDOW excludes the taskbar.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED,
+                class_name.as_ptr(),
+                title.as_ptr(),
+                WS_POPUP,
+                0,
+                0,
+                initial_size as i32,
+                initial_size as i32,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                instance,
+                std::ptr::null(),
+            )
+        };
+
+        if hwnd.is_null() {
+            let error = last_error("CreateWindowExW");
+            // SAFETY: no window uses this uniquely named class.
+            unsafe {
+                UnregisterClassW(class_name.as_ptr(), instance);
+            }
+            return Err(error);
+        }
+
+        let window = Self {
+            hwnd,
+            instance,
+            class_name,
+            options,
+            appearance,
+        };
+
+        // Black is the colour key. Painting fills the square black and then
+        // draws one solid-colour ellipse, leaving only the circular icon visible.
+        // SAFETY: the window exists and has WS_EX_LAYERED.
+        if unsafe { SetLayeredWindowAttributes(window.hwnd, 0, 255, LWA_COLORKEY) } == 0 {
+            let error = last_error("SetLayeredWindowAttributes");
+            // SAFETY: construction failed after the window was created. Destroy
+            // it and unregister the uniquely named class before returning.
+            unsafe {
+                DestroyWindow(window.hwnd);
+                UnregisterClassW(window.class_name.as_ptr(), window.instance);
+            }
+            return Err(error);
+        }
+
+        // Keep construction parameters on the worker; WindowState receives
+        // copies below before any public command can execute.
+        Ok(window)
+    }
+
+    fn run(mut self, commands: Receiver<Command>, events: Sender<IconEvent>) {
+        // SAFETY: IDC_HAND is a shared system cursor resource.
+        let cursor = unsafe { LoadCursorW(self.instance, IDC_HAND) };
+        let state = WindowState {
+            events,
+            options: self.options,
+            appearance: Cell::new(self.appearance),
+            cursor,
+            wants_visible: Cell::new(false),
+            visible: Cell::new(false),
+            last_placement: Cell::new(None),
+        };
+
+        // SAFETY: `state` lives on this worker stack until after the message loop
+        // exits. The pointer is cleared before the stack value is dropped.
+        let state_ptr = &state as *const WindowState;
+        unsafe {
+            SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, state_ptr as isize);
+        }
+
+        self.message_loop(&state, &commands);
+
+        if !self.hwnd.is_null() {
+            // SAFETY: clearing user data prevents WM_NCDESTROY or any final
+            // message from observing the stack value after `run` returns.
+            unsafe {
+                SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
+            }
+        }
+    }
+
+    fn message_loop(&mut self, state: &WindowState, commands: &Receiver<Command>) {
+        loop {
+            let mut message: MSG = unsafe { std::mem::zeroed() };
+            let result = unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) };
+            if result == 0 || result == -1 {
+                return;
+            }
+
+            // SAFETY: `message` is initialized by GetMessageW.
+            unsafe {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+
+            loop {
+                let command = match commands.try_recv() {
+                    Ok(command) => command,
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => return,
+                };
+                if !self.handle_command(command, state) {
+                    return;
+                }
+            }
+        }
+    }
+
+    fn handle_command(&mut self, command: Command, state: &WindowState) -> bool {
+        match command {
+            Command::Show { placement, reply } => {
+                state.wants_visible.set(true);
+                state.last_placement.set(Some(placement));
+                let _ = reply.send(self.refresh_placement(state));
+            }
+            Command::UpdatePosition { placement, reply } => {
+                state.last_placement.set(Some(placement));
+                let _ = reply.send(self.refresh_placement(state));
+            }
+            Command::Hide { reply } => {
+                state.wants_visible.set(false);
+                let _ = reply.send(self.hide_window(state));
+            }
+            Command::SetAppearance { appearance, reply } => {
+                state.appearance.set(appearance);
+                if state.visible.get() {
+                    // SAFETY: invalidation only requests a paint on our window.
+                    unsafe {
+                        InvalidateRect(self.hwnd, std::ptr::null(), 0);
+                        UpdateWindow(self.hwnd);
+                    }
+                }
+                let _ = reply.send(Ok(()));
+            }
+            Command::Close { reply } => {
+                state.visible.set(false);
+                let result = self.destroy_window();
+                let _ = reply.send(result);
+                // SAFETY: WM_QUIT ends this worker's GetMessageW loop.
+                unsafe {
+                    PostQuitMessage(0);
+                }
+                return false;
+            }
+        }
+        true
+    }
+
+    fn refresh_placement(&mut self, state: &WindowState) -> Result<(), CaretIconError> {
+        if !state.wants_visible.get() {
+            return self.hide_window(state);
+        }
+
+        let placement = state
+            .last_placement
+            .get()
+            .ok_or(CaretIconError::WorkerStopped)?;
+        match placement.resolve(state.options) {
+            Ok(Some(bounds)) => self.position_window(bounds, state),
+            Ok(None) => self.hide_window(state),
+            Err(error) => {
+                let _ = self.hide_window(state);
+                Err(error.into())
+            }
+        }
+    }
+
+    fn position_window(&mut self, bounds: Rect, state: &WindowState) -> Result<(), CaretIconError> {
+        // SAFETY: all coordinates came from the clamped physical-pixel geometry.
+        if unsafe {
+            SetWindowPos(
+                self.hwnd,
+                HWND_TOPMOST,
+                bounds.x,
+                bounds.y,
+                bounds.width,
+                bounds.height,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )
+        } == 0
+        {
+            let error = last_error("SetWindowPos");
+            let _ = self.hide_window(state);
+            return Err(error);
+        }
+        state.visible.set(true);
+        set_circular_region(self.hwnd, bounds.width, bounds.height)
+    }
+
+    fn hide_window(&mut self, state: &WindowState) -> Result<(), CaretIconError> {
+        if !state.visible.get() {
+            return Ok(());
+        }
+
+        // SAFETY: hides only this worker's window.
+        let result = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
+        state.visible.set(false);
+        if result == 0 {
+            Err(last_error("ShowWindow"))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn destroy_window(&mut self) -> Result<(), CaretIconError> {
+        if self.hwnd.is_null() {
+            return Ok(());
+        }
+
+        // SAFETY: destroys only the window created by this worker.
+        let result = unsafe { DestroyWindow(self.hwnd) };
+        self.hwnd = std::ptr::null_mut();
+        if result == 0 {
+            Err(last_error("DestroyWindow"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl Drop for NativeWindow {
+    fn drop(&mut self) {
+        if !self.hwnd.is_null() {
+            // SAFETY: this is the window created by this worker. User data has
+            // already been cleared by `run`; constructor failures never set it.
+            unsafe {
+                DestroyWindow(self.hwnd);
+            }
+            self.hwnd = std::ptr::null_mut();
+        }
+
+        // SAFETY: the uniquely named class has no remaining windows.
+        unsafe {
+            UnregisterClassW(self.class_name.as_ptr(), self.instance);
+        }
+    }
+}
+
+// SAFETY: this is the private procedure for the window class registered above.
+// It never unwraps a host callback and only sends a channel event on click.
+unsafe extern "system" fn window_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const WindowState;
+
+    if message == WM_NCDESTROY {
+        if !state_ptr.is_null() {
+            unsafe {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            }
+        }
+        return 0;
+    }
+
+    let state = if state_ptr.is_null() {
+        None
+    } else {
+        Some(&*state_ptr)
+    };
+
+    match message {
+        WM_ERASEBKGND => 1,
+        WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        WM_PAINT => {
+            if let Some(state) = state {
+                paint_icon(hwnd, state.appearance.get());
+            }
+            0
+        }
+        WM_SETCURSOR => {
+            if let Some(state) = state {
+                if !state.cursor.is_null() {
+                    unsafe {
+                        SetCursor(state.cursor);
+                    }
+                }
+            }
+            1
+        }
+        WM_LBUTTONDOWN => {
+            unsafe {
+                SetCapture(hwnd);
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            unsafe {
+                ReleaseCapture();
+            }
+            if let Some(state) = state {
+                let _ = state.events.send(IconEvent::Clicked);
+            }
+            0
+        }
+        WM_DPICHANGED => {
+            if let Some(state) = state {
+                if state.wants_visible.get() {
+                    if let Some(mut placement) = state.last_placement.get() {
+                        if let Ok(dpi) = Dpi::new((wparam & 0xffff) as u32) {
+                            placement.dpi = dpi;
+                            match placement.resolve(state.options) {
+                                Ok(Some(bounds)) => {
+                                    if position_topmost(hwnd, bounds).is_err() {
+                                        hide_topmost(hwnd);
+                                        state.visible.set(false);
+                                    }
+                                }
+                                Ok(None) | Err(_) => {
+                                    hide_topmost(hwnd);
+                                    state.visible.set(false);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            0
+        }
+        WM_CLOSE => {
+            unsafe {
+                PostQuitMessage(0);
+            }
+            0
+        }
+        _ => unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+    }
+}
+
+fn position_topmost(hwnd: HWND, bounds: Rect) -> Result<(), CaretIconError> {
+    // SAFETY: bounds were produced by the pure clamped placement rule.
+    if unsafe {
+        SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            bounds.x,
+            bounds.y,
+            bounds.width,
+            bounds.height,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )
+    } == 0
+    {
+        Err(last_error("SetWindowPos"))
+    } else {
+        set_circular_region(hwnd, bounds.width, bounds.height)
+    }
+}
+
+fn set_circular_region(hwnd: HWND, width: i32, height: i32) -> Result<(), CaretIconError> {
+    // SAFETY: width and height are positive physical dimensions produced by the
+    // clamped placement rule. The region is owned by Windows after success.
+    let region = unsafe { CreateEllipticRgn(0, 0, width, height) };
+    if region.is_null() {
+        return Err(last_error("CreateEllipticRgn"));
+    }
+    let previous = unsafe { SetWindowRgn(hwnd, region, 1) };
+    if previous == 0 {
+        // SAFETY: SetWindowRgn did not take ownership, so the caller must free it.
+        unsafe {
+            DeleteObject(region);
+        }
+        return Err(last_error("SetWindowRgn"));
+    }
+    Ok(())
+}
+
+fn hide_topmost(hwnd: HWND) {
+    // SAFETY: hides only this window; failure is intentionally ignored in the
+    // DPI-change path because the host will send a fresh placement.
+    unsafe {
+        ShowWindow(hwnd, SW_HIDE);
+    }
+}
+
+fn paint_icon(hwnd: HWND, appearance: Appearance) {
+    let mut paint = unsafe { std::mem::zeroed::<PAINTSTRUCT>() };
+    // SAFETY: BeginPaint/EndPaint are paired for WM_PAINT on a valid window.
+    let hdc = unsafe { BeginPaint(hwnd, &mut paint) };
+    if hdc.is_null() {
+        return;
+    }
+
+    let mut client = unsafe { std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>() };
+    if unsafe { GetClientRect(hwnd, &mut client) } != 0 && client.right > 0 && client.bottom > 0 {
+        // No opaque background is needed: the colour key removes the black
+        // surround and leaves the ellipse as a solid circular icon.
+        let background = unsafe { CreateSolidBrush(0) };
+        let foreground = unsafe { CreateSolidBrush(appearance.color().to_colorref()) };
+        if !background.is_null() && !foreground.is_null() {
+            unsafe {
+                FillRect(hdc, &client, background);
+                let previous = SelectObject(hdc, foreground);
+                Ellipse(hdc, 0, 0, client.right - 1, client.bottom - 1);
+                if !previous.is_null() {
+                    SelectObject(hdc, previous);
+                }
+            }
+        }
+        if !foreground.is_null() {
+            unsafe {
+                DeleteObject(foreground);
+            }
+        }
+        if !background.is_null() {
+            unsafe {
+                DeleteObject(background);
+            }
+        }
+    }
+
+    unsafe {
+        EndPaint(hwnd, &paint);
+    }
+}
+
+fn last_error(operation: &'static str) -> CaretIconError {
+    // SAFETY: GetLastError has no preconditions. Callers invoke it immediately
+    // after the failed Windows API operation.
+    CaretIconError::Windows {
+        operation,
+        code: unsafe { GetLastError() },
+    }
+}
+
+fn to_wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
+}

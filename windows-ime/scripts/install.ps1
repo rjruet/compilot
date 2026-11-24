@@ -4,8 +4,8 @@
 
 .DESCRIPTION
     Copies lekhok_ime.dll to %LOCALAPPDATA%\Lekhok\IME, registers it with the
-    64-bit regsvr32.exe, then adds the two Bengali profiles to the current
-    user's input list.
+    64-bit regsvr32.exe, then adds the Avro phonetic, Bijoy Classic Unicode,
+    and English suggestions profiles to the current user's input list.
 
     TSF registration itself is machine-wide and needs administrator approval
     (one UAC prompt). The input-list step is per-user and does not need
@@ -356,13 +356,13 @@ try {
     Write-Host "  DLL:          $destination"
     Write-Host "  COM:          HKLM -> $registeredPath"
     Write-Host "  Avro profile: $AvroProfile"
-    Write-Host "  UniBijoy:     $UniBijoyProfile"
+    Write-Host "  Bijoy Classic: $UniBijoyProfile"
     Write-Host "  English:      $EnglishProfile"
     Write-Host "  Input list:   $LangTag"
     Write-Host ''
     Write-Host 'Switch to it:'
     Write-Host '  Open any text field, press Win+Space (or click the language indicator),'
-    Write-Host '  then choose Lekhok Bengali (Avro phonetic) or Lekhok Bengali (UniBijoy).'
+    Write-Host '  then choose Lekhok Bengali (Avro phonetic) or Lekhok Bengali (Bijoy Classic Unicode).'
     Write-Host ''
     Write-Host 'If the profiles are not listed yet, close and reopen the app. A sign-out is only needed if the language list did not refresh.'
     try { Stop-Transcript | Out-Null } catch { }

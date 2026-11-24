@@ -116,6 +116,27 @@ jobs:
       - name: Run desktop tests
         run: cargo test --manifest-path desktop/src-tauri/Cargo.toml
 
+  caret-icon:
+    name: Caret AI icon (native module)
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/caret-icon
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path desktop/caret-icon/Cargo.toml --all -- --check
+
+      - name: Run native icon tests
+        run: cargo test --manifest-path desktop/caret-icon/Cargo.toml
+
   windows-ime:
     name: Windows TSF IME (tests + release DLL)
     runs-on: windows-latest

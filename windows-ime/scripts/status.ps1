@@ -3,9 +3,9 @@
     Report the state of the Lekhok Windows TSF text service.
 
 .DESCRIPTION
-    Read-only. Shows the installed DLL, the HKLM COM registration, the Avro and
-    UniBijoy TSF profiles, their per-user Enable flags, and the current Windows
-    input tips. Always exits with code 0.
+    Read-only. Shows the installed DLL, the HKLM COM registration, the Avro,
+    Bijoy Classic Unicode and English TSF profiles, their per-user Enable flags,
+    and the current Windows input tips. Always exits with code 0.
 #>
 [CmdletBinding()]
 param()
@@ -75,7 +75,7 @@ Write-Host ''
 Write-Host 'TSF language profiles (HKLM registration)'
 foreach ($item in @(
     @{ Name = 'Avro phonetic'; Guid = $AvroProfile },
-    @{ Name = 'UniBijoy'; Guid = $UniBijoyProfile },
+    @{ Name = 'Bijoy Classic Unicode'; Guid = $UniBijoyProfile },
     @{ Name = 'English suggestions'; Guid = $EnglishProfile }
 )) {
     $key = "HKLM:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$($item.Guid)"
@@ -95,7 +95,7 @@ Write-Host ''
 Write-Host 'Per-user flags (HKCU)'
 foreach ($item in @(
     @{ Name = 'Avro phonetic'; Guid = $AvroProfile },
-    @{ Name = 'UniBijoy'; Guid = $UniBijoyProfile },
+    @{ Name = 'Bijoy Classic Unicode'; Guid = $UniBijoyProfile },
     @{ Name = 'English suggestions'; Guid = $EnglishProfile }
 )) {
     $key = "HKCU:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$($item.Guid)"
@@ -123,7 +123,7 @@ try {
         foreach ($tip in $tips) {
             $label = ''
             if ($tip -match [regex]::Escape($AvroProfile)) { $label = '  [Lekhok Avro phonetic]' }
-            elseif ($tip -match [regex]::Escape($UniBijoyProfile)) { $label = '  [Lekhok UniBijoy]' }
+            elseif ($tip -match [regex]::Escape($UniBijoyProfile)) { $label = '  [Lekhok Bijoy Classic Unicode]' }
             elseif ($tip -match [regex]::Escape($EnglishProfile)) { $label = '  [Lekhok English suggestions]' }
             elseif ($tip -match [regex]::Escape($Clsid)) { $label = '  [Lekhok]' }
             Write-Host "  $tip$label"
@@ -135,9 +135,13 @@ try {
 
 Write-Host ''
 $comOk = ($null -ne $inproc) -and (Test-SameFile -Left ([string]$inproc.GetValue('')) -Right $dll)
-$profilesOk = (Test-Path -LiteralPath "HKLM:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$AvroProfile") -and
-    (Test-Path -LiteralPath "HKLM:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$UniBijoyProfile") -and
-    (Test-Path -LiteralPath "HKLM:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$EnglishProfile")
+$profilesOk = $true
+foreach ($profile in @($AvroProfile, $UniBijoyProfile, $EnglishProfile)) {
+    $key = "HKLM:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$($profile)"
+    if (-not (Test-Path -LiteralPath $key)) {
+        $profilesOk = $false
+    }
+}
 if ($comOk -and $profilesOk) {
     Write-Host 'Summary: registered machine-wide and installed for this user.'
 } else {

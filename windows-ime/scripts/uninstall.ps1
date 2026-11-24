@@ -3,9 +3,10 @@
     Remove the Lekhok Windows TSF text service.
 
 .DESCRIPTION
-    Removes both Bengali profiles from the current user's input list, unregisters
-    the DLL from HKLM (one UAC prompt), removes leftover per-user TSF flags, and
-    deletes only %LOCALAPPDATA%\Lekhok\IME.
+    Removes the Avro phonetic, Bijoy Classic Unicode, and English suggestions
+    profiles from the current user's input list, unregisters the DLL from HKLM
+    (one UAC prompt), removes leftover per-user TSF flags, and deletes only
+    %LOCALAPPDATA%\Lekhok\IME.
 
     Other Lekhok data under %LOCALAPPDATA%\Lekhok is kept.
 

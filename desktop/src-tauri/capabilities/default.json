@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Default permissions for the Lekhok window and the suggestion overlay",
   "windows": ["main", "assist"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:default"]
 }

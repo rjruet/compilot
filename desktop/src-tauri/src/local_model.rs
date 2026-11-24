@@ -1,0 +1,1968 @@
+//! Windows `.lekhokmodel` parity with Android.
+//!
+//! A pack is data only: a ZIP containing exactly `manifest.json` and
+//! `model.bin`. Import, extraction and inference all fail closed. The llama.cpp
+//! runtime is pinned to v1.0.0 / b1b770d and loaded only for an explicit action.
+
+use std::ffi::{CStr, CString};
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use lekhok_core::ai::{AiAction, AiActionRequest};
+use lekhok_core::privacy::PrivacyPolicy;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::os::windows::ffi::OsStrExt;
+
+pub const MANIFEST_ENTRY: &str = "manifest.json";
+pub const MODEL_ENTRY: &str = "model.bin";
+pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
+pub const MAX_MODEL_BYTES: u64 = 1_500_000_000;
+pub const MAX_ARCHIVE_BYTES: u64 = MAX_MODEL_BYTES + MAX_MANIFEST_BYTES + 1024 * 1024;
+pub const MAX_COMPRESSION_RATIO: u64 = 200;
+pub const DISK_SLACK_BYTES: u64 = 64 * 1024 * 1024;
+pub const LLAMA_CPP_VERSION: &str = "v1.0.0";
+pub const LLAMA_CPP_COMMIT: &str = "b1b770d";
+pub const LLAMA_RUNTIME_DIR: &str = "llama.cpp-v1.0.0-b1b770d";
+pub const LLAMA_RUNTIME_FILES: &[&str] =
+    &["ggml-base.dll", "ggml-cpu.dll", "ggml.dll", "llama.dll"];
+pub const IDLE_UNLOAD: Duration = Duration::from_secs(120);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPackManifest {
+    pub schema: u32,
+    pub id: String,
+    pub version: String,
+    pub sha256: String,
+    pub bytes: u64,
+    pub min_ram_mb: u32,
+    pub languages: Vec<String>,
+    pub capabilities: Vec<String>,
+}
+
+impl ModelPackManifest {
+    pub fn key(&self) -> String {
+        format!("{}:{}", self.id, self.version)
+    }
+
+    pub fn supports_language(&self, language: &str) -> bool {
+        self.languages
+            .iter()
+            .any(|value| value.eq_ignore_ascii_case(language))
+    }
+
+    pub fn supports_capability(&self, capability: &str) -> bool {
+        self.capabilities
+            .iter()
+            .any(|value| value.eq_ignore_ascii_case(capability))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelPackError {
+    Invalid(String),
+    Io(String),
+    InsufficientRam {
+        required_mb: u32,
+        available_mb: u64,
+    },
+    InsufficientDisk {
+        required_bytes: u64,
+        available_bytes: u64,
+    },
+    RuntimeUnavailable(String),
+    UnsupportedLanguage(String),
+    UnsupportedCapability(String),
+    EmptyInput,
+    InputTooLong,
+    SensitiveContent,
+    Busy,
+}
+
+impl std::fmt::Display for ModelPackError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid(message) => write!(formatter, "{message}"),
+            Self::Io(message) => write!(formatter, "{message}"),
+            Self::InsufficientRam {
+                required_mb,
+                available_mb,
+            } => write!(
+                formatter,
+                "model needs {required_mb} MB RAM; {available_mb} MB is available"
+            ),
+            Self::InsufficientDisk {
+                required_bytes,
+                available_bytes,
+            } => write!(
+                formatter,
+                "model needs {required_bytes} bytes of free disk space; {available_bytes} bytes are available"
+            ),
+            Self::RuntimeUnavailable(message) => write!(formatter, "{message}"),
+            Self::UnsupportedLanguage(language) => write!(
+                formatter,
+                "the active model pack does not declare {language} language support"
+            ),
+            Self::UnsupportedCapability(capability) => write!(
+                formatter,
+                "the active model pack does not declare the {capability} capability"
+            ),
+            Self::EmptyInput => write!(formatter, "Select some text first."),
+            Self::InputTooLong => write!(formatter, "That selection is too long for one local request."),
+            Self::SensitiveContent => write!(
+                formatter,
+                "That text looks like a card number or secret token, so local inference is refused."
+            ),
+            Self::Busy => write!(formatter, "A local model action is already running."),
+        }
+    }
+}
+
+impl std::error::Error for ModelPackError {}
+
+fn invalid(message: impl Into<String>) -> ModelPackError {
+    ModelPackError::Invalid(message.into())
+}
+
+fn io_error(context: &str, error: std::io::Error) -> ModelPackError {
+    ModelPackError::Io(format!("{context}: {error}"))
+}
+
+#[derive(Debug, Deserialize)]
+struct ManifestWire {
+    schema: u32,
+    id: String,
+    version: String,
+    sha256: String,
+    bytes: u64,
+    #[serde(rename = "minRamMb")]
+    min_ram_mb: u32,
+    languages: Vec<String>,
+    capabilities: Vec<String>,
+}
+
+pub fn parse_manifest(bytes: &[u8]) -> Result<ModelPackManifest, ModelPackError> {
+    if bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err(invalid("manifest.json is too large"));
+    }
+    let wire: ManifestWire =
+        serde_json::from_slice(bytes).map_err(|_| invalid("manifest.json is not valid JSON"))?;
+    validate_manifest(wire)
+}
+
+fn validate_manifest(wire: ManifestWire) -> Result<ModelPackManifest, ModelPackError> {
+    if wire.schema != 1 {
+        return Err(invalid(format!(
+            "unsupported model-pack schema {}; expected 1",
+            wire.schema
+        )));
+    }
+    if !safe_component(&wire.id) || !safe_component(&wire.version) {
+        return Err(invalid(
+            "manifest id/version must use letters, numbers, '.', '-' or '_'",
+        ));
+    }
+    let sha = wire.sha256.trim().to_ascii_lowercase();
+    if sha.len() != 64 || !sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(invalid(
+            "manifest sha256 must contain 64 hexadecimal characters",
+        ));
+    }
+    if wire.bytes == 0 || wire.bytes > MAX_MODEL_BYTES {
+        return Err(invalid("model.bin size is invalid or exceeds 1.5 GB"));
+    }
+    if wire.min_ram_mb == 0 || wire.min_ram_mb > 1_000_000 {
+        return Err(invalid("manifest minRamMb must be positive and plausible"));
+    }
+    validate_string_list(&wire.languages, "languages", true)?;
+    validate_string_list(&wire.capabilities, "capabilities", false)?;
+    Ok(ModelPackManifest {
+        schema: wire.schema,
+        id: wire.id.trim().to_string(),
+        version: wire.version.trim().to_string(),
+        sha256: sha,
+        bytes: wire.bytes,
+        min_ram_mb: wire.min_ram_mb,
+        languages: wire.languages,
+        capabilities: wire.capabilities,
+    })
+}
+
+fn validate_string_list(
+    values: &[String],
+    field: &str,
+    require_nonempty: bool,
+) -> Result<(), ModelPackError> {
+    if require_nonempty && values.is_empty() {
+        return Err(invalid(format!("manifest {field} must not be empty")));
+    }
+    if values.len() > 64 {
+        return Err(invalid(format!("manifest {field} has too many entries")));
+    }
+    for value in values {
+        let value = value.trim();
+        if value.is_empty() || value.len() > 64 || value.chars().any(char::is_control) {
+            return Err(invalid(format!(
+                "manifest {field} contains an invalid entry"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn safe_component(value: &str) -> bool {
+    !value.is_empty()
+        && value != "."
+        && value != ".."
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
+}
+
+/// Verify the complete archive while streaming `model.bin` to `model_out`.
+/// Nothing is installed or loaded until every check succeeds.
+pub fn verify_archive(
+    archive: &Path,
+    total_ram_mb: u64,
+    model_out: &Path,
+) -> Result<ModelPackManifest, ModelPackError> {
+    let metadata =
+        fs::metadata(archive).map_err(|error| io_error("could not stat model pack", error))?;
+    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_ARCHIVE_BYTES {
+        return Err(invalid(
+            "model pack size is invalid or exceeds the import limit",
+        ));
+    }
+    let file = File::open(archive).map_err(|error| io_error("could not open model pack", error))?;
+    let mut zip =
+        zip::ZipArchive::new(file).map_err(|_| invalid("model pack is not a valid ZIP"))?;
+    if zip.len() != 2 {
+        return Err(invalid(
+            "model pack must contain exactly manifest.json and model.bin",
+        ));
+    }
+
+    let mut manifest_index = None;
+    let mut model_index = None;
+    for index in 0..zip.len() {
+        let entry = zip.by_index(index).map_err(|error| {
+            ModelPackError::Io(format!("could not read ZIP directory: {error}"))
+        })?;
+        if entry.encrypted() {
+            return Err(invalid("encrypted model-pack entries are not allowed"));
+        }
+        match entry.name() {
+            MANIFEST_ENTRY if manifest_index.is_none() => manifest_index = Some(index),
+            MODEL_ENTRY if model_index.is_none() => model_index = Some(index),
+            // Exact names reject duplicates, traversal, absolute paths and every
+            // extra entry without ever extracting by an untrusted path.
+            _ => {
+                return Err(invalid(
+                    "model pack must contain exactly manifest.json and model.bin",
+                ))
+            }
+        }
+    }
+    let manifest_index = manifest_index.ok_or_else(|| invalid("manifest.json is missing"))?;
+    let model_index = model_index.ok_or_else(|| invalid("model.bin is missing"))?;
+
+    let manifest_entry = zip.by_index(manifest_index).unwrap();
+    if manifest_entry.size() == 0 || manifest_entry.size() > MAX_MANIFEST_BYTES {
+        return Err(invalid("manifest.json size is invalid"));
+    }
+    let mut manifest_bytes = Vec::new();
+    manifest_entry
+        .take(MAX_MANIFEST_BYTES + 1)
+        .read_to_end(&mut manifest_bytes)
+        .map_err(|error| ModelPackError::Io(format!("could not read manifest.json: {error}")))?;
+    if manifest_bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err(invalid("manifest.json is too large"));
+    }
+    let manifest = parse_manifest(&manifest_bytes)?;
+
+    let (compressed, uncompressed) = {
+        let model_entry = zip.by_index(model_index).unwrap();
+        (model_entry.compressed_size(), model_entry.size())
+    };
+    if compressed == 0 || uncompressed > compressed.saturating_mul(MAX_COMPRESSION_RATIO) {
+        return Err(invalid(
+            "model.bin compression ratio exceeds the zip-bomb limit",
+        ));
+    }
+    if uncompressed == 0 || uncompressed > MAX_MODEL_BYTES {
+        return Err(invalid("model.bin size is invalid"));
+    }
+    if uncompressed != manifest.bytes {
+        return Err(invalid(format!(
+            "size mismatch: manifest says {} bytes, ZIP entry has {uncompressed}",
+            manifest.bytes
+        )));
+    }
+    if total_ram_mb < u64::from(manifest.min_ram_mb) {
+        return Err(ModelPackError::InsufficientRam {
+            required_mb: manifest.min_ram_mb,
+            available_mb: total_ram_mb,
+        });
+    }
+
+    if let Some(parent) = model_out.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| io_error("could not create model cache", error))?;
+    }
+    let mut output = File::create(model_out)
+        .map_err(|error| io_error("could not create verified model cache", error))?;
+    let mut hasher = Sha256::new();
+    let mut written = 0u64;
+    let mut buffer = [0u8; 64 * 1024];
+    let mut reader = zip.by_index(model_index).unwrap();
+    loop {
+        let count = reader
+            .read(&mut buffer)
+            .map_err(|error| ModelPackError::Io(format!("could not read model.bin: {error}")))?;
+        if count == 0 {
+            break;
+        }
+        written += count as u64;
+        if written > manifest.bytes {
+            return Err(invalid("model.bin expanded beyond its declared size"));
+        }
+        hasher.update(&buffer[..count]);
+        output
+            .write_all(&buffer[..count])
+            .map_err(|error| io_error("could not cache model.bin", error))?;
+    }
+    output
+        .flush()
+        .map_err(|error| io_error("could not flush model cache", error))?;
+    if written != manifest.bytes {
+        return Err(invalid("model.bin size changed while reading"));
+    }
+    let actual = hex_digest(&hasher.finalize());
+    if actual != manifest.sha256 {
+        return Err(invalid("SHA-256 mismatch for model.bin"));
+    }
+    Ok(manifest)
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredPack {
+    manifest: ModelPackManifest,
+    file_name: String,
+    archive_bytes: u64,
+    installed_at_unix: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PackCatalog {
+    schema: u32,
+    packs: Vec<StoredPack>,
+    active: Option<String>,
+}
+
+impl Default for PackCatalog {
+    fn default() -> Self {
+        Self {
+            schema: 1,
+            packs: Vec::new(),
+            active: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PackStatus {
+    Ready,
+    Missing,
+    SizeMismatch,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledModelPack {
+    pub manifest: ModelPackManifest,
+    pub archive_path: PathBuf,
+    pub active: bool,
+    pub status: PackStatus,
+}
+
+impl InstalledModelPack {
+    pub fn key(&self) -> String {
+        self.manifest.key()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ModelPackStore {
+    root: PathBuf,
+}
+
+impl ModelPackStore {
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
+
+    fn catalog_path(&self) -> PathBuf {
+        self.root.join("catalog.json")
+    }
+
+    fn runtime_dir(&self) -> PathBuf {
+        self.root.join("model-runtime")
+    }
+
+    fn load_catalog(&self) -> Result<PackCatalog, ModelPackError> {
+        match fs::read(self.catalog_path()) {
+            Ok(bytes) => {
+                let catalog: PackCatalog = serde_json::from_slice(&bytes)
+                    .map_err(|_| invalid("model-pack catalog is invalid"))?;
+                if catalog.schema != 1 {
+                    return Err(invalid("unsupported model-pack catalog schema"));
+                }
+                for pack in &catalog.packs {
+                    if pack.file_name != pack_file_name(&pack.manifest) {
+                        return Err(invalid("model-pack catalog contains an unsafe file name"));
+                    }
+                }
+                Ok(catalog)
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Ok(PackCatalog::default())
+            }
+            Err(error) => Err(io_error("could not read model-pack catalog", error)),
+        }
+    }
+
+    fn save_catalog(&self, catalog: &PackCatalog) -> Result<(), ModelPackError> {
+        fs::create_dir_all(&self.root)
+            .map_err(|error| io_error("could not create model store", error))?;
+        let bytes = serde_json::to_vec_pretty(catalog)
+            .map_err(|_| invalid("could not serialize model-pack catalog"))?;
+        atomic_write(&self.catalog_path(), &bytes)
+    }
+
+    pub fn list(&self) -> Result<Vec<InstalledModelPack>, ModelPackError> {
+        let mut catalog = self.load_catalog()?;
+        let before = catalog.packs.len();
+        catalog.packs.retain(|pack| {
+            let path = self.root.join(&pack.file_name);
+            match fs::metadata(&path) {
+                Ok(metadata) if metadata.is_file() && metadata.len() == pack.archive_bytes => true,
+                _ => false,
+            }
+        });
+        if catalog.packs.len() != before {
+            if let Some(active) = &catalog.active {
+                if !catalog
+                    .packs
+                    .iter()
+                    .any(|pack| &pack.manifest.key() == active)
+                {
+                    catalog.active = catalog.packs.first().map(|pack| pack.manifest.key());
+                }
+            } else {
+                catalog.active = catalog.packs.first().map(|pack| pack.manifest.key());
+            }
+            self.save_catalog(&catalog)?;
+        }
+        Ok(catalog
+            .packs
+            .iter()
+            .map(|pack| {
+                let archive_path = self.root.join(&pack.file_name);
+                let status = match fs::metadata(&archive_path) {
+                    Ok(metadata) if metadata.is_file() && metadata.len() == pack.archive_bytes => {
+                        PackStatus::Ready
+                    }
+                    Ok(_) => PackStatus::SizeMismatch,
+                    Err(_) => PackStatus::Missing,
+                };
+                InstalledModelPack {
+                    manifest: pack.manifest.clone(),
+                    archive_path,
+                    active: catalog.active.as_deref() == Some(pack.manifest.key().as_str()),
+                    status,
+                }
+            })
+            .collect())
+    }
+
+    pub fn active(&self) -> Result<Option<InstalledModelPack>, ModelPackError> {
+        let packs = self.list()?;
+        Ok(packs.into_iter().find(|pack| pack.active).or_else(|| {
+            // `list` repairs a stale active selection, so this is only reached
+            // for an empty store.
+            None
+        }))
+    }
+
+    pub fn install(&self, source: &Path) -> Result<ModelPackManifest, ModelPackError> {
+        let ram = total_ram_mb()
+            .ok_or_else(|| invalid("could not determine total system RAM on this platform"))?;
+        self.install_with_limits(source, ram, available_disk_bytes(&self.root)?)
+    }
+
+    pub fn install_with_limits(
+        &self,
+        source: &Path,
+        total_ram_mb: u64,
+        available_disk_bytes: u64,
+    ) -> Result<ModelPackManifest, ModelPackError> {
+        let source_bytes = fs::metadata(source)
+            .map_err(|error| io_error("could not stat selected model pack", error))?
+            .len();
+        let required = source_bytes
+            .checked_add(MAX_MODEL_BYTES)
+            .and_then(|value| value.checked_add(DISK_SLACK_BYTES))
+            .ok_or_else(|| invalid("model pack size overflow"))?;
+        if available_disk_bytes < required {
+            return Err(ModelPackError::InsufficientDisk {
+                required_bytes: required,
+                available_bytes: available_disk_bytes,
+            });
+        }
+        fs::create_dir_all(&self.root)
+            .map_err(|error| io_error("could not create model store", error))?;
+        fs::create_dir_all(self.runtime_dir())
+            .map_err(|error| io_error("could not create model cache", error))?;
+        let nonce = format!("{}-{}", std::process::id(), unix_now_nanos());
+        let temp_model = self.runtime_dir().join(format!(".import-{nonce}.gguf"));
+        let temp_archive = self.root.join(format!(".import-{nonce}.lekhokmodel"));
+        // Copy first, then verify the private copy. This closes the race where a
+        // selected file could change between verification and installation.
+        if let Err(error) = copy_limited(source, &temp_archive, MAX_ARCHIVE_BYTES) {
+            let _ = fs::remove_file(&temp_archive);
+            let _ = fs::remove_file(&temp_model);
+            return Err(error);
+        }
+        let archive_bytes = fs::metadata(&temp_archive)
+            .map_err(|error| io_error("could not stat import copy", error))?
+            .len();
+        let result = verify_archive(&temp_archive, total_ram_mb, &temp_model);
+        let manifest = match result {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                let _ = fs::remove_file(&temp_archive);
+                let _ = fs::remove_file(&temp_model);
+                return Err(error);
+            }
+        };
+
+        let file_name = pack_file_name(&manifest);
+        let target = self.root.join(&file_name);
+        let mut catalog = self.load_catalog()?;
+        if let Some(existing) = catalog
+            .packs
+            .iter()
+            .find(|pack| pack.manifest.key() == manifest.key())
+        {
+            if existing.manifest.sha256 != manifest.sha256 {
+                let _ = fs::remove_file(&temp_archive);
+                let _ = fs::remove_file(&temp_model);
+                return Err(invalid(
+                    "a different pack with the same id/version is already installed",
+                ));
+            }
+        }
+        if let Err(error) = replace_file(&temp_archive, &target) {
+            let _ = fs::remove_file(&temp_model);
+            return Err(error);
+        }
+        let cache = self
+            .runtime_dir()
+            .join(format!("{}.gguf", manifest.key().replace(':', "-")));
+        if let Err(error) = replace_file(&temp_model, &cache) {
+            let _ = fs::remove_file(&cache);
+            return Err(error);
+        }
+
+        catalog
+            .packs
+            .retain(|pack| pack.manifest.key() != manifest.key());
+        catalog.packs.push(StoredPack {
+            manifest: manifest.clone(),
+            file_name,
+            archive_bytes,
+            installed_at_unix: unix_now(),
+        });
+        catalog.active = Some(manifest.key());
+        self.save_catalog(&catalog)?;
+        Ok(manifest)
+    }
+
+    pub fn select(&self, id: &str, version: &str) -> Result<(), ModelPackError> {
+        let mut catalog = self.load_catalog()?;
+        let key = format!("{id}:{version}");
+        if !catalog.packs.iter().any(|pack| pack.manifest.key() == key) {
+            return Err(invalid("that model pack is not installed"));
+        }
+        catalog.active = Some(key);
+        self.save_catalog(&catalog)
+    }
+
+    pub fn remove(&self, id: &str, version: &str) -> Result<(), ModelPackError> {
+        let mut catalog = self.load_catalog()?;
+        let key = format!("{id}:{version}");
+        let Some(index) = catalog
+            .packs
+            .iter()
+            .position(|pack| pack.manifest.key() == key)
+        else {
+            return Err(invalid("that model pack is not installed"));
+        };
+        let pack = catalog.packs.remove(index);
+        let _ = fs::remove_file(self.root.join(pack.file_name));
+        let _ = fs::remove_file(
+            self.runtime_dir()
+                .join(format!("{}.gguf", pack.manifest.key().replace(':', "-"))),
+        );
+        if catalog.active.as_deref() == Some(key.as_str()) {
+            catalog.active = catalog.packs.first().map(|pack| pack.manifest.key());
+        }
+        self.save_catalog(&catalog)
+    }
+
+    /// Reverify the stored archive before every runtime load. A verified import
+    /// marker is never treated as proof that the file is still intact.
+    pub fn ensure_model_file(&self, pack: &InstalledModelPack) -> Result<PathBuf, ModelPackError> {
+        self.ensure_model_file_with_limits(pack, total_ram_mb(), available_disk_bytes(&self.root)?)
+    }
+
+    pub fn ensure_model_file_with_limits(
+        &self,
+        pack: &InstalledModelPack,
+        total_ram_mb: Option<u64>,
+        available_disk_bytes: u64,
+    ) -> Result<PathBuf, ModelPackError> {
+        let ram = total_ram_mb
+            .ok_or_else(|| invalid("could not determine total system RAM on this platform"))?;
+        if ram < u64::from(pack.manifest.min_ram_mb) {
+            return Err(ModelPackError::InsufficientRam {
+                required_mb: pack.manifest.min_ram_mb,
+                available_mb: ram,
+            });
+        }
+        let required = pack
+            .manifest
+            .bytes
+            .checked_add(DISK_SLACK_BYTES)
+            .ok_or_else(|| invalid("model size overflow"))?;
+        if available_disk_bytes < required {
+            return Err(ModelPackError::InsufficientDisk {
+                required_bytes: required,
+                available_bytes: available_disk_bytes,
+            });
+        }
+        fs::create_dir_all(self.runtime_dir())
+            .map_err(|error| io_error("could not create model cache", error))?;
+        let cache = self
+            .runtime_dir()
+            .join(format!("{}.gguf", pack.manifest.key().replace(':', "-")));
+        let temp = self.runtime_dir().join(format!(
+            ".verify-{}-{}.gguf",
+            std::process::id(),
+            unix_now_nanos()
+        ));
+        let result = verify_archive(&pack.archive_path, ram, &temp);
+        if let Err(error) = result {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
+        }
+        if let Err(error) = replace_file(&temp, &cache) {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
+        }
+        Ok(cache)
+    }
+}
+
+fn copy_limited(source: &Path, target: &Path, limit: u64) -> Result<(), ModelPackError> {
+    let mut input = File::open(source)
+        .map_err(|error| io_error("could not open selected model pack", error))?;
+    let mut output =
+        File::create(target).map_err(|error| io_error("could not create import copy", error))?;
+    let mut buffer = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let count = input
+            .read(&mut buffer)
+            .map_err(|error| io_error("could not read selected model pack", error))?;
+        if count == 0 {
+            break;
+        }
+        total += count as u64;
+        if total > limit {
+            return Err(invalid("model pack exceeds the import size limit"));
+        }
+        output
+            .write_all(&buffer[..count])
+            .map_err(|error| io_error("could not write import copy", error))?;
+    }
+    output
+        .flush()
+        .map_err(|error| io_error("could not flush import copy", error))
+}
+
+fn pack_file_name(manifest: &ModelPackManifest) -> String {
+    let digest = Sha256::digest(format!("{}\0{}", manifest.id, manifest.version).as_bytes());
+    format!(
+        "{}-{}-{}.lekhokmodel",
+        safe_file_part(&manifest.id),
+        safe_file_part(&manifest.version),
+        hex_digest(&digest[..8])
+    )
+}
+
+fn safe_file_part(value: &str) -> String {
+    value
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .take(48)
+        .collect()
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or_default()
+}
+
+fn unix_now_nanos() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default()
+}
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ModelPackError> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| invalid("model path has no parent"))?;
+    fs::create_dir_all(parent)
+        .map_err(|error| io_error("could not create model directory", error))?;
+    let temp = parent.join(format!(
+        ".{}-{}.tmp",
+        path.file_name().unwrap().to_string_lossy(),
+        unix_now_nanos()
+    ));
+    fs::write(&temp, bytes).map_err(|error| io_error("could not write model metadata", error))?;
+    if let Err(error) = replace_file(&temp, path) {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn replace_file(from: &Path, to: &Path) -> Result<(), ModelPackError> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    };
+    let from: Vec<u16> = from.as_os_str().encode_wide().chain(Some(0)).collect();
+    let to: Vec<u16> = to.as_os_str().encode_wide().chain(Some(0)).collect();
+    let moved = unsafe {
+        MoveFileExW(
+            from.as_ptr(),
+            to.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if moved == 0 {
+        Err(io_error(
+            "could not replace model file",
+            std::io::Error::last_os_error(),
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn replace_file(from: &Path, to: &Path) -> Result<(), ModelPackError> {
+    if to.exists() {
+        fs::remove_file(to).map_err(|error| io_error("could not replace model file", error))?;
+    }
+    fs::rename(from, to).map_err(|error| io_error("could not replace model file", error))
+}
+
+#[cfg(windows)]
+pub fn total_ram_mb() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut status = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..unsafe { std::mem::zeroed() }
+    };
+    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
+        None
+    } else {
+        Some(status.ullTotalPhys / (1024 * 1024))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn total_ram_mb() -> Option<u64> {
+    None
+}
+
+#[cfg(windows)]
+pub fn available_ram_mb() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut status = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..unsafe { std::mem::zeroed() }
+    };
+    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
+        None
+    } else {
+        Some(status.ullAvailPhys / (1024 * 1024))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn available_ram_mb() -> Option<u64> {
+    None
+}
+
+#[cfg(windows)]
+pub fn available_disk_bytes(path: &Path) -> Result<u64, ModelPackError> {
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    fs::create_dir_all(path).map_err(|error| io_error("could not create model store", error))?;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut free = 0u64;
+    let mut total = 0u64;
+    let mut available = 0u64;
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, &mut available) };
+    if ok == 0 {
+        Err(io_error(
+            "could not determine free disk space",
+            std::io::Error::last_os_error(),
+        ))
+    } else {
+        Ok(available)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn available_disk_bytes(_path: &Path) -> Result<u64, ModelPackError> {
+    Err(invalid(
+        "free-disk detection is implemented on Windows only",
+    ))
+}
+
+// --- Prompt parity with Android --------------------------------------------
+
+const LOCAL_SYSTEM_PROMPT: &str = "You are Lekhok, a bilingual Bengali and English \
+writing assistant. Always answer in the same language as the input. \
+If the input is Bengali, the answer must be Bengali. Return only the \
+rewritten text, with no explanation. \
+Example: input: আমি আজ খুব খুশি। output: আমি আজ অত্যন্ত আনন্দিত।";
+
+pub fn local_instruction(action: AiAction, custom: Option<&str>) -> Result<String, ModelPackError> {
+    let instruction = match action {
+        AiAction::Rewrite => "Rewrite the following text clearly while preserving its meaning.",
+        AiAction::Expand => "Expand the following text with useful detail.",
+        AiAction::Shorten => "Shorten the following text without losing key information.",
+        AiAction::Grammar => "Fix spelling, grammar and punctuation in the following text.",
+        AiAction::Assist => {
+            "Correct spelling, grammar and punctuation, then continue the following text naturally in the same language."
+        }
+        AiAction::TranslateEnglish => "Translate the following text into natural English.",
+        AiAction::TranslateBengali => "Translate the following text into natural Bengali (বাংলা).",
+        AiAction::Custom => custom.map(str::trim).filter(|value| !value.is_empty()).ok_or_else(|| {
+            invalid("Write a custom instruction first.")
+        })?,
+    };
+    Ok(instruction.to_string())
+}
+
+pub fn local_prompt(
+    action: AiAction,
+    text: &str,
+    custom: Option<&str>,
+) -> Result<String, ModelPackError> {
+    let instruction = local_instruction(action, custom)?;
+    Ok(format!(
+        "<|im_start|>system\n{LOCAL_SYSTEM_PROMPT}<|im_end|>\n<|im_start|>user\n{instruction}\n\n{text}<|im_end|>\n<|im_start|>assistant\n"
+    ))
+}
+
+pub fn clean_local_output(output: &str) -> String {
+    let mut output = output
+        .split_once("<|im_end|>")
+        .map(|(head, _)| head)
+        .unwrap_or(output)
+        .trim()
+        .to_string();
+    output = output
+        .split_once("<|endoftext|>")
+        .map(|(head, _)| head)
+        .unwrap_or(&output)
+        .trim()
+        .to_string();
+    if output.starts_with("```") && output.ends_with("```") {
+        if let Some(first_newline) = output.find('\n') {
+            output = output[first_newline + 1..].trim_end().to_string();
+        }
+        if output.ends_with("```") {
+            output.truncate(output.len() - 3);
+            output = output.trim().to_string();
+        }
+    }
+    output.chars().take(20_000).collect()
+}
+
+fn required_language(action: AiAction, text: &str) -> &'static str {
+    match action {
+        AiAction::TranslateEnglish => "en",
+        AiAction::TranslateBengali => "bn",
+        _ if text
+            .chars()
+            .any(|character| ('\u{0980}'..='\u{09ff}').contains(&character)) =>
+        {
+            "bn"
+        }
+        _ => "en",
+    }
+}
+
+fn required_capability(action: AiAction) -> &'static str {
+    match action {
+        AiAction::Rewrite => "rewrite",
+        AiAction::Expand => "expand",
+        AiAction::Shorten => "shorten",
+        AiAction::Grammar => "grammar",
+        AiAction::Assist => "assist",
+        AiAction::TranslateEnglish | AiAction::TranslateBengali => "translate",
+        AiAction::Custom => "custom",
+    }
+}
+
+// --- Pinned llama.cpp v1.0.0 C ABI ------------------------------------------
+
+#[repr(C)]
+struct LlamaModelParams {
+    devices: *mut std::ffi::c_void,
+    tensor_buft_overrides: *const std::ffi::c_void,
+    n_gpu_layers: i32,
+    split_mode: i32,
+    load_mode: i32,
+    lazy_mode: i32,
+    main_gpu: i32,
+    tensor_split: *const f32,
+    progress_callback: *const std::ffi::c_void,
+    progress_callback_user_data: *mut std::ffi::c_void,
+    kv_overrides: *const std::ffi::c_void,
+    vocab_only: bool,
+    check_tensors: bool,
+    use_extra_bufts: bool,
+    no_host: bool,
+    no_alloc: bool,
+    load_mtp: bool,
+}
+
+#[repr(C)]
+struct LlamaContextParams {
+    n_ctx: u32,
+    n_batch: u32,
+    n_ubatch: u32,
+    n_seq_max: u32,
+    n_rs_seq: u32,
+    n_outputs_max: u32,
+    n_outputs_max_per_seq: u32,
+    n_threads: i32,
+    n_threads_batch: i32,
+    ctx_type: i32,
+    rope_scaling_type: i32,
+    pooling_type: i32,
+    attention_type: i32,
+    flash_attn_type: i32,
+    rope_freq_base: f32,
+    rope_freq_scale: f32,
+    yarn_ext_factor: f32,
+    yarn_attn_factor: f32,
+    yarn_beta_fast: f32,
+    yarn_beta_slow: f32,
+    yarn_orig_ctx: u32,
+    cb_eval: *const std::ffi::c_void,
+    cb_eval_user_data: *mut std::ffi::c_void,
+    type_k: i32,
+    type_v: i32,
+    moe_cache_size: usize,
+    moe_cache_cpu_share: f32,
+    abort_callback: *const std::ffi::c_void,
+    abort_callback_data: *mut std::ffi::c_void,
+    embeddings: bool,
+    offload_kqv: bool,
+    no_perf: bool,
+    op_offload: bool,
+    swa_full: bool,
+    kv_unified: bool,
+    samplers: *mut std::ffi::c_void,
+    n_samplers: usize,
+    ctx_other: *mut LlamaContext,
+}
+
+#[repr(C)]
+struct LlamaBatch {
+    n_tokens: i32,
+    token: *mut i32,
+    embd: *mut f32,
+    pos: *mut i32,
+    n_seq_id: *mut i32,
+    seq_id: *mut *mut i32,
+    logits: *mut i8,
+}
+
+#[repr(C)]
+struct LlamaSamplerChainParams {
+    no_perf: bool,
+}
+
+enum LlamaModel {}
+enum LlamaContext {}
+enum LlamaVocab {}
+enum LlamaMemory {}
+enum LlamaSampler {}
+
+type ModelParamsFn = unsafe extern "C" fn() -> LlamaModelParams;
+type ContextParamsFn = unsafe extern "C" fn() -> LlamaContextParams;
+type LoadModelFn =
+    unsafe extern "C" fn(*const std::ffi::c_char, LlamaModelParams) -> *mut LlamaModel;
+type ContextFn = unsafe extern "C" fn(*mut LlamaModel, LlamaContextParams) -> *mut LlamaContext;
+type VocabFn = unsafe extern "C" fn(*const LlamaModel) -> *const LlamaVocab;
+type BatchFn = unsafe extern "C" fn(*mut i32, i32) -> LlamaBatch;
+type DecodeFn = unsafe extern "C" fn(*mut LlamaContext, LlamaBatch) -> i32;
+type LogitsFn = unsafe extern "C" fn(*mut LlamaContext, i32) -> *mut f32;
+type TokenizeFn = unsafe extern "C" fn(
+    *const LlamaVocab,
+    *const std::ffi::c_char,
+    i32,
+    *mut i32,
+    i32,
+    bool,
+    bool,
+) -> i32;
+type TokenPieceFn =
+    unsafe extern "C" fn(*const LlamaVocab, i32, *mut std::ffi::c_char, i32, i32, bool) -> i32;
+type TokenTextFn = unsafe extern "C" fn(*const LlamaVocab, i32) -> *const std::ffi::c_char;
+type TokenFn = unsafe extern "C" fn(*const LlamaVocab) -> i32;
+type SamplerInitFn = unsafe extern "C" fn(LlamaSamplerChainParams) -> *mut LlamaSampler;
+type SamplerAddFn = unsafe extern "C" fn(*mut LlamaSampler, *mut LlamaSampler);
+type SampleFn = unsafe extern "C" fn(*mut LlamaSampler, *mut LlamaContext, i32) -> i32;
+type MemoryFn = unsafe extern "C" fn(*const LlamaContext) -> *mut LlamaMemory;
+type MemoryClearFn = unsafe extern "C" fn(*mut LlamaMemory, bool);
+type LogSetFn = unsafe extern "C" fn(
+    unsafe extern "C" fn(i32, *const std::ffi::c_char, *mut std::ffi::c_void),
+    *mut std::ffi::c_void,
+);
+
+unsafe extern "C" fn silent_llama_log(
+    _level: i32,
+    _text: *const std::ffi::c_char,
+    _user_data: *mut std::ffi::c_void,
+) {
+}
+
+#[derive(Clone, Copy)]
+struct LlamaApi {
+    backend_init: unsafe extern "C" fn(),
+    model_default_params: ModelParamsFn,
+    context_default_params: ContextParamsFn,
+    load_model: LoadModelFn,
+    get_vocab: VocabFn,
+    new_context: ContextFn,
+    free_model: unsafe extern "C" fn(*mut LlamaModel),
+    free_context: unsafe extern "C" fn(*mut LlamaContext),
+    batch_get_one: BatchFn,
+    decode: DecodeFn,
+    logits_ith: LogitsFn,
+    vocab_n_tokens: unsafe extern "C" fn(*const LlamaVocab) -> i32,
+    tokenize: TokenizeFn,
+    token_to_piece: TokenPieceFn,
+    token_text: TokenTextFn,
+    token_eot: TokenFn,
+    sampler_chain_init: SamplerInitFn,
+    sampler_chain_add: SamplerAddFn,
+    sampler_init_greedy: unsafe extern "C" fn() -> *mut LlamaSampler,
+    sampler_sample: SampleFn,
+    sampler_free: unsafe extern "C" fn(*mut LlamaSampler),
+    get_memory: MemoryFn,
+    memory_clear: MemoryClearFn,
+    log_set: LogSetFn,
+    version: unsafe extern "C" fn() -> *const std::ffi::c_char,
+}
+
+struct LoadedModel {
+    api: LlamaApi,
+    model: *mut LlamaModel,
+    context: *mut LlamaContext,
+    _libraries: Vec<libloading::Library>,
+}
+
+// SAFETY: the opaque llama handles are accessed only while `RuntimeState`'s
+// mutex is held. They may move between shell worker threads between explicit
+// actions, but are never used concurrently and are freed before the libraries.
+unsafe impl Send for LoadedModel {}
+
+impl Drop for LoadedModel {
+    fn drop(&mut self) {
+        unsafe {
+            (self.api.free_context)(self.context);
+            (self.api.free_model)(self.model);
+        }
+    }
+}
+
+impl LoadedModel {
+    fn load(directory: &Path) -> Result<Self, ModelPackError> {
+        let mut libraries = Vec::new();
+        for name in LLAMA_RUNTIME_FILES {
+            let path = directory.join(name);
+            if !path.is_file() {
+                return Err(ModelPackError::RuntimeUnavailable(runtime_message(
+                    directory,
+                )));
+            }
+            let library = unsafe { libloading::Library::new(&path) }.map_err(|error| {
+                ModelPackError::RuntimeUnavailable(format!(
+                    "pinned llama.cpp runtime could not load {}: {error}",
+                    path.display()
+                ))
+            })?;
+            libraries.push(library);
+        }
+        let llama = libraries.last().unwrap();
+        macro_rules! symbol {
+            ($name:literal) => {
+                *llama.get($name).map_err(|error| {
+                    ModelPackError::RuntimeUnavailable(format!(
+                        "pinned llama.cpp is missing symbol {}: {error}",
+                        String::from_utf8_lossy($name)
+                    ))
+                })?
+            };
+        }
+        // SAFETY: every symbol is from the pinned v1.0.0 C ABI and the owning
+        // libraries stay alive in `LoadedModel` until after model/context free.
+        let api = unsafe {
+            LlamaApi {
+                backend_init: symbol!(b"llama_backend_init"),
+                model_default_params: symbol!(b"llama_model_default_params"),
+                context_default_params: symbol!(b"llama_context_default_params"),
+                load_model: symbol!(b"llama_model_load_from_file"),
+                get_vocab: symbol!(b"llama_model_get_vocab"),
+                new_context: symbol!(b"llama_init_from_model"),
+                free_model: symbol!(b"llama_model_free"),
+                free_context: symbol!(b"llama_free"),
+                batch_get_one: symbol!(b"llama_batch_get_one"),
+                decode: symbol!(b"llama_decode"),
+                logits_ith: symbol!(b"llama_get_logits_ith"),
+                vocab_n_tokens: symbol!(b"llama_vocab_n_tokens"),
+                tokenize: symbol!(b"llama_tokenize"),
+                token_to_piece: symbol!(b"llama_token_to_piece"),
+                token_text: symbol!(b"llama_vocab_get_text"),
+                token_eot: symbol!(b"llama_vocab_eot"),
+                sampler_chain_init: symbol!(b"llama_sampler_chain_init"),
+                sampler_chain_add: symbol!(b"llama_sampler_chain_add"),
+                sampler_init_greedy: symbol!(b"llama_sampler_init_greedy"),
+                sampler_sample: symbol!(b"llama_sampler_sample"),
+                sampler_free: symbol!(b"llama_sampler_free"),
+                get_memory: symbol!(b"llama_get_memory"),
+                memory_clear: symbol!(b"llama_memory_clear"),
+                log_set: symbol!(b"llama_log_set"),
+                version: symbol!(b"llama_version"),
+            }
+        };
+        unsafe { (api.log_set)(silent_llama_log, std::ptr::null_mut()) };
+        let version = unsafe { CStr::from_ptr((api.version)()) }
+            .to_string_lossy()
+            .into_owned();
+        if !version.starts_with(LLAMA_CPP_VERSION.trim_start_matches('v')) {
+            return Err(ModelPackError::RuntimeUnavailable(format!(
+                "pinned llama.cpp ABI mismatch: expected {LLAMA_CPP_VERSION}, found {version}"
+            )));
+        }
+        Ok(Self {
+            api,
+            model: std::ptr::null_mut(),
+            context: std::ptr::null_mut(),
+            _libraries: libraries,
+        })
+    }
+
+    fn open_model(&mut self, path: &Path) -> Result<(), ModelPackError> {
+        let path = CString::new(path.as_os_str().to_string_lossy().as_bytes())
+            .map_err(|_| invalid("model path contains a NUL byte"))?;
+        unsafe {
+            (self.api.backend_init)();
+            let mut params = (self.api.model_default_params)();
+            params.n_gpu_layers = 0;
+            params.check_tensors = true;
+            self.model = (self.api.load_model)(path.as_ptr(), params);
+            if self.model.is_null() {
+                return Err(ModelPackError::RuntimeUnavailable(
+                    "llama.cpp could not load the verified GGUF model.".to_string(),
+                ));
+            }
+            let mut params = (self.api.context_default_params)();
+            params.n_ctx = 2048;
+            params.n_batch = 512;
+            params.n_ubatch = 512;
+            params.n_threads = std::thread::available_parallelism()
+                .map(|value| value.get())
+                .unwrap_or(4)
+                .min(8) as i32;
+            params.n_threads_batch = params.n_threads;
+            params.offload_kqv = false;
+            params.op_offload = false;
+            params.no_perf = true;
+            self.context = (self.api.new_context)(self.model, params);
+            if self.context.is_null() {
+                (self.api.free_model)(self.model);
+                self.model = std::ptr::null_mut();
+                return Err(ModelPackError::RuntimeUnavailable(
+                    "llama.cpp could not create an inference context.".to_string(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn generate(&mut self, prompt: &str, max_tokens: usize) -> Result<String, ModelPackError> {
+        unsafe {
+            let memory = (self.api.get_memory)(self.context);
+            if !memory.is_null() {
+                (self.api.memory_clear)(memory, true);
+            }
+        }
+        let prompt = CString::new(prompt).map_err(|_| invalid("prompt contains a NUL byte"))?;
+        let vocab = unsafe { (self.api.get_vocab)(self.model) };
+        if vocab.is_null() {
+            return Err(ModelPackError::RuntimeUnavailable(
+                "llama.cpp did not expose a model vocabulary.".to_string(),
+            ));
+        }
+        let text_len = i32::try_from(prompt.as_bytes().len())
+            .map_err(|_| invalid("prompt is too large for llama.cpp"))?;
+        let needed = unsafe {
+            (self.api.tokenize)(
+                vocab,
+                prompt.as_ptr(),
+                text_len,
+                std::ptr::null_mut(),
+                0,
+                true,
+                true,
+            )
+        }
+        .unsigned_abs() as usize;
+        if needed == 0 || needed > 1800 {
+            return Err(invalid(
+                "local prompt is empty or too long for the model context",
+            ));
+        }
+        let mut tokens = vec![0i32; needed];
+        let count = unsafe {
+            (self.api.tokenize)(
+                vocab,
+                prompt.as_ptr(),
+                text_len,
+                tokens.as_mut_ptr(),
+                needed as i32,
+                true,
+                true,
+            )
+        };
+        if count <= 0 {
+            return Err(ModelPackError::RuntimeUnavailable(
+                "llama.cpp could not tokenize the local prompt.".to_string(),
+            ));
+        }
+        tokens.truncate(count as usize);
+
+        for chunk in tokens.chunks(512) {
+            let batch =
+                unsafe { (self.api.batch_get_one)(chunk.as_ptr() as *mut i32, chunk.len() as i32) };
+            if unsafe { (self.api.decode)(self.context, batch) } != 0 {
+                return Err(ModelPackError::RuntimeUnavailable(
+                    "llama.cpp failed while reading the local prompt.".to_string(),
+                ));
+            }
+        }
+
+        let chain_params = LlamaSamplerChainParams { no_perf: true };
+        let sampler = unsafe {
+            let chain = (self.api.sampler_chain_init)(chain_params);
+            let greedy = (self.api.sampler_init_greedy)();
+            (self.api.sampler_chain_add)(chain, greedy);
+            chain
+        };
+        if sampler.is_null() {
+            return Err(ModelPackError::RuntimeUnavailable(
+                "llama.cpp could not initialize sampling.".to_string(),
+            ));
+        }
+        let vocab_size = unsafe { (self.api.vocab_n_tokens)(vocab) };
+        let eot = unsafe { (self.api.token_eot)(vocab) };
+        let mut output = Vec::new();
+        let mut next_token = unsafe { (self.api.sampler_sample)(sampler, self.context, -1) };
+        for _ in 0..max_tokens {
+            if next_token == eot || output.len() >= 20_000 {
+                break;
+            }
+            let text_ptr = unsafe { (self.api.token_text)(vocab, next_token) };
+            if !text_ptr.is_null() {
+                let text = unsafe { CStr::from_ptr(text_ptr) }.to_bytes();
+                if text.starts_with(b"<|") || text.starts_with(b"<s>") || text.starts_with(b"</s>")
+                {
+                    break;
+                }
+            }
+            let mut piece = [0u8; 256];
+            let piece_len = unsafe {
+                (self.api.token_to_piece)(
+                    vocab,
+                    next_token,
+                    piece.as_mut_ptr() as *mut std::ffi::c_char,
+                    piece.len() as i32,
+                    0,
+                    false,
+                )
+            };
+            if piece_len < 0 {
+                break;
+            }
+            output.extend_from_slice(&piece[..piece_len as usize]);
+            let batch = unsafe { (self.api.batch_get_one)(&mut next_token, 1) };
+            if unsafe { (self.api.decode)(self.context, batch) } != 0 {
+                break;
+            }
+            if vocab_size <= 0 {
+                break;
+            }
+            let logits = unsafe { (self.api.logits_ith)(self.context, -1) };
+            if !logits.is_null() {
+                // Keep the pointer read alive; the sampler above is the single
+                // source of the selected token, but touching logits synchronizes
+                // backend output before the next decode on all CPU backends.
+                let _ = unsafe { *logits };
+            }
+            next_token = unsafe { (self.api.sampler_sample)(sampler, self.context, -1) };
+        }
+        unsafe { (self.api.sampler_free)(sampler) };
+        let output = String::from_utf8_lossy(&output).to_string();
+        let output = clean_local_output(&output);
+        if output.is_empty() {
+            Err(ModelPackError::RuntimeUnavailable(
+                "the local model returned no text.".to_string(),
+            ))
+        } else {
+            Ok(output)
+        }
+    }
+}
+
+fn runtime_message(directory: &Path) -> String {
+    format!(
+        "local inference is unavailable: pinned llama.cpp {} ({}) DLLs are missing from {}",
+        LLAMA_CPP_VERSION,
+        LLAMA_CPP_COMMIT,
+        directory.display()
+    )
+}
+
+fn runtime_directory(app_data: &Path, bundled: Option<&Path>) -> PathBuf {
+    if let Some(explicit) = std::env::var_os("LEKHOK_LLAMA_DIR") {
+        return PathBuf::from(explicit);
+    }
+    // Tauri resource location, when the main session adds the four DLLs under
+    // resources/runtime/llama.cpp-v1.0.0-b1b770d/.
+    if let Some(bundled) = bundled {
+        if runtime_available(bundled) {
+            return bundled.to_path_buf();
+        }
+    }
+    // Also accept a portable layout next to the executable.
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let portable = parent.join("runtime").join(LLAMA_RUNTIME_DIR);
+            if runtime_available(&portable) {
+                return portable;
+            }
+        }
+    }
+    app_data.join("runtime").join(LLAMA_RUNTIME_DIR)
+}
+
+fn runtime_available(directory: &Path) -> bool {
+    LLAMA_RUNTIME_FILES
+        .iter()
+        .all(|name| directory.join(name).is_file())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModelStatus {
+    pub runtime_available: bool,
+    pub runtime_path: String,
+    pub runtime_version: String,
+    pub runtime_message: String,
+    pub loaded: bool,
+    pub loaded_model: Option<String>,
+    pub idle_unload_secs: u64,
+    pub total_ram_mb: Option<u64>,
+    pub available_ram_mb: Option<u64>,
+    pub available_disk_bytes: Option<u64>,
+    pub packs: Vec<InstalledModelPack>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModelResult {
+    pub text: String,
+    pub model: String,
+    pub latency_ms: u64,
+}
+
+struct RuntimeState {
+    loaded: Option<LoadedModel>,
+    loaded_key: Option<String>,
+    last_used: Option<Instant>,
+}
+
+pub struct LocalModelRuntime {
+    app_data: PathBuf,
+    bundled_runtime: Option<PathBuf>,
+    store: ModelPackStore,
+    state: Mutex<RuntimeState>,
+    busy: AtomicBool,
+}
+
+impl LocalModelRuntime {
+    #[cfg(test)]
+    pub fn new(app_data: PathBuf) -> Self {
+        Self::with_bundled_runtime(app_data, None)
+    }
+
+    pub fn with_bundled_runtime(app_data: PathBuf, bundled_runtime: Option<PathBuf>) -> Self {
+        let store = ModelPackStore::new(app_data.join("model-packs"));
+        Self {
+            app_data,
+            bundled_runtime,
+            store,
+            state: Mutex::new(RuntimeState {
+                loaded: None,
+                loaded_key: None,
+                last_used: None,
+            }),
+            busy: AtomicBool::new(false),
+        }
+    }
+
+    pub fn status(&self) -> Result<LocalModelStatus, ModelPackError> {
+        self.unload_if_idle();
+        let directory = runtime_directory(&self.app_data, self.bundled_runtime.as_deref());
+        let available = runtime_available(&directory);
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| invalid("local runtime lock failed"))?;
+        Ok(LocalModelStatus {
+            runtime_available: available,
+            runtime_path: directory.display().to_string(),
+            runtime_version: format!("{LLAMA_CPP_VERSION} ({LLAMA_CPP_COMMIT})"),
+            runtime_message: if available {
+                "Pinned llama.cpp runtime files are present; inference is loaded only on demand."
+                    .to_string()
+            } else {
+                runtime_message(&directory)
+            },
+            loaded: state.loaded.is_some(),
+            loaded_model: state.loaded_key.clone(),
+            idle_unload_secs: IDLE_UNLOAD.as_secs(),
+            total_ram_mb: total_ram_mb(),
+            available_ram_mb: available_ram_mb(),
+            available_disk_bytes: available_disk_bytes(&self.store.root).ok(),
+            packs: self.store.list()?,
+        })
+    }
+
+    pub fn install(&self, path: &Path) -> Result<ModelPackManifest, ModelPackError> {
+        if self.busy.load(Ordering::SeqCst) {
+            return Err(ModelPackError::Busy);
+        }
+        self.store.install(path)
+    }
+
+    pub fn select(&self, id: &str, version: &str) -> Result<(), ModelPackError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| invalid("local runtime lock failed"))?;
+        if state.loaded_key.as_deref() != Some(format!("{id}:{version}").as_str()) {
+            state.loaded = None;
+            state.loaded_key = None;
+            state.last_used = None;
+        }
+        self.store.select(id, version)
+    }
+
+    pub fn remove(&self, id: &str, version: &str) -> Result<(), ModelPackError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| invalid("local runtime lock failed"))?;
+        if state.loaded_key.as_deref() == Some(format!("{id}:{version}").as_str()) {
+            state.loaded = None;
+            state.loaded_key = None;
+            state.last_used = None;
+        }
+        self.store.remove(id, version)
+    }
+
+    pub fn unload(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.loaded = None;
+            state.loaded_key = None;
+            state.last_used = None;
+        }
+    }
+
+    pub fn unload_if_idle(&self) {
+        if self.busy.load(Ordering::SeqCst) {
+            return;
+        }
+        if let Ok(mut state) = self.state.lock() {
+            if state
+                .last_used
+                .is_some_and(|last| last.elapsed() >= IDLE_UNLOAD)
+            {
+                state.loaded = None;
+                state.loaded_key = None;
+                state.last_used = None;
+            }
+        }
+    }
+
+    /// Keep the idle promise even when Settings is closed and no command is
+    /// running. The monitor holds an Arc for the shell process lifetime.
+    pub fn start_idle_monitor(self: &Arc<Self>) {
+        let runtime = Arc::clone(self);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(5));
+            runtime.unload_if_idle();
+        });
+    }
+
+    pub fn run(&self, request: &AiActionRequest) -> Result<LocalModelResult, ModelPackError> {
+        self.unload_if_idle();
+        if self.busy.swap(true, Ordering::SeqCst) {
+            return Err(ModelPackError::Busy);
+        }
+        let result = self.run_inner(request);
+        self.busy.store(false, Ordering::SeqCst);
+        result
+    }
+
+    fn run_inner(&self, request: &AiActionRequest) -> Result<LocalModelResult, ModelPackError> {
+        let text = request.text.trim();
+        if text.is_empty() {
+            return Err(ModelPackError::EmptyInput);
+        }
+        if text.chars().count() > 8_000 {
+            return Err(ModelPackError::InputTooLong);
+        }
+        if PrivacyPolicy::default().contains_secret(text) {
+            return Err(ModelPackError::SensitiveContent);
+        }
+        let pack = self
+            .store
+            .active()?
+            .ok_or_else(|| invalid("no verified local model pack is installed"))?;
+        let language = required_language(request.action, text);
+        if !pack.manifest.supports_language(language) {
+            return Err(ModelPackError::UnsupportedLanguage(language.to_string()));
+        }
+        let capability = required_capability(request.action);
+        if !pack.manifest.supports_capability(capability) {
+            return Err(ModelPackError::UnsupportedCapability(
+                capability.to_string(),
+            ));
+        }
+        let directory = runtime_directory(&self.app_data, self.bundled_runtime.as_deref());
+        if !runtime_available(&directory) {
+            return Err(ModelPackError::RuntimeUnavailable(runtime_message(
+                &directory,
+            )));
+        }
+        let available =
+            available_ram_mb().ok_or_else(|| invalid("could not determine available RAM"))?;
+        if available < u64::from(pack.manifest.min_ram_mb) {
+            return Err(ModelPackError::InsufficientRam {
+                required_mb: pack.manifest.min_ram_mb,
+                available_mb: available,
+            });
+        }
+        let model_path = self.store.ensure_model_file(&pack)?;
+        let prompt = local_prompt(request.action, text, request.instruction.as_deref())?;
+        let started = Instant::now();
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| invalid("local runtime lock failed"))?;
+        if state.loaded_key.as_deref() != Some(pack.key().as_str()) || state.loaded.is_none() {
+            let mut loaded = LoadedModel::load(&directory)?;
+            loaded.open_model(&model_path)?;
+            state.loaded = Some(loaded);
+            state.loaded_key = Some(pack.key());
+        }
+        let output = state
+            .loaded
+            .as_mut()
+            .ok_or_else(|| ModelPackError::RuntimeUnavailable("local model is not loaded.".into()))?
+            .generate(&prompt, 128)?;
+        state.last_used = Some(Instant::now());
+        Ok(LocalModelResult {
+            text: output,
+            model: pack.key(),
+            latency_ms: started.elapsed().as_millis() as u64,
+        })
+    }
+}
+
+#[tauri::command]
+pub fn local_model_pick(window: tauri::Window) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    window
+        .dialog()
+        .file()
+        .add_filter("Lekhok model pack", &["lekhokmodel"])
+        .blocking_pick_file()
+        .and_then(|path| path.into_path().ok())
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub async fn local_model_install(
+    state: tauri::State<'_, std::sync::Arc<LocalModelRuntime>>,
+    path: String,
+) -> Result<ModelPackManifest, String> {
+    let runtime = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || runtime.install(Path::new(&path)))
+        .await
+        .map_err(|error| format!("Local model task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn local_model_run(
+    state: tauri::State<'_, std::sync::Arc<LocalModelRuntime>>,
+    request: AiActionRequest,
+) -> Result<LocalModelResult, String> {
+    let runtime = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || runtime.run(&request))
+        .await
+        .map_err(|error| format!("Local model task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lekhok_core::ai::AiAction;
+    use zip::write::{SimpleFileOptions, ZipWriter};
+
+    fn test_root(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "lekhok-local-model-{label}-{}-{}",
+            std::process::id(),
+            unix_now_nanos()
+        ))
+    }
+
+    fn manifest_json(id: &str, model: &[u8], min_ram_mb: u32) -> String {
+        format!(
+            r#"{{"schema":1,"id":"{id}","version":"1.0.0","sha256":"{}","bytes":{},"minRamMb":{min_ram_mb},"languages":["en","bn"],"capabilities":["rewrite","grammar","assist"]}}"#,
+            hex_digest(&Sha256::digest(model)),
+            model.len()
+        )
+    }
+
+    fn make_pack(path: &Path, id: &str, model: &[u8], min_ram_mb: u32) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        let file = File::create(path).unwrap();
+        let mut zip = ZipWriter::new(file);
+        zip.start_file(MANIFEST_ENTRY, SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(manifest_json(id, model, min_ram_mb).as_bytes())
+            .unwrap();
+        zip.start_file(MODEL_ENTRY, SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(model).unwrap();
+        zip.finish().unwrap();
+    }
+
+    fn verify(pack: &Path, ram: u64) -> Result<ModelPackManifest, ModelPackError> {
+        verify_archive(pack, ram, &pack.with_extension("gguf"))
+    }
+
+    #[test]
+    fn parses_and_verifies_exact_pack_shape() {
+        let root = test_root("verify");
+        let pack = root.join("valid.lekhokmodel");
+        fs::create_dir_all(&root).unwrap();
+        make_pack(&pack, "qwen-test", b"GGUF-test-model", 512);
+        let manifest = verify(&pack, 512).unwrap();
+        assert_eq!(manifest.id, "qwen-test");
+        assert_eq!(manifest.bytes, 15);
+        assert!(manifest.supports_language("bn"));
+        assert!(manifest.supports_capability("rewrite"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_wrong_schema_hash_size_ram_and_languages() {
+        let root = test_root("invalid");
+        fs::create_dir_all(&root).unwrap();
+        let pack = root.join("pack.lekhokmodel");
+        make_pack(&pack, "test", b"model", 512);
+        assert!(matches!(
+            verify(&pack, 256),
+            Err(ModelPackError::InsufficientRam { .. })
+        ));
+        let mut value: serde_json::Value =
+            serde_json::from_str(&manifest_json("test", b"model", 512)).unwrap();
+        value["schema"] = serde_json::json!(2);
+        assert!(parse_manifest(serde_json::to_vec(&value).unwrap().as_slice()).is_err());
+        value["schema"] = serde_json::json!(1);
+        value["sha256"] = serde_json::json!("00");
+        assert!(parse_manifest(serde_json::to_vec(&value).unwrap().as_slice()).is_err());
+        value["sha256"] = serde_json::json!(hex_digest(&Sha256::digest(b"model")));
+        value["languages"] = serde_json::json!([]);
+        assert!(parse_manifest(serde_json::to_vec(&value).unwrap().as_slice()).is_err());
+        value["languages"] = serde_json::json!(["en"]);
+        value["bytes"] = serde_json::json!(MAX_MODEL_BYTES + 1);
+        assert!(parse_manifest(serde_json::to_vec(&value).unwrap().as_slice()).is_err());
+        value["bytes"] = serde_json::json!(5);
+        value["id"] = serde_json::json!("../escape");
+        assert!(parse_manifest(serde_json::to_vec(&value).unwrap().as_slice()).is_err());
+        value["id"] = serde_json::json!("test");
+        value["capabilities"] = serde_json::json!([" "]);
+        assert!(parse_manifest(serde_json::to_vec(&value).unwrap().as_slice()).is_err());
+
+        let corrupt = root.join("corrupt.lekhokmodel");
+        let file = File::create(&corrupt).unwrap();
+        let mut zip = ZipWriter::new(file);
+        let correct_hash = hex_digest(&Sha256::digest(b"model"));
+        let bad_manifest =
+            manifest_json("test", b"model", 512).replace(&correct_hash, &"00".repeat(32));
+        zip.start_file(MANIFEST_ENTRY, SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(bad_manifest.as_bytes()).unwrap();
+        zip.start_file(MODEL_ENTRY, SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"model").unwrap();
+        zip.finish().unwrap();
+        assert!(verify(&corrupt, 1024)
+            .unwrap_err()
+            .to_string()
+            .contains("SHA-256"));
+
+        let wrong_size = root.join("wrong-size.lekhokmodel");
+        let file = File::create(&wrong_size).unwrap();
+        let mut zip = ZipWriter::new(file);
+        let wrong_manifest =
+            manifest_json("test", b"model", 512).replace("\"bytes\":5", "\"bytes\":6");
+        zip.start_file(MANIFEST_ENTRY, SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(wrong_manifest.as_bytes()).unwrap();
+        zip.start_file(MODEL_ENTRY, SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"model").unwrap();
+        zip.finish().unwrap();
+        assert!(verify(&wrong_size, 1024)
+            .unwrap_err()
+            .to_string()
+            .contains("size mismatch"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_extra_traversal_and_bomb_entries() {
+        let root = test_root("entries");
+        fs::create_dir_all(&root).unwrap();
+        for extra in ["../model.bin", "extra.txt"] {
+            let pack = root.join(format!("{}.lekhokmodel", extra.replace('/', "_")));
+            let file = File::create(&pack).unwrap();
+            let mut zip = ZipWriter::new(file);
+            zip.start_file(MANIFEST_ENTRY, SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(manifest_json("test", b"model", 512).as_bytes())
+                .unwrap();
+            zip.start_file(MODEL_ENTRY, SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(b"model").unwrap();
+            zip.start_file(extra, SimpleFileOptions::default()).unwrap();
+            zip.write_all(b"x").unwrap();
+            zip.finish().unwrap();
+            assert!(verify(&pack, 1024).is_err(), "accepted {extra}");
+        }
+
+        let bomb = root.join("bomb.lekhokmodel");
+        let file = File::create(&bomb).unwrap();
+        let mut zip = ZipWriter::new(file);
+        zip.start_file(MANIFEST_ENTRY, SimpleFileOptions::default())
+            .unwrap();
+        let model = vec![0u8; 1024 * 1024];
+        zip.write_all(manifest_json("bomb", &model, 512).as_bytes())
+            .unwrap();
+        let options =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file(MODEL_ENTRY, options).unwrap();
+        zip.write_all(&model).unwrap();
+        zip.finish().unwrap();
+        assert!(verify(&bomb, 1024).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn stores_multiple_packs_selects_and_removes() {
+        let root = test_root("store");
+        let store = ModelPackStore::new(root.clone());
+        let a = root.join("a.lekhokmodel");
+        let b = root.join("b.lekhokmodel");
+        make_pack(&a, "pack-a", b"aaa", 512);
+        make_pack(&b, "pack-b", b"bbbb", 512);
+        store.install_with_limits(&a, 1024, u64::MAX).unwrap();
+        store.install_with_limits(&b, 1024, u64::MAX).unwrap();
+        let packs = store.list().unwrap();
+        assert_eq!(packs.len(), 2);
+        assert_eq!(store.active().unwrap().unwrap().manifest.id, "pack-b");
+        store.select("pack-a", "1.0.0").unwrap();
+        assert_eq!(store.active().unwrap().unwrap().manifest.id, "pack-a");
+        store.remove("pack-a", "1.0.0").unwrap();
+        let packs = store.list().unwrap();
+        assert_eq!(packs.len(), 1);
+        assert_eq!(packs[0].manifest.id, "pack-b");
+        assert!(packs[0].active);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn disk_gate_and_fail_closed_runtime_never_fake_output() {
+        let root = test_root("gates");
+        let store = ModelPackStore::new(root.join("store"));
+        let pack = root.join("pack.lekhokmodel");
+        make_pack(&pack, "test", b"model", 512);
+        assert!(matches!(
+            store.install_with_limits(&pack, 1024, 1),
+            Err(ModelPackError::InsufficientDisk { .. })
+        ));
+        let runtime = LocalModelRuntime::new(root.join("app"));
+        let request = AiActionRequest {
+            action: AiAction::Rewrite,
+            text: "hello".into(),
+            context: None,
+            instruction: None,
+        };
+        assert!(matches!(
+            runtime.run(&request),
+            Err(ModelPackError::Invalid(_))
+        ));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn local_prompt_matches_android_bengali_one_shot() {
+        let prompt = local_prompt(AiAction::Rewrite, "আমি আজ খুব খুশি।", None).unwrap();
+        assert!(prompt.starts_with("<|im_start|>system"));
+        assert!(prompt.ends_with("<|im_start|>assistant\n"));
+        assert!(prompt.contains("Example: input: আমি আজ খুব খুশি। output: আমি আজ অত্যন্ত আনন্দিত।"));
+        assert_eq!(clean_local_output("  নতুন লেখা\n<|im_end|>"), "নতুন লেখা");
+    }
+
+    #[test]
+    fn idle_timer_clears_loaded_state() {
+        let root = test_root("idle");
+        fs::create_dir_all(&root).unwrap();
+        let runtime = LocalModelRuntime::new(root.clone());
+        {
+            let mut state = runtime.state.lock().unwrap();
+            state.loaded_key = Some("old:1.0.0".into());
+            state.last_used = Some(Instant::now() - IDLE_UNLOAD - Duration::from_secs(1));
+        }
+        runtime.unload_if_idle();
+        let state = runtime.state.lock().unwrap();
+        assert!(state.loaded_key.is_none());
+        assert!(state.last_used.is_none());
+        drop(state);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "loads a real local GGUF pack; set LEKHOK_LLAMA_DIR and LEKHOK_TEST_MODEL_PACK"]
+    fn native_runtime_english_bengali_smoke() {
+        let runtime_dir = std::env::var_os("LEKHOK_LLAMA_DIR")
+            .map(PathBuf::from)
+            .expect("LEKHOK_LLAMA_DIR");
+        let pack = std::env::var_os("LEKHOK_TEST_MODEL_PACK")
+            .map(PathBuf::from)
+            .expect("LEKHOK_TEST_MODEL_PACK");
+        std::env::set_var("LEKHOK_LLAMA_DIR", &runtime_dir);
+        let root = test_root("native-smoke");
+        let runtime = LocalModelRuntime::new(root.clone());
+        runtime.install(&pack).expect("install real pack");
+        for text in ["I am very happy to meet you today.", "আমি আজ খুব খুশি।"]
+        {
+            let request = AiActionRequest {
+                action: AiAction::Rewrite,
+                text: text.into(),
+                context: None,
+                instruction: None,
+            };
+            let result = runtime.run(&request).expect("real local inference");
+            assert!(!result.text.trim().is_empty());
+            if text
+                .chars()
+                .any(|character| ('\u{0980}'..='\u{09ff}').contains(&character))
+            {
+                assert!(
+                    result
+                        .text
+                        .chars()
+                        .any(|character| ('\u{0980}'..='\u{09ff}').contains(&character)),
+                    "Bengali input produced non-Bengali output: {}",
+                    result.text
+                );
+            }
+            println!("LOCAL {} => {}", text, result.text);
+        }
+        runtime.unload();
+        fs::remove_dir_all(root).unwrap();
+    }
+}

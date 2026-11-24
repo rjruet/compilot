@@ -18,10 +18,11 @@ rewriting is a separate, explicit action using **your own API key**.
 
 | Piece | Status |
 |---|---|
-| `core/` — Rust prediction engine (Layer A) | ✅ 99 tests passing |
-| `desktop/` — Tauri v2 Windows app (editor, suggestions, ghost text keys, stats, learning, BYOK AI) | ✅ Debug exe and NSIS installer build |
+| `core/` — Rust prediction engine (Layer A) | ✅ 158 tests passing, 2 network tests ignored |
+| `desktop/` — Tauri v2 Windows app (editor, suggestions, ghost text keys, stats, learning, BYOK AI, local model packs, caret AI icon) | ✅ Debug exe and NSIS installer build |
 | `android/` — native IME, EN QWERTY + বাংলা direct/phonetic, ghost line + Tab, Rust core via UniFFI | ✅ Debug APK builds |
-| Optional AI layer (any OpenAI-compatible / Anthropic / Google BYOK endpoint) | ✅ Desktop only |
+| Windows TSF IME — Avro phonetic, Bijoy Classic Unicode, English suggestions | ✅ Developer preview; Notepad smoke checks pass |
+| Optional AI layer (OpenCode Zen/Go, other BYOK endpoints, verified local packs) | ✅ Desktop only; authenticated OpenCode inference awaiting a user-key live check |
 
 ### Public builds
 
@@ -51,16 +52,16 @@ published from GitHub Actions to the public
     (`ami bhalo achhi` → আমি ভালো আছি, `k+sh` → ক্শ, `kk` → ক্ক). Rules live in
     `core/src/translit.rs`; a small exception table covers words phonetics cannot
     reach (`kemon`, `school`).
-  - **UniBijoy** — the classic positional Bijoy board, one Bengali letter per
-    key: `j` `d` → কি, `Shift` gives the second letter of the key, `AltGr` and
-    `AltGr+Shift` the third and fourth. Vowel signs typed after a consonant
-    compose (`j` + `g` + `f` → কআ → আ). The map and its composition rules live in
-    `core/src/layout.rs` — one table shared by the playground and the caret
-    overlay, on this PC only.
+  - **Bijoy Classic (Unicode)** — the traditional positional Bijoy board behind
+    the saved `unibijoy` setting: `d` `j` → কি, `c` `j` `f` → কো, `g` `f` → আ,
+    and `Shift` gives the second letter. Pre-base vowels, conjuncts, reph/phalas
+    and Backspace recomposition use the same pure Rust composer as the Windows
+    TSF service. There is no AltGr layer; Ctrl/Alt shortcuts pass through.
 
-  Both run entirely on-device. The same scheme applies when writing in another
-  app through *Write anywhere*: `Tab` replaces a finished Latin word with its
-  Bengali spelling, and transliteration is never shown at the caret.
+  Both run entirely on-device. For direct system-wide input, install/select the
+  matching **Lekhok Bengali** TSF profile. The *Write anywhere* fallback still
+  converts a finished Latin word with **Tab to fix**; transliteration is never
+  drawn at the caret.
 - **Autocomplete like typeahead:** the ghost sentence can wrap onto up to three
   lines across the screen. `Tab` accepts the whole suggestion, `→` accepts just
   the next word (so a long quote can be taken a word at a time), `Esc` dismisses,
@@ -77,10 +78,16 @@ published from GitHub Actions to the public
 - **AI actions** (rewrite, expand, shorten, grammar, translate EN↔BN, custom
   instruction) run on the selected text only, never in the autocomplete path.
   Bring your own base URL + key — see [docs/ai-byok.md](docs/ai-byok.md).
-- **Easy model setup.** Preset chips for Ollama, LM Studio, llama.cpp and seven
-  cloud providers. *Find models* asks the endpoint for its catalogue and lists it
-  grouped into **Free**, **Paid** and unpriced models (OpenCode Zen and OpenRouter
-  publish prices; local servers are all free).
+- **Easy model setup.** Preset chips for Ollama, LM Studio, llama.cpp and the
+  other cloud providers. **OpenCode** is one provider with **Zen** and **Go**
+  lanes: separate base URLs and models, one shared Console key, and the required
+  session header. *Find models* lists the active endpoint's catalogue grouped
+  into **Free**, **Paid** and unpriced models.
+- **Verified local model packs.** Install an Android-style `.lekhokmodel` ZIP;
+  Lekhok verifies its exact size, SHA-256, schema, RAM, languages and
+  capabilities, stores multiple packs, and runs the selected GGUF through the
+  bundled x64 llama.cpp runtime. Loading is lazy and only an explicit AI action
+  can invoke it. Packs are user-supplied and unsigned.
 - **Themes**: dark, light and colorful, with the floating bar tinted to match.
 - No network access except an AI call you explicitly run, and the AI layer is
   disabled by default.
@@ -126,6 +133,10 @@ published from GitHub Actions to the public
 - **Per-app control.** Settings → Apps switches suggestions off for a named app; the
   process name is also checked against the password-manager and finance block list
   before anything is read or offered.
+- **Caret AI icon.** Settings can show a small native icon beside an editable
+  caret. It uses only app/field/caret metadata, never reads text, and stays hidden
+  in sensitive or disabled apps. Clicking it opens the same AI Assist panel as
+  `Ctrl+Alt+A` without stealing the caret while the icon is merely visible.
 - **Fix grammar and continue with AI** sends the focused text and read-only nearby
   context to the model configured in Settings after a short pause. English and
   Bengali are handled independently, including mixed text. A downloaded local
@@ -136,9 +147,9 @@ published from GitHub Actions to the public
   recorded.
 - **Bengali at the caret.** With বাংলা selected, a Latin line is treated as
   Bengali being spelled out, not as English prose, and the chosen scheme applies
-  (**Avro phonetic** or **UniBijoy**). When a word is finished with a space, the
-  overlay offers a single **Tab to fix** key that replaces that word with its
-  Bengali spelling — `tomar ` → তোমার, or `jd` → কি under UniBijoy.
+  (**Avro phonetic** or **Bijoy Classic Unicode**). When a word is finished with a
+  space, the overlay offers a single **Tab to fix** key that replaces that word
+  with its Bengali spelling — `tomar ` → তোমার, or `dj` → কি under Bijoy Classic.
   Transliteration is never drawn after the caret, in any app: only the finished
   Bengali word is ever typed, so the focus point never shows Latin ghost text.
   English completions and the AI pass are skipped for a Latin line in this mode.
@@ -190,6 +201,9 @@ published from GitHub Actions to the public
 compilot/
 ├─ core/                  Rust engine + BYOK AI layer (shared logic)
 ├─ desktop/               Tauri v2 desktop shell (TypeScript UI in web/)
+│  ├─ caret-icon/         Native caret-adjacent AI icon
+│  └─ src-tauri/resources/ Pinned llama.cpp runtime + TSF payload staging
+├─ windows-ime/           Windows TSF Avro, Bijoy Classic Unicode, English suggestions
 ├─ android/               Native Android IME (Kotlin, no runtime deps)
 ├─ web/                   Original prototype assets
 ├─ docs/                  Architecture, scope, environment, key handling
@@ -222,8 +236,9 @@ $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 npx tauri build
 ```
 
-Installer output: `desktop/src-tauri/target/release/bundle/nsis/Lekhok_0.1.0_x64-setup.exe`
-(2.7 MB). The release executable is `desktop/src-tauri/target/release/lekhok-desktop.exe`.
+Installer output: `desktop/src-tauri/target/release/bundle/nsis/Lekhok_0.1.1_x64-setup.exe`.
+It bundles the TSF payload and the pinned x64 llama.cpp runtime. The release
+executable is `desktop/src-tauri/target/release/lekhok-desktop.exe`.
 
 ### Android
 
@@ -259,16 +274,14 @@ cd ..\..\bench
 cargo run --release -- --check
 ```
 
-`core` covers the predictor, bilingual ranking, transliteration, the UniBijoy
-layout map, privacy gates, caret-scoped grammar edits, disabled-app blocking and
-the forgotten-word profile rule (99 tests). `desktop` covers the assist
-offer/apply plans, including
-the rule that only a finished word is replaced, that its Latin tail is deleted
-before the Bengali is typed, that no Latin ghost is produced, the UniBijoy scheme
-reading the same keys positionally (`jd` → কি), that `→` takes one word of a
-ghost, that a mid-line suffix survives acceptance, semantic field classification,
-600-character focused context, and that the preview label and the typed change
-come from the same pair (16 tests).
+`core` covers the predictor, bilingual ranking, transliteration, the Bijoy
+Classic Unicode composer, privacy gates, caret-scoped grammar edits,
+disabled-app blocking and the forgotten-word profile rule (158 tests, plus two
+ignored live OpenCode catalogue tests). `desktop` covers the assist offer/apply
+plans, OpenCode lane migration and shared-key handling, verified model-pack
+storage and fail-closed runtime, and the caret icon integration (32 tests, plus
+one ignored real-model smoke that was run separately). The standalone caret-icon
+crate has 21 unit tests and a manually exercised Windows native-window contract.
 
 `bench` is the accuracy and latency gate: it runs the real core over JSONL
 corpora, reports top-1/top-3/MRR, keystroke savings, spelling and grammar
@@ -302,8 +315,8 @@ The MVP slice is implemented at app level. Still open, in plan order:
   and per-app on/off are done; still open: browser site/field rules, styles,
   teach/forget management UI, vocabulary import, more languages, clipboard context
   (opt-in), read-aloud.
-- **v2** — macOS system-wide, custom GGUF models, profile backup/restore,
-  enterprise team features, localization of the UI.
+- **v2** — macOS system-wide, profile backup/restore, enterprise team features,
+  localization of the UI, and broader model quality/resource evidence.
 - Auto-update (#45) is not built. There is no licensing or trial code: Lekhok is
   free to use.
 

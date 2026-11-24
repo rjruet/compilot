@@ -71,6 +71,32 @@ impl ITfEditSession_Impl for CompositionSession_Impl {
                 range.SetText(ec, 0, &text)?;
                 select_end(ec, &self.context, &range)?;
                 *self.result.borrow_mut() = Some(composition.clone());
+            } else if text.is_empty() {
+                // A pending pre-base vowel or the Bijoy conversion key owns a
+                // raw keystroke before it has visible text. Start a zero-width
+                // composition at the caret instead of asking the host to insert
+                // an empty string (Notepad rejects that path).
+                let mut selection = [TF_SELECTION::default()];
+                let mut fetched = 0u32;
+                self.context.GetSelection(
+                    ec,
+                    TF_DEFAULT_SELECTION,
+                    &mut selection,
+                    &mut fetched,
+                )?;
+                if fetched == 0 {
+                    return Err(windows::core::Error::from(E_FAIL));
+                }
+                let range = selection[0]
+                    .range
+                    .as_ref()
+                    .cloned()
+                    .ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+                range.Collapse(ec, TF_ANCHOR_END)?;
+                let context_composition: ITfContextComposition = self.context.cast()?;
+                let composition = context_composition.StartComposition(ec, &range, &self.sink)?;
+                select_end(ec, &self.context, &range)?;
+                *self.result.borrow_mut() = Some(composition);
             } else {
                 let insert: ITfInsertAtSelection = self.context.cast()?;
                 let range =

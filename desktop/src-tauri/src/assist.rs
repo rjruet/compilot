@@ -18,6 +18,10 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering}
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use lekhok_caret_icon::{
+    Appearance, CaretIcon, CaretIconConfig, Dpi, IconEvent, IconPlacement, Point, Rect as IconRect,
+    VisibilityEligibility,
+};
 use lekhok_core::ai::{self, AiAction, AiActionRequest};
 use lekhok_core::{FieldKind, Language, PredictRequest, PrivacyPolicy};
 use serde::Serialize;
@@ -87,6 +91,7 @@ struct AiMemo {
 
 static STATE: OnceLock<AssistState> = OnceLock::new();
 static APP: OnceLock<AppHandle> = OnceLock::new();
+static CARET_ICON: OnceLock<Mutex<Option<CaretIcon>>> = OnceLock::new();
 
 /// Debug-build diagnostics only; release builds compile this to nothing.
 fn trace(message: impl AsRef<str>) {
@@ -238,11 +243,34 @@ fn assist_enabled(app: &AppHandle) -> bool {
     settings_snapshot(app).0
 }
 
+fn floating_ai_enabled(app: &AppHandle) -> bool {
+    app.try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| settings.floating_ai_enabled)
+        })
+        .unwrap_or(false)
+}
+
+fn hide_caret_icon() {
+    if let Some(slot) = CARET_ICON.get() {
+        if let Ok(icon) = slot.lock() {
+            if let Some(icon) = icon.as_ref() {
+                let _ = icon.hide();
+            }
+        }
+    }
+}
+
 /// Called after settings are saved and once at startup. Any settings change
 /// (global off, app disabled, language switch) must withdraw a pending preview
 /// immediately; the next loop tick can build a fresh one if it is still valid.
 pub fn refresh(app: &AppHandle) {
     hide(app);
+    hide_caret_icon();
 }
 
 /// Create the always-on-top, never-focused overlay window.
@@ -412,6 +440,103 @@ pub fn start(app: &AppHandle) {
             }
         }
     });
+}
+
+/// Start the metadata-only caret icon. It never reads field text; clicking it
+/// opens the same explicit AI Assist panel as Ctrl+Alt+A.
+pub fn start_caret_icon(app: &AppHandle) {
+    let (icon, events) = match CaretIcon::new(CaretIconConfig::default()) {
+        Ok(pair) => pair,
+        Err(error) => {
+            eprintln!("caret AI icon unavailable: {error}");
+            return;
+        }
+    };
+    let _ = CARET_ICON.set(Mutex::new(Some(icon)));
+
+    let event_app = app.clone();
+    std::thread::spawn(move || {
+        for event in events {
+            if event == IconEvent::Clicked {
+                crate::open_ai_assist(&event_app);
+            }
+        }
+    });
+
+    let handle = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(120));
+        if !floating_ai_enabled(&handle) {
+            trace("caret icon disabled by settings");
+            hide_caret_icon();
+            continue;
+        }
+        let Some(surface) = read_caret_surface() else {
+            trace("caret icon has no eligible focused surface");
+            hide_caret_icon();
+            continue;
+        };
+        let app_allowed = handle
+            .try_state::<AppState>()
+            .and_then(|state| {
+                state
+                    .engine
+                    .lock()
+                    .ok()
+                    .map(|engine| !engine.is_app_disabled(&surface.app_id))
+            })
+            .unwrap_or(false)
+            && !PrivacyPolicy::default().app_blocked(Some(&surface.app_id));
+        let Some((work_area, dpi)) = monitor_geometry(surface.caret) else {
+            hide_caret_icon();
+            continue;
+        };
+        let placement = IconPlacement {
+            anchor: Point::new(surface.caret.left, surface.caret.top),
+            work_area,
+            reserved: assist_reserved(&handle),
+            dpi,
+            eligibility: VisibilityEligibility {
+                assistant_enabled: true,
+                caret_known: true,
+                app_allowed,
+                sensitive: surface.field_kind.is_sensitive(),
+            },
+        };
+        let appearance = if surface.dark {
+            Appearance::Dark
+        } else {
+            Appearance::Light
+        };
+        if let Some(slot) = CARET_ICON.get() {
+            if let Ok(icon) = slot.lock() {
+                if let Some(icon) = icon.as_ref() {
+                    let _ = icon.set_appearance(appearance);
+                    if let Err(error) = icon.show_at(placement) {
+                        trace(format!("caret icon placement failed: {error}"));
+                    }
+                }
+            }
+        }
+    });
+}
+
+fn assist_reserved(app: &AppHandle) -> Option<IconRect> {
+    if current_offer().is_none() {
+        return None;
+    }
+    let window = app.get_webview_window("assist")?;
+    if !window.is_visible().ok()? {
+        return None;
+    }
+    let position = window.outer_position().ok()?;
+    let size = window.outer_size().ok()?;
+    Some(IconRect::new(
+        position.x,
+        position.y,
+        size.width as i32,
+        size.height as i32,
+    ))
 }
 
 fn current_offer() -> Option<Offer> {
@@ -653,7 +778,7 @@ fn phonetic_latin(app: &AppHandle, line: &str) -> bool {
 }
 
 /// The Bengali input scheme the writer picked: "phonetic" (`ami` → আমি) or
-/// "unibijoy" (positional, `jd` → কি).
+/// "unibijoy" (classic positional Bijoy, `dj` → কি).
 fn bengali_scheme(app: &AppHandle) -> String {
     app.try_state::<DesktopState>()
         .and_then(|state| {
@@ -1121,6 +1246,133 @@ fn merge_ai(base: &str, output: &str) -> Option<String> {
 }
 
 // --- UI Automation ---------------------------------------------------------
+
+#[derive(Debug, Clone)]
+struct CaretSurface {
+    caret: RECT,
+    app_id: String,
+    field_kind: FieldKind,
+    dark: bool,
+}
+
+#[cfg(windows)]
+fn monitor_geometry(caret: RECT) -> Option<(IconRect, Dpi)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+
+    unsafe {
+        let monitor = MonitorFromPoint(
+            POINT {
+                x: caret.left,
+                y: caret.top,
+            },
+            MONITOR_DEFAULTTONEAREST,
+        );
+        if monitor.is_invalid() {
+            return None;
+        }
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return None;
+        }
+        let mut dpi = 96u32;
+        let mut dpi_y = 96u32;
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y).ok()?;
+        let work = info.rcWork;
+        Some((
+            IconRect::new(
+                work.left,
+                work.top,
+                work.right - work.left,
+                work.bottom - work.top,
+            ),
+            Dpi::new(dpi).ok()?,
+        ))
+    }
+}
+
+#[cfg(not(windows))]
+fn monitor_geometry(_caret: RECT) -> Option<(IconRect, Dpi)> {
+    None
+}
+
+/// Read only focused-surface metadata needed to place the AI icon. No text,
+/// value, selection content, or document range is read here.
+#[cfg(windows)]
+fn read_caret_surface() -> Option<CaretSurface> {
+    use windows::Win32::UI::Accessibility::{UIA_DocumentControlTypeId, UIA_EditControlTypeId};
+
+    let automation = automation().or_else(|| {
+        trace("caret surface: UIA unavailable");
+        None
+    })?;
+    let element = unsafe { automation.GetFocusedElement().ok() }.or_else(|| {
+        trace("caret surface: no focused element");
+        None
+    })?;
+    let pid = unsafe { element.CurrentProcessId().ok() }? as u32;
+    if pid == std::process::id() {
+        trace("caret surface: own window");
+        return None;
+    }
+    let app_id = process_name(pid).unwrap_or_else(|| format!("pid:{pid}"));
+    let name = unsafe { element.CurrentName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let automation_id = unsafe { element.CurrentAutomationId() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let class_name = unsafe { element.CurrentClassName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
+    if field_kind.is_sensitive() {
+        trace("caret surface: sensitive field");
+        return None;
+    }
+    if unsafe { element.CurrentIsPassword().ok() }?.as_bool() {
+        trace("caret surface: password field");
+        return None;
+    }
+    let native_hwnd = unsafe { element.CurrentNativeWindowHandle().ok() };
+    let target = native_hwnd
+        .map(|hwnd| hwnd.0 as isize)
+        .filter(|target| *target != 0)
+        .unwrap_or(pid as isize);
+    let title = window_title(target);
+    let site = crate::site_rules::classify(&app_id, &title, &name, field_kind);
+    if site.blocked {
+        trace("caret surface: site rule blocked");
+        return None;
+    }
+    let control = unsafe { element.CurrentControlType().ok() }?.0;
+    if control != UIA_EditControlTypeId.0 && control != UIA_DocumentControlTypeId.0 {
+        trace(format!("caret surface: control type {control} ignored"));
+        return None;
+    }
+    let caret = caret_rect(&element).or_else(|| {
+        trace("caret surface: no caret rectangle");
+        None
+    })?;
+    let (_, dark) = text_metrics(caret);
+    Some(CaretSurface {
+        caret,
+        app_id,
+        field_kind,
+        dark,
+    })
+}
+
+#[cfg(not(windows))]
+fn read_caret_surface() -> Option<CaretSurface> {
+    None
+}
 
 #[derive(Debug, Clone)]
 struct FocusedField {
@@ -2397,13 +2649,13 @@ mod tests {
 
     #[test]
     fn unibijoy_offer_reads_keys_positionally() {
-        // Under UniBijoy the same keystrokes are letters on the Bijoy board:
-        // `jd` is ক + ি, not the phonetic reading of "jd".
+        // Under the classic Bijoy board `dj` is ি + ক, not the phonetic
+        // reading of "jd".
         let offer =
-            finished_word_offer_with("unibijoy", "jd ", true).expect("the word is finished");
+            finished_word_offer_with("unibijoy", "dj ", true).expect("the word is finished");
         assert_eq!(offer.replacement, "কি ");
         // Phonetic reads the same keys as sound, so it cannot give কি.
-        let phonetic = finished_word_offer_with("phonetic", "jd ", true);
+        let phonetic = finished_word_offer_with("phonetic", "dj ", true);
         assert!(phonetic.is_none_or(|offer| offer.replacement != "কি "));
     }
 

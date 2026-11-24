@@ -52,6 +52,7 @@ const bengaliInput = element("bengaliInput");
 const quickBengaliLayout = element("quickBengaliLayout");
 const assistEnabled = element("assistEnabled");
 const assistAi = element("assistAi");
+const floatingAiEnabled = element("floatingAiEnabled");
 const localRuntimeState = element("localRuntimeState");
 const localCheck = element("localCheck");
 const localGetRuntime = element("localGetRuntime");
@@ -60,12 +61,36 @@ const localModelStatus = element("localModelStatus");
 const localProgressWrap = element("localProgressWrap");
 const localProgressBar = element("localProgressBar");
 const localProgressText = element("localProgressText");
+const localPackRuntimeState = element("localPackRuntimeState");
+const localPackInstall = element("localPackInstall");
+const localPackRefresh = element("localPackRefresh");
+const localPackUnload = element("localPackUnload");
+const localPackList = element("localPackList");
+const localPackStatus = element("localPackStatus");
 const appsStatus = element("appsStatus");
 const appToggleInputs = Array.from(document.querySelectorAll("input[data-app-id]"));
 const aiPreset = element("aiPreset");
 const aiFormat = element("aiFormat");
+const aiFormatField = element("aiFormatField");
 const aiBaseUrl = element("aiBaseUrl");
+const aiBaseUrlField = element("aiBaseUrlField");
 const aiModel = element("aiModel");
+const aiModelField = element("aiModelField");
+const aiOpenCodePanel = element("aiOpenCodePanel");
+const aiLaneZen = element("aiLaneZen");
+const aiLaneGo = element("aiLaneGo");
+const aiZenBaseUrl = element("aiZenBaseUrl");
+const aiZenModel = element("aiZenModel");
+const aiZenModelList = element("aiZenModelList");
+const aiZenModelPick = element("aiZenModelPick");
+const aiGoBaseUrl = element("aiGoBaseUrl");
+const aiGoModel = element("aiGoModel");
+const aiGoModelList = element("aiGoModelList");
+const aiGoModelPick = element("aiGoModelPick");
+const aiFindZenModels = element("aiFindZenModels");
+const aiFindGoModels = element("aiFindGoModels");
+const aiOpenCodeSummary = element("aiOpenCodeSummary");
+const aiSource = element("aiSource");
 const aiLimit = element("aiLimit");
 const aiKey = element("aiKey");
 const aiEnabled = element("aiEnabled");
@@ -121,6 +146,7 @@ let desktopSettings = {
     bengaliInput: "phonetic",
     assistEnabled: false,
     assistAi: false,
+    floatingAiEnabled: false,
 };
 let recordingShortcut = false;
 let downloadingModel = "";
@@ -172,6 +198,7 @@ function renderDesktopSettings(settings) {
     assistEnabled.checked = settings.assistEnabled;
     assistAi.checked = settings.assistAi;
     assistAi.disabled = !settings.assistEnabled;
+    floatingAiEnabled.checked = settings.floatingAiEnabled;
     barLanguage.value = settings.suggestionLanguage;
     if (!recordingShortcut) {
         setShortcutField(settings.languageShortcut);
@@ -262,6 +289,7 @@ function collectDesktopSettings() {
         bengaliInput: bengaliInput.value,
         assistEnabled: assistEnabled.checked,
         assistAi: assistAi.checked,
+        floatingAiEnabled: floatingAiEnabled.checked,
     };
 }
 // --- Per-app controls ------------------------------------------------------
@@ -457,16 +485,19 @@ async function convertWordEndingAt(caret) {
     renderGhost();
     scheduleRefresh(true);
 }
+/**
+ * Bijoy Classic Unicode: the traditional positional board. The editor keeps
+ * the raw physical keys and asks the same pure Rust composer used by TSF to
+ * render them, so pending pre-base vowels, conjuncts and Backspace behave
+ * identically without a global key hook.
+ */
 let unibijoyKeys = null;
-let unibijoyRules = [];
 async function loadBengaliLayout() {
     if (!window.__TAURI__)
         return;
     try {
         const rows = await invoke("desktop_bengali_layout");
-        unibijoyKeys = new Map(rows.map(([key, normal, shift, altgr, altgrShift]) => [key, [normal, shift, altgr, altgrShift]]));
-        unibijoyRules = (await invoke("desktop_bengali_compose"))
-            .map(([from, to]) => [from, to]);
+        unibijoyKeys = new Set(rows.map(([key]) => key));
     }
     catch {
         /* without the table the board stays inert; ordinary typing is untouched */
@@ -498,51 +529,76 @@ function unibijoyActive() {
         desktopSettings.bengaliInput === "unibijoy" &&
         desktopSettings.suggestionLanguage === "bengali");
 }
-/** Apply the first composition rule that ends at the caret (্ + া → আ). */
-function composeBengaliAt(caret) {
-    const head = editor.value.slice(0, caret);
-    for (const [from, to] of unibijoyRules) {
-        if (!head.endsWith(from))
-            continue;
-        editor.setRangeText(to, caret - from.length, caret, "end");
+let bijoySession = null;
+let applyingBijoy = false;
+async function applyBijoySession(session) {
+    let converted;
+    try {
+        converted = await invoke("desktop_bengali_render", {
+            keys: session.keys,
+        });
+    }
+    catch {
         return;
     }
-}
-function insertBengali(text) {
-    const start = editor.selectionStart;
-    const end = editor.selectionEnd;
-    editor.setRangeText(text, start, end, "end");
-    composeBengaliAt(editor.selectionStart);
+    if (bijoySession !== session)
+        return;
+    applyingBijoy = true;
+    editor.setRangeText(converted, session.start, session.end, "end");
+    applyingBijoy = false;
+    session.end = session.start + converted.length;
     renderGhost();
-    scheduleRefresh();
+    scheduleRefresh(true);
     void invoke("record_keystroke").catch(() => undefined);
 }
 /**
- * Turn a physical key into Bengali while UniBijoy is active. Returns true when
- * the key was consumed, so the Latin character is never written.
+ * Consume a physical key while Bijoy Classic Unicode is active. The raw key and
+ * Shift state are retained until a delimiter, navigation, or focus change.
  */
 function tryUnibijoyKey(event) {
     if (!unibijoyActive() || event.isComposing || event.repeat)
         return false;
-    if (event.metaKey)
+    if (event.metaKey || event.ctrlKey || event.altKey)
         return false;
+    if (event.key === "Backspace" && bijoySession) {
+        const session = bijoySession;
+        if (editor.selectionStart !== session.end ||
+            editor.selectionEnd !== session.end) {
+            bijoySession = null;
+            return false;
+        }
+        event.preventDefault();
+        session.keys.pop();
+        session.version += 1;
+        if (session.keys.length === 0) {
+            editor.setRangeText("", session.start, session.end, "end");
+            bijoySession = null;
+            renderGhost();
+            scheduleRefresh(true);
+        }
+        else {
+            void applyBijoySession(session);
+        }
+        return true;
+    }
+    if (["Space", "Enter", "Tab", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+        bijoySession = null;
+        return false;
+    }
     const id = unibijoyKeyId(event);
-    if (id === null)
+    if (id === null || !unibijoyKeys?.has(id))
         return false;
-    const row = unibijoyKeys?.get(id);
-    if (!row)
-        return false;
-    const altgr = event.ctrlKey && event.altKey;
-    const layer = altgr ? (event.shiftKey ? 3 : 2) : event.shiftKey ? 1 : 0;
-    const letter = row[layer];
     event.preventDefault();
-    if (letter) {
-        insertBengali(letter);
+    const caret = editor.selectionStart;
+    if (!bijoySession ||
+        editor.selectionEnd !== caret ||
+        caret !== bijoySession.end) {
+        bijoySession = { start: caret, end: caret, keys: [], version: 0 };
     }
-    else if (typeof event.key === "string" && event.key.length === 1) {
-        // A layer the board leaves empty: keep the character, as core::layout does.
-        insertBengali(event.key);
-    }
+    const session = bijoySession;
+    session.keys.push([id, event.shiftKey]);
+    session.version += 1;
+    void applyBijoySession(session);
     return true;
 }
 async function saveDesktopSettings(announce = false) {
@@ -991,6 +1047,8 @@ function wireDragHandles() {
 }
 function wireEvents() {
     editor.addEventListener("input", (event) => {
+        if (applyingBijoy)
+            return;
         if (keystrokeAt === null)
             beginPaintMeasurement();
         void invoke("record_keystroke").catch(() => undefined);
@@ -1025,6 +1083,7 @@ function wireEvents() {
         }
         if (!phoneticTypingActive() || !inserting) {
             phoneticSession = null;
+            bijoySession = null;
         }
         renderGhost();
         scheduleRefresh();
@@ -1032,6 +1091,7 @@ function wireEvents() {
     editor.addEventListener("scroll", renderGhost);
     editor.addEventListener("click", () => {
         phoneticSession = null;
+        bijoySession = null;
     });
     editor.addEventListener("keydown", (event) => {
         if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) {
@@ -1274,6 +1334,7 @@ function wireEvents() {
             bengaliRadio.checked = true;
         barLanguage.value = "bengali";
         phoneticSession = null;
+        bijoySession = null;
         void saveDesktopSettings(true).catch((error) => {
             settingsStatus.textContent = String(error);
         });
@@ -1326,10 +1387,10 @@ const AI_PRESETS = {
         local: true,
     },
     opencode: {
-        label: "OpenCode Zen",
+        label: "OpenCode",
         format: "openai_compatible",
-        baseUrl: "https://opencode.ai/zen/v1",
-        modelPlaceholder: "OpenCode Zen model id",
+        baseUrl: "https://opencode.ai/inference/openai/v1",
+        modelPlaceholder: "OpenCode model id",
     },
     openrouter: {
         label: "OpenRouter",
@@ -1382,10 +1443,18 @@ let lastAiOutput = "";
 let lastAiRange = { start: 0, end: 0 };
 function defaultAiConfig() {
     return {
+        schemaVersion: 2,
         enabled: false,
+        provider: "opencode",
         format: "openai_compatible",
-        baseUrl: "https://opencode.ai/zen/v1",
+        baseUrl: "https://opencode.ai/inference/openai/v1",
         model: "",
+        opencodeLane: "zen",
+        opencodeZenBaseUrl: "https://opencode.ai/inference/openai/v1",
+        opencodeZenModel: "",
+        opencodeGoBaseUrl: "https://opencode.ai/inference/go/openai/v1",
+        opencodeGoModel: "",
+        opencodeSessionId: "",
         maxTokens: 400,
         temperature: 0.4,
         timeoutSecs: 30,
@@ -1397,6 +1466,8 @@ function defaultAiConfig() {
     };
 }
 function detectPreset(config) {
+    if (config.provider === "opencode")
+        return "opencode";
     const base = config.baseUrl.replace(/\/+$/, "");
     for (const [key, preset] of Object.entries(AI_PRESETS)) {
         if (preset.baseUrl === base && preset.format === config.format) {
@@ -1406,7 +1477,12 @@ function detectPreset(config) {
     return "custom";
 }
 function updateAiSummary(config) {
-    if (!config.model.trim()) {
+    const model = config.provider === "opencode"
+        ? config.opencodeLane === "go"
+            ? config.opencodeGoModel
+            : config.opencodeZenModel
+        : config.model;
+    if (!model.trim()) {
         aiSummary.textContent = "Not configured";
         return;
     }
@@ -1418,7 +1494,12 @@ function updateAiSummary(config) {
         : local || config.keyPresent
             ? "ready"
             : "needs a key";
-    aiSummary.textContent = `${label} · ${config.model} · ${state}`;
+    const lane = config.provider === "opencode" ? ` ${config.opencodeLane}` : "";
+    aiSummary.textContent = `${label}${lane} · ${model.trim()} · ${state}`;
+    aiOpenCodeSummary.textContent =
+        config.provider === "opencode"
+            ? `Active: ${config.opencodeLane === "go" ? "Go" : "Zen"} · shared key ${config.keyPresent ? "saved" : "not saved"} · session ${config.opencodeSessionId || "assigned on save"}`
+            : "Both lanes use the shared key below.";
 }
 function markPresetChips(preset) {
     document
@@ -1427,17 +1508,41 @@ function markPresetChips(preset) {
         chip.classList.toggle("active", chip.dataset.preset === preset);
     });
 }
+function updateAiProviderUi() {
+    const opencode = aiConfig.provider === "opencode";
+    aiOpenCodePanel.hidden = !opencode;
+    aiFormatField.hidden = opencode;
+    aiBaseUrlField.hidden = opencode;
+    aiModelField.hidden = opencode;
+    aiLaneZen.classList.toggle("active", aiConfig.opencodeLane === "zen");
+    aiLaneGo.classList.toggle("active", aiConfig.opencodeLane === "go");
+    aiLaneZen.setAttribute("aria-pressed", String(aiConfig.opencodeLane === "zen"));
+    aiLaneGo.setAttribute("aria-pressed", String(aiConfig.opencodeLane === "go"));
+}
 function applyPreset(key) {
     const preset = AI_PRESETS[key];
     if (!preset) {
         aiBaseUrl.focus();
         return;
     }
+    // Commit the visible drafts before changing provider so lane fields and the
+    // other provider's base/model are never overwritten by a preset click.
+    aiConfig = collectAiConfig();
     aiPreset.value = key;
-    aiFormat.value = preset.format;
-    aiBaseUrl.value = preset.baseUrl;
+    if (key === "opencode") {
+        aiConfig.provider = "opencode";
+        aiConfig.format = "openai_compatible";
+    }
+    else {
+        aiConfig.provider = "other";
+        aiConfig.format = preset.format;
+        aiConfig.baseUrl = preset.baseUrl;
+    }
+    aiFormat.value = aiConfig.format;
+    aiBaseUrl.value = aiConfig.baseUrl;
     aiModel.placeholder = preset.modelPlaceholder;
     aiEnabled.checked = true;
+    aiConfig.enabled = true;
     aiKeyState.textContent = preset.local
         ? "Local server · no key needed"
         : aiConfig.keyPresent
@@ -1445,8 +1550,12 @@ function applyPreset(key) {
             : "No key saved";
     aiStatus.textContent = preset.local
         ? `${preset.label} selected. Press Find models, pick one, then Test.`
-        : `${preset.label} selected. Add a key and a model, then Test.`;
+        : key === "opencode"
+            ? "OpenCode selected. Pick Zen or Go, add the shared key, then Test."
+            : `${preset.label} selected. Add a key and a model, then Test.`;
     markPresetChips(key);
+    updateAiProviderUi();
+    updateAiSummary(aiConfig);
 }
 function renderAiConfig(config) {
     aiConfig = config;
@@ -1456,6 +1565,10 @@ function renderAiConfig(config) {
     aiBaseUrl.value = config.baseUrl;
     aiModel.value = config.model;
     aiModel.placeholder = AI_PRESETS[preset]?.modelPlaceholder ?? "model id";
+    aiZenBaseUrl.value = config.opencodeZenBaseUrl;
+    aiZenModel.value = config.opencodeZenModel;
+    aiGoBaseUrl.value = config.opencodeGoBaseUrl;
+    aiGoModel.value = config.opencodeGoModel;
     aiLimit.value = String(config.monthlyRequestLimit);
     aiEnabled.checked = config.enabled;
     aiKey.value = "";
@@ -1466,15 +1579,21 @@ function renderAiConfig(config) {
             ? "Local server · no key needed"
             : "No key saved";
     markPresetChips(preset);
+    updateAiProviderUi();
     updateAiSummary(config);
 }
 function collectAiConfig() {
     return {
         ...aiConfig,
         enabled: aiEnabled.checked,
+        provider: aiPreset.value === "opencode" ? "opencode" : "other",
         format: aiFormat.value,
         baseUrl: aiBaseUrl.value.trim().replace(/\/+$/, ""),
         model: aiModel.value.trim(),
+        opencodeZenBaseUrl: aiZenBaseUrl.value.trim().replace(/\/+$/, ""),
+        opencodeZenModel: aiZenModel.value.trim(),
+        opencodeGoBaseUrl: aiGoBaseUrl.value.trim().replace(/\/+$/, ""),
+        opencodeGoModel: aiGoModel.value.trim(),
         monthlyRequestLimit: Math.max(0, Math.min(10_000, Number(aiLimit.value) || 0)),
     };
 }
@@ -1497,6 +1616,127 @@ async function loadAiConfig() {
     }
     catch (error) {
         aiStatus.textContent = String(error);
+    }
+}
+// --- Verified local model packs (.lekhokmodel) -----------------------------
+function formatBytes(value) {
+    if (value >= 1024 * 1024 * 1024)
+        return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (value >= 1024 * 1024)
+        return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+    if (value >= 1024)
+        return `${(value / 1024).toFixed(1)} KB`;
+    return `${value} B`;
+}
+function renderLocalPacks(status) {
+    localPackRuntimeState.textContent = status.runtimeAvailable
+        ? `${status.runtimeVersion} · ${status.loaded ? `loaded ${status.loadedModel ?? ""}` : "not loaded"}`
+        : "Pinned llama.cpp runtime unavailable";
+    localPackRuntimeState.title = status.runtimeMessage;
+    localPackUnload.disabled = !status.loaded;
+    localPackList.replaceChildren();
+    if (status.packs.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "local-model";
+        empty.textContent = "No verified packs installed. Install a .lekhokmodel file to begin.";
+        localPackList.append(empty);
+    }
+    for (const pack of status.packs) {
+        const row = document.createElement("div");
+        row.className = "local-model";
+        const text = document.createElement("div");
+        text.className = "local-model-text";
+        const title = document.createElement("strong");
+        title.textContent = `${pack.manifest.id} ${pack.manifest.version}${pack.active ? " · active" : ""}`;
+        const note = document.createElement("small");
+        note.textContent = `${formatBytes(pack.manifest.bytes)} · min RAM ${pack.manifest.minRamMb} MB · ${pack.manifest.languages.join(", ") || "no languages"} · ${pack.manifest.capabilities.join(", ") || "no capabilities"} · SHA-256 verified at import · unsigned`;
+        text.append(title, note);
+        const actions = document.createElement("div");
+        actions.className = "pause-group";
+        const use = document.createElement("button");
+        use.type = "button";
+        use.className = "ghost";
+        use.textContent = pack.active ? "Active" : "Use";
+        use.disabled = pack.active;
+        use.addEventListener("click", () => {
+            void selectLocalPack(pack.manifest.id, pack.manifest.version);
+        });
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "ghost";
+        remove.textContent = "Remove";
+        remove.addEventListener("click", () => {
+            void removeLocalPack(pack.manifest.id, pack.manifest.version);
+        });
+        actions.append(use, remove);
+        row.append(text, actions);
+        localPackList.append(row);
+    }
+    if (!status.runtimeAvailable) {
+        localPackStatus.textContent = status.runtimeMessage;
+    }
+    else if (status.packs.length === 0) {
+        localPackStatus.textContent = "Runtime ready. Install and select a verified pack, then choose “Verified local pack” above.";
+    }
+    else {
+        localPackStatus.textContent = status.loaded
+            ? "Model loaded. It unloads automatically after two minutes idle."
+            : "Runtime ready. The selected pack loads only when you run an explicit action.";
+    }
+}
+async function loadLocalPacks(announce = false) {
+    if (!window.__TAURI__)
+        return;
+    try {
+        const status = await invoke("local_model_status");
+        renderLocalPacks(status);
+        if (announce)
+            localPackStatus.textContent = "Model-pack status refreshed.";
+    }
+    catch (error) {
+        localPackRuntimeState.textContent = "Model-pack check failed";
+        localPackStatus.textContent = String(error);
+    }
+}
+async function installLocalPack() {
+    localPackInstall.disabled = true;
+    localPackStatus.textContent = "Choose a .lekhokmodel file…";
+    try {
+        const path = await invoke("local_model_pick");
+        if (!path) {
+            localPackStatus.textContent = "Install cancelled.";
+            return;
+        }
+        localPackStatus.textContent = "Verifying size, SHA-256, schema, RAM, languages and capabilities…";
+        await invoke("local_model_install", { path });
+        await loadLocalPacks(false);
+        localPackStatus.textContent = "Pack verified, installed and selected. It is user-supplied and unsigned.";
+    }
+    catch (error) {
+        await loadLocalPacks(false).catch(() => undefined);
+        localPackStatus.textContent = String(error);
+    }
+    finally {
+        localPackInstall.disabled = false;
+    }
+}
+async function selectLocalPack(id, version) {
+    try {
+        renderLocalPacks(await invoke("local_model_select", { id, version }));
+        localPackStatus.textContent = `${id} ${version} is now active.`;
+        aiSource.value = "lekhokmodel";
+    }
+    catch (error) {
+        localPackStatus.textContent = String(error);
+    }
+}
+async function removeLocalPack(id, version) {
+    try {
+        renderLocalPacks(await invoke("local_model_remove", { id, version }));
+        localPackStatus.textContent = `${id} ${version} removed.`;
+    }
+    catch (error) {
+        localPackStatus.textContent = String(error);
     }
 }
 // --- Free on-device models (Ollama runtime) -------------------------------
@@ -1655,6 +1895,8 @@ async function handleModelComplete(event) {
 }
 function applyLanguageEvent(language) {
     const next = language === "english" || language === "bengali" ? language : "auto";
+    phoneticSession = null;
+    bijoySession = null;
     desktopSettings = {
         ...desktopSettings,
         suggestionLanguage: next,
@@ -1676,7 +1918,9 @@ async function runAiAction() {
         return;
     }
     try {
-        await saveAiConfig(false);
+        if (aiSource.value === "configured") {
+            await saveAiConfig(false);
+        }
     }
     catch (error) {
         aiStatus.textContent = String(error);
@@ -1689,20 +1933,36 @@ async function runAiAction() {
     aiRun.textContent = "Working…";
     aiStatus.textContent = "";
     try {
-        const result = await invoke("ai_run", {
-            request: {
-                action: aiAction.value,
-                text,
-                instruction: aiInstruction.value.trim() || null,
-            },
-        });
-        lastAiOutput = result.text;
-        aiOutput.textContent = result.text;
+        const request = {
+            action: aiAction.value,
+            text,
+            instruction: aiInstruction.value.trim() || null,
+        };
+        let outputText;
+        let model;
+        let latency;
+        let budget = "on-device · no network";
+        if (aiSource.value === "lekhokmodel") {
+            const result = await invoke("local_model_run", { request });
+            outputText = result.text;
+            model = result.model;
+            latency = result.latencyMs;
+            await loadLocalPacks(false);
+        }
+        else {
+            const result = await invoke("ai_run", { request });
+            outputText = result.text;
+            model = result.model;
+            latency = result.latencyMs;
+            budget =
+                result.monthlyRequestLimit > 0
+                    ? `${result.requestsThisMonth}/${result.monthlyRequestLimit} requests`
+                    : `${result.requestsThisMonth} requests`;
+        }
+        lastAiOutput = outputText;
+        aiOutput.textContent = outputText;
         aiOutputWrap.hidden = false;
-        const budget = result.monthlyRequestLimit > 0
-            ? `${result.requestsThisMonth}/${result.monthlyRequestLimit} requests`
-            : `${result.requestsThisMonth} requests`;
-        aiMeta.textContent = `${result.model} · ${result.latencyMs} ms · ${budget}`;
+        aiMeta.textContent = `${model} · ${latency} ms · ${budget}`;
         aiNote.textContent =
             "Done. Nothing was learned from this text and no keystroke data was sent.";
     }
@@ -1718,15 +1978,21 @@ async function testAi() {
     aiTest.disabled = true;
     aiTest.textContent = "Testing…";
     try {
-        await saveAiConfig(false);
-        const result = await invoke("ai_run", {
-            request: {
-                action: "rewrite",
-                text: "Lekhok connectivity test.",
-                instruction: null,
-            },
-        });
-        aiStatus.textContent = `Connected · ${result.model} · ${result.latencyMs} ms`;
+        const request = {
+            action: "rewrite",
+            text: "Lekhok connectivity test.",
+            instruction: null,
+        };
+        if (aiSource.value === "lekhokmodel") {
+            const result = await invoke("local_model_run", { request });
+            aiStatus.textContent = `Local model ready · ${result.model} · ${result.latencyMs} ms`;
+            await loadLocalPacks(false);
+        }
+        else {
+            await saveAiConfig(false);
+            const result = await invoke("ai_run", { request });
+            aiStatus.textContent = `Connected · ${result.model} · ${result.latencyMs} ms`;
+        }
     }
     catch (error) {
         aiStatus.textContent = String(error);
@@ -1736,12 +2002,12 @@ async function testAi() {
         aiTest.textContent = "Test";
     }
 }
-function fillModelPicker(models) {
-    aiModelPick.replaceChildren();
+function fillModelPicker(models, picker = aiModelPick, input = aiModel) {
+    picker.replaceChildren();
     const placeholder = document.createElement("option");
     placeholder.value = "";
     placeholder.textContent = "Choose a model…";
-    aiModelPick.append(placeholder);
+    picker.append(placeholder);
     const groups = [
         ["Free", models.filter((model) => model.free === true)],
         ["Paid", models.filter((model) => model.free === false)],
@@ -1761,13 +2027,13 @@ function fillModelPicker(models) {
                     : model.id;
             group.append(option);
         }
-        aiModelPick.append(group);
+        picker.append(group);
     }
-    const current = aiModel.value.trim();
-    aiModelPick.value = models.some((model) => model.id === current)
+    const current = input.value.trim();
+    picker.value = models.some((model) => model.id === current)
         ? current
         : "";
-    aiModelPick.hidden = models.length === 0;
+    picker.hidden = models.length === 0;
 }
 async function findModels() {
     const label = aiFindModels.textContent ?? "Find models";
@@ -1809,6 +2075,61 @@ async function findModels() {
         aiFindModels.textContent = label;
     }
 }
+async function findOpenCodeModels(lane) {
+    const button = lane === "zen" ? aiFindZenModels : aiFindGoModels;
+    const picker = lane === "zen" ? aiZenModelPick : aiGoModelPick;
+    const input = lane === "zen" ? aiZenModel : aiGoModel;
+    const list = lane === "zen" ? aiZenModelList : aiGoModelList;
+    const label = button.textContent ?? "Find models";
+    button.disabled = true;
+    button.textContent = "Looking…";
+    try {
+        aiConfig = collectAiConfig();
+        aiConfig.provider = "opencode";
+        aiConfig.opencodeLane = lane;
+        await saveAiConfig(false);
+        const models = await invoke("ai_list_models");
+        list.replaceChildren();
+        for (const model of models) {
+            const option = document.createElement("option");
+            option.value = model.id;
+            option.label = model.name;
+            list.append(option);
+        }
+        fillModelPicker(models, picker, input);
+        if (!input.value.trim() && models.length > 0) {
+            input.value = models[0].id;
+            await saveAiConfig(false);
+        }
+        aiStatus.textContent = `${models.length} ${lane === "zen" ? "Zen" : "Go"} model${models.length === 1 ? "" : "s"} found.`;
+        picker.focus();
+    }
+    catch (error) {
+        aiStatus.textContent = String(error);
+    }
+    finally {
+        button.disabled = false;
+        button.textContent = label;
+    }
+}
+async function selectAiLane(lane) {
+    if (aiConfig.provider !== "opencode") {
+        applyPreset("opencode");
+    }
+    const draft = collectAiConfig();
+    draft.provider = "opencode";
+    draft.opencodeLane = lane;
+    try {
+        renderAiConfig(await invoke("ai_save_config", {
+            config: draft,
+            apiKey: aiKey.value.trim() || null,
+        }));
+        aiStatus.textContent = `${lane === "zen" ? "Zen" : "Go"} lane selected. The other lane is unchanged.`;
+    }
+    catch (error) {
+        aiStatus.textContent = String(error);
+    }
+}
 function replaceWithAiOutput() {
     if (!lastAiOutput)
         return;
@@ -1848,6 +2169,53 @@ function wireAiEvents() {
     });
     aiFindModels.addEventListener("click", () => {
         void findModels();
+    });
+    aiFindZenModels.addEventListener("click", () => {
+        void findOpenCodeModels("zen");
+    });
+    aiFindGoModels.addEventListener("click", () => {
+        void findOpenCodeModels("go");
+    });
+    aiLaneZen.addEventListener("click", () => {
+        void selectAiLane("zen");
+    });
+    aiLaneGo.addEventListener("click", () => {
+        void selectAiLane("go");
+    });
+    aiZenModelPick.addEventListener("change", () => {
+        if (!aiZenModelPick.value)
+            return;
+        aiZenModel.value = aiZenModelPick.value;
+        void saveAiConfig(false).catch((error) => {
+            aiStatus.textContent = String(error);
+        });
+    });
+    aiGoModelPick.addEventListener("change", () => {
+        if (!aiGoModelPick.value)
+            return;
+        aiGoModel.value = aiGoModelPick.value;
+        void saveAiConfig(false).catch((error) => {
+            aiStatus.textContent = String(error);
+        });
+    });
+    aiSource.addEventListener("change", () => {
+        aiNote.textContent =
+            aiSource.value === "lekhokmodel"
+                ? "Runs only with the active verified .lekhokmodel pack. No network request is made."
+                : "Runs on the selected text, or the whole playground when nothing is selected. Requests go only to the endpoint you configure — the typing model stays offline.";
+    });
+    localPackInstall.addEventListener("click", () => {
+        void installLocalPack();
+    });
+    localPackRefresh.addEventListener("click", () => {
+        void loadLocalPacks(true);
+    });
+    localPackUnload.addEventListener("click", () => {
+        void invoke("local_model_unload")
+            .then(() => loadLocalPacks(true))
+            .catch((error) => {
+            localPackStatus.textContent = String(error);
+        });
     });
     aiModelPick.addEventListener("change", () => {
         const id = aiModelPick.value;
@@ -1977,6 +2345,7 @@ async function init() {
     }
     await updateStatus();
     await loadAiConfig();
+    await loadLocalPacks(false);
     await loadLocalModels(false);
     await wireTauriEvents();
     editor.focus();

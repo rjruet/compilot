@@ -6,17 +6,22 @@
 //! OpenCode and other cloud models are an action, never the autocomplete.
 //!
 //! Supported wire formats:
-//! - `openai_compatible`: OpenCode Zen, OpenRouter, OpenAI, Groq, Together,
+//! - `openai_compatible`: OpenCode Zen/Go, OpenRouter, OpenAI, Groq, Together,
 //!   DeepSeek, Ollama, LM Studio — any `/chat/completions` server.
 //! - `anthropic`: the Messages API.
 //! - `google`: the Gemini `generateContent` API.
+//!
+//! OpenCode is one provider with two lanes. Zen and Go keep independent base
+//! URLs and model ids but share one shell-supplied Console key. Every OpenCode
+//! request carries a stable per-conversation `x-opencode-session` header and an
+//! identifiable User-Agent; Go requires the session header.
 //!
 //! The key is passed in at call time, never stored in [`AiConfig`], never
 //! serialized, never logged, and never placed in a URL. Shells are responsible
 //! for keeping it (Windows Credential Manager today, Android Keystore later).
 
 use std::fmt;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -27,6 +32,12 @@ pub const MAX_INPUT_CHARS: usize = 8_000;
 pub const MAX_RESPONSE_CHARS: usize = 20_000;
 /// The request budget rolls over after 30 days.
 pub const BUDGET_PERIOD_SECS: u64 = 30 * 24 * 60 * 60;
+
+pub const OPENCODE_ZEN_BASE_URL: &str = "https://opencode.ai/inference/openai/v1";
+pub const OPENCODE_GO_BASE_URL: &str = "https://opencode.ai/inference/go/openai/v1";
+pub const OPENCODE_ZEN_MODELS_URL: &str = "https://opencode.ai/inference/v1/models";
+pub const OPENCODE_GO_MODELS_URL: &str = "https://opencode.ai/inference/go/v1/models";
+pub const OPENCODE_USER_AGENT: &str = "Lekhok/0.1.1 (Windows; OpenCode-BYOK)";
 
 const SYSTEM_PROMPT: &str = "You are Lekhok, a writing assistant inside a keyboard. \
 Follow the instruction exactly. Return only the requested text: no preamble, no \
@@ -91,15 +102,50 @@ pub struct AiActionRequest {
     pub instruction: Option<String>,
 }
 
+/// The top-level provider family. Other OpenAI-compatible, Anthropic and Google
+/// presets keep their existing `format`/`base_url`/`model` fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AiProvider {
+    #[default]
+    OpenCode,
+    Other,
+}
+
+/// OpenCode's two inference lanes. They share a key but never share model or
+/// base-URL state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenCodeLane {
+    #[default]
+    Zen,
+    Go,
+}
+
 /// User-facing BYOK configuration. Contains no secret material: only a masked
 /// hint for display. `key_present` is filled in by the shell.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AiConfig {
+    /// Config schema 2 introduces the OpenCode lane model. Missing values in an
+    /// older file deliberately deserialize as schema 1 so migration can detect
+    /// the legacy OpenCode Zen URL.
+    #[serde(default = "legacy_schema_version")]
+    pub schema_version: u32,
     pub enabled: bool,
+    pub provider: AiProvider,
     pub format: ApiFormat,
+    /// Effective fields for non-OpenCode providers. OpenCode reads its lane
+    /// fields instead, so switching lanes cannot overwrite these presets.
     pub base_url: String,
     pub model: String,
+    pub opencode_lane: OpenCodeLane,
+    pub opencode_zen_base_url: String,
+    pub opencode_zen_model: String,
+    pub opencode_go_base_url: String,
+    pub opencode_go_model: String,
+    /// Stable for one assistant conversation. It is not a credential.
+    pub opencode_session_id: String,
     pub max_tokens: u32,
     pub temperature: f32,
     pub timeout_secs: u64,
@@ -113,13 +159,38 @@ pub struct AiConfig {
     pub key_present: bool,
 }
 
+fn legacy_schema_version() -> u32 {
+    1
+}
+
+fn new_session_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or_default();
+    format!(
+        "lekhok-{millis:x}-{:016x}",
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 impl Default for AiConfig {
     fn default() -> Self {
         Self {
+            schema_version: 2,
             enabled: false,
+            provider: AiProvider::OpenCode,
             format: ApiFormat::OpenAiCompatible,
-            base_url: "https://opencode.ai/zen/v1".to_string(),
+            base_url: OPENCODE_ZEN_BASE_URL.to_string(),
             model: String::new(),
+            opencode_lane: OpenCodeLane::Zen,
+            opencode_zen_base_url: OPENCODE_ZEN_BASE_URL.to_string(),
+            opencode_zen_model: String::new(),
+            opencode_go_base_url: OPENCODE_GO_BASE_URL.to_string(),
+            opencode_go_model: String::new(),
+            opencode_session_id: new_session_id(),
             max_tokens: 400,
             temperature: 0.4,
             timeout_secs: 30,
@@ -133,10 +204,102 @@ impl Default for AiConfig {
 }
 
 impl AiConfig {
-    /// Trim and clamp values from the UI before they are persisted.
+    /// Parse either the legacy single-endpoint schema or the lane-aware schema.
+    /// Invalid/future files are rejected rather than silently overwritten.
+    pub fn from_json(text: &str) -> Result<Self, AiError> {
+        let value: Value = serde_json::from_str(text)
+            .map_err(|_| AiError::InvalidConfig("AI configuration is not valid JSON.".into()))?;
+        let schema = value
+            .get("schemaVersion")
+            .and_then(Value::as_u64)
+            .unwrap_or(1);
+        if schema > 2 {
+            return Err(AiError::InvalidConfig(format!(
+                "AI configuration schema {schema} is newer than this app supports."
+            )));
+        }
+        let mut config: Self = serde_json::from_value(value).map_err(|_| {
+            AiError::InvalidConfig("AI configuration has invalid or missing fields.".into())
+        })?;
+        if schema <= 1 {
+            config.migrate_legacy();
+        }
+        config.ensure_session_id();
+        config.normalize();
+        Ok(config)
+    }
+
+    fn migrate_legacy(&mut self) {
+        let legacy_base = self.base_url.trim().trim_end_matches('/');
+        let lower = legacy_base.to_ascii_lowercase();
+        let is_opencode = self.format == ApiFormat::OpenAiCompatible
+            && lower.starts_with("https://opencode.ai/")
+            && (lower == "https://opencode.ai/zen/v1"
+                || lower.contains("/zen/v1")
+                || lower == OPENCODE_ZEN_BASE_URL
+                || lower == OPENCODE_GO_BASE_URL);
+        if is_opencode {
+            self.provider = AiProvider::OpenCode;
+            if lower == OPENCODE_GO_BASE_URL || lower.contains("/inference/go/") {
+                self.opencode_lane = OpenCodeLane::Go;
+                self.opencode_go_base_url = OPENCODE_GO_BASE_URL.to_string();
+                self.opencode_go_model = self.model.trim().to_string();
+                self.base_url = OPENCODE_GO_BASE_URL.to_string();
+            } else {
+                self.opencode_lane = OpenCodeLane::Zen;
+                self.opencode_zen_base_url = OPENCODE_ZEN_BASE_URL.to_string();
+                self.opencode_zen_model = self.model.trim().to_string();
+                self.base_url = OPENCODE_ZEN_BASE_URL.to_string();
+            }
+        } else {
+            // Ollama, LM Studio, llama.cpp and every other preset keep working
+            // unchanged. Their effective fields remain base_url/model.
+            self.provider = AiProvider::Other;
+        }
+        self.schema_version = 2;
+    }
+
+    pub fn ensure_session_id(&mut self) {
+        if self.opencode_session_id.trim().is_empty() {
+            self.opencode_session_id = new_session_id();
+        }
+    }
+
+    /// Trim and clamp values from the UI before they are persisted. Lane fields
+    /// are normalized independently; selecting a lane never copies one into the
+    /// other.
     pub fn normalize(&mut self) {
         self.base_url = self.base_url.trim().trim_end_matches('/').to_string();
         self.model = self.model.trim().to_string();
+        self.opencode_zen_base_url = self
+            .opencode_zen_base_url
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
+        self.opencode_go_base_url = self
+            .opencode_go_base_url
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
+        self.opencode_zen_model = self.opencode_zen_model.trim().to_string();
+        self.opencode_go_model = self.opencode_go_model.trim().to_string();
+        if self.opencode_zen_base_url.is_empty() {
+            self.opencode_zen_base_url = OPENCODE_ZEN_BASE_URL.to_string();
+        }
+        if self.opencode_go_base_url.is_empty() {
+            self.opencode_go_base_url = OPENCODE_GO_BASE_URL.to_string();
+        }
+        if self.provider == AiProvider::OpenCode {
+            self.format = ApiFormat::OpenAiCompatible;
+        }
+        self.opencode_session_id = self
+            .opencode_session_id
+            .trim()
+            .chars()
+            .filter(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+            .take(128)
+            .collect();
+        self.ensure_session_id();
         self.max_tokens = self.max_tokens.clamp(32, 4_096);
         self.temperature = self.temperature.clamp(0.0, 2.0);
         self.timeout_secs = self.timeout_secs.clamp(5, 120);
@@ -144,6 +307,28 @@ impl AiConfig {
             self.monthly_request_limit = 10_000;
         }
         self.key_hint.retain(|c| c != '\n' && c != '\r');
+    }
+
+    pub fn select_opencode_lane(&mut self, lane: OpenCodeLane) {
+        self.provider = AiProvider::OpenCode;
+        self.format = ApiFormat::OpenAiCompatible;
+        self.opencode_lane = lane;
+    }
+
+    pub fn active_base_url(&self) -> &str {
+        match (self.provider, self.opencode_lane) {
+            (AiProvider::OpenCode, OpenCodeLane::Zen) => &self.opencode_zen_base_url,
+            (AiProvider::OpenCode, OpenCodeLane::Go) => &self.opencode_go_base_url,
+            (AiProvider::Other, _) => &self.base_url,
+        }
+    }
+
+    pub fn active_model(&self) -> &str {
+        match (self.provider, self.opencode_lane) {
+            (AiProvider::OpenCode, OpenCodeLane::Zen) => &self.opencode_zen_model,
+            (AiProvider::OpenCode, OpenCodeLane::Go) => &self.opencode_go_model,
+            (AiProvider::Other, _) => &self.model,
+        }
     }
 
     /// Count one request against the rolling budget. Returns the new count.
@@ -164,12 +349,35 @@ impl AiConfig {
 }
 
 /// A prepared HTTP call. Kept separate from [`execute`] so request shaping can
-/// be unit-tested without a network.
-#[derive(Debug, Clone)]
+/// be unit-tested without a network. Debug output redacts every credential
+/// header; the prepared value itself is only held by the executing shell.
+#[derive(Clone)]
 pub struct PreparedRequest {
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: Value,
+}
+
+impl fmt::Debug for PreparedRequest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let headers = self.headers.iter().map(|(name, value)| {
+            let safe = if matches!(
+                name.to_ascii_lowercase().as_str(),
+                "authorization" | "x-api-key" | "x-goog-api-key"
+            ) {
+                "[redacted]"
+            } else {
+                value.as_str()
+            };
+            (name.as_str(), safe)
+        });
+        formatter
+            .debug_struct("PreparedRequest")
+            .field("url", &self.url)
+            .field("headers", &headers.collect::<Vec<_>>())
+            .field("body", &self.body)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -243,19 +451,19 @@ pub fn masked_key(key: &str) -> String {
 }
 
 fn validate_config(config: &AiConfig) -> Result<(), AiError> {
-    if config.model.trim().is_empty() {
+    if config.active_model().trim().is_empty() {
         return Err(AiError::MissingModel);
     }
-    validate_base_url(config)
+    validate_base_url(config.active_base_url())
 }
 
 /// Base-URL rules only. Model discovery runs before a model is known, so it
 /// must not require one.
-fn validate_base_url(config: &AiConfig) -> Result<(), AiError> {
-    let base = config.base_url.trim();
+fn validate_base_url(base: &str) -> Result<(), AiError> {
+    let base = base.trim();
     if base.is_empty() {
         return Err(AiError::InvalidConfig(
-            "Enter a base URL, for example https://opencode.ai/zen/v1".to_string(),
+            "Enter a base URL, for example https://opencode.ai/inference/openai/v1".to_string(),
         ));
     }
     let lower = base.to_ascii_lowercase();
@@ -344,6 +552,18 @@ pub fn prepare(
     key: &str,
     request: &AiActionRequest,
 ) -> Result<PreparedRequest, AiError> {
+    prepare_with_session(config, key, request, &config.opencode_session_id)
+}
+
+/// Build a request with an explicit stable assistant-conversation id. Shells
+/// keep this id for the lifetime of one conversation and may rotate it when the
+/// user starts a new one.
+pub fn prepare_with_session(
+    config: &AiConfig,
+    key: &str,
+    request: &AiActionRequest,
+    session_id: &str,
+) -> Result<PreparedRequest, AiError> {
     let text = request.text.trim();
     let context = request
         .context
@@ -365,13 +585,18 @@ pub fn prepare(
     }
     validate_config(config)?;
     let key = key.trim();
-    if key.is_empty() && config.format != ApiFormat::OpenAiCompatible {
+    let is_opencode = config.provider == AiProvider::OpenCode;
+    if key.is_empty() && (is_opencode || config.format != ApiFormat::OpenAiCompatible) {
         return Err(AiError::MissingKey);
+    }
+    if is_opencode {
+        validate_session_id(session_id)?;
     }
 
     let instruction = instruction_for(request.action, request.instruction.as_deref())?;
     let prompt = prompt_text(&instruction, context, text);
-    let model = config.model.trim();
+    let model = config.active_model().trim();
+    let base = config.active_base_url();
 
     match config.format {
         ApiFormat::OpenAiCompatible => {
@@ -379,12 +604,16 @@ pub fn prepare(
             if !key.is_empty() {
                 headers.push(("Authorization".to_string(), format!("Bearer {}", key)));
             }
-            if config.base_url.contains("openrouter.ai") {
+            if is_opencode {
+                headers.push(("User-Agent".to_string(), OPENCODE_USER_AGENT.to_string()));
+                headers.push(("x-opencode-session".to_string(), session_id.to_string()));
+            }
+            if config.provider == AiProvider::Other && base.contains("openrouter.ai") {
                 headers.push(("HTTP-Referer".to_string(), "https://lekhok.app".to_string()));
                 headers.push(("X-Title".to_string(), "Lekhok".to_string()));
             }
             Ok(PreparedRequest {
-                url: join_url(&config.base_url, "chat/completions"),
+                url: join_url(base, "chat/completions"),
                 headers,
                 body: json!({
                     "model": model,
@@ -402,7 +631,7 @@ pub fn prepare(
                 return Err(AiError::MissingKey);
             }
             Ok(PreparedRequest {
-                url: join_url(&config.base_url, "messages"),
+                url: join_url(base, "messages"),
                 headers: vec![
                     ("Content-Type".to_string(), "application/json".to_string()),
                     ("x-api-key".to_string(), key.to_string()),
@@ -425,10 +654,7 @@ pub fn prepare(
             }
             let model = model.trim_start_matches("models/");
             Ok(PreparedRequest {
-                url: join_url(
-                    &config.base_url,
-                    &format!("models/{}:generateContent", model),
-                ),
+                url: join_url(base, &format!("models/{}:generateContent", model)),
                 // Header auth keeps the key out of URLs and error messages.
                 headers: vec![
                     ("Content-Type".to_string(), "application/json".to_string()),
@@ -447,6 +673,22 @@ pub fn prepare(
                 }),
             })
         }
+    }
+}
+
+fn validate_session_id(session_id: &str) -> Result<(), AiError> {
+    let valid = !session_id.is_empty()
+        && session_id.len() <= 128
+        && session_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+    if valid {
+        Ok(())
+    } else {
+        Err(AiError::InvalidConfig(
+            "OpenCode needs a stable session id containing only letters, numbers, '-' or '_'."
+                .to_string(),
+        ))
     }
 }
 
@@ -562,26 +804,59 @@ pub struct ModelInfo {
     pub free: Option<bool>,
 }
 
+/// The discovery URL for the active provider/lane. OpenCode Go intentionally
+/// uses `/inference/go/v1/models`, not its `/openai/v1` chat base plus `models`.
+pub fn models_url(config: &AiConfig) -> String {
+    let base = config.active_base_url().trim().trim_end_matches('/');
+    if config.provider == AiProvider::OpenCode {
+        match (config.opencode_lane, base) {
+            (OpenCodeLane::Zen, OPENCODE_ZEN_BASE_URL) => OPENCODE_ZEN_MODELS_URL.to_string(),
+            (OpenCodeLane::Go, OPENCODE_GO_BASE_URL) => OPENCODE_GO_MODELS_URL.to_string(),
+            _ => join_url(base, "models"),
+        }
+    } else {
+        join_url(base, "models")
+    }
+}
+
 /// Read the models an OpenAI-compatible endpoint advertises. This is what
 /// makes local servers (Ollama, LM Studio, llama.cpp) and hosted gateways easy
 /// to configure: pick from the list instead of typing an id from memory.
 pub fn list_models(config: &AiConfig, key: &str) -> Result<Vec<ModelInfo>, AiError> {
+    list_models_with_session(config, key, &config.opencode_session_id)
+}
+
+pub fn list_models_with_session(
+    config: &AiConfig,
+    key: &str,
+    session_id: &str,
+) -> Result<Vec<ModelInfo>, AiError> {
     if config.format != ApiFormat::OpenAiCompatible {
         return Err(AiError::InvalidConfig(
             "Model discovery works with OpenAI-compatible endpoints; type the model id for this provider."
                 .to_string(),
         ));
     }
-    validate_base_url(config)?;
+    validate_base_url(config.active_base_url())?;
+    let key = key.trim();
+    if config.provider == AiProvider::OpenCode {
+        // The public inference catalog is readable without a key. A key, when
+        // present, narrows it to the workspace's available models.
+        validate_session_id(session_id)?;
+    }
 
-    let url = join_url(&config.base_url, "models");
+    let url = models_url(config);
     let agent: ureq::Agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
         .build();
     let mut call = agent.get(&url);
-    let key = key.trim();
     if !key.is_empty() {
         call = call.set("Authorization", &format!("Bearer {}", key));
+    }
+    if config.provider == AiProvider::OpenCode {
+        call = call
+            .set("User-Agent", OPENCODE_USER_AGENT)
+            .set("x-opencode-session", session_id);
     }
     let body = match call.call() {
         Ok(response) => response
@@ -599,7 +874,7 @@ pub fn list_models(config: &AiConfig, key: &str) -> Result<Vec<ModelInfo>, AiErr
         }
     };
     let mut models = parse_models(&body)?;
-    if is_local_base(&config.base_url) {
+    if is_local_base(config.active_base_url()) {
         for model in &mut models {
             model.free = Some(true);
         }
@@ -702,10 +977,19 @@ pub fn execute(
     key: &str,
     request: &AiActionRequest,
 ) -> Result<AiResult, AiError> {
+    execute_with_session(config, key, request, &config.opencode_session_id)
+}
+
+pub fn execute_with_session(
+    config: &AiConfig,
+    key: &str,
+    request: &AiActionRequest,
+    session_id: &str,
+) -> Result<AiResult, AiError> {
     if !config.enabled {
         return Err(AiError::Disabled);
     }
-    let prepared = prepare(config, key, request)?;
+    let prepared = prepare_with_session(config, key, request, session_id)?;
     let started = Instant::now();
 
     let agent: ureq::Agent = ureq::AgentBuilder::new()
@@ -746,7 +1030,7 @@ pub fn execute(
     Ok(AiResult {
         text,
         action: request.action,
-        model: config.model.clone(),
+        model: config.active_model().to_string(),
         format: config.format,
         latency_ms: started.elapsed().as_millis() as u64,
         requests_this_month: config.requests_this_month,
@@ -761,9 +1045,23 @@ mod tests {
     fn cfg(format: ApiFormat, base: &str) -> AiConfig {
         AiConfig {
             enabled: true,
+            provider: AiProvider::Other,
             format,
             base_url: base.to_string(),
             model: "test-model".to_string(),
+            ..AiConfig::default()
+        }
+    }
+
+    fn opencode(lane: OpenCodeLane, model: &str) -> AiConfig {
+        AiConfig {
+            enabled: true,
+            provider: AiProvider::OpenCode,
+            format: ApiFormat::OpenAiCompatible,
+            opencode_lane: lane,
+            opencode_zen_model: "zen-model".to_string(),
+            opencode_go_model: model.to_string(),
+            opencode_session_id: "conversation-123".to_string(),
             ..AiConfig::default()
         }
     }
@@ -779,14 +1077,17 @@ mod tests {
 
     #[test]
     fn opencode_style_request_is_openai_compatible() {
-        let config = cfg(ApiFormat::OpenAiCompatible, "https://opencode.ai/zen/v1/");
+        let config = opencode(OpenCodeLane::Zen, "go-model");
         let prepared = prepare(
             &config,
             "sk-secret-key",
             &request(AiAction::Rewrite, "hello"),
         )
         .expect("request");
-        assert_eq!(prepared.url, "https://opencode.ai/zen/v1/chat/completions");
+        assert_eq!(
+            prepared.url,
+            "https://opencode.ai/inference/openai/v1/chat/completions"
+        );
         assert!(!prepared.url.contains("sk-secret-key"));
         let auth = prepared
             .headers
@@ -794,13 +1095,150 @@ mod tests {
             .find(|(name, _)| name == "Authorization")
             .map(|(_, value)| value.as_str());
         assert_eq!(auth, Some("Bearer sk-secret-key"));
-        assert_eq!(prepared.body["model"], "test-model");
+        assert_eq!(prepared.body["model"], "zen-model");
         assert_eq!(prepared.body["messages"][0]["role"], "system");
         assert!(prepared.body["messages"][1]["content"]
             .as_str()
             .unwrap()
             .contains("hello"));
         assert_eq!(prepared.body["max_tokens"], 400);
+    }
+
+    #[test]
+    fn migrates_legacy_opencode_config_without_losing_other_presets() {
+        let legacy = r#"{
+            "enabled": true,
+            "format": "openai_compatible",
+            "baseUrl": "https://opencode.ai/zen/v1/",
+            "model": "legacy-zen-model",
+            "maxTokens": 512,
+            "monthlyRequestLimit": 9
+        }"#;
+        let migrated = AiConfig::from_json(legacy).expect("legacy config");
+        assert_eq!(migrated.schema_version, 2);
+        assert_eq!(migrated.provider, AiProvider::OpenCode);
+        assert_eq!(migrated.opencode_lane, OpenCodeLane::Zen);
+        assert_eq!(migrated.active_base_url(), OPENCODE_ZEN_BASE_URL);
+        assert_eq!(migrated.active_model(), "legacy-zen-model");
+        assert_eq!(migrated.max_tokens, 512);
+        assert_eq!(migrated.monthly_request_limit, 9);
+        assert!(!migrated.opencode_session_id.is_empty());
+
+        let other = r#"{
+            "enabled": true,
+            "format": "openai_compatible",
+            "baseUrl": "http://localhost:11434/v1",
+            "model": "qwen2.5:0.5b"
+        }"#;
+        let migrated = AiConfig::from_json(other).expect("local preset");
+        assert_eq!(migrated.provider, AiProvider::Other);
+        assert_eq!(migrated.active_base_url(), "http://localhost:11434/v1");
+        assert_eq!(migrated.active_model(), "qwen2.5:0.5b");
+
+        let go = r#"{
+            "enabled": true,
+            "format": "openai_compatible",
+            "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+            "model": "legacy-go-model"
+        }"#;
+        let migrated = AiConfig::from_json(go).expect("Go config");
+        assert_eq!(migrated.provider, AiProvider::OpenCode);
+        assert_eq!(migrated.opencode_lane, OpenCodeLane::Go);
+        assert_eq!(migrated.active_model(), "legacy-go-model");
+        assert_eq!(migrated.active_base_url(), OPENCODE_GO_BASE_URL);
+    }
+
+    #[test]
+    fn future_config_schema_is_rejected() {
+        let error = AiConfig::from_json(r#"{"schemaVersion":3}"#).unwrap_err();
+        assert!(matches!(error, AiError::InvalidConfig(_)));
+    }
+
+    #[test]
+    fn opencode_lanes_keep_independent_urls_and_models() {
+        let mut config = opencode(OpenCodeLane::Zen, "go-model");
+        config.opencode_zen_base_url = "https://zen.example/openai/v1/".into();
+        config.opencode_go_base_url = "https://go.example/openai/v1/".into();
+        config.normalize();
+        config.select_opencode_lane(OpenCodeLane::Go);
+        assert_eq!(config.active_model(), "go-model");
+        assert_eq!(config.active_base_url(), "https://go.example/openai/v1");
+        config.select_opencode_lane(OpenCodeLane::Zen);
+        assert_eq!(config.active_model(), "zen-model");
+        assert_eq!(config.active_base_url(), "https://zen.example/openai/v1");
+    }
+
+    #[test]
+    fn opencode_urls_and_required_headers_are_lane_specific() {
+        let zen = opencode(OpenCodeLane::Zen, "go-model");
+        let go = opencode(OpenCodeLane::Go, "go-model");
+        assert_eq!(models_url(&zen), OPENCODE_ZEN_MODELS_URL);
+        assert_eq!(models_url(&go), OPENCODE_GO_MODELS_URL);
+
+        for (config, expected_url) in [
+            (
+                &zen,
+                "https://opencode.ai/inference/openai/v1/chat/completions",
+            ),
+            (
+                &go,
+                "https://opencode.ai/inference/go/openai/v1/chat/completions",
+            ),
+        ] {
+            let prepared =
+                prepare(config, "shared-key", &request(AiAction::Rewrite, "hi")).expect("prepared");
+            assert_eq!(prepared.url, expected_url);
+            assert!(prepared.headers.iter().any(|(name, value)| {
+                name == "x-opencode-session" && value == "conversation-123"
+            }));
+            assert!(prepared
+                .headers
+                .iter()
+                .any(|(name, value)| { name == "User-Agent" && value == OPENCODE_USER_AGENT }));
+        }
+    }
+
+    #[test]
+    fn opencode_session_id_is_stable_across_normalize_and_save() {
+        let mut config = AiConfig::default();
+        let session = config.opencode_session_id.clone();
+        assert!(!session.is_empty());
+        config.normalize();
+        assert_eq!(config.opencode_session_id, session);
+        let saved = serde_json::to_string(&config).unwrap();
+        let loaded = AiConfig::from_json(&saved).unwrap();
+        assert_eq!(loaded.opencode_session_id, session);
+    }
+
+    #[test]
+    fn opencode_requires_a_key_and_a_valid_session() {
+        let config = opencode(OpenCodeLane::Go, "go-model");
+        assert_eq!(
+            prepare(&config, "", &request(AiAction::Rewrite, "hi")).unwrap_err(),
+            AiError::MissingKey
+        );
+        assert!(matches!(
+            prepare_with_session(
+                &config,
+                "key",
+                &request(AiAction::Rewrite, "hi"),
+                "bad\nsession"
+            ),
+            Err(AiError::InvalidConfig(_))
+        ));
+    }
+
+    #[test]
+    fn config_and_debug_output_never_contain_the_full_key() {
+        let key = "sk-abcdefghijklmnop";
+        let mut config = opencode(OpenCodeLane::Zen, "go-model");
+        config.key_hint = masked_key(key);
+        let serialized = serde_json::to_string(&config).expect("config JSON");
+        assert!(!serialized.contains(key));
+        let prepared = prepare(&config, key, &request(AiAction::Rewrite, "hi")).expect("request");
+        let debug = format!("{prepared:?}");
+        assert!(!debug.contains(key));
+        assert!(debug.contains("[redacted]"));
     }
 
     #[test]
@@ -1069,7 +1507,7 @@ mod tests {
     fn discovers_real_opencode_model_groups() {
         let config = AiConfig {
             format: ApiFormat::OpenAiCompatible,
-            base_url: "https://opencode.ai/zen/v1".to_string(),
+            base_url: OPENCODE_ZEN_BASE_URL.to_string(),
             ..AiConfig::default()
         };
         let models = list_models(&config, "").expect("public model list");
@@ -1083,6 +1521,16 @@ mod tests {
         assert!(models[..first_paid]
             .iter()
             .all(|model| model.free != Some(false)));
+    }
+
+    #[test]
+    #[ignore = "hits the public OpenCode Go models endpoint"]
+    fn discovers_real_opencode_go_models() {
+        let mut config = AiConfig::default();
+        config.select_opencode_lane(OpenCodeLane::Go);
+        let models = list_models(&config, "").expect("public Go model list");
+        assert!(!models.is_empty());
+        assert!(models.iter().all(|model| !model.id.trim().is_empty()));
     }
 
     #[test]

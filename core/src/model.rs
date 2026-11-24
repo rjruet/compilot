@@ -139,7 +139,8 @@ pub struct Preferences {
     pub timing: Timing,
     #[serde(default)]
     pub language: Language,
-    /// Avro phonetic or the positional UniBijoy layout.
+    /// Avro phonetic or the classic Bijoy Unicode layout. The `UniBijoy`
+    /// variant name and serde value are persisted compatibility identifiers.
     #[serde(default)]
     pub bengali_scheme: BengaliScheme,
     pub offline_only: bool,
