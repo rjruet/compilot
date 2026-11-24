@@ -113,7 +113,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 | Phase | Position | Meaning |
 |---|---|---|
 | 0 — Measurement lab | **Partial** | Harness, CI gate, baseline, corpus-rights manifest, cold start/memory, and paint/battery report primitives exist; licensed corpora and real paint/battery traces are missing |
-| 1 — One core | **Complete (code); device run pending** | FFI bridge, Android native core, profile v3, panic isolation, 10k/100k differential, five-class matrix, and a full 137/38/50 snapshot asset exist; the full-corpus device run is untested |
+| 1 - One core | **Complete (code); device run partial** | FFI bridge, Android native core, profile v3, panic isolation, 10k/100k differential, five-class matrix, and a full 137/38/50 snapshot asset exist; the full 175+50 corpus passes 5/5 on LDPlayer Android 9, while four device classes still need the full run |
 | 2 — Neural tier | **Scaffold+** | Runtime trait, budget, SHA-256 model manager, checked-in linear Tier 1 asset, shadow comparison, and ablation gate exist; no trained neural backend and no accuracy lift |
 | 3 — Multilingual | **Partial** | 20 language packs, sentence-level LID, romanized-Bengali floor, and synthetic per-language slices exist; no licensed per-language corpora, neural LID, or full code-switch ranking |
 | 4 — Grammar/style | **Partial** | Rule grammar/spellfix plus style profiles, snippets, and undo groups exist; no GEC model or acceptance A/B |
@@ -277,7 +277,7 @@ Still missing:
 
 ### Phase 1 — One core, one truth (verdict weeks 3–9)
 
-**Status: Complete (code); full-corpus device run pending.**
+**Status: Complete (code); full-corpus device run partial (LDPlayer Android 9, 5/5; four device classes pending).**
 
 Already present:
 
@@ -293,6 +293,8 @@ Already present:
 - Android instrumented tests on five device classes: API 26, 30, 34, low-RAM,
   and tablet (3/3 each); a 23-case desktop-generated golden corpus passes on
   API 30 (4/4 including the existing core tests).
+- LDPlayer 9 (`SM-G977N`, Android 9, x86_64) passes the full 175 prediction +
+  50 grammar corpus through the same instrumentation (5/5, 0.447 s).
 - Transliteration and UniBijoy layout live in `core`; the TSF service and
   Android both consume them.
 - A full 137/38/50 snapshot (`bench/conformance/full.json`, 175 prediction +
@@ -301,10 +303,11 @@ Already present:
 
 Residual measurement (not a code gap):
 
-- Run `FullCorpusInstrumentedTest` on the five device classes. The current
-  evidence is the same core, the 10k/100k FFI differential, the five-class
-  smoke suite, the 23-case golden snapshot, and the full snapshot asset. The
-  hosted nightly 100k run passed on 2026-11-22 (run 44977074666).
+- Run `FullCorpusInstrumentedTest` on the remaining four device classes.
+  LDPlayer 9 already passes 5/5 (175 prediction + 50 grammar, 0.447 s). The
+  supporting evidence is the same core, the 10k/100k FFI differential, the
+  five-class smoke suite, the 23-case golden snapshot, and the full snapshot
+  asset. The hosted nightly 100k run passed on 2026-11-22 (run 44977074666).
 
 **Exit gate:** one implementation, Android accuracy equals desktop, zero
 conformance drift. The Kotlin engine is deleted; the FFI/conformance evidence
@@ -418,7 +421,7 @@ Build:
 
 ### Phase 5 — Windows excellence (verdict weeks 22–32)
 
-**Status: Partial — TSF bundle install/uninstall and Notepad/WPS/Chrome TSF input pass on the host; Gmail/Word/clean-profile and the three assist workflows are not Verified.**
+**Status: Partial — TSF bundle install/uninstall and Notepad/WPS/Chrome TSF input pass on the host; the English suggestions profile/candidate UI is implemented but its live Notepad/Chrome check is pending; Gmail/Word/clean-profile and the three assist workflows are not Verified.**
 
 Already present:
 
@@ -432,7 +435,7 @@ Already present:
 - Solid palette and no gradients.
 - `record_paint` / `paint_metrics` Tauri commands plus a webview caller that samples 1 in 8 keystroke-driven paints after `requestAnimationFrame`; a real editor trace is checked in (p95 33.7 ms), while external UIA/native traces are still missing.
 - TSF installer bundle: `scripts/stage-windows-ime.ps1` stages the release DLL and scripts into `tsf-payload`; `windows/ime-hooks.nsh` registers on post-install and unregisters on pre-uninstall. Installer built and inspected; hash recorded in `docs/implementation-status.md`.
-- English suggestion provider foundation: `windows-ime/src/english.rs` keeps a bounded context and asks Tier 0 for an English continuation; 4 unit tests. No English profile or TSF candidate UI is registered yet.
+- English suggestion profile and candidate UI: `GUID_PROFILE_ENGLISH` registers under en-US; the service publishes an `ITfCandidateListUIElement` and shows a caret-anchored tooltip fallback; Tab accepts, Esc dismisses, Backspace edits the context, and `ReplaceSession` replaces the typed prefix via `replace_chars`. TSF suite 15 passed; host installer exit 0 with all three profiles and the English input tip. Live Notepad/Chrome UI check is still pending, so the Windows English workflow is not Verified.
 
 Build:
 
@@ -835,7 +838,7 @@ Manual workflow checks (record pass/fail, Windows/app/browser versions, and note
 
 1. **Verify the TSF bundle:** install the NSIS build on a clean Windows profile, confirm both Bengali profiles register, then uninstall and confirm they disappear. Run `scripts/verify-tsf-bundle.ps1` before each installer build.
 2. **Verify the three workflows:** Notepad, Gmail/Chrome, Word; record versions and pass/fail before any commit that includes desktop input changes.
-3. **Run the Android full-corpus test** (`FullCorpusInstrumentedTest`) on the five device classes and record the result.
+3. **Run the Android full-corpus test** (`FullCorpusInstrumentedTest`) on the remaining four device classes; LDPlayer Android 9 already passes 5/5.
 4. **Decide the Phase 2 backend:** choose llama.cpp or ORT and a 0.3–1B asset, then train/evaluate a Tier 1 model that actually beats the 7.5% held-out top-1. The current linear asset stays shadow-only.
 5. **Replace synthetic data:** obtain licensed/consented EN/BN and 20-pack slices; keep the held-out split frozen.
 6. **Harden the release surface:** Authenticode + Android keystore secrets, `RELEASE_REPO_TOKEN`, auto-update, and rollback exercise.
@@ -977,5 +980,6 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-23 | Assistant A0/A2 | Privacy/source matrix drafted; Android `ACTION_PROCESS_TEXT` + `ACTION_SEND` AI Assist activity with preview, Copy and process-text Replace; 4 JVM parser tests pass; debug APK builds. Model actions intentionally disabled until A5; A1/A3-A7 pending |
 | 2026-11-23 | CI fix | TSF payload directory kept in clean checkouts so Tauri's `tsf-payload/*` resource glob resolves before staging; desktop tests 20/20 pass locally |
 | 2026-11-22 | Test batch | Core 145, mobile 128, desktop 20, TSF 13, FFI 12+2, bench 10; bench gate PASS; LID 100% synthetic; ablation PASS at 0.0 delta; Android debug + androidTest compile PASS |
+| 2026-11-24 | IME integration | Android Gboard layout (Tab at Shift, long-press caps, `✕`/`↵`) + TSF English profile/candidate list; core 145, TSF 15, Android JVM 15 (3 layout), LDPlayer 175+50 5/5 (layout + integrated); live TSF English UI check pending |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*

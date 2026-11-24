@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use windows::core::{implement, IUnknownImpl as _, Interface as _, Ref, BOOL, GUID};
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
@@ -12,18 +12,32 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_LWIN, VK_MENU, VK_RETURN, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::TextServices::{
-    CLSID_TF_InputProcessorProfiles, ITfComposition, ITfCompositionSink, ITfCompositionSink_Impl,
-    ITfContext, ITfEditSession, ITfInputProcessorProfileMgr, ITfInputProcessorProfiles,
-    ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfTextInputProcessor,
-    ITfTextInputProcessor_Impl, ITfThreadMgr, GUID_TFCAT_TIP_KEYBOARD, TF_ES_READWRITE, TF_ES_SYNC,
-    TF_INPUTPROCESSORPROFILE,
+    CLSID_TF_InputProcessorProfiles, ITfCandidateListUIElement, ITfComposition, ITfCompositionSink,
+    ITfCompositionSink_Impl, ITfContext, ITfEditSession, ITfInputProcessorProfileMgr,
+    ITfInputProcessorProfiles, ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr,
+    ITfTextInputProcessor, ITfTextInputProcessor_Impl, ITfThreadMgr, ITfUIElement, ITfUIElementMgr,
+    GUID_TFCAT_TIP_KEYBOARD, TF_ES_READ, TF_ES_READWRITE, TF_ES_SYNC, TF_INPUTPROCESSORPROFILE,
 };
 use windows::Win32::UI::WindowsAndMessaging::GetMessageExtraInfo;
 
-use crate::edit::{CancelSession, CommitSession, CompositionSession, InsertSession};
-use crate::globals::{self, CLSID_LEKHOK_TEXT_SERVICE, GUID_PROFILE_UNIBIJOY};
+use crate::candidate::{CandidateList, CandidateModel};
+use crate::candidate_window::CandidateWindow;
+use crate::edit::{
+    CancelSession, CaretRectSession, CommitSession, CompositionSession, InsertSession,
+    ReplaceSession,
+};
+use crate::english::{EnglishSuggester, EnglishSuggestion};
+use crate::globals::{
+    self, CLSID_LEKHOK_TEXT_SERVICE, GUID_PROFILE_ENGLISH, GUID_PROFILE_UNIBIJOY,
+};
 use crate::keys;
 use crate::state::{InputBuffer, Scheme};
+
+struct CandidateUi {
+    element: ITfCandidateListUIElement,
+    model: Rc<RefCell<CandidateModel>>,
+    id: u32,
+}
 
 /// The COM object exposed to TSF.
 #[implement(ITfTextInputProcessor, ITfKeyEventSink, ITfCompositionSink)]
@@ -34,6 +48,10 @@ pub struct TextService {
     buffer: RefCell<InputBuffer>,
     scheme: Cell<Scheme>,
     active: Cell<bool>,
+    english: RefCell<EnglishSuggester>,
+    english_current: RefCell<Option<EnglishSuggestion>>,
+    candidate: RefCell<Option<CandidateUi>>,
+    window: RefCell<Option<CandidateWindow>>,
 }
 
 impl TextService {
@@ -48,7 +66,172 @@ impl TextService {
             buffer: RefCell::new(InputBuffer::new(scheme)),
             scheme: Cell::new(scheme),
             active: Cell::new(false),
+            english: RefCell::new(EnglishSuggester::new()),
+            english_current: RefCell::new(None),
+            candidate: RefCell::new(None),
+            window: RefCell::new(None),
         }
+    }
+
+    /// Close the English popup and tell TSF the UI element ended.
+    fn hide_english_candidates(&self) {
+        self.english_current.borrow_mut().take();
+        if let Some(window) = self.window.borrow_mut().as_mut() {
+            window.hide();
+        }
+        let Some(ui) = self.candidate.borrow_mut().take() else {
+            return;
+        };
+        unsafe {
+            let _ = ui.element.Show(false);
+            if let Some(thread_mgr) = self.thread_mgr.borrow().clone() {
+                if let Ok(manager) = thread_mgr.cast::<ITfUIElementMgr>() {
+                    let _ = manager.EndUIElement(ui.id);
+                }
+            }
+        }
+    }
+
+    /// Read the caret rectangle for the popup. This is a read-only edit
+    /// session, so it runs without changing the document.
+    fn caret_rect(&self, context: &ITfContext) -> Option<RECT> {
+        let result = Rc::new(Cell::new(None));
+        let session = CaretRectSession::new(context.clone(), result.clone());
+        let session: ITfEditSession = session.into();
+        let hr = unsafe {
+            context
+                .RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READ)
+                .ok()?
+        };
+        if hr.is_err() {
+            return None;
+        }
+        result.get()
+    }
+
+    fn show_english_window(&self, context: &ITfContext, text: &str) {
+        let Some(caret) = self.caret_rect(context) else {
+            return;
+        };
+        let mut slot = self.window.borrow_mut();
+        if slot.is_none() {
+            *slot = CandidateWindow::new();
+        }
+        if let Some(window) = slot.as_mut() {
+            window.show(text, caret);
+        }
+    }
+
+    /// Create or update the TSF candidate list and the visible popup from the
+    /// English provider.
+    fn update_english_candidates(&self, context: &ITfContext) {
+        let Some(suggestion) = self.english.borrow_mut().suggestion() else {
+            self.hide_english_candidates();
+            return;
+        };
+        *self.english_current.borrow_mut() = Some(suggestion.clone());
+        self.show_english_window(context, &suggestion.text);
+        let Some(thread_mgr) = self.thread_mgr.borrow().clone() else {
+            return;
+        };
+        let Ok(manager) = thread_mgr.cast::<ITfUIElementMgr>() else {
+            globals::log("English candidate manager unavailable");
+            return;
+        };
+        let Ok(document) = (unsafe { context.GetDocumentMgr() }) else {
+            return;
+        };
+        let mut slot = self.candidate.borrow_mut();
+        if let Some(ui) = slot.as_mut() {
+            ui.model.borrow_mut().update(vec![suggestion]);
+            unsafe {
+                let _ = manager.UpdateUIElement(ui.id);
+            }
+            return;
+        }
+        let list = CandidateList::new(document, vec![suggestion]);
+        let model = list.model();
+        let element: ITfCandidateListUIElement = list.into();
+        let ui_element: ITfUIElement = match element.cast() {
+            Ok(element) => element,
+            Err(error) => {
+                globals::log(&format!("English candidate cast failed: {error:?}"));
+                return;
+            }
+        };
+        let mut show = BOOL(0);
+        let mut id = 0u32;
+        unsafe {
+            if let Err(error) = manager.BeginUIElement(&ui_element, &mut show, &mut id) {
+                globals::log(&format!("English candidate begin failed: {error:?}"));
+                return;
+            }
+            // The application may render the element itself. The tooltip is
+            // the fallback for the apps that do not.
+            let _ = element.Show(show.as_bool());
+        }
+        *slot = Some(CandidateUi { element, model, id });
+    }
+
+    fn accept_english_candidate(&self, context: &ITfContext) -> bool {
+        let Some(mut suggestion) = self.english_current.borrow_mut().take() else {
+            return false;
+        };
+        if !suggestion.text.ends_with(char::is_whitespace) {
+            suggestion.text.push(' ');
+        }
+        let replace_chars = suggestion.replace_chars;
+        self.hide_english_candidates();
+        self.english.borrow_mut().clear();
+        if let Err(error) = self.replace_text(context, &suggestion.text, replace_chars) {
+            globals::log(&format!("English candidate insert failed: {error:?}"));
+            return false;
+        }
+        true
+    }
+
+    fn observe_english_key(&self, context: &ITfContext, vk: u16) {
+        if vk == VK_BACK.0 {
+            self.english.borrow_mut().backspace();
+            self.update_english_candidates(context);
+            return;
+        }
+        if vk == VK_RETURN.0 || vk == VK_TAB.0 || vk == VK_ESCAPE.0 || is_navigation(vk) {
+            self.hide_english_candidates();
+            self.english.borrow_mut().clear();
+            return;
+        }
+        if vk == VK_SPACE.0 {
+            // Keep the sentence context so the next word can be predicted,
+            // but do not pop a list on every space.
+            self.english.borrow_mut().feed_char(' ');
+            self.hide_english_candidates();
+            return;
+        }
+        let shift = shift_down();
+        let Some(ch) = keys::us_char(vk, shift) else {
+            return;
+        };
+        if ch.is_alphanumeric() || ch == '\'' || ch == '-' {
+            self.english.borrow_mut().feed_char(ch);
+            self.update_english_candidates(context);
+        } else {
+            self.hide_english_candidates();
+            self.english.borrow_mut().clear();
+        }
+    }
+
+    fn english_accept_key(&self, context: &ITfContext, vk: u16) -> windows::core::Result<BOOL> {
+        if vk == VK_TAB.0 {
+            return Ok(BOOL(self.accept_english_candidate(context) as i32));
+        }
+        if vk == VK_ESCAPE.0 {
+            let had = self.english_current.borrow().is_some();
+            self.hide_english_candidates();
+            self.english.borrow_mut().clear();
+            return Ok(BOOL(had as i32));
+        }
+        Ok(BOOL(0))
     }
 
     /// Push the current buffer into the active composition, creating one if
@@ -95,6 +278,29 @@ impl TextService {
 
     fn insert_text(&self, context: &ITfContext, text: &str) -> windows::core::Result<()> {
         let session = InsertSession::new(context.clone(), text.to_string());
+        let session: ITfEditSession = session.into();
+        let hr = unsafe {
+            context.RequestEditSession(
+                self.client_id.get(),
+                &session,
+                TF_ES_SYNC | TF_ES_READWRITE,
+            )?
+        };
+        if hr.is_err() {
+            return Err(windows::core::Error::from_hresult(hr));
+        }
+        Ok(())
+    }
+
+    /// Replace the last `replace_chars` characters before the caret. English
+    /// completions cover the half-typed word, so this is the acceptance path.
+    fn replace_text(
+        &self,
+        context: &ITfContext,
+        text: &str,
+        replace_chars: usize,
+    ) -> windows::core::Result<()> {
+        let session = ReplaceSession::new(context.clone(), text.to_string(), replace_chars);
         let session: ITfEditSession = session.into();
         let hr = unsafe {
             context.RequestEditSession(
@@ -174,6 +380,8 @@ impl TextService {
             self.scheme.set(detected);
             *self.buffer.borrow_mut() = InputBuffer::new(detected);
             *self.composition.borrow_mut() = None;
+            self.hide_english_candidates();
+            self.english.borrow_mut().clear();
             globals::log(&format!("scheme switched to {detected:?}"));
         }
     }
@@ -284,6 +492,7 @@ fn scheme_override() -> Option<Scheme> {
         match value.to_ascii_lowercase().as_str() {
             "avro" => Some(Scheme::Avro),
             "unibijoy" => Some(Scheme::UniBijoy),
+            "english" => Some(Scheme::English),
             _ => None,
         }
     })
@@ -313,6 +522,9 @@ fn detect_scheme() -> Scheme {
         if legacy.is_ok() && legacy_profile == GUID_PROFILE_UNIBIJOY {
             return Scheme::UniBijoy;
         }
+        if legacy.is_ok() && legacy_profile == GUID_PROFILE_ENGLISH {
+            return Scheme::English;
+        }
         if let Ok(manager) = profiles.cast::<ITfInputProcessorProfileMgr>() {
             let mut active = std::mem::zeroed::<TF_INPUTPROCESSORPROFILE>();
             let hr = manager.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut active);
@@ -327,6 +539,12 @@ fn detect_scheme() -> Scheme {
                 && active.guidProfile == GUID_PROFILE_UNIBIJOY
             {
                 return Scheme::UniBijoy;
+            }
+            if hr.is_ok()
+                && active.clsid == CLSID_LEKHOK_TEXT_SERVICE
+                && active.guidProfile == GUID_PROFILE_ENGLISH
+            {
+                return Scheme::English;
             }
         }
     }
@@ -419,6 +637,8 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         self.scheme
             .set(scheme_override().unwrap_or_else(detect_scheme));
         *self.buffer.borrow_mut() = InputBuffer::new(self.scheme.get());
+        self.hide_english_candidates();
+        self.english.borrow_mut().clear();
         self.active.set(true);
         globals::log(&format!(
             "Activate tid={tid} scheme={:?}",
@@ -434,6 +654,9 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
             }
         }
         self.forget();
+        self.hide_english_candidates();
+        self.english.borrow_mut().clear();
+        *self.window.borrow_mut() = None;
         self.active.set(false);
         self.client_id.set(0);
         *self.thread_mgr.borrow_mut() = None;
@@ -446,13 +669,15 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
     fn OnSetFocus(&self, foreground: BOOL) -> windows::core::Result<()> {
         if !foreground.as_bool() {
             self.forget();
+            self.hide_english_candidates();
+            self.english.borrow_mut().clear();
         }
         Ok(())
     }
 
     fn OnTestKeyDown(
         &self,
-        _context: Ref<'_, ITfContext>,
+        context: Ref<'_, ITfContext>,
         wparam: WPARAM,
         _lparam: LPARAM,
     ) -> windows::core::Result<BOOL> {
@@ -468,6 +693,16 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         }
         let scheme = self.scheme.get();
         let altgr = control_down() && alt_down();
+        if scheme == Scheme::English {
+            if let Ok(context) = context.ok() {
+                if (vk == VK_TAB.0 || vk == VK_ESCAPE.0) && self.english_current.borrow().is_some()
+                {
+                    return Ok(BOOL(1));
+                }
+                self.observe_english_key(context, vk);
+            }
+            return Ok(BOOL(0));
+        }
         if scheme == Scheme::Avro && (control_down() || alt_down()) {
             return Ok(BOOL(0));
         }
@@ -497,6 +732,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 let mapped = lekhok_core::layout::keystroke(base, shift, altgr).is_some();
                 Ok(BOOL(mapped as i32))
             }
+            Scheme::English => Ok(BOOL(0)),
         }
     }
 
@@ -533,6 +769,10 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         }
         if scheme == Scheme::UniBijoy && (control_down() || alt_down()) && !altgr {
             return Ok(BOOL(0));
+        }
+
+        if scheme == Scheme::English {
+            return self.english_accept_key(&context, vk);
         }
 
         if vk == VK_ESCAPE.0 {
@@ -603,6 +843,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                     self.feed_unibijoy(&context, base, shift, altgr, &sink)? as i32,
                 ))
             }
+            Scheme::English => Ok(BOOL(0)),
         }
     }
 

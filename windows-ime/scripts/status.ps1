@@ -15,6 +15,7 @@ $ErrorActionPreference = 'Continue'
 $Clsid = '{6F3B0A52-7E4C-4A57-9E3B-2D7C1A9F4B61}'
 $AvroProfile = '{9C2E4D71-3B5A-4F08-A6D2-8E1B7C5F0A93}'
 $UniBijoyProfile = '{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}'
+$EnglishProfile = '{D5A7C2E1-4B96-4F38-8A1D-7C3E9B5F2A64}'
 $LangId = '0x00000409'
 $LangTag = 'en-US'
 
@@ -74,7 +75,8 @@ Write-Host ''
 Write-Host 'TSF language profiles (HKLM registration)'
 foreach ($item in @(
     @{ Name = 'Avro phonetic'; Guid = $AvroProfile },
-    @{ Name = 'UniBijoy'; Guid = $UniBijoyProfile }
+    @{ Name = 'UniBijoy'; Guid = $UniBijoyProfile },
+    @{ Name = 'English suggestions'; Guid = $EnglishProfile }
 )) {
     $key = "HKLM:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$($item.Guid)"
     $profile = Get-Item -LiteralPath $key -ErrorAction SilentlyContinue
@@ -93,7 +95,8 @@ Write-Host ''
 Write-Host 'Per-user flags (HKCU)'
 foreach ($item in @(
     @{ Name = 'Avro phonetic'; Guid = $AvroProfile },
-    @{ Name = 'UniBijoy'; Guid = $UniBijoyProfile }
+    @{ Name = 'UniBijoy'; Guid = $UniBijoyProfile },
+    @{ Name = 'English suggestions'; Guid = $EnglishProfile }
 )) {
     $key = "HKCU:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$($item.Guid)"
     $profile = Get-Item -LiteralPath $key -ErrorAction SilentlyContinue
@@ -121,6 +124,7 @@ try {
             $label = ''
             if ($tip -match [regex]::Escape($AvroProfile)) { $label = '  [Lekhok Avro phonetic]' }
             elseif ($tip -match [regex]::Escape($UniBijoyProfile)) { $label = '  [Lekhok UniBijoy]' }
+            elseif ($tip -match [regex]::Escape($EnglishProfile)) { $label = '  [Lekhok English suggestions]' }
             elseif ($tip -match [regex]::Escape($Clsid)) { $label = '  [Lekhok]' }
             Write-Host "  $tip$label"
         }
@@ -132,7 +136,8 @@ try {
 Write-Host ''
 $comOk = ($null -ne $inproc) -and (Test-SameFile -Left ([string]$inproc.GetValue('')) -Right $dll)
 $profilesOk = (Test-Path -LiteralPath "HKLM:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$AvroProfile") -and
-    (Test-Path -LiteralPath "HKLM:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$UniBijoyProfile")
+    (Test-Path -LiteralPath "HKLM:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$UniBijoyProfile") -and
+    (Test-Path -LiteralPath "HKLM:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$EnglishProfile")
 if ($comOk -and $profilesOk) {
     Write-Host 'Summary: registered machine-wide and installed for this user.'
 } else {

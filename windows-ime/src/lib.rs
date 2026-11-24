@@ -11,6 +11,8 @@
 // note is noise for an in-proc server.
 #![allow(linker_messages)]
 
+mod candidate;
+mod candidate_window;
 mod edit;
 pub mod english;
 mod globals;

@@ -19,6 +19,7 @@ use lekhok_core::transliterate;
 pub enum Scheme {
     Avro,
     UniBijoy,
+    English,
 }
 
 /// One raw UniBijoy press: the US key under the finger and its modifiers.
@@ -38,6 +39,8 @@ pub struct InputBuffer {
     avro: String,
     /// Physical UniBijoy keystrokes in typing order.
     unibijoy: Vec<UniKey>,
+    /// Raw Unicode text for the English suggestion profile.
+    english: String,
 }
 
 impl InputBuffer {
@@ -46,6 +49,7 @@ impl InputBuffer {
             scheme,
             avro: String::new(),
             unibijoy: Vec::new(),
+            english: String::new(),
         }
     }
 
@@ -68,24 +72,37 @@ impl InputBuffer {
         }
     }
 
+    /// Append one English character for the suggestion profile. The live TSF
+    /// path keeps its context in `EnglishSuggester`; this buffer exists so the
+    /// scheme stays total and can be exercised by the unit tests.
+    #[cfg(test)]
+    pub fn push_english(&mut self, ch: char) {
+        if self.scheme == Scheme::English {
+            self.english.push(ch);
+        }
+    }
+
     /// Remove the most recent raw keystroke or character. Returns false when
     /// the buffer was already empty.
     pub fn backspace(&mut self) -> bool {
         match self.scheme {
             Scheme::Avro => self.avro.pop().is_some(),
             Scheme::UniBijoy => self.unibijoy.pop().is_some(),
+            Scheme::English => self.english.pop().is_some(),
         }
     }
 
     pub fn clear(&mut self) {
         self.avro.clear();
         self.unibijoy.clear();
+        self.english.clear();
     }
 
     pub fn is_empty(&self) -> bool {
         match self.scheme {
             Scheme::Avro => self.avro.is_empty(),
             Scheme::UniBijoy => self.unibijoy.is_empty(),
+            Scheme::English => self.english.is_empty(),
         }
     }
 
@@ -108,6 +125,7 @@ impl InputBuffer {
                 }
                 out
             }
+            Scheme::English => self.english.clone(),
         }
     }
 
@@ -116,6 +134,7 @@ impl InputBuffer {
         match self.scheme {
             Scheme::Avro => self.avro.chars().count(),
             Scheme::UniBijoy => self.unibijoy.len(),
+            Scheme::English => self.english.chars().count(),
         }
     }
 }
@@ -198,6 +217,19 @@ mod tests {
         assert!(buffer.is_empty());
         assert_eq!(buffer.text(), "");
         assert!(!buffer.backspace());
+    }
+
+    #[test]
+    fn english_buffer_is_literal_context() {
+        let mut buffer = InputBuffer::new(Scheme::English);
+        buffer.push_english('h');
+        buffer.push_english('i');
+        assert_eq!(buffer.text(), "hi");
+        assert_eq!(buffer.raw_len(), 2);
+        assert!(buffer.backspace());
+        assert_eq!(buffer.text(), "h");
+        buffer.clear();
+        assert!(buffer.is_empty());
     }
 
     #[test]

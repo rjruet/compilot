@@ -29,7 +29,7 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 |---|---|---|
 | Core | `cargo test` in `core` (library) | **145 passed, 0 failed, 1 ignored** |
 | Desktop shell | `cargo test` in `desktop/src-tauri` | **20 passed, 0 failed** |
-| Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **13 passed; keys + Avro/UniBijoy buffers + English suggestion provider** |
+| Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **15 passed; keys + Avro/UniBijoy buffers + English suggestion provider/candidate path** |
 | Bench harness | `cargo test` in `bench` | **10 passed; corpus-rights manifest included** |
 | Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **gate PASS; 137 next, 38 typo, 50 grammar, 40 LID cases** |
 | FFI bridge | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 2 conformance passed; 10k differential and panic isolation in CI; 100k long-run in `nightly.yml`** |
@@ -38,9 +38,10 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 | Paint unit tests | `npm test` in `desktop` | **3 passed; sample bounds and 1-in-8 cadence** |
 | Editor paint trace | `node scripts/paint-trace.mjs` with WebView2 CDP | **69 samples; p50 22.3 ms, p95 33.7 ms, p99 37.1 ms; 40 ms budget PASS** |
 | Desktop build | `cargo build` in `desktop/src-tauri` | **exit 0** |
-| Android build | `:app:assembleDebug` in `android` (JDK 21) | **exit 0; debug APK rebuilt with current core `.so`** |
+| Android build | `:app:assembleDebug :app:assembleRelease` in `android` (JDK 21) | **exit 0; 4.66 MB debug / 3.80 MB unsigned minified release** |
+| Android unit tests | `:app:testDebugUnitTest` in `android` (JDK 21) | **15 passed (12 assistant + 3 layout/encoding)** |
 | Android test compile | `:app:compileDebugAndroidTestKotlin` | **exit 0; full-corpus test compiles** |
-| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **last recorded: 3 tests passed on each class; full 175+50 corpus run is pending** |
+| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **five-class smoke: 3/3 each; full 175+50 corpus passes 5/5 on LDPlayer Android 9 (SM-G977N, x86_64); five-class full-corpus run still pending** |
 | Android AI Assist | `:app:testDebugUnitTest :app:assembleDebug` (JDK 21) | **12 JVM tests passed (intent parser, model-pack verifier, local bandit); debug APK builds; model actions disabled until a verified pack** |
 | Assistant corpus | `cargo test --manifest-path bench/Cargo.toml --test assistant_corpus` | **1 schema test passed; 24 seed rows across six categories** |
 | Android privacy guard | `scripts/check-android-privacy.ps1` | **PASS: no `INTERNET`/network permission, no cleartext traffic; overlay permission explicit** |
@@ -49,7 +50,7 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 | Tier 1 ablation | `cargo run --release --manifest-path bench/Cargo.toml --bin ablation` | **0.0 top-1 delta; model stays shadow-only** |
 | Cold start / memory | `cargo run --release --manifest-path core/Cargo.toml --example startup_bench` | **cold p50 0.560 / p95 0.643 ms; first predict p50 0.007 ms; RSS 4.8 MB** |
 | Preview release | `gh release view v0.1.1 --repo rjruet/compilot-release` | **prerelease published; assets match SHA256SUMS; Android/Windows install/uninstall passed; rollback hash verified** |
-| TSF bundle installer | `npx tauri build` in `desktop` | **PASS; `Lekhok_0.1.1_x64-setup.exe` 2.98 MiB; hash `1E56AD6C…2229A`; `tsf-payload` + hooks present in generated NSIS; unsigned** |
+| TSF bundle installer | `npx tauri build` in `desktop` | **PASS; `Lekhok_0.1.1_x64-setup.exe` 3.07 MiB; SHA-256 `70C13F55...F386BE`; payload SHA-256 `79FB1B45...7BD3E6`; `verify-tsf-bundle.ps1` PASS; hooks present; unsigned** |
 
 `core/examples/predict_bench.rs`, release, 640 calls:
 
@@ -76,7 +77,7 @@ needs a model, a platform SDK, licensed data, a signed build, or a real UI pass.
 | Phase 2 | SHA-256 digest; model manager; linear Tier 1 asset; shadow ranking; ablation binary; promotion margin | `ablation` PASS at 0.0 delta; model stays shadow-only | Trained backend, real accuracy lift, llama.cpp/ORT/Core ML/NNAPI |
 | Phase 3 | 20 language packs; sentence-level LID; ambiguous-token handling; code-switch weighting | `langpacks` 60/60 synthetic cases, 100% accuracy/coverage | Licensed per-language data, neural LID, real per-language scores |
 | Phase 4 | Style profiles; snippets; undo groups | Unit tests | GEC model, settings UI, acceptance A/B |
-| Phase 5 | Gmail site rules; window-title plumbing; restrictive CSP; paint commands; TSF installer bundle + install/uninstall hooks | Desktop tests (20); installer built and NSIS inspected | Live UIA check, clean-profile TSF install/uninstall, TSF English suggestions, Verified workflows |
+| Phase 5 | Gmail site rules; window-title plumbing; restrictive CSP; paint commands; TSF installer bundle + install/uninstall hooks | Desktop tests (20); installer built and NSIS inspected | Live UIA check, clean-profile TSF install/uninstall, TSF English live UI check, Verified workflows |
 | Phases 6–7 | macOS InputMethodKit, Linux IBus, iOS extension scaffolds | None | Any SDK build or device test |
 | Phase 8 | `deny.toml`; audit/SBOM/reproducible-build scripts; reduced motion; ARIA labels | Scripts compile-check not run | `cargo-deny`, SBOM review, WCAG audit, 80+ languages |
 | Phase 9 | Blind A/B report; model-promotion gate | Harness unit paths | External A/B, published scorecard, live canary |
@@ -197,13 +198,61 @@ Still not verified: clean Windows profile, Gmail signed-in compose body, and
 64-bit Microsoft Word. Word 2007 on this host is 32-bit and cannot load the
 64-bit TSF DLL.
 
+## Android Gboard layout + LDPlayer corpus (2026-11-24)
+
+- The IME letter block now follows Gboard: `Tab` sits where Shift was, and a
+  long-press on Tab toggles capitals (one-shot in English/phonetic, page lock
+  in direct Bengali). Delete is `✕` and Enter is `↵`.
+- Every double-encoded Bengali label in `LekhokImeService.kt` was replaced with
+  real UTF-8. On LDPlayer the language key renders `বাংলা`, phonetic input
+  produces `আমি`, and the direct Bengali page keeps its grapheme clusters
+  (e.g. `ড়` is one key, not a detached nukta).
+- `KeyboardLayoutSourceTest` (3 JVM tests) guards the encoding and the
+  Gboard/Tab shape against regression.
+- Device evidence: LDPlayer 9 on `SM-G977N`, Android 9, x86_64, 1280x720.
+  `FullCorpusInstrumentedTest` + `CoreInstrumentedTest`: **5/5 passed**,
+  including **175 prediction + 50 grammar** cases, in 0.397 s on the
+  pre-layout build; the final layout build re-ran the suite: **5/5 in 0.447 s**;
+  the integrated tree (new main + both slices) re-ran it again: **5/5 in 1.279 s**.
+- Local artifacts: debug APK 4,657,686 bytes; minified release APK 3,800,047
+  bytes and **unsigned** (no release keystore on this machine).
+- The emulator's ROM keeps `Settings.Secure.DEFAULT_INPUT_METHOD` on the
+  built-in pinyin IME, so the setup screen can say "enabled but not selected"
+  while the keyboard is actually active. Treat that string as unreliable on
+  this image; the system `dumpsys input_method` state is authoritative.
+
 ## English suggester foundation (2026-11-23)
 
 - `windows-ime/src/english.rs` adds a bounded English context and queries the
   shared Tier 0 engine for an English continuation.
 - It is pure and testable; it does not register a profile, show a candidate
-  list, or insert text. The TSF English profile/UI is still pending.
-- TSF tests: **13 passed** (9 existing + 4 English provider tests).
+  list, or insert text by itself.
+- TSF tests: **15 passed** (foundation plus the candidate/acceptance path).
+
+## TSF English profile and candidate UI (2026-11-24)
+
+- A third profile, `Lekhok English (suggestions)`, registers under en-US.
+  `install.ps1` adds its input tip, `status.ps1` reports it, and
+  `uninstall.ps1` removes it.
+- The English provider now returns the engine's `replace_chars` with the text.
+  `ReplaceSession` replaces the typed prefix instead of appending, so accepting
+  `ba` → `back` cannot produce `baback`.
+- The service publishes an `ITfCandidateListUIElement` and shows the suggestion
+  in a caret-anchored tooltip fallback for apps that do not render TSF
+  candidate UI. Tab accepts, Esc dismisses, Backspace edits the context.
+- Host install on 2026-11-24: `install.ps1` exit 0; all three profiles and the
+  English input tip are present.
+- Release DLL: 632,832 bytes, SHA-256
+  `79FB1B4503FE414E6AD3565E23846C78964B98DC6477B1D902AB60A7EB7BD3E6`.
+- Desktop installer: `Lekhok_0.1.1_x64-setup.exe` 3,218,360 bytes, SHA-256
+  `70C13F5565D2B2D7F2392CB609A4EB03DADB6E64B33048480B0FDA7074F386BE`;
+  `scripts/verify-tsf-bundle.ps1` reports `TSF BUNDLE: PASS`; unsigned because
+  `WINDOWS_CERTIFICATE_PFX_BASE64` is not set.
+- **Live Notepad/Chrome UI check is still pending.** The host's input-profile
+  switcher did not respond to injected Win+Space, and the default-input
+  override did not take effect on this image. Do not mark the Windows English
+  workflow Verified.
+
 ## Desktop paint caller (2026-11-23)
 
 - The webview now starts a measurement on editor `keydown` (or `input` when no
@@ -266,7 +315,7 @@ Still not verified: clean Windows profile, Gmail signed-in compose body, and
 | Per-app controls and privacy | **Implemented, unverified** | PID → process name → `app_id`; `disabled_apps` / `set_app_enabled` commands; Settings Apps section; engine gate before prediction; privacy block list now applies to the external path. |
 | BYOK AI | **Partial** | Opt-in, OpenAI-compatible/Anthropic/Google endpoints, key in Windows Credential Manager, secret refusal and review-before-replace. Assist now receives read-only surrounding context, supports mixed English/Bengali, starts after a 520 ms idle gate, and preserves a mid-line suffix. Live endpoint/UI verification pending. |
 | Floating bar | **Partial** | Solid palette in dark/light/colorful, live `App · mode · support` header, per-app switches. Still missing selection-aware actions, bar-level undo, and a command palette. |
-| Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Instrumented core tests pass on five device classes and the 23-case desktop golden corpus passes on API 30; a full 175+50 case snapshot and test are in the tree, but the full-corpus device run, keyboard UI surface, release signing and minification verification remain pending. No `INTERNET` permission. |
+| Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Instrumented core tests pass on five device classes and the 23-case desktop golden corpus passes on API 30. The keyboard surface now follows Gboard with Tab at Shift (long-press caps), `✕` delete and `↵` enter; the double-encoded Bengali labels are fixed and guarded by 3 JVM tests. The full 175+50 corpus passes 5/5 on LDPlayer Android 9; the five-class full-corpus run, release signing and minification verification remain pending. No `INTERNET` permission. |
 | Android AI Assist | **Partial** | Explicit `ACTION_PROCESS_TEXT` and `ACTION_SEND` entry points; preview, Copy, and process-text Replace. Model actions are disabled with a clear “verified model pack required” state. Overlay service, model-pack verifier, and local bandit foundations are present; 12 JVM tests pass. No model file or device UI test yet. |
 
 ## Assistant workstream A0–A7 foundations (2026-11-24)

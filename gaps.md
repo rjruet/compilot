@@ -470,7 +470,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.8.1 | **Docs contradict the product** | ◐ README counts corrected and `docs/implementation-status.md` added; `implementation-plan.md` now owns scope; `docs/architecture.md` still needs the same truth pass | P0 |
 | 3.8.2 | **No CI** | ✅ **Added** `.github/workflows/ci.yml` for core (format + tests + benchmark), desktop (web build + Rust tests + installer on `main`), and Android (debug APK). `.github/workflows/release.yml` builds tagged/manual releases and publishes them to the public `rjruet/compilot-release` repository. Hosted CI passes; the release workflow build jobs passed a dry-run. Publishing is pending `RELEASE_REPO_TOKEN` and signing secrets | P0 |
 | 3.8.3 | **No latency benchmark** | ✅ `core/examples/predict_bench.rs` + `startup_bench`; cold p50 0.560 / p95 0.643 ms, first predict p50 0.007 ms, RSS 4.8 MB. The external ghost-paint/UI trace and battery profile are still unmeasured | P0 |
-| 3.8.4 | **No Android tests** | ✅ Instrumented core tests pass 3/3 on API 26, API 30, API 34 phone, API 34 tablet, and API 34 low-RAM; API 30 passes the 23-case desktop golden snapshot (4/4). The keyboard UI surface and full 137/38/50 corpus on-device remain open | P1 |
+| 3.8.4 | **No Android tests** | ✅ Instrumented core tests pass 3/3 on API 26, API 30, API 34 phone, API 34 tablet, and API 34 low-RAM; API 30 passes the 23-case golden snapshot (4/4); LDPlayer 9 (Android 9, x86_64) passes the full 175+50 corpus (5/5, 0.447 s layout build; 5/5, 1.279 s integrated tree). The Gboard-style keyboard surface is checked on LDPlayer; WhatsApp/Chrome end-to-end and the five-class full-corpus run remain open | P1 |
 | 3.8.5 | **No end-to-end UI checks** | ◐ The checks are written in §2.5 and `docs/implementation-status.md`; none has been executed | P0 |
 | 3.8.6 | **App block list bypassed in assist** | ✅ Fixed: PID → process image name becomes `app_id`, which reaches `Privacy::check`; a blocked process gets no offer | P0 |
 | 3.8.7 | **Mid-line refusal** | ✅ Fixed: `line_from_text_pattern` returns before-caret text and suffix | P0 |
@@ -494,7 +494,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.9.2 | **No preview/apply contract for actions** | ◐ Preview, Copy and process-text Replace exist; model actions fail closed until a verified pack is installed | P0 |
 | 3.9.3 | **No on-device writer model** | ○ Partial: model-pack manifest with SHA-256, size and RAM verification (4 tests); no model file or runtime yet | P0 |
 | 3.9.4 | **No floating button when another keyboard is active** | ○ Partial: draggable overlay service, foreground notification, Stop action, Settings entry; device and Play-policy review pending | P1 |
-| 3.9.5 | **No Windows assistant panel** | ○ Partial: existing AI actions panel, floating bar, global shortcuts, and new `Ctrl+Alt+A` AI Assist entry; caret chip, TSF English suggestions, and the five-app matrix pending | P0 |
+| 3.9.5 | **No Windows assistant panel** | ○ Partial: existing AI actions panel, floating bar, global shortcuts, and new `Ctrl+Alt+A` AI Assist entry; caret chip, TSF English live UI check, and the five-app matrix pending | P0 |
 | 3.9.6 | **No local personalization loop** | ○ Partial: local contextual-bandit rewards, per-context ranking, and reset (4 tests); not wired to suggestions yet | P1 |
 | 3.9.7 | **No assistant privacy audit** | ◐ Source/retention/threat matrix plus Android privacy guard script; full store, network, and permission audit pending | P0 |
 | 3.9.8 | **No notification previews** | ○ Deferred to a later release; requires notification access and Play disclosure | P2 |
@@ -676,7 +676,8 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 | A.4.2 | **Mobile voice typing with live partials, punctuation and voice commands** | Gboard adds punctuation while speaking, supports voice editing/commands and keeps the mic on across messages; SwiftKey offers voice typing from the keyboard. | ✗ The Android IME has no microphone button or speech path. Desktop Windows dictation does not cover the mobile keyboard. | P1 |
 | A.4.3 | **Keyboard toolbar: emoji, GIF, stickers, translation, clipboard** | SwiftKey’s customizable toolbar includes GIFs, clipboard, translator and stickers; Gboard includes emoji and GIF panels. | ✗ Android has a fixed suggestion strip plus the key area. The roadmap names an emoji row, but there is no toolbar shell, GIF/sticker picker, translator action, or clipboard menu. | P1 |
 | A.4.4 | **One-handed, floating, split and resizable keyboard layouts** | SwiftKey supports keyboard resizing; mainstream Android keyboards offer one-handed and floating modes. | ✗ The IME renders a fixed full-width four-row layout and has no resize, one-hand, split or floating mode. | P2 |
-| A.4.5 | **Android keyboard accessibility and themes** | SwiftKey publishes a WCAG AAA high-contrast theme, resize options, TalkBack and Explore-by-Touch support. | ✗ Colours are hard-coded in `LekhokImeService.kt`; there is no high-contrast/custom theme, keyboard-size control, dedicated content descriptions, TalkBack/Explore-by-Touch test, or magnification check. | P1 |
+| A.4.5 | **Android keyboard accessibility and themes** | SwiftKey publishes a WCAG AAA high-contrast theme, resize options, TalkBack and Explore-by-Touch support. | ✗ Colours are hard-coded in `LekhokImeService.kt`; the Tab and language keys now have content descriptions, but delete/enter do not, and there is no high-contrast/custom theme, keyboard-size control, TalkBack/Explore-by-Touch test, or magnification check. | P1 |
+| A.4.6 | **Setup status can disagree with the active IME** | A real device should reflect the selected input method. | ✗ The LDPlayer Android 9 ROM keeps `Settings.Secure.DEFAULT_INPUT_METHOD` on the built-in pinyin IME, so the setup screen can say "enabled but not selected" while Lekhok is the active IME (`dumpsys input_method` is authoritative). Reproduce on hardware before changing the check. | P2 |
 
 ### A.5 Accessibility and interaction polish
 
@@ -801,7 +802,7 @@ the remaining work needs a model, an SDK, licensed data, a device, or a UI pass.
 | Phase 2 | `core/src/digest.rs`, `model_manager.rs`, `tier1.rs`, `models/tier1-linear-v1.json`, `bench --bin ablation` | Model-manager/Tier1 tests; 0.0 top-1 delta; shadow-only | Trained backend, accuracy lift, real runtime |
 | Phase 3 | `core/src/langpack.rs`, `bench/corpora/languages.jsonl`, `bench --bin langpacks` | 60 synthetic cases, 100% classified accuracy/coverage | Licensed data, neural LID, real scores |
 | Phase 4 | `core/src/style.rs` | Style/snippet/undo tests | GEC, settings wiring, A/B |
-| Phase 5 | `desktop/src-tauri/src/site_rules.rs`, window-title plumbing, CSP, paint commands, `scripts/stage-windows-ime.ps1`, `windows/ime-hooks.nsh` | 20 desktop tests; installer built with `tsf-payload` and hooks; host install/reinstall/uninstall PASS; Notepad/WPS/Chrome contenteditable TSF PASS | Live Gmail UIA, 64-bit Word, clean profile, TSF English, Verified workflows |
+| Phase 5 | `desktop/src-tauri/src/site_rules.rs`, window-title plumbing, CSP, paint commands, `scripts/stage-windows-ime.ps1`, `windows/ime-hooks.nsh` | 20 desktop tests; installer built with `tsf-payload` and hooks; host install/reinstall/uninstall PASS; Notepad/WPS/Chrome contenteditable TSF PASS | Live Gmail UIA, 64-bit Word, clean profile, TSF English live UI check, Verified workflows |
 | Phase 6 | `platforms/macos/`, `platforms/linux/` | None | SDK builds and platform tests |
 | Phase 7 | `platforms/ios/` | None | Xcode build and device matrix |
 | Phase 8 | `deny.toml`, `scripts/audit.ps1`, `scripts/sbom.ps1`, `scripts/reproducible-build.ps1`, reduced-motion/ARIA | Scripts exist; no audit run | `cargo-deny`, SBOM review, WCAG audit |
@@ -840,9 +841,11 @@ the remaining work needs a model, an SDK, licensed data, a device, or a UI pass.
     Use a full Windows VM or host for this gate. The host path now passes
     install/uninstall; Notepad, WPS 64-bit, and Chrome contenteditable show
     Bengali. Gmail/Word/clean profile remain pending.
-12. **English TSF suggestions are still missing.** The pure provider
-    (`windows-ime/src/english.rs`) and 4 unit tests exist, but no English TSF
-    profile, candidate list, or accept path is registered.
+12. **English TSF suggestions are implemented; live UI check pending.** The
+    English profile, `ITfCandidateListUIElement`, tooltip fallback, Tab accept,
+    prefix-aware `ReplaceSession`, and 15 TSF tests exist. The host input-profile
+    switch did not respond to injected Win+Space, so Notepad/Chrome remain
+    untested and the Windows English workflow is not Verified.
 
 ### C.3 Recorded test counts
 

@@ -22,8 +22,8 @@ use windows::Win32::UI::TextServices::{
 };
 
 use crate::globals::{
-    self, CLSID_LEKHOK_TEXT_SERVICE, DESCRIPTION_AVRO, DESCRIPTION_UNIBIJOY, GUID_PROFILE_AVRO,
-    GUID_PROFILE_UNIBIJOY, LANGID_EN_US,
+    self, CLSID_LEKHOK_TEXT_SERVICE, DESCRIPTION_AVRO, DESCRIPTION_ENGLISH, DESCRIPTION_UNIBIJOY,
+    GUID_PROFILE_AVRO, GUID_PROFILE_ENGLISH, GUID_PROFILE_UNIBIJOY, LANGID_EN_US,
 };
 
 fn wide_null(text: &str) -> Vec<u16> {
@@ -147,6 +147,14 @@ pub fn register() -> Result<()> {
                 DESCRIPTION_UNIBIJOY,
             )?;
             globals::log("register: unibijoy profile ok");
+            register_profile(
+                &profiles,
+                &manager,
+                &dll,
+                &GUID_PROFILE_ENGLISH,
+                DESCRIPTION_ENGLISH,
+            )?;
+            globals::log("register: english profile ok");
 
             let categories: ITfCategoryMgr =
                 CoCreateInstance(&CLSID_TF_CategoryMgr, None, CLSCTX_INPROC_SERVER)?;
@@ -183,6 +191,7 @@ pub fn unregister() -> Result<()> {
             if let Ok(manager) = profiles.cast::<ITfInputProcessorProfileMgr>() {
                 unregister_profile(&profiles, &manager, &GUID_PROFILE_AVRO);
                 unregister_profile(&profiles, &manager, &GUID_PROFILE_UNIBIJOY);
+                unregister_profile(&profiles, &manager, &GUID_PROFILE_ENGLISH);
             }
             let _ = profiles.Unregister(&CLSID_LEKHOK_TEXT_SERVICE);
         }

@@ -71,6 +71,7 @@ if ($null -ne $nativePreference) {
 $Clsid = '{6F3B0A52-7E4C-4A57-9E3B-2D7C1A9F4B61}'
 $AvroProfile = '{9C2E4D71-3B5A-4F08-A6D2-8E1B7C5F0A93}'
 $UniBijoyProfile = '{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}'
+$EnglishProfile = '{D5A7C2E1-4B96-4F38-8A1D-7C3E9B5F2A64}'
 $LangId = '0x00000409'
 $LangTag = 'en-US'
 
@@ -158,7 +159,8 @@ function Invoke-Registration {
 function Add-LekhokInputTips {
     $tips = @(
         "0409:$Clsid$AvroProfile",
-        "0409:$Clsid$UniBijoyProfile"
+        "0409:$Clsid$UniBijoyProfile",
+        "0409:$Clsid$EnglishProfile"
     )
     $list = Get-WinUserLanguageList
     $english = @($list | Where-Object { $_.LanguageTag -eq $LangTag })
@@ -325,7 +327,7 @@ try {
     }
 
     $profilesHealthy = $true
-    foreach ($profile in @($AvroProfile, $UniBijoyProfile)) {
+    foreach ($profile in @($AvroProfile, $UniBijoyProfile, $EnglishProfile)) {
         $key = "HKLM:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$profile"
         if (-not (Test-RegistryKey $key)) {
             $profilesHealthy = $false
@@ -343,7 +345,7 @@ try {
 
     # EnableLanguageProfile writes this flag. Set it here as well so the
     # profiles are enabled even when registration ran under another admin user.
-    foreach ($profile in @($AvroProfile, $UniBijoyProfile)) {
+    foreach ($profile in @($AvroProfile, $UniBijoyProfile, $EnglishProfile)) {
         $key = "HKCU:\Software\Microsoft\CTF\TIP\$Clsid\LanguageProfile\$LangId\$profile"
         New-Item -Path $key -Force | Out-Null
         New-ItemProperty -Path $key -Name Enable -Value 1 -PropertyType DWord -Force | Out-Null
@@ -355,6 +357,7 @@ try {
     Write-Host "  COM:          HKLM -> $registeredPath"
     Write-Host "  Avro profile: $AvroProfile"
     Write-Host "  UniBijoy:     $UniBijoyProfile"
+    Write-Host "  English:      $EnglishProfile"
     Write-Host "  Input list:   $LangTag"
     Write-Host ''
     Write-Host 'Switch to it:'
