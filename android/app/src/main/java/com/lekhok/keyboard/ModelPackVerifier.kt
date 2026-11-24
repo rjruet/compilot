@@ -1,6 +1,7 @@
 package com.lekhok.keyboard
 
 import java.io.File
+import java.io.InputStream
 import java.security.MessageDigest
 
 /**
@@ -51,15 +52,16 @@ object ModelPackVerifier {
         return ModelPackCheck.Valid(manifest)
     }
 
-    fun sha256(file: File): String {
+    fun sha256(file: File): String = file.inputStream().use { sha256(it) }
+
+    /** Hash an already-open stream. The caller owns and closes the stream. */
+    fun sha256(input: InputStream): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(BUFFER_BYTES)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                if (read > 0) digest.update(buffer, 0, read)
-            }
+        val buffer = ByteArray(BUFFER_BYTES)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read > 0) digest.update(buffer, 0, read)
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }

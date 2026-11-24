@@ -46,8 +46,11 @@
 - [ ] Choose the compact model only after Bengali/Banglish quality, p95, RSS, and battery tests.
 - [ ] Implement the model backend behind `core/src/runtime.rs` (`llama.cpp`/ORT/Core ML/NNAPI).
 - [ ] Bundle the compact model or deliver it through a Play asset pack without adding `INTERNET` to the keyboard.
-- [ ] Add a signed model-pack manifest and verify SHA-256/size/RAM in the app.
-- [ ] Wire `ModelPackVerifier` to the import/selection UI.
+- [x] Verify SHA-256, exact size, schema, id/version, languages and minimum
+      RAM in the app.
+- [x] Wire model-pack verification to the import and status UI.
+- [ ] Add publisher signature verification (ECDSA P-256) and require a signed
+      pack before enabling actions.
 - [ ] Add a richer model pack for actions on capable devices.
 - [ ] Add shadow mode, ablation, latency/memory/battery gates, and automatic fallback to Tier 0.
 
@@ -94,6 +97,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-android-privacy.ps1
 
 - GitHub Actions billing/spending limit blocks CI jobs.
 - No verified Notepad/Gmail/Word workflow yet.
-- No real model file or model runtime.
+- No real model file, publisher signature, or model runtime. A test-only pack
+  import is verified and recorded.
 - No device test for the Android overlay or selection/share paths.
 - TSF English suggestions have a pure provider but no profile/candidate UI.

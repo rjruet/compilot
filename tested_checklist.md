@@ -228,6 +228,15 @@ Unchecked items are either not done or not yet verified; they are for later work
       `ami` → আমি, direct Bengali page, symbols page.
 - [x] `KeyboardLayoutSourceTest`: **3/3 JVM tests** guard the encoding and the
       Tab/✕/↵ key shape.
+- [x] `.lekhokmodel` archive verification: **9 JVM tests** cover size, SHA-256,
+      schema, minimum RAM, extra entries, malformed JSON, and empty languages.
+- [x] On-device model-pack store: 1 instrumented test installs/verifies/removes
+      a pack; total instrumented suite **6/6**.
+- [x] Setup screen Install/Remove and installed status; AI Assist says
+      "runtime not implemented" instead of "model pack not installed".
+- [x] Test-only pack imported on LDPlayer through the system picker: 703-byte
+      archive, 4 KB payload, status `test-only 0.0.1 · 4 KB · min RAM 1 MB ·
+      none declared · SHA-256 verified, user-supplied (unsigned)`.
 - [x] AI Assist entry points: `ACTION_PROCESS_TEXT` and `ACTION_SEND` parse
       selected/shared text; 4 JVM parser tests pass.
 - [x] AI Assist preview: selected text can be returned with process-text
@@ -244,8 +253,8 @@ Unchecked items are either not done or not yet verified; they are for later work
       ranking; 4 JVM tests.
 - [x] Android privacy guard: no `INTERNET`/network permission, no cleartext
       traffic; overlay permission explicit.
-- [x] 15 Android JVM tests pass: 12 assistant (4 intent parser, 4 model pack,
-      4 personalization) + 3 layout/encoding.
+- [x] 24 Android JVM tests pass: 12 assistant (4 intent parser, 4 verifier,
+      4 personalization) + 3 layout/encoding + 9 model-pack archive.
 
 ### To do later
 
