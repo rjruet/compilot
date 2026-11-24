@@ -114,7 +114,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 |---|---|---|
 | 0 — Measurement lab | **Partial** | Harness, CI gate, baseline, corpus-rights manifest, cold start/memory, and paint/battery report primitives exist; licensed corpora and real paint/battery traces are missing |
 | 1 - One core | **Complete (code); device run partial** | FFI bridge, Android native core, profile v3, panic isolation, 10k/100k differential, five-class matrix, and a full 137/38/50 snapshot asset exist; the full 175+50 corpus passes 5/5 on LDPlayer Android 9, while four device classes still need the full run |
-| 2 — Neural tier | **Scaffold+** | Runtime trait, budget, SHA-256 model manager, checked-in linear Tier 1 asset, shadow comparison, and ablation gate exist; no trained neural backend and no accuracy lift |
+| 2 - Neural tier | **Scaffold+** | Runtime trait, budget, SHA-256 model manager, checked-in linear Tier 1 asset, shadow comparison, ablation gate, and a verified Android model-pack import path exist; no trained neural backend, publisher signature, runtime, or accuracy lift |
 | 3 — Multilingual | **Partial** | 20 language packs, sentence-level LID, romanized-Bengali floor, and synthetic per-language slices exist; no licensed per-language corpora, neural LID, or full code-switch ranking |
 | 4 — Grammar/style | **Partial** | Rule grammar/spellfix plus style profiles, snippets, and undo groups exist; no GEC model or acceptance A/B |
 | 5 — Windows excellence | **Partial** | TSF IME and UIA assist exist; the TSF payload is now bundled in the NSIS installer with install/uninstall hooks. No Verified workflow, clean-profile test, or TSF English suggestions |
@@ -317,7 +317,7 @@ above is the drift gate.
 
 ### Phase 2 — Neural tier that beats n-grams (verdict weeks 9–18)
 
-**Status: Scaffold+ — model lifecycle and a shadow-only linear tier exist; no trained neural backend and no accuracy lift.**
+**Status: Scaffold+ — model lifecycle, a shadow-only linear tier, and a verified Android model-pack import path exist; no trained neural backend, publisher signature, runtime, or accuracy lift.**
 
 Already present:
 
@@ -328,12 +328,14 @@ Already present:
 - `core/src/model_manager.rs`: manifest, length/checksum verification, backend support, memory gate, idle unload, and fail-closed fallback.
 - `core/src/tier1.rs` + `core/models/tier1-linear-v1.json`: a checked-in linear feature model, explicit weights, shadow ranking, and a conservative promotion margin that keeps the untrained model out of the visible UI.
 - `bench --bin ablation`: Tier 0 vs Tier 0+Tier 1 on the frozen corpora; the recorded run is 0.0 top-1 delta and the gate passes because no UI change is made.
+- Android model-pack delivery: a `.lekhokmodel` ZIP is verified (size, SHA-256, schema, languages, RAM), imported through SAF into app-private storage, and shown as installed. AI actions remain disabled until the runtime exists.
 
 Still missing:
 
 - Concrete llama.cpp / ORT / Core ML / NNAPI execution backends.
 - A trained Tier 1 reranker/generator that actually beats the n-gram floor, prefix cache, cancellation, token healing, and Tier 2.
 - A real model download/update path and hardware-gated model manager UI.
+- Publisher signature verification (ECDSA P-256), a real model file, and the inference runtime.
 - An accuracy jump: the held-out top-1 is still 7.5%, and the linear tier does not change it.
 
 Build:
@@ -981,5 +983,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-23 | CI fix | TSF payload directory kept in clean checkouts so Tauri's `tsf-payload/*` resource glob resolves before staging; desktop tests 20/20 pass locally |
 | 2026-11-22 | Test batch | Core 145, mobile 128, desktop 20, TSF 13, FFI 12+2, bench 10; bench gate PASS; LID 100% synthetic; ablation PASS at 0.0 delta; Android debug + androidTest compile PASS |
 | 2026-11-24 | IME integration | Android Gboard layout (Tab at Shift, long-press caps, `✕`/`↵`) + TSF English profile/candidate list; core 145, TSF 15, Android JVM 15 (3 layout), LDPlayer 175+50 5/5 (layout + integrated); live TSF English UI check pending |
+
+| 2026-11-24 | Android model pack | `.lekhokmodel` ZIP verification + SAF import + installed status; 24 JVM, 6/6 device; test-only pack installed; publisher signature and runtime pending |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*

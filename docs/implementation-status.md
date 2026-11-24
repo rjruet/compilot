@@ -38,10 +38,10 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 | Paint unit tests | `npm test` in `desktop` | **3 passed; sample bounds and 1-in-8 cadence** |
 | Editor paint trace | `node scripts/paint-trace.mjs` with WebView2 CDP | **69 samples; p50 22.3 ms, p95 33.7 ms, p99 37.1 ms; 40 ms budget PASS** |
 | Desktop build | `cargo build` in `desktop/src-tauri` | **exit 0** |
-| Android build | `:app:assembleDebug :app:assembleRelease` in `android` (JDK 21) | **exit 0; 4.66 MB debug / 3.80 MB unsigned minified release** |
-| Android unit tests | `:app:testDebugUnitTest` in `android` (JDK 21) | **15 passed (12 assistant + 3 layout/encoding)** |
+| Android build | `:app:assembleDebug :app:assembleRelease` in `android` (JDK 21) | **exit 0; 4.74 MB debug / 3.80 MB unsigned minified release (Track A included)** |
+| Android unit tests | `:app:testDebugUnitTest` in `android` (JDK 21) | **24 passed (12 assistant + 3 layout + 9 model-pack archive)** |
 | Android test compile | `:app:compileDebugAndroidTestKotlin` | **exit 0; full-corpus test compiles** |
-| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **five-class smoke: 3/3 each; full 175+50 corpus passes 5/5 on LDPlayer Android 9 (SM-G977N, x86_64); five-class full-corpus run still pending** |
+| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **five-class smoke: 3/3 each; full 175+50 corpus 5/5 on LDPlayer Android 9 (SM-G977N, x86_64); model-pack store test adds a 6th passing test; five-class full-corpus run still pending** |
 | Android AI Assist | `:app:testDebugUnitTest :app:assembleDebug` (JDK 21) | **12 JVM tests passed (intent parser, model-pack verifier, local bandit); debug APK builds; model actions disabled until a verified pack** |
 | Assistant corpus | `cargo test --manifest-path bench/Cargo.toml --test assistant_corpus` | **1 schema test passed; 24 seed rows across six categories** |
 | Android privacy guard | `scripts/check-android-privacy.ps1` | **PASS: no `INTERNET`/network permission, no cleartext traffic; overlay permission explicit** |
@@ -220,6 +220,29 @@ Still not verified: clean Windows profile, Gmail signed-in compose body, and
   built-in pinyin IME, so the setup screen can say "enabled but not selected"
   while the keyboard is actually active. Treat that string as unreliable on
   this image; the system `dumpsys input_method` state is authoritative.
+
+## Android model-pack import (2026-11-24)
+
+- `.lekhokmodel` is a ZIP with exactly `manifest.json` and `model.bin`. The
+  manifest declares schema 1, id, version, SHA-256, exact bytes, minimum RAM,
+  languages, and capabilities.
+- `ModelPackArchive` rejects extra entries, malformed JSON, wrong schema,
+  size/hash mismatch, empty languages, and insufficient RAM. `ModelPackStore`
+  copies a SAF-selected file into app-private storage, persists the manifest,
+  and removes stale packs. No storage permission and no network.
+- The setup screen has Install/Remove and a status row. AI Assist shows the
+  installed pack and says the runtime is not implemented instead of "model
+  pack not installed".
+- Device evidence: LDPlayer 9 (`SM-G977N`, Android 9, x86_64). A 703-byte
+  test-only archive with a 4 KB payload imported through the system picker and
+  displayed as `test-only 0.0.1 · 4 KB · min RAM 1 MB · none declared ·
+  SHA-256 verified, user-supplied (unsigned)`. Rewrite reports "runtime not
+  implemented" and sends nothing.
+- Tests: **24 JVM** (12 assistant including 4 verifier, 3 layout, 9 archive)
+  and **6/6 instrumented** (5 existing + store install/remove). Debug APK
+  4.74 MB; release APK 3.80 MB and unsigned.
+- **Not done:** publisher signature (ECDSA P-256), a real model file, and the
+  inference runtime. Actions remain disabled.
 
 ## English suggester foundation (2026-11-23)
 

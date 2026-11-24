@@ -33,6 +33,7 @@ class AiAssistActivity : Activity() {
     private lateinit var input: EditText
     private lateinit var status: TextView
     private lateinit var sourceLabel: TextView
+    private lateinit var modelNote: TextView
     private lateinit var replaceButton: Button
     private lateinit var copyButton: Button
 
@@ -103,7 +104,7 @@ class AiAssistActivity : Activity() {
             "Formal" to "formal",
             "Friendly" to "friendly",
         ).forEach { (label, action) ->
-            actionRow.addView(actionButton(label) { showModelMissing(action) })
+            actionRow.addView(actionButton(label) { runModelAction(action) })
         }
         root.addView(
             HorizontalScrollView(this).apply {
@@ -113,15 +114,12 @@ class AiAssistActivity : Activity() {
             matchWidth(),
         )
 
-        root.addView(
-            TextView(this).apply {
-                text = getString(R.string.assist_model_missing)
-                textSize = 12f
-                setTextColor(Color.rgb(240, 180, 41))
-                setPadding(0, dp(8), 0, dp(4))
-            },
-            matchWidth(),
-        )
+        modelNote = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(240, 180, 41))
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        root.addView(modelNote, matchWidth())
 
         status = TextView(this).apply {
             textSize = 12f
@@ -164,6 +162,35 @@ class AiAssistActivity : Activity() {
         )
 
         setContentView(ScrollView(this).apply { addView(root) })
+        refreshModelNote()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshModelNote()
+    }
+
+    private fun refreshModelNote() {
+        if (!::modelNote.isInitialized) return
+        val pack = ModelPackStore.installed(this)
+        modelNote.text = if (pack == null) {
+            getString(R.string.assist_model_missing)
+        } else {
+            "Model pack ${pack.manifest.id} ${pack.manifest.version} is installed. " +
+                "The on-device runtime is not implemented yet, so actions stay off. " +
+                "Copy and Replace work."
+        }
+    }
+
+    private fun runModelAction(action: String) {
+        val pack = ModelPackStore.installed(this)
+        if (pack == null) {
+            showModelMissing(action)
+            return
+        }
+        status.text = "Action \"$action\": model pack ${pack.manifest.id} is installed, " +
+            "but the on-device runtime is not implemented yet. Nothing was sent or saved."
+        Toast.makeText(this, "Runtime not implemented", Toast.LENGTH_SHORT).show()
     }
 
     private fun showModelMissing(action: String) {

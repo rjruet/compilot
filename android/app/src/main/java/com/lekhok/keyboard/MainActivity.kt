@@ -13,12 +13,14 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 
 /** Setup screen: enable Lekhok, pick it as the input method, and read the scope. */
 class MainActivity : Activity() {
@@ -27,6 +29,8 @@ class MainActivity : Activity() {
     private lateinit var testField: EditText
     private lateinit var chooseButton: Button
     private lateinit var overlayStatus: TextView
+    private lateinit var modelPackStatus: TextView
+    private lateinit var removePackButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,6 +137,37 @@ class MainActivity : Activity() {
         )
 
         root.addView(
+            stepText("5. Optional: install an on-device model pack for AI actions."),
+        )
+        modelPackStatus = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(150, 156, 176))
+            setPadding(0, 0, 0, dp(6))
+        }
+        root.addView(modelPackStatus, matchWidth())
+        root.addView(
+            primaryButton("Install model pack") {
+                pickModelPack()
+            },
+        )
+        removePackButton = secondaryButton("Remove model pack") {
+            ModelPackStore.remove(this)
+            refreshModelPackStatus()
+            Toast.makeText(this, "Model pack removed.", Toast.LENGTH_SHORT).show()
+        }
+        root.addView(removePackButton)
+        root.addView(
+            TextView(this).apply {
+                text = "The pack is data only and is verified locally (size, SHA-256, " +
+                    "minimum RAM). It cannot enable AI actions until the on-device " +
+                    "runtime ships."
+                textSize = 12f
+                setTextColor(Color.rgb(150, 156, 176))
+                setPadding(0, dp(4), 0, 0)
+            },
+        )
+
+        root.addView(
             TextView(this).apply {
                 text = "If the picker does not open, tap the text box above and use the " +
                     "keyboard button in the navigation bar."
@@ -159,6 +194,7 @@ class MainActivity : Activity() {
         super.onResume()
         updateStatus()
         refreshOverlayStatus()
+        refreshModelPackStatus()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -262,6 +298,77 @@ class MainActivity : Activity() {
             startService(service)
         }
         overlayStatus.text = "Floating AI button started."
+    }
+
+    private fun pickModelPack() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        try {
+            startActivityForResult(intent, REQUEST_PICK_PACK)
+        } catch (_: Exception) {
+            Toast.makeText(this, "No file picker is available.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_PICK_PACK || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        if (!::modelPackStatus.isInitialized) return
+        modelPackStatus.text = "Verifying model pack…"
+        Thread {
+            val result = ModelPackStore.install(
+                this,
+                uri,
+                ModelPackStore.deviceRamMb(this),
+            )
+            runOnUiThread {
+                when (result) {
+                    is ModelPackCheck.Valid -> {
+                        refreshModelPackStatus()
+                        Toast.makeText(this, "Model pack installed.", Toast.LENGTH_SHORT).show()
+                    }
+                    is ModelPackCheck.Invalid -> {
+                        refreshModelPackStatus()
+                        modelPackStatus.text = "Model pack rejected: ${result.reason}"
+                        Toast.makeText(this, "Model pack rejected.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun refreshModelPackStatus() {
+        if (!::modelPackStatus.isInitialized) return
+        val pack = ModelPackStore.installed(this)
+        if (pack == null) {
+            modelPackStatus.text = "No model pack installed. AI actions stay disabled."
+            modelPackStatus.setTextColor(Color.rgb(150, 156, 176))
+            if (::removePackButton.isInitialized) {
+                removePackButton.visibility = View.GONE
+            }
+            return
+        }
+        val manifest = pack.manifest
+        val sizeText = when {
+            manifest.bytes >= 1024L * 1024L -> "${manifest.bytes / (1024L * 1024L)} MB"
+            manifest.bytes >= 1024L -> "${manifest.bytes / 1024L} KB"
+            else -> "${manifest.bytes} bytes"
+        }
+        val capabilities = manifest.capabilities.joinToString(", ").ifEmpty { "none declared" }
+        modelPackStatus.text = "Installed: ${manifest.id} ${manifest.version} · " +
+            "$sizeText · min RAM ${manifest.minRamMb} MB · $capabilities · " +
+            "SHA-256 verified, user-supplied (unsigned)."
+        modelPackStatus.setTextColor(Color.rgb(61, 220, 151))
+        if (::removePackButton.isInitialized) {
+            removePackButton.visibility = View.VISIBLE
+        }
+    }
+
+    private companion object {
+        const val REQUEST_PICK_PACK = 42
     }
 
     private fun stepText(text: String): TextView =
