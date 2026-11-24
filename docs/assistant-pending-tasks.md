@@ -43,6 +43,10 @@
 
 ## A5 — On-device model
 
+- [x] Provide an open-source model catalog for Bengali/English and multi-pack
+      selection.
+- [x] Provide a host pack builder (`scripts/build-model-pack.ps1`) for GGUF
+      files.
 - [ ] Choose the compact model only after Bengali/Banglish quality, p95, RSS, and battery tests.
 - [ ] Implement the model backend behind `core/src/runtime.rs` (`llama.cpp`/ORT/Core ML/NNAPI).
 - [ ] Bundle the compact model or deliver it through a Play asset pack without adding `INTERNET` to the keyboard.

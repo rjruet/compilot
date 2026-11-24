@@ -38,10 +38,10 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 | Paint unit tests | `npm test` in `desktop` | **3 passed; sample bounds and 1-in-8 cadence** |
 | Editor paint trace | `node scripts/paint-trace.mjs` with WebView2 CDP | **69 samples; p50 22.3 ms, p95 33.7 ms, p99 37.1 ms; 40 ms budget PASS** |
 | Desktop build | `cargo build` in `desktop/src-tauri` | **exit 0** |
-| Android build | `:app:assembleDebug :app:assembleRelease` in `android` (JDK 21) | **exit 0; 4.74 MB debug / 3.80 MB unsigned minified release (Track A included)** |
-| Android unit tests | `:app:testDebugUnitTest` in `android` (JDK 21) | **24 passed (12 assistant + 3 layout + 9 model-pack archive)** |
+| Android build | `:app:assembleDebug :app:assembleRelease` in `android` (JDK 21) | **exit 0; 4.74 MB debug / 3.82 MB unsigned minified release (multi-model catalog)** |
+| Android unit tests | `:app:testDebugUnitTest` in `android` (JDK 21) | **26 passed (12 assistant + 3 layout + 9 archive + 2 catalog)** |
 | Android test compile | `:app:compileDebugAndroidTestKotlin` | **exit 0; full-corpus test compiles** |
-| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **five-class smoke: 3/3 each; full 175+50 corpus 5/5 on LDPlayer Android 9 (SM-G977N, x86_64); model-pack store test adds a 6th passing test; five-class full-corpus run still pending** |
+| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **five-class smoke: 3/3 each; full 175+50 corpus 5/5 on LDPlayer Android 9 (SM-G977N, x86_64); model-pack store + migration tests make it 7/7 on LDPlayer; five-class full-corpus run still pending** |
 | Android AI Assist | `:app:testDebugUnitTest :app:assembleDebug` (JDK 21) | **12 JVM tests passed (intent parser, model-pack verifier, local bandit); debug APK builds; model actions disabled until a verified pack** |
 | Assistant corpus | `cargo test --manifest-path bench/Cargo.toml --test assistant_corpus` | **1 schema test passed; 24 seed rows across six categories** |
 | Android privacy guard | `scripts/check-android-privacy.ps1` | **PASS: no `INTERNET`/network permission, no cleartext traffic; overlay permission explicit** |
@@ -220,6 +220,25 @@ Still not verified: clean Windows profile, Gmail signed-in compose body, and
   built-in pinyin IME, so the setup screen can say "enabled but not selected"
   while the keyboard is actually active. Treat that string as unreliable on
   this image; the system `dumpsys input_method` state is authoritative.
+
+## Android multi-model catalog and selection (2026-11-24)
+
+- The store keeps several `.lekhokmodel` packs and an active selection. Imports
+  add or replace a pack; the new pack becomes active. The old single-pack prefs
+  schema migrates to the list.
+- The setup screen lists every pack with size, languages, capabilities, and
+  Use/Remove controls. AI Assist reads the active pack.
+- `ModelCatalog` lists open-source-friendly options for Bengali/English:
+  Qwen2.5 0.5B and 1.5B (Apache-2.0), SmolLM2 360M (Apache-2.0, English only),
+  and Gemma 3 270M (Gemma Terms, flagged). The app never downloads a model:
+  build a pack with `scripts/build-model-pack.ps1` from a GGUF and import it.
+- Device evidence: two packs (`test-b` 2 KB, `test-only` 4 KB) imported through
+  SAF, both listed, and Use switched the active pack. **7/7** instrumented
+  tests include the Track A single-pack migration.
+- Tests: **26 JVM** (2 catalog + 24 previous) and **7/7 instrumented**. Debug
+  APK 4.74 MB; release APK 3.82 MB and unsigned.
+- **Not done:** the llama.cpp runtime, per-model Bengali/English quality, and
+  latency/RSS/battery gates. AI actions remain disabled.
 
 ## Android model-pack import (2026-11-24)
 

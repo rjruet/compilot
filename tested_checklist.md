@@ -230,8 +230,15 @@ Unchecked items are either not done or not yet verified; they are for later work
       Tab/✕/↵ key shape.
 - [x] `.lekhokmodel` archive verification: **9 JVM tests** cover size, SHA-256,
       schema, minimum RAM, extra entries, malformed JSON, and empty languages.
-- [x] On-device model-pack store: 1 instrumented test installs/verifies/removes
-      a pack; total instrumented suite **6/6**.
+- [x] On-device multi-pack store: installs several packs, selects the active
+      one, removes one, and migrates the Track A single-pack schema; total
+      instrumented suite **7/7**.
+- [x] Two test packs (`test-b` 2 KB, `test-only` 4 KB) imported through SAF on
+      LDPlayer; both listed, and **Use** switched the active pack.
+- [x] Open-source Bengali/English catalog (Qwen2.5 0.5B/1.5B, SmolLM2 360M,
+      Gemma 3 270M flagged) and the host pack builder
+      `scripts/build-model-pack.ps1`; a `test-b` pack was built with it and
+      imported successfully.
 - [x] Setup screen Install/Remove and installed status; AI Assist says
       "runtime not implemented" instead of "model pack not installed".
 - [x] Test-only pack imported on LDPlayer through the system picker: 703-byte
@@ -253,8 +260,8 @@ Unchecked items are either not done or not yet verified; they are for later work
       ranking; 4 JVM tests.
 - [x] Android privacy guard: no `INTERNET`/network permission, no cleartext
       traffic; overlay permission explicit.
-- [x] 24 Android JVM tests pass: 12 assistant (4 intent parser, 4 verifier,
-      4 personalization) + 3 layout/encoding + 9 model-pack archive.
+- [x] 26 Android JVM tests pass: 12 assistant (4 intent parser, 4 verifier,
+      4 personalization) + 3 layout/encoding + 9 model-pack archive + 2 catalog.
 
 ### To do later
 

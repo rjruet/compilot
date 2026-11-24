@@ -172,23 +172,23 @@ class AiAssistActivity : Activity() {
 
     private fun refreshModelNote() {
         if (!::modelNote.isInitialized) return
-        val pack = ModelPackStore.installed(this)
+        val pack = ModelPackStore.active(this)
         modelNote.text = if (pack == null) {
             getString(R.string.assist_model_missing)
         } else {
-            "Model pack ${pack.manifest.id} ${pack.manifest.version} is installed. " +
+            "Active model pack: ${pack.manifest.id} ${pack.manifest.version}. " +
                 "The on-device runtime is not implemented yet, so actions stay off. " +
                 "Copy and Replace work."
         }
     }
 
     private fun runModelAction(action: String) {
-        val pack = ModelPackStore.installed(this)
+        val pack = ModelPackStore.active(this)
         if (pack == null) {
             showModelMissing(action)
             return
         }
-        status.text = "Action \"$action\": model pack ${pack.manifest.id} is installed, " +
+        status.text = "Action \"$action\": active model pack ${pack.manifest.id} is installed, " +
             "but the on-device runtime is not implemented yet. Nothing was sent or saved."
         Toast.makeText(this, "Runtime not implemented", Toast.LENGTH_SHORT).show()
     }
