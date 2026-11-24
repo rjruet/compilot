@@ -498,6 +498,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.9.6 | **No local personalization loop** | ○ Partial: local contextual-bandit rewards, per-context ranking, and reset (4 tests); not wired to suggestions yet | P1 |
 | 3.9.7 | **No assistant privacy audit** | ◐ Source/retention/threat matrix plus Android privacy guard script; full store, network, and permission audit pending | P0 |
 | 3.9.8 | **No notification previews** | ○ Deferred to a later release; requires notification access and Play disclosure | P2 |
+| 3.9.9 | **On-device model quality and resource gates** | ◐ Android llama.cpp runtime exists for x86_64 and arm64; Qwen2.5-0.5B English and Bengali rewrite smoke pass on LDPlayer (9.7 s / 17.8 s, 1.06 s load). No quality corpus, peak RSS, battery, arm64 device run, or publisher signature | P1 |
 
 ---
 

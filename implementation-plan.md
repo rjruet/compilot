@@ -114,7 +114,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 |---|---|---|
 | 0 — Measurement lab | **Partial** | Harness, CI gate, baseline, corpus-rights manifest, cold start/memory, and paint/battery report primitives exist; licensed corpora and real paint/battery traces are missing |
 | 1 - One core | **Complete (code); device run partial** | FFI bridge, Android native core, profile v3, panic isolation, 10k/100k differential, five-class matrix, and a full 137/38/50 snapshot asset exist; the full 175+50 corpus passes 5/5 on LDPlayer Android 9, while four device classes still need the full run |
-| 2 - Neural tier | **Scaffold+** | Runtime trait, budget, SHA-256 model manager, checked-in linear Tier 1 asset, shadow comparison, ablation gate, a verified Android model-pack import path, and a multi-model catalog/selection exist; no trained neural backend, publisher signature, runtime, or accuracy lift |
+| 2 - Neural tier | **Scaffold+** | Runtime trait, budget, SHA-256 model manager, checked-in linear Tier 1 asset, shadow comparison, ablation gate, a verified Android model-pack import path, a multi-model catalog/selection, and an Android llama.cpp runtime (x86_64/arm64) exist; no trained neural backend, publisher signature, quality corpus, or accuracy lift |
 | 3 — Multilingual | **Partial** | 20 language packs, sentence-level LID, romanized-Bengali floor, and synthetic per-language slices exist; no licensed per-language corpora, neural LID, or full code-switch ranking |
 | 4 — Grammar/style | **Partial** | Rule grammar/spellfix plus style profiles, snippets, and undo groups exist; no GEC model or acceptance A/B |
 | 5 — Windows excellence | **Partial** | TSF IME and UIA assist exist; the TSF payload is now bundled in the NSIS installer with install/uninstall hooks. No Verified workflow, clean-profile test, or TSF English suggestions |
@@ -317,7 +317,7 @@ above is the drift gate.
 
 ### Phase 2 — Neural tier that beats n-grams (verdict weeks 9–18)
 
-**Status: Scaffold+ — model lifecycle, a shadow-only linear tier, a verified Android model-pack import path, and a multi-model catalog/selection exist; no trained neural backend, publisher signature, runtime, or accuracy lift.**
+**Status: Scaffold+ - model lifecycle, a shadow-only linear tier, a verified Android model-pack import path, a multi-model catalog/selection, and an Android llama.cpp runtime (x86_64/arm64) exist; no trained neural backend, publisher signature, quality corpus, or accuracy lift.**
 
 Already present:
 
@@ -328,11 +328,13 @@ Already present:
 - `core/src/model_manager.rs`: manifest, length/checksum verification, backend support, memory gate, idle unload, and fail-closed fallback.
 - `core/src/tier1.rs` + `core/models/tier1-linear-v1.json`: a checked-in linear feature model, explicit weights, shadow ranking, and a conservative promotion margin that keeps the untrained model out of the visible UI.
 - `bench --bin ablation`: Tier 0 vs Tier 0+Tier 1 on the frozen corpora; the recorded run is 0.0 top-1 delta and the gate passes because no UI change is made.
-- Android model-pack delivery: a `.lekhokmodel` ZIP is verified (size, SHA-256, schema, languages, RAM), imported through SAF into app-private storage, and shown as installed. Several packs can be installed and one is active; `ModelCatalog` lists open-source Bengali/English candidates and `scripts/build-model-pack.ps1` builds a pack from a GGUF. AI actions remain disabled until the runtime exists.
+- Android model-pack delivery: a `.lekhokmodel` ZIP is verified (size, SHA-256, schema, languages, RAM), imported through SAF into app-private storage, and shown as installed. Several packs can be installed and one is active; `ModelCatalog` lists open-source Bengali/English candidates and `scripts/build-model-pack.ps1` builds a pack from a GGUF.
+- Android llama.cpp runtime: a pinned `v1.0.0` JNI build for x86_64 and arm64; the selected pack is extracted and loaded per explicit action. Qwen2.5-0.5B English and Bengali rewrite smoke pass on LDPlayer (1.06 s load; 9.7 s / 17.8 s generation).
 
 Still missing:
 
-- Concrete llama.cpp / ORT / Core ML / NNAPI execution backends.
+- Desktop/Apple backends; the core runtime-trait path is still not the Android implementation.
+- A Bengali/English quality corpus, peak-RSS and battery measurements, an arm64 device run, and publisher signature verification.
 - A trained Tier 1 reranker/generator that actually beats the n-gram floor, prefix cache, cancellation, token healing, and Tier 2.
 - A real model download/update path and hardware-gated model manager UI.
 - Publisher signature verification (ECDSA P-256), a real model file, and the inference runtime.
@@ -986,5 +988,6 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 
 | 2026-11-24 | Android model pack | `.lekhokmodel` ZIP verification + SAF import + installed status; 24 JVM, 6/6 device; test-only pack installed; publisher signature and runtime pending |
 | 2026-11-24 | Android model catalog | Multi-pack store + active selection + legacy migration; open-source Bengali/English catalog; host pack builder; 26 JVM, 7/7 device; llama.cpp runtime pending |
+| 2026-11-24 | Android llama runtime | llama.cpp v1.0.0 JNI (x86_64 + arm64); Qwen2.5-0.5B pack load 1.5 s; English rewrite 9.7 s, Bengali 19.7 s with a one-shot prompt; 29 JVM, 7/7 device; RSS/battery/quality/arm64 device pending |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*

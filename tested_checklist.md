@@ -244,6 +244,18 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Test-only pack imported on LDPlayer through the system picker: 703-byte
       archive, 4 KB payload, status `test-only 0.0.1 · 4 KB · min RAM 1 MB ·
       none declared · SHA-256 verified, user-supplied (unsigned)`.
+- [x] llama.cpp JNI runtime built for x86_64 and arm64 (`v1.0.0`, commit
+      `b1b770d`); x86_64 loads on LDPlayer, arm64 not device-tested.
+- [x] Qwen2.5-0.5B-Instruct Q4_K_M pack installed and active on LDPlayer;
+      model load **1.06 s**.
+- [x] English rewrite smoke: "I am very happy to meet you today." -> "I am
+      very pleased to meet you today." in **9.7 s** (9 tokens).
+- [x] Bengali rewrite smoke with a one-shot prompt: "আমি আজ খুব খুশি।" ->
+      "আমি আজ অত্যন্ত আনন্দিত।" in **17.8 s** (6 tokens); the final stripped
+      build re-ran it in **19.7 s**. Without the one-shot, the 0.5B model
+      answered in English and inverted the meaning.
+- [x] Runtime APK artifacts: **18.4 MB debug / 17.0 MB unsigned release**,
+      with x86_64 and arm64 llama libraries.
 - [x] AI Assist entry points: `ACTION_PROCESS_TEXT` and `ACTION_SEND` parse
       selected/shared text; 4 JVM parser tests pass.
 - [x] AI Assist preview: selected text can be returned with process-text
@@ -260,8 +272,9 @@ Unchecked items are either not done or not yet verified; they are for later work
       ranking; 4 JVM tests.
 - [x] Android privacy guard: no `INTERNET`/network permission, no cleartext
       traffic; overlay permission explicit.
-- [x] 26 Android JVM tests pass: 12 assistant (4 intent parser, 4 verifier,
-      4 personalization) + 3 layout/encoding + 9 model-pack archive + 2 catalog.
+- [x] 29 Android JVM tests pass: 12 assistant (4 intent parser, 4 verifier,
+      4 personalization) + 3 layout/encoding + 9 model-pack archive + 2 catalog
+      + 3 prompt.
 
 ### To do later
 

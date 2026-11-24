@@ -155,10 +155,14 @@ class MainActivity : Activity() {
         root.addView(modelPackList, matchWidth())
         root.addView(
             TextView(this).apply {
+                val runtime = if (LlamaBridge.available) {
+                    "The on-device llama.cpp runtime is ready."
+                } else {
+                    "The runtime is not built for this ABI yet."
+                }
                 text = "The pack is data only and is verified locally (size, SHA-256, " +
-                    "minimum RAM). It cannot enable AI actions until the on-device " +
-                    "runtime ships. The app has no INTERNET permission; build a pack " +
-                    "with scripts/build-model-pack.ps1 and import it."
+                    "minimum RAM). $runtime The app has no INTERNET permission; build " +
+                    "a pack with scripts/build-model-pack.ps1 and import it."
                 textSize = 12f
                 setTextColor(Color.rgb(150, 156, 176))
                 setPadding(0, dp(4), 0, 0)

@@ -10,6 +10,7 @@ import java.util.zip.ZipOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,6 +36,10 @@ class ModelPackStoreInstrumentedTest {
             val firstPack = installed.first { it.manifest.id == "test-a" }
             ModelPackStore.select(context, firstPack)
             assertEquals("test-a", ModelPackStore.active(context)?.manifest?.id)
+
+            val extracted = ModelPackStore.ensureModelFile(context, firstPack)
+            assertNotNull(extracted)
+            assertEquals(4096L, extracted!!.length())
 
             val secondPack = installed.first { it.manifest.id == "test-b" }
             ModelPackStore.remove(context, secondPack)
