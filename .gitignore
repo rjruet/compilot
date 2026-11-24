@@ -51,3 +51,6 @@ Thumbs.db
 /desktop/bar3.png
 /desktop/shot.png
 /desktop/shot2.png
+
+# llama.cpp host build output (prebuilt JNI libs are committed)
+android/.llama-build/

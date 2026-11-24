@@ -47,9 +47,10 @@
       selection.
 - [x] Provide a host pack builder (`scripts/build-model-pack.ps1`) for GGUF
       files.
-- [ ] Choose the compact model only after Bengali/Banglish quality, p95, RSS, and battery tests.
-- [ ] Implement the model backend behind `core/src/runtime.rs` (`llama.cpp`/ORT/Core ML/NNAPI).
-- [ ] Bundle the compact model or deliver it through a Play asset pack without adding `INTERNET` to the keyboard.
+- [ ] Choose the compact model only after Bengali/Banglish quality, p95, RSS, and battery tests. Qwen2.5-0.5B is a smoke-tested floor, not a final choice.
+- [x] Android llama.cpp JNI runtime (x86_64 and arm64); desktop/Apple backends and the `core/src/runtime.rs` backend remain pending.
+- [x] Side-loaded `.lekhokmodel` delivery and the host pack builder; a Play asset pack remains pending.
+- [x] Bengali + English rewrite smoke on Qwen2.5-0.5B (with a one-shot prompt); quality corpus, peak RSS, battery, and an arm64 device run remain open.
 - [x] Verify SHA-256, exact size, schema, id/version, languages and minimum
       RAM in the app.
 - [x] Wire model-pack verification to the import and status UI.
@@ -101,7 +102,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-android-privacy.ps1
 
 - GitHub Actions billing/spending limit blocks CI jobs.
 - No verified Notepad/Gmail/Word workflow yet.
-- No real model file, publisher signature, or model runtime. A test-only pack
-  import is verified and recorded.
+- Qwen2.5-0.5B is installed for a smoke test, but there is no quality corpus,
+  peak-RSS/battery measurement, publisher signature, or arm64 device run.
 - No device test for the Android overlay or selection/share paths.
 - TSF English suggestions have a pure provider but no profile/candidate UI.

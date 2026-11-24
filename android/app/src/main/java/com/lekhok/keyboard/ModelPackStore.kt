@@ -8,6 +8,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.zip.ZipFile
 
 /** One installed pack. One of several; one is active. */
 data class InstalledModelPack(
@@ -116,6 +117,7 @@ object ModelPackStore {
     }
 
     fun remove(context: Context, pack: InstalledModelPack) {
+        modelFileFor(context, pack).delete()
         pack.archive.delete()
         val remaining = packs(context)
             .filterNot { it.archive.absolutePath == pack.archive.absolutePath }
@@ -131,11 +133,49 @@ object ModelPackStore {
 
     fun removeAll(context: Context) {
         File(context.filesDir, "model-packs").listFiles()?.forEach { it.delete() }
+        File(context.filesDir, "model-runtime").listFiles()?.forEach { it.delete() }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .clear()
             .apply()
     }
+
+    /**
+     * Extract the GGUF payload to app-private storage for llama.cpp.
+     *
+     * The pack stays the source of truth; the extracted file is a cache keyed
+     * by id/version and is deleted with the pack. The size is checked against
+     * the verified manifest.
+     */
+    fun ensureModelFile(context: Context, pack: InstalledModelPack): File? {
+        val target = modelFileFor(context, pack)
+        if (target.isFile && target.length() == pack.manifest.bytes) return target
+        target.delete()
+        return try {
+            ZipFile(pack.archive).use { zip ->
+                val entry = zip.getEntry(ModelPackArchive.MODEL_ENTRY) ?: return null
+                if (entry.size != pack.manifest.bytes) return null
+                zip.getInputStream(entry).use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            if (target.length() == pack.manifest.bytes) {
+                target
+            } else {
+                target.delete()
+                null
+            }
+        } catch (_: Exception) {
+            target.delete()
+            null
+        }
+    }
+
+    private fun modelFileFor(context: Context, pack: InstalledModelPack): File =
+        File(
+            File(context.filesDir, "model-runtime").apply { mkdirs() },
+            "${safeName(pack.manifest.id)}-${safeName(pack.manifest.version)}.gguf",
+        )
 
     fun deviceRamMb(context: Context): Int {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager

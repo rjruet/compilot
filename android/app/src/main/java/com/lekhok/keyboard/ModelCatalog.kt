@@ -29,7 +29,7 @@ object ModelCatalog {
             parameters = "0.5B",
             quantizedMb = 400,
             minRamMb = 2048,
-            notes = "Recommended balance. Multilingual, open source, fits a 2 GB+ phone.",
+            notes = "Fast multilingual floor. English and Bengali smoke-tested; Bengali quality is limited at 0.5B.",
         ),
         CatalogModel(
             id = "qwen2.5-1.5b-instruct",

@@ -38,8 +38,8 @@ Run locally on Windows 11 Pro 10.0.26200 after the Phase 1 changes:
 | Paint unit tests | `npm test` in `desktop` | **3 passed; sample bounds and 1-in-8 cadence** |
 | Editor paint trace | `node scripts/paint-trace.mjs` with WebView2 CDP | **69 samples; p50 22.3 ms, p95 33.7 ms, p99 37.1 ms; 40 ms budget PASS** |
 | Desktop build | `cargo build` in `desktop/src-tauri` | **exit 0** |
-| Android build | `:app:assembleDebug :app:assembleRelease` in `android` (JDK 21) | **exit 0; 4.74 MB debug / 3.82 MB unsigned minified release (multi-model catalog)** |
-| Android unit tests | `:app:testDebugUnitTest` in `android` (JDK 21) | **26 passed (12 assistant + 3 layout + 9 archive + 2 catalog)** |
+| Android build | `:app:assembleDebug :app:assembleRelease` in `android` (JDK 21) | **exit 0; 18.4 MB debug / 17.0 MB unsigned minified release (x86_64 + arm64 llama runtime)** |
+| Android unit tests | `:app:testDebugUnitTest` in `android` (JDK 21) | **29 passed (12 assistant + 3 layout + 9 archive + 2 catalog + 3 prompt)** |
 | Android test compile | `:app:compileDebugAndroidTestKotlin` | **exit 0; full-corpus test compiles** |
 | Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **five-class smoke: 3/3 each; full 175+50 corpus 5/5 on LDPlayer Android 9 (SM-G977N, x86_64); model-pack store + migration tests make it 7/7 on LDPlayer; five-class full-corpus run still pending** |
 | Android AI Assist | `:app:testDebugUnitTest :app:assembleDebug` (JDK 21) | **12 JVM tests passed (intent parser, model-pack verifier, local bandit); debug APK builds; model actions disabled until a verified pack** |
@@ -220,6 +220,33 @@ Still not verified: clean Windows profile, Gmail signed-in compose body, and
   built-in pinyin IME, so the setup screen can say "enabled but not selected"
   while the keyboard is actually active. Treat that string as unreliable on
   this image; the system `dumpsys input_method` state is authoritative.
+
+## Android llama.cpp runtime (2026-11-24)
+
+- `LlamaBridge` loads `liblekhok_llama.so`, a JNI build of llama.cpp pinned at
+  `v1.0.0` (commit `b1b770d`), statically linked per ABI. The host builder is
+  `scripts/build-android-llama.ps1`; `jniLibs` carries stripped x86_64 and
+  arm64 libraries.
+- `ModelPackStore.ensureModelFile` extracts `model.bin` from the selected pack
+  into app-private storage and checks the verified byte size. Generation runs
+  on a background thread; the model is loaded per action and freed afterwards.
+  The app still has no `INTERNET` permission and no network client.
+- Qwen2.5-0.5B-Instruct Q4_K_M (Apache-2.0) was built into a `.lekhokmodel`
+  pack (`qwen2.5-0.5b-instruct 1.0.0`, 477,537,793 bytes; model 491,400,032
+  bytes, SHA-256 `74a4da8c...`).
+- LDPlayer 9 (`SM-G977N`, Android 9, x86_64, 6 GB): model load **1.06 s**.
+  English `Rewrite` on "I am very happy to meet you today." took **9.7 s**
+  (9 tokens) and produced "I am very pleased to meet you today." Bengali
+  `Rewrite` on "আমি আজ খুব খুশি।" took **17.8 s** (6 tokens) and produced
+  "আমি আজ অত্যন্ত আনন্দিত।" after adding a Bengali one-shot example to the
+  system prompt. Without the example, the 0.5B model answered in English and
+  inverted the meaning; that is recorded as a quality lesson.
+- **Not measured:** peak RSS, battery, a Bengali/English quality corpus, and a
+  device run on arm64. The runtime is explicit-action only and is not on the
+  keystroke path. Qwen2.5-0.5B is a fast floor, not a quality bar; Qwen2.5-1.5B
+  is the next candidate for Bengali.
+- Local artifacts: debug APK 18.4 MB; release APK 17.0 MB and unsigned. Both
+  carry the x86_64 and arm64 llama libraries.
 
 ## Android multi-model catalog and selection (2026-11-24)
 

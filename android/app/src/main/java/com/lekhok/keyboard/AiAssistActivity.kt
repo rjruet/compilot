@@ -10,6 +10,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -19,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Explicit assistant entry point.
@@ -38,6 +40,7 @@ class AiAssistActivity : Activity() {
     private lateinit var copyButton: Button
 
     private var request: AssistRequest? = null
+    private val generating = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -176,21 +179,87 @@ class AiAssistActivity : Activity() {
         modelNote.text = if (pack == null) {
             getString(R.string.assist_model_missing)
         } else {
-            "Active model pack: ${pack.manifest.id} ${pack.manifest.version}. " +
-                "The on-device runtime is not implemented yet, so actions stay off. " +
-                "Copy and Replace work."
+            val runtime = if (LlamaBridge.available) {
+                "Runtime ready."
+            } else {
+                "Runtime not built for this ABI (${LlamaBridge.error})."
+            }
+            "Active model pack: ${pack.manifest.id} ${pack.manifest.version}. $runtime"
         }
     }
 
     private fun runModelAction(action: String) {
+        if (!generating.compareAndSet(false, true)) {
+            status.text = "A generation is already running."
+            return
+        }
         val pack = ModelPackStore.active(this)
         if (pack == null) {
+            generating.set(false)
             showModelMissing(action)
             return
         }
-        status.text = "Action \"$action\": active model pack ${pack.manifest.id} is installed, " +
-            "but the on-device runtime is not implemented yet. Nothing was sent or saved."
-        Toast.makeText(this, "Runtime not implemented", Toast.LENGTH_SHORT).show()
+        if (!LlamaBridge.available) {
+            generating.set(false)
+            status.text = "The on-device runtime is not built for this ABI: " +
+                (LlamaBridge.error ?: "unknown load error")
+            return
+        }
+        val text = input.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) {
+            generating.set(false)
+            status.text = "Enter or select text first."
+            return
+        }
+        if (pack.manifest.capabilities.isNotEmpty() &&
+            action !in pack.manifest.capabilities
+        ) {
+            generating.set(false)
+            status.text = "This model pack does not declare the \"$action\" action."
+            return
+        }
+
+        status.text = "Generating with ${pack.manifest.id}…"
+        Thread {
+            val model = ModelPackStore.ensureModelFile(this, pack)
+            if (model == null) {
+                finishGeneration("Could not extract the model from the pack.")
+                return@Thread
+            }
+            val handle = LlamaBridge.load(model, contextSize = 2048, threads = 4)
+            if (handle == 0L) {
+                finishGeneration("Model failed to load. Nothing was changed.")
+                return@Thread
+            }
+            val started = System.currentTimeMillis()
+            val raw = try {
+                LlamaBridge.generate(handle, PromptBuilder.prompt(action, text), 96)
+            } finally {
+                LlamaBridge.free(handle)
+            }
+            val elapsed = System.currentTimeMillis() - started
+            val clean = PromptBuilder.clean(raw)
+            Log.i("LekhokLlama", "action=$action ms=$elapsed chars=${clean.length}")
+            runOnUiThread {
+                generating.set(false)
+                if (clean.isBlank()) {
+                    status.text = "Generation produced no text in $elapsed ms. " +
+                        "Nothing was changed."
+                } else {
+                    input.setText(clean)
+                    input.setSelection(clean.length)
+                    status.text = "Generated with ${pack.manifest.id} in $elapsed ms. " +
+                        "Review, then Copy or Replace."
+                }
+            }
+        }.start()
+    }
+
+    private fun finishGeneration(message: String) {
+        runOnUiThread {
+            generating.set(false)
+            status.text = message
+        }
     }
 
     private fun showModelMissing(action: String) {
