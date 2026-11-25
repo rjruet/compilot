@@ -7,14 +7,7 @@
       "fieldKind": "normal",
       "language": "auto",
       "maxWords": 6,
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "word_completion",
-          "replaceChars": 2,
-          "text": "back"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I will get ba"
     },
     {
@@ -24,14 +17,7 @@
       "fieldKind": "normal",
       "language": "auto",
       "maxWords": 6,
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "at noon"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "The meeting is "
     },
     {
@@ -41,14 +27,7 @@
       "fieldKind": "normal",
       "language": "auto",
       "maxWords": 6,
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "sentence",
-          "replaceChars": 0,
-          "text": "call me back later"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Please "
     },
     {
@@ -58,14 +37,7 @@
       "fieldKind": "normal",
       "language": "auto",
       "maxWords": 6,
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "word_completion",
-          "replaceChars": 3,
-          "text": "working"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "hello wor"
     },
     {
@@ -122,14 +94,7 @@
       "fieldKind": "normal",
       "language": "auto",
       "maxWords": 6,
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "sentence",
-          "replaceChars": 0,
-          "text": "fox jumps over the lazy dog"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "The quick brown "
     },
     {
@@ -139,14 +104,7 @@
       "fieldKind": "chat",
       "language": "auto",
       "maxWords": 6,
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "have any questions"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Let me know if you "
     },
     {
@@ -156,14 +114,7 @@
       "fieldKind": "normal",
       "language": "auto",
       "maxWords": 6,
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "অফিসে আছি"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমি "
     },
     {
@@ -203,14 +154,7 @@
       "fieldKind": "normal",
       "language": "english",
       "maxWords": 6,
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "available tomorrow afternoon"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I am "
     },
     {

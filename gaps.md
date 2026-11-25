@@ -973,3 +973,28 @@ fmt/parse:     passed
 - Publisher signatures and live authenticated BYOK inference are not claimed.
 - A clean-profile install is not claimed.
 - The v0.2 gate remains unmet.
+
+
+## Appendix E - 2026-11-25 remove seed dictionaries
+
+### E.1 Change
+
+Built-in seed dictionaries (`COMMON_WORDS`, `EXTRA_WORDS`, `BENGALI_WORDS`,
+`SEED_LINES`) and `Predictor::merge_seed()` were removed from `core/src/predictor.rs`.
+`Engine::apply_profile` no longer merges seed words into a loaded profile.
+Grammar rules and `HIGH_CONFIDENCE_FIXES` remain.
+
+### E.2 Evidence
+
+- `core`: 156 passed, 0 failed, 2 ignored
+- `core-ffi`: 12 unit + 2 conformance passed
+- `desktop/src-tauri`: 32 passed, 1 ignored
+- `windows-ime`: 23 passed
+- mobile core (`--no-default-features`): 132 passed
+- `bench --check`: PASS (next-word floors reset to 0; typo/grammar/lid gates unchanged)
+- conformance snapshots regenerated (`sync-conformance.ps1`, `sync-full-conformance.ps1`)
+
+### E.3 Impact
+
+Tier 0 starts empty on a fresh install and learns only from the writer's own text.
+Offline ghost inline therefore depends on learned text or the optional AI model.

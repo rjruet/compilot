@@ -343,6 +343,7 @@ mod tests {
     #[test]
     fn completes_a_word_through_the_ffi() {
         let engine = LekhokEngine::new(None);
+        engine.observe("I will get back".to_string());
         let prediction = engine.predict(request("I will get ba"));
         let first = prediction.suggestions.first().expect("a suggestion");
         assert_eq!(first.text, "back");
@@ -441,6 +442,7 @@ mod tests {
     #[test]
     fn language_and_limit_are_settable() {
         let engine = LekhokEngine::new(None);
+        engine.observe("আমি ভালো".to_string());
         engine.set_language("bengali".to_string());
         engine.set_suggestions_shown(5);
         let prediction = engine.predict(request("আমি "));
@@ -450,6 +452,7 @@ mod tests {
     #[test]
     fn a_prediction_panic_is_contained_and_the_engine_survives() {
         let engine = LekhokEngine::new(None);
+        engine.observe("I will get back".to_string());
         PANIC_ON_PREDICT.with(|flag| flag.set(true));
         let prediction = engine.predict(request("I will get ba"));
         assert_eq!(prediction.blocked.as_deref(), Some("internal"));

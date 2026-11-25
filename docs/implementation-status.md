@@ -28,7 +28,7 @@ Final integrated slice, run locally on Windows 11 Pro 10.0.26200 and recorded
 
 | Suite | Command | Result |
 |---|---|---|
-| Core | `cargo test` in `core` | **158 passed, 0 failed, 2 ignored** |
+| Core | `cargo test` in `core` | **156 passed, 0 failed, 2 ignored** |
 | Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **134 passed; AI/network layer excluded** |
 | Desktop shell | `cargo test` in `desktop/src-tauri` | **32 passed, 0 failed, 1 ignored**; the ignored real-model smoke was run separately and passed |
 | Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **23 passed** |
@@ -489,7 +489,7 @@ signatures, a model quality corpus, and stable signing.
 
 | Capability | Status | Notes |
 |---|---|---|
-| Local prediction engine | **Partial** | N-gram over small seed corpora, 18-word phrases, EN + BN. 158 core tests passed, 2 ignored; held-out top1 7.5% in the final `bench/` gate. |
+| Local prediction engine | **Partial** | Seed dictionaries (COMMON_WORDS, EXTRA_WORDS, BENGALI_WORDS, SEED_LINES) removed on 2026-11-25 so ghost inline no longer uses canned completions; Tier 0 now learns only from the writer's own text. Grammar rules and high-confidence typo fixes remain. 156 core tests passed, 2 ignored; bench next-word floors reset to 0 because Tier 0 starts empty. |
 | English/Bengali language handling | **Partial** | `Auto` keeps the caret script first and can return the other script as an alternative. Explicit English/Bengali locks still filter. Unit-tested, with scoped live TSF codepoint checks in Notepad; OS-wide UIA ghost workflows remain unverified. |
 | Avro phonetic + Bijoy Classic Unicode | **Partial** | Mapping and per-word conversion work in Lekhok's own editor. The system-wide direct path is the TSF IME below; the persisted `unibijoy` setting and profile GUID are implemented. |
 | Windows TSF IME (system-wide Bengali/English) | **Partial** | `windows-ime/` registers Avro, Bijoy Classic Unicode (`unibijoy`, `{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}`), and English under `en-US`. The zero-width composition fix, exact Backspace, and scoped Notepad codepoint checks passed. The current installed/staged DLL hash is verified and stale bundle payloads are rejected. The NSIS installer and host install/uninstall path have been exercised, but the full Notepad ten-check workflow, Gmail, Word, 32-bit hosts, and a clean profile remain pending. |

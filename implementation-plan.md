@@ -1028,6 +1028,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-24 | Windows local model | `.lekhokmodel` import/store/select/remove plus bundled llama.cpp v1.0.0 (`b1b770d`) x64; real English/Bengali smoke passed in 184.68 s. UI/RSS/battery/ARM64/signatures/quality corpus open |
 | 2026-11-24 | Caret AI icon | Native non-activating overlay; 21 tests + native window contract pass; live Notepad visibility/focus/click pass. Full app matrix and sensitive-field UI open |
 | 2026-11-24 | Final gates | Core 158/2 ignored; mobile 134; desktop 32/1 ignored plus real-model ignored test separately; IME 23; caret 21; FFI 12+2; npm 3; Android debug build; bench PASS p95 0.779 ms; fmt/parse pass |
+| 2026-11-25 | Seed dictionaries removed | COMMON_WORDS, EXTRA_WORDS, BENGALI_WORDS, SEED_LINES and merge_seed() deleted from core/src/predictor.rs; core 156/2 ignored; core-ffi 12+2; desktop 32/1; windows-ime 23; mobile 132; bench PASS with next-word floors reset to 0; fmt pass |
 | 2026-11-24 | Installer bundle | Unsigned NSIS preview 4,943,136 bytes, SHA-256 `7991E8440D894E14D1775BDE2C6994F58894912DEDD2D3F65F40BF6EF50957EC`; TSF bundle verifier PASS; llama.cpp DLLs/license/source present; clean-profile install unverified |
 | 2026-11-24 | Release gate | Not met: zero Verified workflows; no publisher signatures, live authenticated BYOK, or clean-profile install claim |
 

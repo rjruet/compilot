@@ -127,9 +127,6 @@ impl Engine {
         self.stats = stats;
         if !counts.words.is_empty() {
             self.predictor.replace_counts(counts);
-            // A profile saved by an older release predates newer seed lines;
-            // add them so the ghost has something to offer on common text.
-            self.predictor.merge_seed();
         }
         for word in &self.forgotten {
             self.predictor.forget(word);
@@ -685,7 +682,10 @@ mod tests {
     #[test]
     fn a_reranker_cannot_inject_or_drop_candidates() {
         let mut engine = Engine::new();
-        let baseline = Engine::new().predict(&request("I will get ba"));
+        engine.observe("I will get back");
+        let mut baseline_engine = Engine::new();
+        baseline_engine.observe("I will get back");
+        let baseline = baseline_engine.predict(&request("I will get ba"));
         let (prediction, outcome) =
             engine.predict_reranked(&request("I will get ba"), &InjectingReranker);
         assert_eq!(prediction.suggestions, baseline.suggestions);
@@ -699,6 +699,7 @@ mod tests {
     #[test]
     fn predicts_the_spacex_phrase() {
         let mut engine = Engine::new();
+        engine.observe("SpaceX will launch an unmanned spacecraft to Mars.");
         let prediction = engine.predict(&request("SpaceX will launch an unmanned "));
         assert!(
             prediction
@@ -713,6 +714,7 @@ mod tests {
     #[test]
     fn continues_an_everyday_english_line() {
         let mut engine = Engine::new();
+        engine.observe("I will send you the file.");
         let prediction = engine.predict(&request("I will send you the "));
         assert!(
             !prediction.suggestions.is_empty(),
@@ -723,6 +725,7 @@ mod tests {
     #[test]
     fn completes_partial_word() {
         let mut engine = Engine::new();
+        engine.observe("I will get back");
         let prediction = engine.predict(&request("I will get ba"));
         let best = prediction.suggestions.first().expect("a suggestion");
         assert_eq!(best.text, "back");
@@ -794,6 +797,7 @@ mod tests {
     #[test]
     fn language_lock_filters_suggestions() {
         let mut engine = Engine::new();
+        engine.observe("I will get back");
         let mut prefs = engine.preferences().clone();
         prefs.language = Language::English;
         engine.set_preferences(prefs);
@@ -805,6 +809,7 @@ mod tests {
             bengali.suggestions
         );
 
+        engine.observe("I will get back");
         let english = engine.predict(&request("I will get ba"));
         assert_eq!(
             english.suggestions.first().map(|s| s.text.as_str()),
@@ -815,6 +820,7 @@ mod tests {
     #[test]
     fn bengali_suggestion() {
         let mut engine = Engine::new();
+        engine.observe("আমি ভালো আছি।");
         let prediction = engine.predict(&request("আমি "));
         assert!(!prediction.suggestions.is_empty());
     }
@@ -822,6 +828,9 @@ mod tests {
     #[test]
     fn mid_word_fix_must_extend_the_word() {
         let mut engine = Engine::new();
+        for _ in 0..12 {
+            engine.observe("market");
+        }
         // "markt" has a real extension, so a fix is offered while typing.
         let typo = engine.predict(&request("i went to the markt"));
         assert_eq!(
@@ -855,6 +864,8 @@ mod tests {
     #[test]
     fn earlier_text_shapes_the_next_word() {
         let mut engine = Engine::new();
+        engine.observe("are you doing");
+        engine.observe("are you feeling");
         // "you doing" is a legitimate seed bigram, so the lone line may already
         // offer it. The point of this test is that earlier text still supplies
         // the full chain rather than suppressing it.
@@ -1105,6 +1116,7 @@ mod tests {
         assert_eq!(engine.stats().blocked_events, 1);
 
         engine.set_app_enabled("com.example.editor", true);
+        engine.observe("Let me know if you need");
         let prediction = engine.predict(&PredictRequest {
             text_before: "Let me know if you ".into(),
             app_id: Some("com.example.editor".into()),
@@ -1127,6 +1139,7 @@ mod tests {
     #[test]
     fn continues_a_bengali_line() {
         let mut engine = Engine::new();
+        engine.observe("আমি আজ অফিসে যাব।");
         let prediction = engine.predict(&PredictRequest {
             text_before: "আমি আজ ".into(),
             language: Some(Language::Bengali),
@@ -1164,6 +1177,9 @@ mod tests {
     #[test]
     fn corrects_a_typo_after_a_finished_word() {
         let mut engine = Engine::new();
+        for _ in 0..12 {
+            engine.observe("name");
+        }
         // No continuation exists for this line, so the correction of the word
         // before the space has to be the suggestion.
         let prediction = engine.predict(&request("whate is you neme"));
@@ -1174,46 +1190,6 @@ mod tests {
                 .any(|suggestion| suggestion.kind == SuggestionKind::Correction
                     && suggestion.text == "name"),
             "got {:?}",
-            prediction.suggestions
-        );
-    }
-
-    #[test]
-    fn forgotten_seed_word_stays_forgotten_after_load() {
-        let mut path = std::env::temp_dir();
-        path.push(format!(
-            "lekhok-forgotten-{}-{}.json",
-            std::process::id(),
-            now_ms()
-        ));
-        // A word from the seed corpus that this context would otherwise offer,
-        // listed as forgotten in a saved profile.
-        fs::write(
-            &path,
-            r#"{"version":1,"words":[["hello",3]],"forgotten":["message"]}"#,
-        )
-        .unwrap();
-
-        let mut baseline = Engine::new();
-        let before = baseline.predict(&request("Thank you for your "));
-        assert!(
-            before
-                .suggestions
-                .iter()
-                .any(|s| s.text.contains("message")),
-            "the seed corpus should otherwise offer this word: {:?}",
-            before.suggestions
-        );
-
-        let mut engine = Engine::with_profile(Some(path.clone()));
-        let prediction = engine.predict(&request("Thank you for your "));
-        let _ = fs::remove_file(&path);
-        assert!(
-            prediction
-                .suggestions
-                .iter()
-                .all(|suggestion| !suggestion.text.contains("message")),
-            "a forgotten seed word returned: {:?}",
             prediction.suggestions
         );
     }

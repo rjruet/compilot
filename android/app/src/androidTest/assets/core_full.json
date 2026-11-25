@@ -315,14 +315,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "message"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Thank you for your "
     },
     {
@@ -333,14 +326,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "shortly"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I will get back to you "
     },
     {
@@ -351,14 +337,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "document"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Please find the attached "
     },
     {
@@ -369,14 +348,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "hearing from you"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Looking forward to "
     },
     {
@@ -387,14 +359,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "have any questions"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Let me know if you "
     },
     {
@@ -405,14 +370,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "shortly"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "See you "
     },
     {
@@ -423,14 +381,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "due on friday"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "The report is "
     },
     {
@@ -441,14 +392,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "meeting next week"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Could we schedule a "
     },
     {
@@ -459,14 +403,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "help"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Thanks again for your "
     },
     {
@@ -477,14 +414,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "regards"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Best "
     },
     {
@@ -495,14 +425,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "regards"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Kind "
     },
     {
@@ -513,14 +436,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "package"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Please receive the "
     },
     {
@@ -531,14 +447,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "spacecraft to mars"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "SpaceX will launch an unmanned "
     },
     {
@@ -549,14 +458,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "sentence",
-          "replaceChars": 0,
-          "text": "jumps over the lazy dog"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "The quick brown fox "
     },
     {
@@ -567,14 +469,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "document is attached"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Let's meet at the "
     },
     {
@@ -585,14 +480,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "report right now"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I am working on the "
     },
     {
@@ -603,14 +491,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "meet tomorrow"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I think we should "
     },
     {
@@ -621,14 +502,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "good idea"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I think it is a "
     },
     {
@@ -639,14 +513,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "at noon"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "The meeting is "
     },
     {
@@ -657,14 +524,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "attached"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "The document is "
     },
     {
@@ -675,14 +535,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "doing today"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "How are you "
     },
     {
@@ -693,14 +546,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "home today"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I am working from "
     },
     {
@@ -711,14 +557,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "details"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I will send you the "
     },
     {
@@ -729,14 +568,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "tomorrow"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I will call you "
     },
     {
@@ -747,14 +579,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "on time"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I will be there "
     },
     {
@@ -765,14 +590,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "tomorrow afternoon"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I am available "
     },
     {
@@ -783,14 +601,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "delay"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I am sorry for the "
     },
     {
@@ -801,14 +612,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "time"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Please confirm the "
     },
     {
@@ -819,14 +623,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "details"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Please send me the "
     },
     {
@@ -837,14 +634,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "reply"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Sorry for the late "
     },
     {
@@ -855,14 +645,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "check this"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Could you please "
     },
     {
@@ -873,14 +656,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "call me"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Can you please "
     },
     {
@@ -891,14 +667,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "today"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "We need to finish this "
     },
     {
@@ -909,14 +678,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "you shortly"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Let me check and get back to "
     },
     {
@@ -927,14 +689,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "minute"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Do you have a "
     },
     {
@@ -945,14 +700,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "me"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "That sounds good to "
     },
     {
@@ -963,14 +711,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "all"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "No problem at "
     },
     {
@@ -981,14 +722,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "day"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Have a great "
     },
     {
@@ -999,14 +733,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "everyone"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Good morning "
     },
     {
@@ -1017,14 +744,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "soon"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Talk to you "
     },
     {
@@ -1035,14 +755,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "file"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I have attached the "
     },
     {
@@ -1053,14 +766,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "version"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Here is the updated "
     },
     {
@@ -1071,14 +777,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "noon"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "The meeting is at "
     },
     {
@@ -1089,14 +788,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "afternoon"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I will read it this "
     },
     {
@@ -1107,14 +799,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "office"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Let us meet at the "
     },
     {
@@ -1125,14 +810,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "help"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Thanks for your message and "
     },
     {
@@ -1143,14 +821,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "tomorrow"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "We should talk about it "
     },
     {
@@ -1161,14 +832,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "think"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Please let me know what you "
     },
     {
@@ -1179,14 +843,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "tomorrow"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Can we schedule a meeting "
     },
     {
@@ -1197,14 +854,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "that"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I am not sure about "
     },
     {
@@ -1215,14 +865,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "word_completion",
-          "replaceChars": 2,
-          "text": "back"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I will get ba"
     },
     {
@@ -1233,14 +876,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "word_completion",
-          "replaceChars": 6,
-          "text": "attached"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Please find the attach"
     },
     {
@@ -1251,14 +887,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 0.8999999761581421,
-          "kind": "correction",
-          "replaceChars": 4,
-          "text": "for"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Looking forw"
     },
     {
@@ -1269,14 +898,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "word_completion",
-          "replaceChars": 4,
-          "text": "working"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I am work"
     },
     {
@@ -1287,14 +909,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "word_completion",
-          "replaceChars": 5,
-          "text": "document"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "The docum"
     },
     {
@@ -1305,14 +920,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "word_completion",
-          "replaceChars": 5,
-          "text": "schedule"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Could we sched"
     },
     {
@@ -1323,14 +931,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "word_completion",
-          "replaceChars": 4,
-          "text": "message"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Thank you for your mess"
     },
     {
@@ -1341,14 +942,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 0.8999999761581421,
-          "kind": "correction",
-          "replaceChars": 4,
-          "text": "there"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I will be ther"
     },
     {
@@ -1359,14 +953,7 @@
       "language": "english",
       "maxWords": 6,
       "source": "bench/corpora/en_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "word_completion",
-          "replaceChars": 5,
-          "text": "questions"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Let me know if you have any quest"
     },
     {
@@ -1377,14 +964,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "অফিসে আছি"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমি "
     },
     {
@@ -1395,14 +975,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "অনেক ধন্যবাদ"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আপনাকে "
     },
     {
@@ -1413,14 +986,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "দেখা হবে"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "কাল "
     },
     {
@@ -1431,14 +997,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "করছি"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমি কাজ "
     },
     {
@@ -1449,14 +1008,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "কখন আসবেন"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আপনি "
     },
     {
@@ -1467,14 +1019,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "অফিসে যাব"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমি আজ "
     },
     {
@@ -1485,14 +1030,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "দেখা করব"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমি কাল "
     },
     {
@@ -1503,14 +1041,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "একটা ইমেইল পাঠান"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "দয়া করে "
     },
     {
@@ -1521,14 +1052,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "ব্যস্ত আছি"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমি এখন "
     },
     {
@@ -1539,14 +1063,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "কাল মিটিং করব"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমরা "
     },
     {
@@ -1557,14 +1074,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "আছি"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমি ভালো "
     },
     {
@@ -1575,14 +1085,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "শেষ হবে"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "কাজটা কাল "
     },
     {
@@ -1593,14 +1096,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "পাঠিয়ে দিচ্ছি"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "রিপোর্টটা "
     },
     {
@@ -1611,14 +1107,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "সমস্যা নেই"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "কোনো "
     },
     {
@@ -1629,14 +1118,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "দেখা হবে"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "ঠিক আছে, "
     },
     {
@@ -1647,14 +1129,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "অপেক্ষা করুন"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "একটু "
     },
     {
@@ -1665,14 +1140,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "রাত্রি"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "শুভ "
     },
     {
@@ -1683,14 +1151,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "করতে পারি"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমি সাহায্য "
     },
     {
@@ -1701,14 +1162,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "কী দরকার"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আপনার "
     },
     {
@@ -1719,14 +1173,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "খুব ভালো"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আজ আবহাওয়া "
     },
     {
@@ -1737,14 +1184,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "আছি"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমি অফিসে "
     },
     {
@@ -1755,14 +1195,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "আসবেন"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আপনি কখন "
     },
     {
@@ -1773,14 +1206,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "দিচ্ছি"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "পাঠিয়ে "
     },
     {
@@ -1791,14 +1217,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "করব"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমরা দেখা "
     },
     {
@@ -1809,14 +1228,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 0.8999999761581421,
-          "kind": "correction",
-          "replaceChars": 6,
-          "text": "ধন্যবাদ"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "ধন্যবা"
     },
     {
@@ -1827,14 +1239,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "word_completion",
-          "replaceChars": 2,
-          "text": "ভালো"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমি ভা"
     },
     {
@@ -1845,14 +1250,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "next_word",
-          "replaceChars": 0,
-          "text": "you"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I would like to "
     },
     {
@@ -1863,14 +1261,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "next_word",
-          "replaceChars": 0,
-          "text": "you"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "We are pleased to "
     },
     {
@@ -1881,14 +1272,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "next_word",
-          "replaceChars": 0,
-          "text": "you"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "The invoice is attached to "
     },
     {
@@ -1899,14 +1283,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "next_word",
-          "replaceChars": 0,
-          "text": "you"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Please do not hesitate to "
     },
     {
@@ -1917,14 +1294,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "document is attached"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Could you send me the "
     },
     {
@@ -1946,14 +1316,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "document is attached"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I apologize for the "
     },
     {
@@ -1964,14 +1327,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "help"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "We have received your "
     },
     {
@@ -1982,14 +1338,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "document is attached"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Thank you for taking the "
     },
     {
@@ -2000,14 +1349,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "next_word",
-          "replaceChars": 0,
-          "text": "at"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "The deadline for the project is "
     },
     {
@@ -2018,14 +1360,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "document is attached"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Can you confirm the "
     },
     {
@@ -2036,14 +1371,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "next_word",
-          "replaceChars": 0,
-          "text": "you"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "We would be happy to "
     },
     {
@@ -2076,14 +1404,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "next_word",
-          "replaceChars": 0,
-          "text": "it"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "This is a reminder about "
     },
     {
@@ -2094,14 +1415,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "document"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Please review the attached "
     },
     {
@@ -2112,14 +1426,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "sentence",
-          "replaceChars": 0,
-          "text": "the report is at the office"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I am writing to confirm "
     },
     {
@@ -2130,14 +1437,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "anything"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Let me know if you need "
     },
     {
@@ -2148,14 +1448,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "sentence",
-          "replaceChars": 0,
-          "text": "the report is at the office"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "The project is on "
     },
     {
@@ -2166,14 +1459,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "document is attached"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "We need to discuss the "
     },
     {
@@ -2184,14 +1470,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "next_word",
-          "replaceChars": 0,
-          "text": "is"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Looking forward to meeting "
     },
     {
@@ -2202,14 +1481,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "sentence",
-          "replaceChars": 0,
-          "text": "get back to you shortly"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Thank you for your patience and "
     },
     {
@@ -2220,14 +1492,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "next_word",
-          "replaceChars": 0,
-          "text": "you"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Could we move the meeting to "
     },
     {
@@ -2249,14 +1514,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "help"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Please let me know your "
     },
     {
@@ -2267,14 +1525,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "sentence",
-          "replaceChars": 0,
-          "text": "on the report is at the"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "The team is working "
     },
     {
@@ -2285,14 +1536,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "document is attached"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Thank you for the "
     },
     {
@@ -2303,14 +1547,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "document is attached"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I wanted to ask about the "
     },
     {
@@ -2321,14 +1558,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "help"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "We appreciate your "
     },
     {
@@ -2339,14 +1569,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/en_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "sentence",
-          "replaceChars": 0,
-          "text": "get back to you shortly"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Best wishes and "
     },
     {
@@ -2412,14 +1635,7 @@
       "language": "bengali",
       "maxWords": 6,
       "source": "bench/corpora/bn_heldout_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "একটা ইমেইল পাঠান"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "অনুগ্রহ করে "
     },
     {
@@ -2474,14 +1690,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/mixed_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "shortly"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I will get back to you "
     },
     {
@@ -2492,14 +1701,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/mixed_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "অনেক ধন্যবাদ"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আপনাকে "
     },
     {
@@ -2510,14 +1712,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/mixed_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "regards"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Best "
     },
     {
@@ -2528,14 +1723,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/mixed_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "রাত্রি"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "শুভ "
     },
     {
@@ -2546,14 +1734,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/mixed_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "message"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Thank you for your "
     },
     {
@@ -2564,14 +1745,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/mixed_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "অফিসে আছি"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমি "
     },
     {
@@ -2582,14 +1756,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/mixed_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "document"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "Please find the attached "
     },
     {
@@ -2600,14 +1767,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/mixed_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "দেখা হবে"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "কাল "
     },
     {
@@ -2618,14 +1778,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/mixed_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "report right now"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I am working on the "
     },
     {
@@ -2636,14 +1789,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/mixed_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "সমস্যা নেই"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "কোনো "
     },
     {
@@ -2654,14 +1800,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/mixed_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "details"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "I will send you the "
     },
     {
@@ -2672,14 +1811,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/mixed_next.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "phrase",
-          "replaceChars": 0,
-          "text": "কাল মিটিং করব"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "আমরা "
     },
     {
@@ -3197,14 +2329,7 @@
       "language": "auto",
       "maxWords": 6,
       "source": "bench/corpora/typos.jsonl",
-      "suggestions": [
-        {
-          "confidence": 1.0,
-          "kind": "word_completion",
-          "replaceChars": 8,
-          "text": "scheduled"
-        }
-      ],
+      "suggestions": [],
       "textBefore": "the schedule"
     },
     {
