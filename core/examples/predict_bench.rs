@@ -97,6 +97,17 @@ const PARTIAL: &[&str] = &[
 
 fn main() {
     let mut engine = Engine::new();
+    // Tier 0 starts empty after the seed dictionaries were removed, so seed it
+    // with the benchmark corpus once to exercise the real prediction paths.
+    for text in ENGLISH {
+        engine.observe(text);
+    }
+    for text in BENGALI {
+        engine.observe(text);
+    }
+    for text in PARTIAL {
+        engine.observe(text);
+    }
     let corpus = corpus();
 
     let mut durations = Vec::with_capacity(corpus.len());
