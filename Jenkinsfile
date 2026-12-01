@@ -6,8 +6,6 @@ pipeline {
     agent any
 
     options {
-        // A red stage stops the other parallel stages.
-        failFast true
     }
 
     stages {
@@ -85,3 +83,4 @@ pipeline {
         }
     }
 }
+
