@@ -8,7 +8,7 @@ pipeline {
 
     stages {
         stage('core') {
-            agent any // TODO: use Windows agent for Windows-specific stages
+            agent { label 'windows' }
             steps {
                 sh 'cargo fmt --manifest-path core/Cargo.toml --all -- --check'
                 sh 'cargo test --manifest-path core/Cargo.toml --all-targets'
@@ -18,7 +18,7 @@ pipeline {
         }
 
         stage('bench') {
-            agent any // TODO: use Windows agent for Windows-specific stages
+            agent { label 'windows' }
             steps {
                 sh 'cargo test --manifest-path bench/Cargo.toml'
                 sh 'cargo run --release --manifest-path bench/Cargo.toml -- --check'
@@ -28,7 +28,7 @@ pipeline {
         }
 
         stage('desktop') {
-            agent any // TODO: use Windows agent for Windows-specific stages
+            agent { label 'windows' }
             steps {
                 dir('desktop') {
                     sh 'npm ci'
@@ -41,7 +41,7 @@ pipeline {
         }
 
         stage('caret-icon') {
-            agent any // TODO: use Windows agent for Windows-specific stages
+            agent { label 'windows' }
             steps {
                 sh 'cargo fmt --manifest-path desktop/caret-icon/Cargo.toml --all -- --check'
                 sh 'cargo test --manifest-path desktop/caret-icon/Cargo.toml'
@@ -49,7 +49,7 @@ pipeline {
         }
 
         stage('windows-ime') {
-            agent any // TODO: use Windows agent for Windows-specific stages
+            agent { label 'windows' }
             steps {
                 sh 'cargo fmt --manifest-path windows-ime/Cargo.toml --all -- --check'
                 sh 'cargo test --manifest-path windows-ime/Cargo.toml'
@@ -58,7 +58,7 @@ pipeline {
         }
 
         stage('ffi') {
-            agent any // TODO: use Linux agent
+            agent { label 'built-in' }
             steps {
                 sh 'cargo test --manifest-path core-ffi/Cargo.toml'
                 // The mobile library must build without the AI/network stack.
@@ -67,7 +67,7 @@ pipeline {
         }
 
         stage('android') {
-            agent any // TODO: use Linux agent
+            agent { label 'built-in' }
             environment {
                 JAVA_HOME = '/usr/lib/jvm/java-21-temurin-openjdk-amd64' // or wherever Java 21 is
             }
@@ -81,6 +81,7 @@ pipeline {
         }
     }
 }
+
 
 
 
