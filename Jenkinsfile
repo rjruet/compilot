@@ -69,7 +69,7 @@ pipeline {
         stage('android') {
             agent { label 'built-in' }
             environment {
-                JAVA_HOME = '/opt/java/openjdk' // Java 25 LTS JDK (default)
+                JAVA_HOME = '/opt/java/jdk21' // Java 21 LTS JDK (for Gradle/Kotlin compatibility)
             }
             steps {
                 dir('android') {
@@ -81,6 +81,7 @@ pipeline {
         }
     }
 }
+
 
 
 
