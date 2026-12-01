@@ -60,9 +60,9 @@ pipeline {
         stage('ffi') {
             agent { label 'built-in' }
             steps {
-                bat 'cargo test --manifest-path core-ffi/Cargo.toml'
+                sh 'cargo test --manifest-path core-ffi/Cargo.toml'
                 // The mobile library must build without the AI/network stack.
-                bat 'cargo test --manifest-path core/Cargo.toml --no-default-features'
+                sh 'cargo test --manifest-path core/Cargo.toml --no-default-features'
             }
         }
 
@@ -81,6 +81,7 @@ pipeline {
         }
     }
 }
+
 
 
 
