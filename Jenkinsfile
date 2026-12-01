@@ -10,20 +10,20 @@ pipeline {
         stage('core') {
             agent any // TODO: use Windows agent for Windows-specific stages
             steps {
-                bat 'cargo fmt --manifest-path core/Cargo.toml --all -- --check'
-                bat 'cargo test --manifest-path core/Cargo.toml --all-targets'
+                sh 'cargo fmt --manifest-path core/Cargo.toml --all -- --check'
+                sh 'cargo test --manifest-path core/Cargo.toml --all-targets'
                 // Report-only: numbers for release notes; a slow runner must not fail the job.
-                bat 'cargo run --release --manifest-path core/Cargo.toml --example predict_bench'
+                sh 'cargo run --release --manifest-path core/Cargo.toml --example predict_bench'
             }
         }
 
         stage('bench') {
             agent any // TODO: use Windows agent for Windows-specific stages
             steps {
-                bat 'cargo test --manifest-path bench/Cargo.toml'
-                bat 'cargo run --release --manifest-path bench/Cargo.toml -- --check'
-                bat 'cargo run --release --manifest-path bench/Cargo.toml --bin langpacks'
-                bat 'cargo run --release --manifest-path bench/Cargo.toml --bin ablation'
+                sh 'cargo test --manifest-path bench/Cargo.toml'
+                sh 'cargo run --release --manifest-path bench/Cargo.toml -- --check'
+                sh 'cargo run --release --manifest-path bench/Cargo.toml --bin langpacks'
+                sh 'cargo run --release --manifest-path bench/Cargo.toml --bin ablation'
             }
         }
 
@@ -31,29 +31,29 @@ pipeline {
             agent any // TODO: use Windows agent for Windows-specific stages
             steps {
                 dir('desktop') {
-                    bat 'npm ci'
-                    bat 'npm run build'
-                    bat 'npm test'
+                    sh 'npm ci'
+                    sh 'npm run build'
+                    sh 'npm test'
                 }
-                bat 'cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check'
-                bat 'cargo test --manifest-path desktop/src-tauri/Cargo.toml'
+                sh 'cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check'
+                sh 'cargo test --manifest-path desktop/src-tauri/Cargo.toml'
             }
         }
 
         stage('caret-icon') {
             agent any // TODO: use Windows agent for Windows-specific stages
             steps {
-                bat 'cargo fmt --manifest-path desktop/caret-icon/Cargo.toml --all -- --check'
-                bat 'cargo test --manifest-path desktop/caret-icon/Cargo.toml'
+                sh 'cargo fmt --manifest-path desktop/caret-icon/Cargo.toml --all -- --check'
+                sh 'cargo test --manifest-path desktop/caret-icon/Cargo.toml'
             }
         }
 
         stage('windows-ime') {
             agent any // TODO: use Windows agent for Windows-specific stages
             steps {
-                bat 'cargo fmt --manifest-path windows-ime/Cargo.toml --all -- --check'
-                bat 'cargo test --manifest-path windows-ime/Cargo.toml'
-                bat 'cargo build --release --manifest-path windows-ime/Cargo.toml'
+                sh 'cargo fmt --manifest-path windows-ime/Cargo.toml --all -- --check'
+                sh 'cargo test --manifest-path windows-ime/Cargo.toml'
+                sh 'cargo build --release --manifest-path windows-ime/Cargo.toml'
             }
         }
 
@@ -81,6 +81,7 @@ pipeline {
         }
     }
 }
+
 
 
 
