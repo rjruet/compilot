@@ -5,8 +5,6 @@
 pipeline {
     agent any
 
-    options {
-    }
 
     stages {
         stage('core') {
@@ -83,4 +81,7 @@ pipeline {
         }
     }
 }
+
+
+
 
