@@ -73,14 +73,15 @@ pipeline {
             }
             steps {
                 dir('android') {
-                    sh './gradlew :app:assembleDebug'
-                    sh './gradlew :app:assembleDebugAndroidTest'
+                    sh 'chmod +x gradlew && ./gradlew :app:assembleDebug'
+                    sh 'chmod +x gradlew && ./gradlew :app:assembleDebugAndroidTest'
                     sh 'unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q liblekhok_core_ffi.so'
                 }
             }
         }
     }
 }
+
 
 
 
