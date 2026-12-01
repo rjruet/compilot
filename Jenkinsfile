@@ -10,20 +10,20 @@ pipeline {
         stage('core') {
             agent { label 'windows' }
             steps {
-                sh 'cargo fmt --manifest-path core/Cargo.toml --all -- --check'
-                sh 'cargo test --manifest-path core/Cargo.toml --all-targets'
+                bat 'cargo fmt --manifest-path core/Cargo.toml --all -- --check'
+                bat 'cargo test --manifest-path core/Cargo.toml --all-targets'
                 // Report-only: numbers for release notes; a slow runner must not fail the job.
-                sh 'cargo run --release --manifest-path core/Cargo.toml --example predict_bench'
+                bat 'cargo run --release --manifest-path core/Cargo.toml --example predict_bench'
             }
         }
 
         stage('bench') {
             agent { label 'windows' }
             steps {
-                sh 'cargo test --manifest-path bench/Cargo.toml'
-                sh 'cargo run --release --manifest-path bench/Cargo.toml -- --check'
-                sh 'cargo run --release --manifest-path bench/Cargo.toml --bin langpacks'
-                sh 'cargo run --release --manifest-path bench/Cargo.toml --bin ablation'
+                bat 'cargo test --manifest-path bench/Cargo.toml'
+                bat 'cargo run --release --manifest-path bench/Cargo.toml -- --check'
+                bat 'cargo run --release --manifest-path bench/Cargo.toml --bin langpacks'
+                bat 'cargo run --release --manifest-path bench/Cargo.toml --bin ablation'
             }
         }
 
@@ -31,38 +31,38 @@ pipeline {
             agent { label 'windows' }
             steps {
                 dir('desktop') {
-                    sh 'npm ci'
-                    sh 'npm run build'
-                    sh 'npm test'
+                    bat 'npm ci'
+                    bat 'npm run build'
+                    bat 'npm test'
                 }
-                sh 'cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check'
-                sh 'cargo test --manifest-path desktop/src-tauri/Cargo.toml'
+                bat 'cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check'
+                bat 'cargo test --manifest-path desktop/src-tauri/Cargo.toml'
             }
         }
 
         stage('caret-icon') {
             agent { label 'windows' }
             steps {
-                sh 'cargo fmt --manifest-path desktop/caret-icon/Cargo.toml --all -- --check'
-                sh 'cargo test --manifest-path desktop/caret-icon/Cargo.toml'
+                bat 'cargo fmt --manifest-path desktop/caret-icon/Cargo.toml --all -- --check'
+                bat 'cargo test --manifest-path desktop/caret-icon/Cargo.toml'
             }
         }
 
         stage('windows-ime') {
             agent { label 'windows' }
             steps {
-                sh 'cargo fmt --manifest-path windows-ime/Cargo.toml --all -- --check'
-                sh 'cargo test --manifest-path windows-ime/Cargo.toml'
-                sh 'cargo build --release --manifest-path windows-ime/Cargo.toml'
+                bat 'cargo fmt --manifest-path windows-ime/Cargo.toml --all -- --check'
+                bat 'cargo test --manifest-path windows-ime/Cargo.toml'
+                bat 'cargo build --release --manifest-path windows-ime/Cargo.toml'
             }
         }
 
         stage('ffi') {
             agent { label 'built-in' }
             steps {
-                sh 'cargo test --manifest-path core-ffi/Cargo.toml'
+                bat 'cargo test --manifest-path core-ffi/Cargo.toml'
                 // The mobile library must build without the AI/network stack.
-                sh 'cargo test --manifest-path core/Cargo.toml --no-default-features'
+                bat 'cargo test --manifest-path core/Cargo.toml --no-default-features'
             }
         }
 
@@ -81,6 +81,7 @@ pipeline {
         }
     }
 }
+
 
 
 
