@@ -1,0 +1,87 @@
+// Lekhok / compilot CI on the local Jenkins (Docker controller).
+// Stage commands mirror .github/workflows/ci.yml from the repo.
+// Run this as a Pipeline job after: docker compose up -d in this directory.
+
+pipeline {
+    agent any
+
+    options {
+        // A red stage stops the other parallel stages.
+        failFast true
+    }
+
+    stages {
+        stage('core') {
+            agent { label 'windows' }
+            steps {
+                bat 'cargo fmt --manifest-path core/Cargo.toml --all -- --check'
+                bat 'cargo test --manifest-path core/Cargo.toml --all-targets'
+                // Report-only: numbers for release notes; a slow runner must not fail the job.
+                bat 'cargo run --release --manifest-path core/Cargo.toml --example predict_bench'
+            }
+        }
+
+        stage('bench') {
+            agent { label 'windows' }
+            steps {
+                bat 'cargo test --manifest-path bench/Cargo.toml'
+                bat 'cargo run --release --manifest-path bench/Cargo.toml -- --check'
+                bat 'cargo run --release --manifest-path bench/Cargo.toml --bin langpacks'
+                bat 'cargo run --release --manifest-path bench/Cargo.toml --bin ablation'
+            }
+        }
+
+        stage('desktop') {
+            agent { label 'windows' }
+            steps {
+                dir('desktop') {
+                    bat 'npm ci'
+                    bat 'npm run build'
+                    bat 'npm test'
+                }
+                bat 'cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check'
+                bat 'cargo test --manifest-path desktop/src-tauri/Cargo.toml'
+            }
+        }
+
+        stage('caret-icon') {
+            agent { label 'windows' }
+            steps {
+                bat 'cargo fmt --manifest-path desktop/caret-icon/Cargo.toml --all -- --check'
+                bat 'cargo test --manifest-path desktop/caret-icon/Cargo.toml'
+            }
+        }
+
+        stage('windows-ime') {
+            agent { label 'windows' }
+            steps {
+                bat 'cargo fmt --manifest-path windows-ime/Cargo.toml --all -- --check'
+                bat 'cargo test --manifest-path windows-ime/Cargo.toml'
+                bat 'cargo build --release --manifest-path windows-ime/Cargo.toml'
+            }
+        }
+
+        stage('ffi') {
+            agent { label 'linux' }
+            steps {
+                sh 'cargo test --manifest-path core-ffi/Cargo.toml'
+                // The mobile library must build without the AI/network stack.
+                sh 'cargo test --manifest-path core/Cargo.toml --no-default-features'
+            }
+        }
+
+        stage('android') {
+            agent { label 'linux' }
+            environment {
+                JAVA_HOME = '/usr/lib/jvm/java-21-temurin-openjdk-amd64' // or wherever Java 21 is
+            }
+            steps {
+                dir('android') {
+                    sh './gradlew :app:assembleDebug'
+                    sh './gradlew :app:assembleDebugAndroidTest'
+                    sh 'unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q liblekhok_core_ffi.so'
+                }
+            }
+        }
+    }
+}
