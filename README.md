@@ -131,6 +131,10 @@ published from GitHub Actions to the public
   Where Windows exposes it, the ghost also copies the host font's family, weight,
   italic and underline, and the model pass is withheld when the focused prose holds
   a link, an email address, a card/account number or a long opaque token.
+- **Only the apps you enable.** Settings → Apps starts every app off. Apps you
+  focus while Write anywhere is on appear in the list (id and display name only);
+  enable the ones you trust. Password managers and finance apps stay blocked by
+  policy whatever the switch says.
 - **Works mid-sentence.** The text after the caret is preserved: accepting at
   `hel| world` produces `hello world`, never `hellolo world`. A caret inside a word
   only gets a change that replaces typed text, not an append.

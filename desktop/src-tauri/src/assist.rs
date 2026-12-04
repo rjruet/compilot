@@ -393,6 +393,42 @@ pub fn current_context() -> Option<AssistContext> {
     CONTEXT.lock().ok().and_then(|slot| slot.clone())
 }
 
+/// One application Write anywhere has seen, for the Settings allow-list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedApp {
+    pub app_id: String,
+    pub app_name: String,
+}
+
+static DETECTED_APPS: Mutex<Vec<DetectedApp>> = Mutex::new(Vec::new());
+
+/// Apps seen in a focused editable field since launch. IDs and display names
+/// only; no text, titles or paths are stored.
+pub fn detected_apps() -> Vec<DetectedApp> {
+    DETECTED_APPS
+        .lock()
+        .map(|apps| apps.clone())
+        .unwrap_or_default()
+}
+
+fn remember_app(field: &FocusedField) {
+    if field.app_id.is_empty() {
+        return;
+    }
+    let Ok(mut apps) = DETECTED_APPS.lock() else {
+        return;
+    };
+    if apps.len() >= 64 || apps.iter().any(|app| app.app_id == field.app_id) {
+        return;
+    }
+    apps.push(DetectedApp {
+        app_id: field.app_id.clone(),
+        app_name: app_name(&field.app_id),
+    });
+    apps.sort_by(|left, right| left.app_name.cmp(&right.app_name));
+}
+
 fn app_name(app_id: &str) -> String {
     match app_id {
         "notepad" => "Notepad",
@@ -622,6 +658,7 @@ pub fn start(app: &AppHandle) {
                 continue;
             };
             publish_context(&handle, &field);
+            remember_app(&field);
             // Keep trailing spaces: they are what tell the engine the writer
             // finished a word and wants the next one. Trimming them turned
             // every pause into a "complete this word" request that usually
@@ -768,16 +805,7 @@ pub fn start_caret_icon(app: &AppHandle) {
             hide_caret_icon();
             continue;
         };
-        let app_allowed = handle
-            .try_state::<AppState>()
-            .and_then(|state| {
-                state
-                    .engine
-                    .lock()
-                    .ok()
-                    .map(|engine| !engine.is_app_disabled(&surface.app_id))
-            })
-            .unwrap_or(false)
+        let app_allowed = !app_vetoed(&handle, &surface.app_id)
             && !PrivacyPolicy::default().app_blocked(Some(&surface.app_id));
         let Some((work_area, dpi)) = monitor_geometry(surface.caret) else {
             hide_caret_icon();
@@ -1150,6 +1178,13 @@ pub fn force_review(app: &AppHandle) {
         trace("force review ignored: no focused text field");
         return;
     };
+    if app_disabled(app, &field.app_id) {
+        trace(format!(
+            "force review ignored: app not enabled for Write anywhere ({})",
+            field.app_id
+        ));
+        return;
+    }
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
@@ -1319,6 +1354,10 @@ fn build_local_offers(
     target: isize,
     field_kind: FieldKind,
 ) -> Vec<Offer> {
+    if app_disabled(app, app_id) {
+        trace(format!("app not enabled for Write anywhere: {app_id}"));
+        return Vec::new();
+    }
     if phonetic_active(app) && !line_has_bengali(line) {
         // Latin input in phonetic mode is a transliteration, not English prose.
         // Never offer Latin completions at the caret; offer the Bengali word
@@ -1585,7 +1624,18 @@ fn ai_key(field: &FocusedField, reference: &str) -> String {
     )
 }
 
-fn app_disabled(app: &AppHandle, app_id: &str) -> bool {
+/// Pure allow-list check used by the desktop shell. An app is enabled only
+/// when the writer put it in Settings; being absent from the engine's legacy
+/// blocklist is not enough.
+fn app_enabled_in(enabled: &[String], app_id: &str) -> bool {
+    let id = app_id.trim().to_lowercase();
+    !id.is_empty()
+        && enabled
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(&id))
+}
+
+fn app_vetoed(app: &AppHandle, app_id: &str) -> bool {
     app.try_state::<AppState>()
         .and_then(|state| {
             state
@@ -1594,7 +1644,21 @@ fn app_disabled(app: &AppHandle, app_id: &str) -> bool {
                 .ok()
                 .map(|engine| engine.is_app_disabled(app_id))
         })
-        .unwrap_or(false)
+        .unwrap_or(true)
+}
+
+fn app_disabled(app: &AppHandle, app_id: &str) -> bool {
+    let explicitly_enabled = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| app_enabled_in(&settings.enabled_apps, app_id))
+        })
+        .unwrap_or(false);
+    !explicitly_enabled || app_vetoed(app, app_id)
 }
 
 fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
@@ -3336,12 +3400,12 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        assist_instruction, binding_id, change_label, clamp_continuation, classify_field_text,
-        finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
-        ghost_text, language_from_name, merge_ai, normalize_key_choice, preceding_value_context,
-        prose_has_sensitive_data, replacement_plan, sanitize_font_family, sanitize_font_weight,
-        KeyBinding, Offer, ACCEPT_KEY_CHOICES, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES,
-        WORD_KEY_CHOICES,
+        app_enabled_in, assist_instruction, binding_id, change_label, clamp_continuation,
+        classify_field_text, finished_word_offer_with, first_word_offer, font_px_from_points,
+        ghost_char_limit, ghost_text, language_from_name, merge_ai, normalize_key_choice,
+        preceding_value_context, prose_has_sensitive_data, replacement_plan, sanitize_font_family,
+        sanitize_font_weight, KeyBinding, Offer, ACCEPT_KEY_CHOICES, CYCLE_KEY_CHOICES,
+        DISMISS_KEY_CHOICES, WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
 
@@ -3602,6 +3666,17 @@ mod tests {
             normalize_key_choice("shift+esc", DISMISS_KEY_CHOICES, "esc"),
             "shift+esc"
         );
+    }
+
+    #[test]
+    fn app_allow_list_requires_an_explicit_id() {
+        let enabled = vec!["Notepad".to_string(), "slack".to_string()];
+        assert!(app_enabled_in(&enabled, " notepad "));
+        assert!(app_enabled_in(&enabled, "SLACK"));
+        assert!(!app_enabled_in(&enabled, "winword"));
+        assert!(!app_enabled_in(&enabled, ""));
+        // An app is not enabled just because it is absent from a blocklist.
+        assert!(!app_enabled_in(&[], "notepad"));
     }
 
     #[test]

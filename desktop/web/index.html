@@ -593,46 +593,17 @@
           <section class="sheet-section" id="appsSection">
             <div class="sheet-section-head">
               <h3>Apps</h3>
-              <span class="muted">Suggestions can be turned off per app.</span>
+              <span class="muted">Any app can be enabled or disabled.</span>
             </div>
             <p class="ai-note apps-intro">
               Every app starts off. Enable one only after you have checked it on this
               PC; none of the launch workflows is Verified yet. Password managers and
               finance apps are always excluded by policy, whatever these switches say.
             </p>
-            <div class="app-grid" id="appsList">
-              <label class="app-toggle">
-                <input id="appToggle-notepad" data-app-id="notepad" type="checkbox" />
-                <span class="app-toggle-text"><strong>Notepad</strong><small>Launch workflow · unverified</small></span>
-              </label>
-              <label class="app-toggle">
-                <input id="appToggle-winword" data-app-id="winword" type="checkbox" />
-                <span class="app-toggle-text"><strong>Microsoft Word</strong><small>Launch workflow · unverified</small></span>
-              </label>
-              <label class="app-toggle">
-                <input id="appToggle-chrome" data-app-id="chrome" type="checkbox" />
-                <span class="app-toggle-text"><strong>Google Chrome</strong><small>Launch workflow · site unverified</small></span>
-              </label>
-              <label class="app-toggle">
-                <input id="appToggle-msedge" data-app-id="msedge" type="checkbox" />
-                <span class="app-toggle-text"><strong>Microsoft Edge</strong><small>Untested · off by default</small></span>
-              </label>
-              <label class="app-toggle">
-                <input id="appToggle-code" data-app-id="code" type="checkbox" />
-                <span class="app-toggle-text"><strong>VS Code</strong><small>Untested · off by default</small></span>
-              </label>
-              <label class="app-toggle">
-                <input id="appToggle-slack" data-app-id="slack" type="checkbox" />
-                <span class="app-toggle-text"><strong>Slack</strong><small>Untested · off by default</small></span>
-              </label>
-              <label class="app-toggle">
-                <input id="appToggle-ms-teams" data-app-id="ms-teams" type="checkbox" />
-                <span class="app-toggle-text"><strong>Microsoft Teams</strong><small>Untested · off by default</small></span>
-              </label>
-              <label class="app-toggle">
-                <input id="appToggle-whatsapp" data-app-id="whatsapp" type="checkbox" />
-                <span class="app-toggle-text"><strong>WhatsApp</strong><small>Untested · off by default</small></span>
-              </label>
+            <div class="app-grid" id="appsList"></div>
+            <div class="row apps-refresh">
+              <span class="muted">Apps appear here after you focus a text field with Write anywhere on.</span>
+              <button class="ghost" id="appsRefresh" type="button">Refresh apps</button>
             </div>
             <p class="ai-note app-status" id="appsStatus" data-tone="idle" role="status" aria-live="polite">
               Loading app controls…

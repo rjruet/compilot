@@ -97,6 +97,8 @@ interface DesktopSettings {
   wordKey: "right" | "ctrl+right" | "backtick" | "none";
   dismissKey: "esc" | "shift+esc" | "backtick" | "none";
   cycleKey: "alt+right" | "ctrl+right" | "backtick" | "none";
+  /// Explicit Write-anywhere allow-list. Unknown apps stay silent.
+  enabledApps: string[];
   floatingAiEnabled: boolean;
 }
 
@@ -339,9 +341,8 @@ const localPackUnload = element<HTMLButtonElement>("localPackUnload");
 const localPackList = element<HTMLDivElement>("localPackList");
 const localPackStatus = element<HTMLElement>("localPackStatus");
 const appsStatus = element<HTMLParagraphElement>("appsStatus");
-const appToggleInputs = Array.from(
-  document.querySelectorAll<HTMLInputElement>("input[data-app-id]"),
-);
+const appsList = element<HTMLDivElement>("appsList");
+const appsRefresh = element<HTMLButtonElement>("appsRefresh");
 
 const aiPreset = element<HTMLSelectElement>("aiPreset");
 const aiFormat = element<HTMLSelectElement>("aiFormat");
@@ -444,6 +445,7 @@ let desktopSettings: DesktopSettings = {
   wordKey: "right",
   dismissKey: "esc",
   cycleKey: "alt+right",
+  enabledApps: [],
   floatingAiEnabled: false,
 };
 let recordingShortcut = false;
@@ -536,6 +538,10 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   assistGhostColor.value = settings.assistGhostColor || "auto";
   assistBold.checked = Boolean(settings.assistBold);
   assistIncognito.checked = Boolean(settings.assistIncognito);
+  enabledApps = new Set(
+    (settings.enabledApps ?? []).map(normalizeAppId).filter(Boolean),
+  );
+  renderApps();
   acceptKey.value = settings.acceptKey || "tab";
   wordKey.value = settings.wordKey || "right";
   dismissKey.value = settings.dismissKey || "esc";
@@ -666,11 +672,19 @@ function collectDesktopSettings(): DesktopSettings {
     wordKey: wordKey.value as DesktopSettings["wordKey"],
     dismissKey: dismissKey.value as DesktopSettings["dismissKey"],
     cycleKey: cycleKey.value as DesktopSettings["cycleKey"],
+    // The app toggles update the live set; do not let a later Save sheet
+    // round-trip an older allow-list back over them.
+    enabledApps: [...enabledApps],
     floatingAiEnabled: floatingAiEnabled.checked,
   };
 }
 
 // --- Per-app controls ------------------------------------------------------
+
+interface DetectedApp {
+  appId: string;
+  appName: string;
+}
 
 const APP_NAMES: Record<string, string> = {
   notepad: "Notepad",
@@ -683,51 +697,118 @@ const APP_NAMES: Record<string, string> = {
   whatsapp: "WhatsApp",
 };
 
+const KNOWN_APP_NOTES: Record<string, string> = {
+  notepad: "Launch workflow · unverified",
+  winword: "Launch workflow · unverified",
+  chrome: "Launch workflow · site unverified",
+};
+
+let detectedApps: DetectedApp[] = [];
+let enabledApps = new Set<string>();
+let disabledApps = new Set<string>();
+
+function normalizeAppId(appId: string): string {
+  return appId.trim().toLowerCase();
+}
+
 function setAppsStatus(message: string, tone: "idle" | "ok" | "warn" = "idle"): void {
   appsStatus.textContent = message;
   appsStatus.dataset.tone = tone;
 }
 
-function applyDisabledApps(disabled: string[]): void {
-  const blocked = new Set(
-    disabled.map((appId) => appId.trim().toLowerCase()).filter(Boolean),
+function appNote(appId: string): string {
+  return KNOWN_APP_NOTES[appId] ?? "Seen on this PC · off by default";
+}
+
+function renderApps(): void {
+  const rows = new Map<string, string>();
+  for (const [appId, name] of Object.entries(APP_NAMES)) {
+    rows.set(appId, name);
+  }
+  for (const app of detectedApps) {
+    const appId = normalizeAppId(app.appId);
+    if (appId) {
+      rows.set(appId, APP_NAMES[appId] ?? app.appName ?? appId);
+    }
+  }
+  for (const appId of [...enabledApps, ...disabledApps]) {
+    if (appId) rows.set(appId, APP_NAMES[appId] ?? appId);
+  }
+  const sorted = [...rows.entries()].sort((left, right) =>
+    left[1].localeCompare(right[1]),
   );
-  for (const input of appToggleInputs) {
-    const appId = (input.dataset.appId ?? "").trim().toLowerCase();
-    if (!appId) continue;
-    input.checked = !blocked.has(appId);
+  appsList.replaceChildren();
+  for (const [appId, name] of sorted) {
+    const label = document.createElement("label");
+    label.className = "app-toggle";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.dataset.appId = appId;
+    // An app is on only when explicitly enabled and not vetoed by the engine.
+    input.checked = enabledApps.has(appId) && !disabledApps.has(appId);
+    const text = document.createElement("span");
+    text.className = "app-toggle-text";
+    const strong = document.createElement("strong");
+    strong.textContent = name;
+    const small = document.createElement("small");
+    small.textContent = appNote(appId);
+    text.append(strong, small);
+    label.append(input, text);
+    appsList.append(label);
   }
 }
 
 async function loadDisabledApps(): Promise<void> {
   if (!window.__TAURI__) {
     setAppsStatus("App controls need the desktop app.", "warn");
+    renderApps();
     return;
   }
   try {
-    applyDisabledApps(await invoke<string[]>("disabled_apps"));
-    setAppsStatus("Saved on this computer. Changes apply right away.", "idle");
+    const [detected, enabled, disabled] = await Promise.all([
+      invoke<DetectedApp[]>("assist_detected_apps").catch(() => []),
+      invoke<string[]>("enabled_apps"),
+      invoke<string[]>("disabled_apps"),
+    ]);
+    detectedApps = detected;
+    enabledApps = new Set(enabled.map(normalizeAppId).filter(Boolean));
+    disabledApps = new Set(disabled.map(normalizeAppId).filter(Boolean));
+    renderApps();
+    setAppsStatus(
+      detectedApps.length > 0
+        ? "Saved on this computer. Changes apply right away."
+        : "Focus a text field with Write anywhere on to discover more apps.",
+      "idle",
+    );
   } catch {
     setAppsStatus("App controls are not available in this build.", "warn");
+    renderApps();
   }
 }
 
-async function changeAppEnabled(
-  input: HTMLInputElement,
-  enabled: boolean,
-): Promise<void> {
-  const appId = (input.dataset.appId ?? "").trim();
-  const label = APP_NAMES[appId] ?? appId;
+async function changeAppEnabled(appId: string, enabled: boolean): Promise<void> {
+  const id = normalizeAppId(appId);
+  const label = APP_NAMES[id] ?? id;
+  if (!id) return;
   if (!window.__TAURI__) {
-    input.checked = !enabled;
     setAppsStatus("App controls need the desktop app.", "warn");
     return;
   }
   setAppsStatus(`Saving ${label}…`);
   try {
-    applyDisabledApps(
-      await invoke<string[]>("set_app_enabled", { appId, enabled }),
-    );
+    const disabled = await invoke<string[]>("set_app_enabled", {
+      appId: id,
+      enabled,
+    });
+    if (enabled) {
+      enabledApps.add(id);
+      disabledApps.delete(id);
+    } else {
+      enabledApps.delete(id);
+      disabledApps.add(id);
+    }
+    disabledApps = new Set(disabled.map(normalizeAppId).filter(Boolean));
+    renderApps();
     setAppsStatus(
       enabled
         ? `${label}: suggestions on.`
@@ -735,17 +816,22 @@ async function changeAppEnabled(
       "ok",
     );
   } catch {
-    input.checked = !enabled;
     setAppsStatus(`Could not save ${label}. Try again.`, "warn");
+    void loadDisabledApps();
   }
 }
 
 function wireAppEvents(): void {
-  for (const input of appToggleInputs) {
-    input.addEventListener("change", () => {
-      void changeAppEnabled(input, input.checked);
-    });
-  }
+  appsList.addEventListener("change", (event) => {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || input.type !== "checkbox") {
+      return;
+    }
+    void changeAppEnabled(input.dataset.appId ?? "", input.checked);
+  });
+  appsRefresh.addEventListener("click", () => {
+    void loadDisabledApps();
+  });
 }
 
 function modifierNames(event: KeyboardEvent): string[] {
