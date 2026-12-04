@@ -685,8 +685,11 @@ verification stay unchecked even when the source exists.
       grammar cases).
 - [x] `FullCorpusInstrumentedTest` compiles with `:app:compileDebugAndroidTestKotlin`.
 - [x] Android core sync guard: `node scripts/check-android-core-sync.mjs` passes
-      on the committed tree and fails on a core-source edit (2026-12-04); CI job
-      `android-core-sync` runs it and also diffs regenerated Kotlin bindings.
+      on the committed tree and fails on a core-source edit or a
+      `core-ffi/Cargo.lock` edit (2026-12-04); CI job `android-core-sync` runs
+      it and also diffs regenerated Kotlin bindings. After `d696dab` changed
+      `core-ffi/Cargo.toml`, rebuilding all three ABIs and the bindings produced
+      byte-identical files, so only the source fingerprint was re-recorded.
 - [x] `FullCorpusInstrumentedTest` (175 prediction + 50 grammar) passed 1/1 on
       API 26 (Android 8.0.0), API 30 (Android 11), API 34 phone (Pixel_8),
       API 34 tablet (2560×1600), and API 34 low-RAM (`-memory 1024`, 990 MB

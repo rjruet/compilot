@@ -1154,13 +1154,26 @@ conformance drift on that device, not a smoke check.
 
 **Residual risk, now guarded:** the same drift is why this shipped unnoticed.
 `scripts/check-android-core-sync.mjs` plus `android/core-artifacts.json` now
-record a hash of `core/src` + `core-ffi/src` + their manifests, the hash of the
-checked-in Kotlin bindings, and the hash of each `.so`, and the CI job
-`android-core-sync` fails when any of them moves without a refresh. The same job
-re-runs `uniffi-bindgen` and fails on a bindings diff, so the FFI surface cannot
-change while the checked-in bindings stay behind. What the guard still does
-**not** do: rebuild the `.so` files, so a deliberate `--update` after a real
-build is still trusted, and it never runs on a device. The five-class
+record a hash of `core/src`, `core-ffi/src`, both manifests and
+`core-ffi/Cargo.lock` (the lock that fixes the library's dependency graph), the
+hash of the checked-in Kotlin bindings, and the hash of each `.so`, and the CI
+job `android-core-sync` fails when any of them moves without a refresh. The same
+job re-runs `uniffi-bindgen` and fails on a bindings diff, so the FFI surface
+cannot change while the checked-in bindings stay behind.
+
+The guard fired on its first post-merge commit, `d696dab`, which added
+`license = "MIT"` to `core-ffi/Cargo.toml` without refreshing the provenance.
+That was correct behaviour for a hashed input but not a stale binary: rebuilding
+all three ABIs from `d696dab` produced `.so` files byte-identical to the
+recorded ones (`739f9812…`, `27d577b1…`, `de5c5ed7…`) and `uniffi-bindgen`
+produced an identical bindings file, so the five-class evidence still applies to
+the recorded bytes and only the source fingerprint was re-recorded. A
+metadata-only manifest edit therefore still costs a rebuild-and-re-record cycle;
+the guard deliberately does not try to decide which manifest fields are inert. A
+one-line edit to `core-ffi/Cargo.lock` also fails the guard (probe run
+2026-12-04, exit 1; restored, exit 0). What the guard still does **not** do:
+rebuild the `.so` files, so a deliberate `--update` after a real build is still
+trusted, and it never runs on a device. The five-class
 `FullCorpusInstrumentedTest` remains the proof that a rebuild is correct. The ARM
 ABIs (`arm64-v8a`, `armeabi-v7a`) were rebuilt alongside `x86_64`, but all five
 runs used x86_64 emulators, so ARM device execution of the refreshed artifacts

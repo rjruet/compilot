@@ -3,8 +3,8 @@
   "note": "Recorded by scripts/check-android-core-sync.mjs --update. Only refresh after scripts/build-android-core.ps1 and a passing FullCorpusInstrumentedTest.",
   "recorded_at": "2026-12-04",
   "core_version": "0.1.3",
-  "source_sha256": "574141571302b79d18aaee1bc9c487b2692ae8cf30e72862eee9ef2252121dee",
-  "source_files": 24,
+  "source_sha256": "2619caa7b5f0ba63a3b205ac3fbbdae9256febeb88ade114f0bb3fa681c574c8",
+  "source_files": 25,
   "bindings_sha256": "79173e82b96a75f27810d8a9bf3fadf3831cf5899f8ec93a5b293cbfdc1bd435",
   "artifacts": {
     "arm64-v8a": "739f9812a3d819a937f49337b1ec667952b0ffee8052e5184768e82b8bb948e1",

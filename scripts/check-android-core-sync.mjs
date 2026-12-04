@@ -9,8 +9,9 @@
 // `assembleDebug` only proves the APK packages whatever `.so` is in the tree.
 //
 // What it checks:
-//   1. `core/src` + `core-ffi/src` + their Cargo.toml files hash to the source
-//      fingerprint recorded in `android/core-artifacts.json`.
+//   1. `core/src` + `core-ffi/src` + the manifest and lockfile that fix the
+//      build graph hash to the source fingerprint recorded in
+//      `android/core-artifacts.json`.
 //   2. Every checked-in `.so` hash matches the recorded hash.
 //   3. The checked-in Kotlin bindings hash matches the recorded hash, and the
 //      UniFFI symbols the bindings call are present in every `.so`.
@@ -36,7 +37,12 @@ const BINDINGS = "android/app/src/main/java/com/lekhok/core/lekhok_core_ffi.kt";
 const ABIS = ["arm64-v8a", "armeabi-v7a", "x86_64"];
 const LIB = (abi) => `android/app/src/main/jniLibs/${abi}/liblekhok_core_ffi.so`;
 const SOURCE_ROOTS = ["core/src", "core-ffi/src"];
-const SOURCE_FILES = ["core/Cargo.toml", "core-ffi/Cargo.toml"];
+// `core-ffi/Cargo.lock` pins every dependency in the library's build graph, so
+// a lock-only change (a security bump, a transitive update) can alter the `.so`
+// without touching a single source file. `core/Cargo.lock` is deliberately not
+// hashed: the Android library is built through `core-ffi`, whose lock is the one
+// Cargo resolves for this graph.
+const SOURCE_FILES = ["core/Cargo.toml", "core-ffi/Cargo.toml", "core-ffi/Cargo.lock"];
 
 const toPosix = (path) => path.split(sep).join("/");
 
