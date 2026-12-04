@@ -5,6 +5,11 @@
 pipeline {
     agent any
 
+    triggers {
+        // Poll GitHub for new commits every ~2 minutes (works without a public webhook URL).
+        pollSCM('H/2 * * * *')
+    }
+
 
     stages {
         stage('core') {
@@ -83,6 +88,7 @@ pipeline {
         }
     }
 }
+
 
 
 
