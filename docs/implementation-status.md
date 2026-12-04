@@ -21,10 +21,44 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## Gate 1 automatable gate (2026-12-04)
+
+Local automatable gate run on Windows 11 Pro 10.0.26200, branch
+`feat/remove-seed-dictionary` (seed dictionaries removed per `gaps.md` Appendix
+E), Rust 1.100.0, Node 26.13.0, JDK 21 for Android. Each Cargo job used its own
+`CARGO_TARGET_DIR` under `target-parallel/`; the parallel jobs were independent
+and the Android build is Gradle-isolated.
+
+| Suite | Command | Result |
+|---|---|---|
+| Core | `cargo test --manifest-path core/Cargo.toml --all-targets` | **156 passed, 0 failed, 2 ignored** (the ignored tests hit public OpenCode Zen/Go endpoints) |
+| Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **PASS**; 175 samples, p50 0.002 ms, p95 0.005 ms, p99 0.014 ms; typo/grammar 100%; LID 99.1% (117 tokens, mixed 14/14). **Next-word top-1 0.0% because the floors were reset to 0 with the seed removal** — this is the empty-Tier-0 state, not the earlier 7.5% held-out number. |
+| FFI | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 2 conformance passed, 1 ignored** |
+| Desktop shell | `npm run build --prefix desktop` + `cargo test --manifest-path desktop/src-tauri/Cargo.toml` | **build passed; 37 passed, 0 failed, 1 ignored** (the ignored real-GGUF smoke needs `LEKHOK_LLAMA_DIR`/`LEKHOK_TEST_MODEL_PACK`; no pack was present, so it was not run) |
+| Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` + release build | **23 passed; release `lekhok_ime.dll` built** |
+| Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **132 passed; AI/network layer excluded** |
+| Native caret icon | `cargo test --manifest-path desktop/caret-icon/Cargo.toml` | **21 unit tests passed; ignored native-window contract re-run with `--ignored`: 1 passed** |
+| Web tests | `npm test --prefix desktop` | **3 passed** |
+| Android debug build | `:app:assembleDebug` (JDK 21) | **BUILD SUCCESSFUL (24 s)** |
+| Format checks | all six Cargo `fmt --check` gates | **PASS** |
+| PowerShell parse | `Parser::ParseFile` over all 23 `*.ps1` | **0 failures** |
+| TSF bundle verifier | `powershell -File scripts/verify-tsf-bundle.ps1` | **PASS**; `Lekhok_0.1.3_x64-setup.exe`, installer SHA-256 `A6267E43BA0E39E50D14E403E66D919D14DB353F3AE946B0EC47332CF77D7453`, payload/release SHA-256 `3068EB28C883A2B24F16C72ABC748D8DC5FD4A3005B39C045B3327E9BC8566C2`, postinstall + preuninstall hooks present |
+| Android privacy guard | `powershell -File scripts/check-android-privacy.ps1` | **PASS**; no network permission, no cleartext traffic, overlay permission explicit |
+| Dependency policy | `cargo deny check` | **Not run**: `cargo-deny` is not installed on this machine (Phase 8 assurance gate) |
+
+This is a **code/build gate only**. It does **not** make any compatibility row
+Verified. Still requiring the user's VM, apps, devices, or keys: the clean-profile
+TSF install/uninstall/rollback, the Notepad/Gmail/Word ten-check workflows, the
+direct-Bengali host matrix (64-bit Word, Gmail/Chrome, 32-bit, elevated, secure
+desktop), the live TSF English candidate UI, the caret-icon app/password matrix,
+authenticated BYOK Zen/Go inference, the Android full-corpus run on the remaining
+four device classes, the Phase 2 runtime gates, licensed corpora, release
+signing, and the assurance audit.
+
 ## Test results
 
 Final integrated slice, run locally on Windows 11 Pro 10.0.26200 and recorded
-2026-11-24:
+2026-11-24 (historical; the 2026-12-04 automatable gate above is the current run):
 
 | Suite | Command | Result |
 |---|---|---|

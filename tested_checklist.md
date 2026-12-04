@@ -6,6 +6,43 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ---
 
+## 2026-12-04 — Gate 1 automatable gate (branch feat/remove-seed-dictionary)
+
+Run on Windows 11 Pro 10.0.26200, Rust 1.100.0, Node 26.13.0, JDK 21. Parallel
+Cargo jobs used isolated `target-parallel/*` dirs. This is a code/build gate;
+**no row becomes Verified**.
+
+- [x] Core: **156 passed / 2 ignored** (`--all-targets`); the ignored tests hit
+      public OpenCode Zen/Go endpoints.
+- [x] Bench `--check`: **PASS**; 175 samples, p50 0.002 ms, p95 0.005 ms, p99
+      0.014 ms; typos/grammar 100%; LID 99.1%. Next-word top-1 **0.0%** (the
+      floors were reset to 0 with the seed removal) — empty-Tier-0 state.
+- [x] FFI: **12 unit + 2 conformance passed / 1 ignored**.
+- [x] Desktop: `npm run build` PASS; **37 passed / 1 ignored**. The ignored
+      real-GGUF smoke needs `LEKHOK_LLAMA_DIR`/`LEKHOK_TEST_MODEL_PACK`; not run
+      because no pack was present.
+- [x] Windows TSF IME: **23 passed**; release `lekhok_ime.dll` built.
+- [x] Mobile core (`--no-default-features`): **132 passed**.
+- [x] Caret icon: **21 unit tests passed**; ignored native-window contract
+      re-run with `--ignored` and **passed**.
+- [x] `npm test`: **3 passed**.
+- [x] Android `:app:assembleDebug` (JDK 21): **BUILD SUCCESSFUL**.
+- [x] All Cargo `fmt --check` gates: **PASS**.
+- [x] PowerShell parse over all 23 `*.ps1`: **0 failures**.
+- [x] `scripts/verify-tsf-bundle.ps1`: **PASS**; `Lekhok_0.1.3_x64-setup.exe`,
+      installer SHA-256 `A6267E43…7453`, payload/release SHA-256
+      `3068EB28…66C2`, both hooks present.
+- [x] `scripts/check-android-privacy.ps1`: **PASS**.
+- [ ] `cargo deny check`: **not run** — `cargo-deny` is not installed here.
+- [ ] Manual/physical gate (needs a VM, apps, devices, or keys): clean-profile
+      TSF install/uninstall/rollback; Notepad/Gmail/Word ten checks;
+      direct-Bengali host matrix; live TSF English candidate UI; caret-icon
+      app/password matrix; authenticated BYOK; Android full-corpus on the
+      remaining four device classes; Phase 2 runtime gates; licensed corpora;
+      release signing; assurance audit.
+
+---
+
 ## 2026-12-04 — ghost-inline parity settings
 
 - [x] Desktop Rust tests: **35 passed / 1 ignored** (+3 tests: key map,

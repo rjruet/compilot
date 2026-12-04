@@ -1050,3 +1050,47 @@ npm run build:      tsc PASS
 npm test:           3 passed
 UI verification:    not run; no workflow row becomes Verified
 ```
+
+---
+
+## Appendix G — 2026-12-04 Gate 1 automatable gate
+
+Local code/build gate on Windows 11 Pro 10.0.26200, branch
+`feat/remove-seed-dictionary`, Rust 1.100.0, Node 26.13.0, JDK 21. Independent
+Cargo jobs ran in parallel with isolated `target-parallel/*` dirs.
+
+### G.1 Passed
+
+- Core: **156 passed / 2 ignored** (`--all-targets`); ignored tests hit public
+  OpenCode Zen/Go endpoints.
+- Bench `--check`: **PASS**; 175 samples, p50 0.002 ms, p95 0.005 ms, p99
+  0.014 ms; typos/grammar 100%; LID 99.1%. **Next-word top-1 0.0%** because the
+  floors were reset to 0 with the seed removal (Appendix E) — the empty-Tier-0
+  state, not the earlier 7.5% held-out number.
+- FFI: **12 unit + 2 conformance passed / 1 ignored**.
+- Desktop: `npm run build` PASS; **37 passed / 1 ignored**; the ignored real-GGUF
+  smoke was not run because no `LEKHOK_TEST_MODEL_PACK` is present.
+- Windows TSF IME: **23 passed**; release DLL built.
+- Mobile core: **132 passed**.
+- Caret icon: **21 unit tests passed**; ignored native-window contract re-run
+  with `--ignored` and passed.
+- `npm test`: **3 passed**.
+- Android `:app:assembleDebug` (JDK 21): **BUILD SUCCESSFUL**.
+- All six Cargo `fmt --check` gates: **PASS**.
+- PowerShell parse over all 23 `*.ps1`: **0 failures**.
+- `verify-tsf-bundle.ps1`: **PASS**; installer `Lekhok_0.1.3_x64-setup.exe`,
+  SHA-256 `A6267E43BA0E39E50D14E403E66D919D14DB353F3AE946B0EC47332CF77D7453`,
+  payload/release SHA-256 `3068EB28C883A2B24F16C72ABC748D8DC5FD4A3005B39C045B3327E9BC8566C2`.
+- Android privacy guard: **PASS**.
+
+### G.2 Not run / still open
+
+- `cargo deny check`: `cargo-deny` is not installed on this machine.
+- Every manual/physical Gate 1 item: clean-profile TSF install → UAC →
+  profiles → uninstall/rollback; Notepad/Gmail/Word ten checks; direct-Bengali
+  host matrix (64-bit Word, Gmail/Chrome, 32-bit, elevated, secure desktop);
+  live TSF English candidate UI; caret-icon app/password matrix; authenticated
+  BYOK Zen/Go; Android full-corpus on the remaining four device classes; Phase 2
+  runtime gates; licensed corpora; release signing; assurance audit.
+
+No compatibility row moves to **Verified** from this gate.
