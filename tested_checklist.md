@@ -38,15 +38,61 @@ compatibility row becomes **Verified**.
       postinstall + preuninstall hooks present.
 - [x] `scripts/check-android-privacy.ps1`: **PASS** (no network permission, no
       cleartext traffic, overlay permission explicit).
-- [ ] `cargo deny check`: **not run** — `cargo-deny` not installed.
+- [x] `cargo deny check` (0.22.3) on all five manifests: **PASS** —
+      advisories/bans/licences/sources clean after `url` 2.5.8→2.5.9,
+      `cookie` 0.18.2→0.18.3, `zip` 2.6.1→9.9.0 and the `deny.toml` policy
+      additions.
+- [x] SBOM review: **PASS** — 781 components, 532 unique, 5/5 manifests,
+      0 unlicensed, 0 outside the allow-list.
+- [x] Automated WCAG contrast audit: **PASS** — 87 pairs over three themes,
+      0 below threshold, 6 border pairs for manual 1.4.11 judgement.
+- [x] Reproducible build: **PASS** — two clean builds of `lekhok_ime.dll`
+      byte-identical, SHA-256 `41E9B6B8…C63068F6C9` (`-C link-arg=/Brepro`).
 - [ ] Manual/physical gate (needs VM/apps/devices/keys): clean-profile TSF
       install/uninstall/rollback; Notepad/Gmail/Word ten checks; direct-Bengali
       host matrix (64-bit Word, Gmail/Chrome, 32-bit, elevated, secure desktop);
       live TSF English candidate UI; caret-icon app/password matrix; authenticated
       BYOK Zen/Go with real user key; Phase 2 runtime gates (model UI, RSS/battery, ARM64, publisher
       signatures, quality corpus); licensed EN/BN corpora; release
-      signing/`RELEASE_REPO_TOKEN`/auto-update/rollback; `cargo-deny`/SBOM/WCAG/
-      reproducible-build assurance.
+      signing/`RELEASE_REPO_TOKEN`/auto-update/rollback; manual WCAG 2.2 AA
+      audit with screen-reader scripts.
+
+---
+
+## 2026-12-04 — assurance gates (branch feat/remove-seed-dictionary)
+
+Same machine and branch as the Gate 1 run above, `cargo-deny` 0.22.3.
+Assurance only: no compatibility row becomes **Verified**.
+
+- [x] `cargo deny check` on `core`, `core-ffi`, `bench`,
+      `desktop/src-tauri` and `windows-ime`: **PASS** (advisories, bans,
+      licences, sources). Remediated before the pass: `url` 2.5.8→2.5.9
+      (RUSTSEC-2026-0592), `cookie` 0.18.2→0.18.3 (RUSTSEC-2026-0594), `zip`
+      2.6.1→9.9.0 (six RUSTSEC IDs); added `CDLA-Permissive-2.0` and
+      `allow-wildcard-paths` to `deny.toml`; added `license`/`publish`
+      metadata to three workspace crates; fixed `scripts/audit.ps1` for the
+      cargo-deny ≥ 0.22 global `--manifest-path`.
+- [x] Zip 9 call-site update in `desktop/src-tauri/src/local_model.rs`
+      (`ZipEntry::name()` now returns `Result<Cow<'_, str>, ZipError>`);
+      desktop tests **37 passed / 1 ignored** after it.
+- [x] `scripts/sbom.ps1` → `scripts/sbom-review.mjs`: **PASS**; 781
+      components, 532 unique, 5/5 manifests, 0 unlicensed, 0 outside the
+      allow-list, 149 multi-version informational. Output is UTF-8 without
+      BOM.
+- [x] `scripts/contrast-audit.mjs`: **PASS**; 87 pairs across the dark,
+      light and colorful token sets, 0 below threshold, 6 `--line` borders
+      flagged for manual 1.4.11 judgement. Token fixes: light `--muted`,
+      light `--focus-border`, colorful `--accent`/`--accent-soft`.
+- [x] `scripts/reproducible-build.ps1`: **PASS**; two clean release builds of
+      `lekhok_ime.dll` byte-identical,
+      SHA-256 `41E9B6B885BD32CD01BB27EB4FF1764FEEA8BEF2E292E1782BC550C63068F6C9`,
+      after adding `-C link-arg=/Brepro` (the 20-byte delta was the PE
+      timestamp and PDB RSDS GUID).
+- [ ] Manual WCAG 2.2 AA audit: focus order/visibility, target size,
+      screen-reader scripts, and the six border-pair judgements. Needs a real
+      UI pass; not run.
+- [ ] Bench `--check` re-run: skipped deliberately — no prediction code
+      changed in this slice (lockfile patch only).
 
 ---
 
@@ -749,9 +795,12 @@ verification stay unchecked even when the source exists.
       `scripts/reproducible-build.ps1`.
 - [x] Reliability counters with the crash-free/ANR gate arithmetic.
 - [x] Reduced-motion CSS and basic ARIA labels in the desktop shell.
-- [ ] Run `cargo-deny` and review findings.
-- [ ] Generate and review an SBOM for a release.
-- [ ] WCAG 2.2 AA audit plus manual screen-reader scripts.
+- [x] Run `cargo-deny` and review findings: **PASS**, five manifests.
+- [x] Generate and review an SBOM for a release: **PASS**, 781 components.
+- [x] Automated WCAG contrast audit (`scripts/contrast-audit.mjs`): **PASS**,
+      87 pairs, 0 failures.
+- [x] Reproducible-build comparison: **PASS**, `lekhok_ime.dll` byte-identical.
+- [ ] Manual WCAG 2.2 AA audit plus manual screen-reader scripts.
 - [ ] 80+ languages each with top-1/top-3, latency, memory and verifications.
 - [ ] Signed/notarized/rollback release engineering across five platforms.
 

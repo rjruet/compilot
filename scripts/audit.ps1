@@ -29,7 +29,9 @@ $failed = @()
 try {
     foreach ($manifest in $manifests) {
         Write-Host "audit: $manifest"
-        & $deny.Source check --manifest-path $manifest --config deny.toml
+        # --manifest-path is a global option in cargo-deny >= 0.22, so it must
+        # precede the subcommand. deny.toml is discovered from the cwd.
+        & $deny.Source --manifest-path $manifest check
         if ($LASTEXITCODE -ne 0) { $failed += $manifest }
     }
 }

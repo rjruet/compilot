@@ -146,7 +146,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 | 5 — Windows excellence | **Partial** | TSF payload mismatch repaired; Bijoy Classic Unicode Notepad checks and caret AI icon checks pass; English profile code is present. No Verified workflow, live English candidate UI, clean-profile install, publisher signature, or complete Word/Gmail/32-bit/elevated/secure-desktop proof. |
 | 6 — macOS/Linux | **Scaffold only** | InputMethodKit and IBus source scaffolds exist; neither is built or tested |
 | 7 — iOS | **Scaffold only** | Keyboard-extension source + local-only Info.plist exist; not built or tested |
-| 8 — Scale/assurance | **Partial (tooling)** | Audit/SBOM/reproducible-build scripts, dependency policy, reduced-motion and ARIA fixes exist; no audit run, WCAG audit, or 80+ languages |
+| 8 — Scale/assurance | **Partial** | `cargo deny check` PASS on five manifests; SBOM review PASS (781 components); automated WCAG contrast PASS (87 pairs); reproducible build PASS (`lekhok_ime.dll` byte-identical). Still open: manual WCAG 2.2 AA audit, 80+ languages, and cross-platform release engineering |
 | 9 — Prove against field | **Partial (harness)** | Blind A/B report and model-promotion gate exist; no external A/B or published scorecard |
 
 ---
@@ -214,7 +214,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 | App-font-matched ghost text | Yes | Yes | Partial; not pixel-matched | Phase 5 |
 | Color-blind-safe themes | Yes | Yes | Partial; seven ghost palettes with light/dark values; full themes not audited | Phase 8 |
 | Read-aloud | Yes | No | No | Phase 8 |
-| Screen-reader / WCAG 2.2 AA | Yes; AT edition | Partial | No | Phase 8 |
+| Screen-reader / WCAG 2.2 AA | Yes; AT edition; automated contrast passes, manual AA audit open | Partial | No | Phase 8 |
 | Dyslexia/ADHD optimisation | Yes | No | No | Phase 8 |
 | Metrics/insights | Yes | Yes | Partial; core stats, no dashboard | Post-1.0 |
 | Team dictionary/analytics | Yes | No | No | Post-1.0 |
@@ -901,7 +901,7 @@ Manual workflow checks (record pass/fail, Windows/app/browser versions, and note
 8. **Close Phase 2 runtime gates:** model-manager UI, peak RSS/battery, ARM64 device proof, publisher signatures, and an EN/BN quality corpus; then train/evaluate a Tier 1 model that beats the named baseline — the 7.5% pre-removal held-out top-1, or a post-removal Phase 1 baseline re-recorded on a warm learner profile, since a fresh profile now measures 0.0%. The linear asset stays shadow-only.
 9. **Replace synthetic data:** obtain licensed/consented EN/BN and 20-pack slices; keep the held-out split frozen.
 10. **Harden the release surface:** Authenticode + Android keystore secrets, `RELEASE_REPO_TOKEN`, auto-update, and rollback exercise.
-11. **Run assurance gates:** `cargo-deny`, reviewed SBOM, WCAG/accessibility audit, and reproducible-build comparison.
+11. ~~**Run assurance gates:** `cargo-deny`, reviewed SBOM, WCAG/accessibility audit, and reproducible-build comparison.~~ **Done 2026-12-04 (automated parts):** `cargo deny check` PASS on five manifests after remediating three advisories (`url`, `cookie`, `zip`); SBOM review PASS (781 components, 0 unlicensed); automated contrast audit PASS (87 pairs); two release builds of `lekhok_ime.dll` byte-identical. Still open: the manual WCAG 2.2 AA audit with screen-reader scripts, and an asset-level reproducibility check against a published release.
 
 ---
 
@@ -1057,7 +1057,8 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-24 | Installer bundle | Unsigned NSIS preview 4,943,136 bytes, SHA-256 `7991E8440D894E14D1775BDE2C6994F58894912DEDD2D3F65F40BF6EF50957EC`; TSF bundle verifier PASS; llama.cpp DLLs/license/source present; clean-profile install unverified |
 | 2026-11-24 | Release gate | Not met: zero Verified workflows; no publisher signatures, live authenticated BYOK, or clean-profile install claim |
 | 2026-12-04 | Gate 1 automatable gate | Core 156/2 ignored; mobile 132; desktop 37/1 ignored; IME 23 + release build; caret 21 + native contract passed; FFI 12+2/1; npm build + 3 tests; Android debug build (JDK 21); all fmt and PowerShell parse checks pass; bench PASS at 175 samples, p95 0.005 ms, but next-word top-1 0.0% because seed removal reset the floors; TSF bundle verifier PASS (installer SHA-256 `A6267E43…7453`); Android privacy PASS. **Code/build gate only — no workflow Verified.** |
-| 2026-12-04 | Gate 1 manual items | Still blocking: clean-profile TSF install/uninstall/rollback, Notepad/Gmail/Word ten checks, direct-Bengali host matrix, live TSF English candidate UI, caret-icon app/password matrix, authenticated BYOK Zen/Go, Phase 2 runtime gates, licensed corpora, release signing, `cargo-deny`/SBOM/WCAG assurance. These need the user's VM, apps, devices, or keys and were not run. The Android full-corpus item is closed (row above). |
+| 2026-12-04 | Gate 1 manual items | Still blocking: clean-profile TSF install/uninstall/rollback, Notepad/Gmail/Word ten checks, direct-Bengali host matrix, live TSF English candidate UI, caret-icon app/password matrix, authenticated BYOK Zen/Go, Phase 2 runtime gates, licensed corpora, release signing, manual WCAG 2.2 AA audit. These need the user's VM, apps, devices, or keys and were not run. The Android full-corpus item and the automated assurance gates (`cargo-deny`, SBOM, contrast, reproducible build) are closed (see rows below and `gaps.md` Appendix G.4). |
 | 2026-12-04 | Accuracy baseline reconciled | The 2026-11-25 seed removal voided every next-word metric: the 2026-12-04 run measures `next`/`heldout`/`english` all at top-1 0.0%, top-3 0.0%, MRR 0.000, with `bench/thresholds.json` nextTop1/nextTop3/nextMrr/keystrokeSavings/heldoutTop1/englishTop1/englishTop3 all `0.0`. `bench --check` PASS is therefore a crash/determinism result, not an accuracy result. Plan, `bench/README.md`, and the Phase 2 targets were corrected to state the 7.5% held-out / 96.6% English figures as the pre-removal reference rather than current state, and the Phase 2 exit gate now requires naming which baseline it is claimed against. No test, code, or threshold was changed. |
+| 2026-12-04 | Assurance gates | `cargo deny check` (0.22.3) PASS on `core`, `core-ffi`, `bench`, `desktop/src-tauri`, `windows-ime` after `url` 2.5.8→2.5.9 (RUSTSEC-2026-0592), `cookie` 0.18.2→0.18.3 (RUSTSEC-2026-0594) and `zip` 2.6.1→9.9.0 (six RUSTSEC IDs, one call-site change in `local_model.rs`); `CDLA-Permissive-2.0` and `allow-wildcard-paths` added to `deny.toml`; `license`/`publish` metadata added to three crates; `scripts/audit.ps1` fixed for cargo-deny ≥ 0.22. SBOM review PASS: 781 components, 532 unique, 5/5 manifests, 0 unlicensed, 0 outside allow-list. Automated WCAG contrast PASS: 87 pairs across three themes, 0 below threshold, 6 border pairs for manual 1.4.11 judgement; three tokens corrected. Reproducible build PASS: two clean builds of `lekhok_ime.dll` byte-identical, SHA-256 `41E9B6B8…C63068F6C9`, after `-C link-arg=/Brepro`. **Assurance only — no workflow Verified.** Manual WCAG 2.2 AA audit remains open. |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*

@@ -48,7 +48,10 @@ parallel with isolated `CARGO_TARGET_DIR`s under `target-parallel/`. This is a
 | PowerShell parse | `Parser::ParseFile` over all 23 `*.ps1` | **0 failures** |
 | TSF bundle verifier | `scripts/verify-tsf-bundle.ps1` | **PASS**; `Lekhok_0.1.3_x64-setup.exe`, installer SHA-256 `A6267E43BA0E39E50D14E403E66D919D14DB353F3AE946B0EC47332CF77D7453`, payload/release SHA-256 `3068EB28C883A2B24F16C72ABC748D8DC5FD4A3005B39C045B3327E9BC8566C2`, postinstall + preuninstall hooks present |
 | Android privacy guard | `scripts/check-android-privacy.ps1` | **PASS**; no network permission, no cleartext traffic, overlay permission explicit |
-| Dependency policy | `cargo deny check` | **Not run**: `cargo-deny` is not installed on this machine (Phase 8 assurance gate) |
+| Dependency policy | `cargo deny check` (cargo-deny 0.22.3, all five manifests) | **PASS** — advisories, bans, licences and sources all ok. Remediated before the pass: `url` 2.5.8→2.5.9 (RUSTSEC-2026-0592), `cookie` 0.18.2→0.18.3 (RUSTSEC-2026-0594), `zip` 2.6.1→9.9.0 (RUSTSEC-2026-0367/0368/0369/0429/0545/0548). Policy added `CDLA-Permissive-2.0` (`webpki-roots` root-store data) and `allow-wildcard-paths`; workspace crates now declare `license`/`publish`. `scripts/audit.ps1` fixed for cargo-deny ≥ 0.22 (`--manifest-path` is global) |
+| SBOM review | `scripts/sbom.ps1` then `node scripts/sbom-review.mjs` | **PASS** — 781 components, 532 unique, 5/5 manifests, 0 unlicensed, 0 licences outside the `deny.toml` allow-list; 149 crates with multiple versions recorded as informational. Generator now writes UTF-8 without BOM |
+| WCAG contrast (automated) | `node scripts/contrast-audit.mjs` | **PASS** — 87 text/control pairs over dark/light/colourful, 0 below threshold; 6 control-border pairs flagged for manual WCAG 1.4.11 judgement. Three tokens corrected: light `--muted` 4.47→4.94, light `--focus-border` 2.29→4.86, colourful `--accent` 4.19→6.52 |
+| Reproducible build | `scripts/reproducible-build.ps1` (two clean release builds) | **PASS** — two clean builds both produced `lekhok_ime.dll` SHA-256 `41E9B6B885BD32CD01BB27EB4FF1764FEEA8BEF2E292E1782BC550C63068F6C9`. Before the fix the PE timestamp and PDB signature differed by 20 bytes; `-C link-arg=/Brepro` makes the archive content-addressed |
 
 **Gate 1 manual blockers still open (require user's VM/apps/devices/keys):**
 clean-profile TSF install/uninstall/rollback; Notepad/Gmail/Word ten-check
@@ -58,7 +61,8 @@ app/password matrix; authenticated BYOK Zen/Go inference with a real user key;
 Phase 2 runtime gates (model UI, RSS/battery, ARM64, publisher signatures,
 quality corpus);
 licensed EN/BN corpora; release signing/`RELEASE_REPO_TOKEN`/auto-update/rollback;
-`cargo-deny`/SBOM/WCAG/reproducible-build assurance.
+manual WCAG 2.2 AA audit (focus order, target size, screen-reader scripts) — the
+automated contrast pass above does not replace it.
 
 ## Test results
 
@@ -132,7 +136,7 @@ needs a model, a platform SDK, licensed data, a signed build, or a real UI pass.
 | Phase 4 | Style profiles; snippets; undo groups | Unit tests | GEC model, settings UI, acceptance A/B |
 | Phase 5 | Gmail site rules; window-title plumbing; restrictive CSP; paint commands; TSF installer bundle + install/uninstall hooks | Desktop tests (20); installer built and NSIS inspected | Live UIA check, clean-profile TSF install/uninstall, TSF English live UI check, Verified workflows |
 | Phases 6–7 | macOS InputMethodKit, Linux IBus, iOS extension scaffolds | None | Any SDK build or device test |
-| Phase 8 | `deny.toml`; audit/SBOM/reproducible-build scripts; reduced motion; ARIA labels | Scripts compile-check not run | `cargo-deny`, SBOM review, WCAG audit, 80+ languages |
+| Phase 8 | `deny.toml`; `audit.ps1`, `sbom.ps1`, `sbom-review.mjs`, `contrast-audit.mjs`, `reproducible-build.ps1`; reduced motion; ARIA labels | `cargo deny check` PASS on five manifests; SBOM review PASS (781 components, 0 unlicensed); automated WCAG contrast PASS (87 pairs, 0 failures); reproducible build PASS (`41E9B6B8…`) | Manual WCAG 2.2 AA audit, 80+ languages |
 | Phase 9 | Blind A/B report; model-promotion gate | Harness unit paths | External A/B, published scorecard, live canary |
 
 The Tier 1 model is deliberately **shadow-only**. Its conservative margin

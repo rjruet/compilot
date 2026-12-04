@@ -25,6 +25,9 @@ Thumbs.db
 !/bench/results/ablation.json
 !/bench/results/langpacks.json
 
+# Release SBOM is regenerated per release and reviewed with scripts/sbom-review.mjs.
+/sbom.json
+
 # --- Tauri generated schemas ---
 /desktop/src-tauri/gen/schemas/
 # TSF installer payload is staged from windows-ime before a bundle build.

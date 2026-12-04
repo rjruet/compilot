@@ -257,7 +257,10 @@ pub fn verify_archive(
         if entry.encrypted() {
             return Err(invalid("encrypted model-pack entries are not allowed"));
         }
-        match entry.name() {
+        let name = entry.name().map_err(|error| {
+            ModelPackError::Io(format!("could not read ZIP entry name: {error}"))
+        })?;
+        match name.as_ref() {
             MANIFEST_ENTRY if manifest_index.is_none() => manifest_index = Some(index),
             MODEL_ENTRY if model_index.is_none() => model_index = Some(index),
             // Exact names reject duplicates, traversal, absolute paths and every

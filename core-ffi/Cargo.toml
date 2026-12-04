@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 description = "UniFFI surface for the Lekhok core"
+license = "MIT"
 
 [lib]
 crate-type = ["cdylib", "staticlib", "lib"]

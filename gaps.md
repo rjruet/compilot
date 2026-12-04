@@ -496,7 +496,7 @@ These remain real gaps versus the competitors, but they come after the niche-fir
 | 3.6.5 | **Suggestion opacity/bold** | ◐ | ✅ | ✗ | P2 |
 | 3.6.6 | **Honor OS contrast/transparency** | ◐ | ✅ | ✗ | P2 |
 | 3.6.7 | **Sound assistance** | ✅ | ✗ | ✗ | P2 |
-| 3.6.8 | **WCAG 2.2 AA audit** | ✅ | ◐ | ✗ | P1 |
+| 3.6.8 | **WCAG 2.2 AA audit** | ✅ | ◐ | ◐ automated contrast audit passes (87 pairs, three themes); manual focus/target-size/screen-reader audit not done | P1 |
 
 **Opportunity:** Lightkey sells its accessibility edition separately. A free Lekhok with Bengali support, read-aloud, high-contrast palettes, and reduced-keystroke prediction is a strong niche differentiator. Do the baseline audit before claiming it.
 
@@ -868,7 +868,7 @@ the remaining work needs a model, an SDK, licensed data, a device, or a UI pass.
 | Phase 5 | `desktop/src-tauri/src/site_rules.rs`, window-title plumbing, CSP, paint commands, `scripts/stage-windows-ime.ps1`, `windows/ime-hooks.nsh` | 20 desktop tests; installer built with `tsf-payload` and hooks; host install/reinstall/uninstall PASS; Notepad/WPS/Chrome contenteditable TSF PASS | Live Gmail UIA, 64-bit Word, clean profile, TSF English live UI check, Verified workflows |
 | Phase 6 | `platforms/macos/`, `platforms/linux/` | None | SDK builds and platform tests |
 | Phase 7 | `platforms/ios/` | None | Xcode build and device matrix |
-| Phase 8 | `deny.toml`, `scripts/audit.ps1`, `scripts/sbom.ps1`, `scripts/reproducible-build.ps1`, reduced-motion/ARIA | Scripts exist; no audit run | `cargo-deny`, SBOM review, WCAG audit |
+| Phase 8 | `deny.toml`, `scripts/audit.ps1`, `scripts/sbom.ps1`, `scripts/sbom-review.mjs`, `scripts/contrast-audit.mjs`, `scripts/reproducible-build.ps1`, reduced-motion/ARIA | `cargo deny check` PASS; SBOM review PASS; automated WCAG contrast PASS; reproducible build PASS (Appendix H) | Manual WCAG audit, 80+ languages |
 | Phase 9 | `bench/src/bin/ab_report.rs`, `scripts/promote-model.ps1` | Harness paths | External A/B, published scorecard |
 
 ### C.2 New or changed gaps
@@ -888,8 +888,9 @@ the remaining work needs a model, an SDK, licensed data, a device, or a UI pass.
    worked with `null`; every desktop screen must be exercised.
 6. **Platform scaffolds do not build here.** macOS/Linux/iOS need their SDKs and
    a core static library/C ABI.
-7. **Assurance tooling has not run.** `cargo-deny` is not installed; the SBOM
-   script has not produced a reviewed release SBOM.
+7. **Assurance tooling had not run (closed 2026-12-04).** `cargo-deny`, the
+   SBOM review, the automated contrast audit and the reproducible-build compare
+   now pass; see Appendix H. The manual WCAG audit and 80+ languages remain.
 8. **A/B and promotion are not exercised.** No external participant data, no
    canary deployment, no rollback drill.
 9. **Desktop paint caller and editor trace are in place.** The webview samples
@@ -1103,13 +1104,15 @@ Cargo jobs ran in parallel with isolated `target-parallel/*` dirs.
 
 ### G.2 Not run / still open
 
-- `cargo deny check`: `cargo-deny` is not installed on this machine.
 - Every manual/physical Gate 1 item: clean-profile TSF install → UAC →
   profiles → uninstall/rollback; Notepad/Gmail/Word ten checks; direct-Bengali
   host matrix (64-bit Word, Gmail/Chrome, 32-bit, elevated, secure desktop);
   live TSF English candidate UI; caret-icon app/password matrix; authenticated
-  BYOK Zen/Go; Phase 2 runtime gates; licensed corpora; release signing;
-  assurance audit.
+  BYOK Zen/Go; Phase 2 runtime gates; licensed corpora; release signing.
+- Manual WCAG 2.2 AA audit (focus order, target size, screen-reader scripts).
+  The automated contrast gate passed — see G.4 — but WCAG 1.4.11 also needs
+  the border judgement calls in G.4 and the manual checks cannot be automated.
+- The 80+ language gate.
 
 ### G.3 Android full-corpus device run (2026-12-04)
 
@@ -1162,5 +1165,69 @@ build is still trusted, and it never runs on a device. The five-class
 ABIs (`arm64-v8a`, `armeabi-v7a`) were rebuilt alongside `x86_64`, but all five
 runs used x86_64 emulators, so ARM device execution of the refreshed artifacts
 is still unproven.
+
+No compatibility row moves to **Verified** from this gate.
+
+### G.4 Assurance gates (2026-12-04)
+
+The four Phase 8 assurance gates had only scripts, never a run. All four now
+run to a recorded result with `cargo-deny` 0.22.3 on this machine.
+
+| Gate | Command | Result |
+|---|---|---|
+| Dependency policy | `cargo deny check` on `core`, `core-ffi`, `bench`, `desktop/src-tauri`, `windows-ime` | **PASS** — advisories, bans, licences, sources clean on all five manifests |
+| SBOM review | `scripts/sbom.ps1` then `node scripts/sbom-review.mjs` | **PASS** — 781 components, 532 unique, 5/5 manifests, 0 unlicensed, 0 outside the allow-list, 149 multi-version informational |
+| WCAG contrast (automated) | `node scripts/contrast-audit.mjs` | **PASS** — 87 token pairs across `:root`, `[data-theme="light"]`, `[data-theme="colorful"]`; 0 below threshold; 6 for manual 1.4.11 judgement |
+| Reproducible build | `scripts/reproducible-build.ps1` | **PASS** — two clean release builds of `lekhok_ime.dll` byte-identical, SHA-256 `41E9B6B885BD32CD01BB27EB4FF1764FEEA8BEF2E292E1782BC550C63068F6C9` |
+
+Remediations required to reach those results — each is a real defect, not a
+policy relaxation:
+
+- **Advisories.** `url` 2.5.8 → 2.5.9 (RUSTSEC-2026-0592), `cookie`
+  0.18.2 → 0.18.3 (RUSTSEC-2026-0594), `zip` 2.6.1 → 9.9.0
+  (RUSTSEC-2026-0367, -0368, -0369, -0429, -0545, -0548; all patched ranges
+  confirmed against the RustSec entries). The `zip` major bump needed one
+  source change in `desktop/src-tauri/src/local_model.rs`: zip 9 returns
+  `Result<Cow<'_, str>, ZipError>` from `ZipEntry::name()`, so the caller now
+  binds it with `map_err` before matching. The model-pack reader still rejects
+  encrypted entries, still requires exactly `manifest.json` and `model.bin`,
+  and still never calls `extract`.
+- **Licence policy.** `webpki-roots` (via `ureq`) ships Mozilla root-store data
+  under `CDLA-Permissive-2.0`, now on the `deny.toml` allow-list with the
+  justification recorded inline. `deny.toml` also gains
+  `allow-wildcard-paths = true` for the workspace-local path dependencies;
+  `lekhok-desktop` and `lekhok-ime` needed `publish = false` before that
+  exemption applied to them.
+- **Crate metadata.** `lekhok-core-ffi`, `lekhok-bench` and `lekhok-desktop`
+  had no `license` field and failed the licence check as unlicensed; each now
+  declares `MIT` to match the workspace.
+- **Tool invocation.** cargo-deny ≥ 0.22 makes `--manifest-path` a global
+  option that must precede the subcommand and has no `--config` flag
+  (`deny.toml` is discovered from the working directory). `scripts/audit.ps1`
+  was corrected; as written it could not have run the gate at all.
+- **SBOM encoding.** `scripts/sbom.ps1` wrote a UTF-8 BOM that every JSON
+  consumer rejected; it now writes BOM-free UTF-8, and
+  `scripts/sbom-review.mjs` strips a leading BOM defensively.
+- **Contrast.** Three light/colorful tokens failed 4.5:1: light `--muted`
+  `#64748b` → `#5f6d82` (4.47 → 4.94 on `--bg`), light `--focus-border`
+  `#7aa7f2` → `#2563eb` (2.29 → 4.86), colorful `--accent` `#8b5cf6` →
+  `#a78bfa` with its `--accent-soft` tint (4.19 → 6.52 on bg, 3.91 → 6.08 on
+  surface). White on primary stays 5.17:1.
+- **Reproducibility.** The pre-fix delta was exactly 20 bytes in
+  `lekhok_ime.dll`: the PE `TimeDateStamp` and the debug-directory/PDB RSDS
+  GUID, because rustc does not pass `/Brepro` to the MSVC linker.
+  `scripts/reproducible-build.ps1` now adds `-C link-arg=/Brepro`, which
+  removes the wall-clock stamp and content-hashes the debug signature.
+
+**Still open, and not replaced by any of the above:** the manual WCAG 2.2 AA
+audit (focus order and visibility, target size, screen-reader scripts) and the
+six `--line` border pairs (`info: true` in `scripts/contrast-audit.mjs`) whose
+1.4.11 compliance depends on the control also carrying a fill or other
+non-colour affordance — a human judgement. The reproducible-build result is a
+local two-build comparison with path remapping, not a comparison of published
+release assets against a rebuild on another machine, and it covers
+`lekhok_ime.dll`, not the signed installer or Android artifacts. The bench
+`--check` accuracy/latency gate was not re-run for this change: no prediction
+code changed, only a lockfile patch to `url`.
 
 No compatibility row moves to **Verified** from this gate.

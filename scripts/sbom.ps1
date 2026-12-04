@@ -54,5 +54,8 @@ $document = [pscustomobject]@{
     generator = "scripts/sbom.ps1"
     components = $unique
 }
-$document | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Output -Encoding utf8
+# UTF-8 without BOM: JSON consumers (node, jq, diff tools) reject a BOM.
+$json = $document | ConvertTo-Json -Depth 6
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText((Join-Path (Get-Location) $Output), $json, $utf8)
 Write-Host ("SBOM: {0} components -> {1}" -f @($unique).Count, $Output)
