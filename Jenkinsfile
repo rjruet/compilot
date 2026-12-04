@@ -51,6 +51,17 @@ pipeline {
                 }
                 bat 'cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check'
                 bat 'cargo test --manifest-path desktop/src-tauri/Cargo.toml'
+                // Build the Windows app and NSIS installer (mirrors the GitHub desktop-installer job).
+                dir('desktop') {
+                    bat 'npx tauri build'
+                }
+                script {
+                    def out = "C:\\My_Java_Home\\githubJenkin\\build-output\\desktop\\windows\\${versionTag()}"
+                    bat "if not exist \"${out}\" mkdir \"${out}\""
+                    bat "copy /Y \"desktop\\src-tauri\\target\\release\\lekhok-desktop.exe\" \"${out}\\lekhok-desktop.exe\""
+                    bat "copy /Y \"desktop\\src-tauri\\target\\release\\bundle\\nsis\\*.exe\" \"${out}\\""
+                    bat "echo build=%BUILD_NUMBER% commit=%GIT_COMMIT% branch=%GIT_BRANCH%> \"${out}\\build-info.txt\""
+                }
             }
         }
 
