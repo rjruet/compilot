@@ -63,6 +63,7 @@ const assistIncognito = element("assistIncognito");
 const acceptKey = element("acceptKey");
 const wordKey = element("wordKey");
 const dismissKey = element("dismissKey");
+const cycleKey = element("cycleKey");
 const floatingAiEnabled = element("floatingAiEnabled");
 const localRuntimeState = element("localRuntimeState");
 const localCheck = element("localCheck");
@@ -167,6 +168,7 @@ let desktopSettings = {
     acceptKey: "tab",
     wordKey: "right",
     dismissKey: "esc",
+    cycleKey: "alt+right",
     floatingAiEnabled: false,
 };
 let recordingShortcut = false;
@@ -227,6 +229,7 @@ function refreshAssistTuning() {
         acceptKey,
         wordKey,
         dismissKey,
+        cycleKey,
     ].forEach((control) => {
         control.disabled = !assistOn;
     });
@@ -253,6 +256,7 @@ function renderDesktopSettings(settings) {
     acceptKey.value = settings.acceptKey || "tab";
     wordKey.value = settings.wordKey || "right";
     dismissKey.value = settings.dismissKey || "esc";
+    cycleKey.value = settings.cycleKey || "alt+right";
     refreshAssistTuning();
     floatingAiEnabled.checked = settings.floatingAiEnabled;
     barLanguage.value = settings.suggestionLanguage;
@@ -355,6 +359,7 @@ function collectDesktopSettings() {
         acceptKey: acceptKey.value,
         wordKey: wordKey.value,
         dismissKey: dismissKey.value,
+        cycleKey: cycleKey.value,
         floatingAiEnabled: floatingAiEnabled.checked,
     };
 }

@@ -62,41 +62,135 @@ const GHOST_SHORT: usize = 80;
 const GHOST_MEDIUM: usize = 480;
 const GHOST_LONG: usize = 900;
 
+/// One keyboard binding for the ghost. The low-level hook runs on the OS hook
+/// thread, so bindings are encoded into atomics instead of taking a mutex that
+/// could stall the writer's keyboard. Modifier flags make chords expressible
+/// without stealing the plain key from the host application.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct KeyBinding {
+    vk: u32,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+}
+
+impl KeyBinding {
+    const NONE: Self = Self {
+        vk: 0,
+        ctrl: false,
+        alt: false,
+        shift: false,
+    };
+
+    fn parse(name: &str) -> Self {
+        let mut binding = Self::NONE;
+        for part in name.trim().to_ascii_lowercase().split('+') {
+            match part.trim() {
+                "" | "none" => {}
+                "ctrl" | "control" => binding.ctrl = true,
+                "alt" => binding.alt = true,
+                "shift" => binding.shift = true,
+                "tab" => binding.vk = 0x09,
+                "enter" | "return" => binding.vk = 0x0D,
+                "esc" | "escape" => binding.vk = 0x1B,
+                "right" => binding.vk = 0x27,
+                "left" => binding.vk = 0x25,
+                "space" => binding.vk = 0x20,
+                "backtick" => binding.vk = 0xC0,
+                _ => {}
+            }
+        }
+        binding
+    }
+
+    fn encode(self) -> u32 {
+        self.vk
+            | (u32::from(self.ctrl) << 8)
+            | (u32::from(self.alt) << 9)
+            | (u32::from(self.shift) << 10)
+    }
+
+    fn decode(value: u32) -> Self {
+        Self {
+            vk: value & 0xFF,
+            ctrl: value & (1 << 8) != 0,
+            alt: value & (1 << 9) != 0,
+            shift: value & (1 << 10) != 0,
+        }
+    }
+
+    fn matches(self, vk: u32, ctrl: bool, alt: bool, shift: bool) -> bool {
+        self.vk != 0 && self.vk == vk && self.ctrl == ctrl && self.alt == alt && self.shift == shift
+    }
+
+    fn label(self) -> String {
+        if self.vk == 0 {
+            return "None".to_string();
+        }
+        let mut parts: Vec<&str> = Vec::new();
+        if self.ctrl {
+            parts.push("Ctrl");
+        }
+        if self.alt {
+            parts.push("Alt");
+        }
+        if self.shift {
+            parts.push("Shift");
+        }
+        parts.push(match self.vk {
+            0x09 => "Tab",
+            0x0D => "Enter",
+            0x1B => "Esc",
+            0x27 => "→",
+            0x25 => "←",
+            0x20 => "Space",
+            0xC0 => "`",
+            _ => "?",
+        });
+        parts.join("+")
+    }
+}
+
 /// Key bindings are cached in atomics because the low-level keyboard hook runs
 /// on the OS hook thread: taking a mutex there can stall every application's
 /// keyboard while the settings lock is held.
 static ACCEPT_KEY: AtomicU32 = AtomicU32::new(0x09); // Tab
 static WORD_KEY: AtomicU32 = AtomicU32::new(0x27); // Right
 static DISMISS_KEY: AtomicU32 = AtomicU32::new(0x1B); // Esc
+/// Cycles through the other suggestions the engine returned for the same
+/// caret. `Alt+→` is swallowed only while a ghost is visible.
+static CYCLE_KEY: AtomicU32 = AtomicU32::new(0x27 | (1 << 9));
 
-fn key_code(name: &str) -> u32 {
-    match name {
-        "tab" => 0x09,
-        "enter" => 0x0D,
-        "esc" => 0x1B,
-        "right" => 0x27,
-        "backtick" => 0xC0,
-        _ => 0,
-    }
+/// The choices Settings may store. Keeping them here means validation and the
+/// hook cannot drift apart.
+pub const ACCEPT_KEY_CHOICES: &[&str] = &["tab", "enter", "shift+tab", "ctrl+enter", "backtick"];
+pub const WORD_KEY_CHOICES: &[&str] = &["right", "ctrl+right", "backtick", "none"];
+pub const DISMISS_KEY_CHOICES: &[&str] = &["esc", "shift+esc", "backtick", "none"];
+pub const CYCLE_KEY_CHOICES: &[&str] = &["alt+right", "ctrl+right", "backtick", "none"];
+
+/// Collision detection is by physical chord: `right` and `ctrl+right` are
+/// different bindings, but two actions on the same chord are not allowed.
+pub fn binding_id(value: &str) -> u32 {
+    KeyBinding::parse(value).encode()
 }
 
-fn key_label(name: &str) -> &'static str {
-    match name {
-        "tab" => "Tab",
-        "enter" => "Enter",
-        "esc" => "Esc",
-        "right" => "→",
-        "backtick" => "`",
-        _ => "",
+/// Validate one Settings choice and return the canonical string.
+pub fn normalize_key_choice(value: &str, choices: &[&str], fallback: &str) -> String {
+    let value = value.trim().to_ascii_lowercase();
+    if choices.contains(&value.as_str()) {
+        value
+    } else {
+        fallback.to_string()
     }
 }
 
 /// Publish the writer's key choices to the hook thread. Called at startup and
 /// after every settings save; a zero code disables that action.
-pub fn bind_keys(accept: &str, word: &str, dismiss: &str) {
-    ACCEPT_KEY.store(key_code(accept), Ordering::SeqCst);
-    WORD_KEY.store(key_code(word), Ordering::SeqCst);
-    DISMISS_KEY.store(key_code(dismiss), Ordering::SeqCst);
+pub fn bind_keys(accept: &str, word: &str, dismiss: &str, cycle: &str) {
+    ACCEPT_KEY.store(KeyBinding::parse(accept).encode(), Ordering::SeqCst);
+    WORD_KEY.store(KeyBinding::parse(word).encode(), Ordering::SeqCst);
+    DISMISS_KEY.store(KeyBinding::parse(dismiss).encode(), Ordering::SeqCst);
+    CYCLE_KEY.store(KeyBinding::parse(cycle).encode(), Ordering::SeqCst);
 }
 
 fn ghost_char_limit(length: &str) -> usize {
@@ -190,8 +284,21 @@ impl Offer {
     }
 }
 
+struct Shown {
+    /// Ranked offers for the same caret. Index 0 is the engine's best
+    /// suggestion; the cycle key walks the list without rebuilding it.
+    offers: Vec<Offer>,
+    index: usize,
+    /// Kept so cycling can resize and reposition the overlay for a longer or
+    /// shorter alternative.
+    caret: RECT,
+    font_px: f64,
+    font_style: FontStyle,
+    dark: bool,
+}
+
 struct AssistState {
-    offer: Mutex<Option<Offer>>,
+    shown: Mutex<Option<Shown>>,
     last_ai: Mutex<Option<AiMemo>>,
     ai_busy: AtomicBool,
     generation: AtomicU64,
@@ -226,7 +333,7 @@ fn trace(message: impl AsRef<str>) {
 
 fn state() -> &'static AssistState {
     STATE.get_or_init(|| AssistState {
-        offer: Mutex::new(None),
+        shown: Mutex::new(None),
         last_ai: Mutex::new(None),
         ai_busy: AtomicBool::new(false),
         generation: AtomicU64::new(0),
@@ -250,6 +357,10 @@ struct AssistPayload {
     /// The writer's accept key, so the key hint never names a key that will
     /// not accept the suggestion.
     accept_label: String,
+    /// How many ranked suggestions exist for this caret, and which one is
+    /// painted. `1` means there is nothing to cycle.
+    alternatives: usize,
+    alternative_index: usize,
     /// Ghost strength, 0.35–1.0. Painter stays at 1.0 by default.
     opacity: f64,
     bold: bool,
@@ -369,6 +480,30 @@ fn settings_snapshot(app: &AppHandle) -> (bool, bool, String) {
 
 fn assist_enabled(app: &AppHandle) -> bool {
     settings_snapshot(app).0
+}
+
+/// Map the stored Settings choice to the engine's language lock. Kept pure so
+/// the mapping is testable without an app handle.
+fn language_from_name(value: &str) -> Language {
+    match value {
+        "english" => Language::English,
+        "bengali" => Language::Bengali,
+        _ => Language::Auto,
+    }
+}
+
+/// The writer's explicit language choice must reach the OS ghost too; before
+/// this the ghost always sent Auto and silently ignored the Settings lock.
+fn ghost_language(app: &AppHandle) -> Language {
+    app.try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| language_from_name(&settings.suggestion_language))
+        })
+        .unwrap_or(Language::Auto)
 }
 
 fn floating_ai_enabled(app: &AppHandle) -> bool {
@@ -697,15 +832,19 @@ fn assist_reserved(app: &AppHandle) -> Option<IconRect> {
 }
 
 fn current_offer() -> Option<Offer> {
-    state().offer.lock().ok().and_then(|slot| slot.clone())
+    state().shown.lock().ok().and_then(|slot| {
+        slot.as_ref()
+            .and_then(|shown| shown.offers.get(shown.index).cloned())
+    })
 }
 
 fn take_offer() -> Option<Offer> {
-    state().offer.lock().ok().and_then(|mut slot| slot.take())
+    let shown = state().shown.lock().ok()?.take()?;
+    shown.offers.get(shown.index).cloned()
 }
 
 fn hide(app: &AppHandle) {
-    if let Ok(mut slot) = state().offer.lock() {
+    if let Ok(mut slot) = state().shown.lock() {
         *slot = None;
     }
     state().generation.fetch_add(1, Ordering::SeqCst);
@@ -814,6 +953,111 @@ fn change_label(base: &str, replacement: &str) -> String {
     String::new()
 }
 
+/// Build the overlay payload from the selected offer. The font is physical
+/// pixels from UI Automation; the webview styles in CSS pixels, so it is
+/// divided by the window scale here.
+fn build_payload(app: &AppHandle, shown: &Shown, assist: &AssistPrefs) -> Option<AssistPayload> {
+    let offer = shown.offers.get(shown.index)?;
+    let (text, fix) = ghost_text(offer);
+    if !fix && text.is_empty() {
+        return None;
+    }
+    let scale = app
+        .get_webview_window("assist")
+        .and_then(|window| window.scale_factor().ok())
+        .unwrap_or(1.0);
+    Some(AssistPayload {
+        text,
+        label: change_label(&offer.base, &offer.replacement),
+        font_px: shown.font_px / scale,
+        dark: shown.dark,
+        fix,
+        accept_label: KeyBinding::parse(&assist.accept_key).label(),
+        alternatives: shown.offers.len(),
+        alternative_index: shown.index,
+        opacity: assist.opacity.clamp(0.35, 1.0),
+        bold: assist.bold,
+        color: assist.ghost_color.clone(),
+        font_family: shown.font_style.family.clone(),
+        font_weight: if shown.font_style.weight == 0 {
+            400
+        } else {
+            shown.font_style.weight
+        },
+        italic: shown.font_style.italic,
+        underline: shown.font_style.underline,
+    })
+}
+
+/// Show one ranked list of offers for the current caret. Keeping the list
+/// (rather than only the first result) is what makes the cycle key possible
+/// without asking the engine again.
+fn show_offers(
+    app: &AppHandle,
+    offers: Vec<Offer>,
+    caret: Option<RECT>,
+    font_px: f64,
+    font_style: FontStyle,
+    dark: bool,
+) -> bool {
+    let assist = prefs(app);
+    let limit = ghost_char_limit(&assist.length);
+    let offers: Vec<Offer> = offers
+        .into_iter()
+        .map(|offer| Offer {
+            replacement: clamp_continuation(&offer.base, &offer.replacement, limit),
+            ..offer
+        })
+        .filter(|offer| {
+            if offer.replacement == offer.base {
+                return false;
+            }
+            let (text, fix) = ghost_text(offer);
+            fix || !text.is_empty()
+        })
+        .collect();
+    if offers.is_empty() {
+        return false;
+    }
+    // A ghost with no caret rect would paint at whatever position the window
+    // last had. Suppress it instead of showing a suggestion in the wrong place.
+    let Some(caret) = caret else {
+        trace("ghost suppressed: caret unknown");
+        hide(app);
+        return false;
+    };
+    let shown = Shown {
+        offers,
+        index: 0,
+        caret,
+        font_px,
+        font_style,
+        dark,
+    };
+    let Some(payload) = build_payload(app, &shown, &assist) else {
+        return false;
+    };
+    trace(format!(
+        "show alternatives={} base={:?} ghost={:?} label={:?} fix={}",
+        shown.offers.len(),
+        shown.offers[shown.index].base,
+        payload.text,
+        payload.label,
+        payload.fix
+    ));
+    if let Ok(mut slot) = state().shown.lock() {
+        *slot = Some(shown);
+    }
+    if let Some(window) = app.get_webview_window("assist") {
+        place_window(&window, caret, &payload);
+        let _ = window.emit("lekhok-assist-show", payload);
+        let _ = window.show();
+        install_hook(app.clone());
+    }
+    true
+}
+
+/// One-offer convenience wrapper used by AI and force-review paths.
 fn show_offer(
     app: &AppHandle,
     offer: Offer,
@@ -821,54 +1065,39 @@ fn show_offer(
     font_px: f64,
     font_style: FontStyle,
     dark: bool,
-) {
+) -> bool {
+    show_offers(app, vec![offer], caret, font_px, font_style, dark)
+}
+
+/// Move to the next ranked suggestion without rebuilding it. The keyboard hook
+/// calls this only while a ghost is visible.
+fn cycle(app: &AppHandle) {
     let assist = prefs(app);
-    let limit = ghost_char_limit(&assist.length);
-    let offer = Offer {
-        replacement: clamp_continuation(&offer.base, &offer.replacement, limit),
-        ..offer
-    };
-    let (text, fix) = ghost_text(&offer);
-    if !fix && text.is_empty() {
-        return;
-    }
-    let label = change_label(&offer.base, &offer.replacement);
-    trace(format!(
-        "show base={:?} ghost={:?} label={:?} fix={fix}",
-        offer.base, text, label
-    ));
-    if let Some(mut slot) = state().offer.lock().ok() {
-        *slot = Some(offer);
-    }
-    if let Some(window) = app.get_webview_window("assist") {
-        // UI Automation reports physical pixels; the webview styles in CSS
-        // pixels, so the font is divided by the window scale once here.
-        let scale = window.scale_factor().unwrap_or(1.0);
-        let payload = AssistPayload {
-            text,
-            label,
-            font_px: font_px / scale,
-            dark,
-            fix,
-            accept_label: key_label(&assist.accept_key).to_string(),
-            opacity: assist.opacity.clamp(0.35, 1.0),
-            bold: assist.bold,
-            color: assist.ghost_color,
-            font_family: font_style.family,
-            font_weight: if font_style.weight == 0 {
-                400
-            } else {
-                font_style.weight
-            },
-            italic: font_style.italic,
-            underline: font_style.underline,
+    let (payload, caret) = {
+        let Ok(mut slot) = state().shown.lock() else {
+            return;
         };
-        if let Some(caret) = caret {
-            place_window(&window, caret, &payload);
+        let Some(shown) = slot.as_mut() else {
+            return;
+        };
+        if shown.offers.len() < 2 {
+            return;
         }
-        let _ = window.emit("lekhok-assist-show", payload);
-        let _ = window.show();
-        install_hook(app.clone());
+        shown.index = (shown.index + 1) % shown.offers.len();
+        (build_payload(app, shown, &assist), shown.caret)
+    };
+    if let Some(payload) = payload {
+        trace(format!(
+            "cycle to {}/{}",
+            payload.alternative_index + 1,
+            payload.alternatives
+        ));
+        if let Some(window) = app.get_webview_window("assist") {
+            // The next alternative can be longer or a fix label, so the window
+            // must be sized and placed again, not only repainted.
+            place_window(&window, caret, &payload);
+            let _ = window.emit("lekhok-assist-show", payload);
+        }
     }
 }
 
@@ -886,23 +1115,26 @@ fn show_local(
     context: &str,
     field_kind: FieldKind,
 ) -> bool {
-    let Some(mut offer) = build_local_offer(app, line, context, exact, app_id, target, field_kind)
-    else {
+    let mut offers = build_local_offers(app, line, context, exact, app_id, target, field_kind);
+    if offers.is_empty() {
         return false;
-    };
-    offer.suffix = suffix.to_string();
+    }
+    for offer in &mut offers {
+        offer.suffix = suffix.to_string();
+    }
     // A caret inside a word must not append: accepting `hel` → `hello` before
     // `lo world` would produce `hellolo world`. Only a change that replaces
     // typed text there is safe.
-    if suffix.chars().next().is_some_and(char::is_alphanumeric)
-        && replacement_plan(line, &offer.replacement).0 == 0
-        && offer.replacement != line
-    {
+    offers.retain(|offer| {
+        !(suffix.chars().next().is_some_and(char::is_alphanumeric)
+            && replacement_plan(line, &offer.replacement).0 == 0
+            && offer.replacement != line)
+    });
+    if offers.is_empty() {
         trace("mid-word append offer refused");
         return false;
     }
-    show_offer(app, offer, caret, font_px, font_style, dark);
-    true
+    show_offers(app, offers, caret, font_px, font_style, dark)
 }
 
 /// The writer pressed the review shortcut: fix the focused line on demand,
@@ -1078,7 +1310,7 @@ fn finished_word_offer_with(scheme: &str, line: &str, exact: bool) -> Option<Off
     })
 }
 
-fn build_local_offer(
+fn build_local_offers(
     app: &AppHandle,
     line: &str,
     context: &str,
@@ -1086,70 +1318,97 @@ fn build_local_offer(
     app_id: &str,
     target: isize,
     field_kind: FieldKind,
-) -> Option<Offer> {
+) -> Vec<Offer> {
     if phonetic_active(app) && !line_has_bengali(line) {
         // Latin input in phonetic mode is a transliteration, not English prose.
         // Never offer Latin completions at the caret; offer the Bengali word
         // that the finished token stands for. The normal prediction path is
         // gated by the engine; this branch builds the offer itself, so it must
         // run the same gate or a blocked app could receive a Bengali rewrite.
-        if line_has_latin(line) {
-            let allowed = app
-                .try_state::<AppState>()
-                .and_then(|state| {
-                    state
-                        .engine
-                        .lock()
-                        .ok()
-                        .map(|engine| engine.gate(field_kind, Some(app_id), line).is_none())
-                })
-                .unwrap_or(false);
-            if !allowed {
-                trace(format!("phonetic offer blocked for {app_id}"));
-                return None;
-            }
-            return finished_word_offer(app, line, exact, app_id, target);
+        if !line_has_latin(line) {
+            return Vec::new();
         }
-        return None;
+        let allowed = app
+            .try_state::<AppState>()
+            .and_then(|state| {
+                state
+                    .engine
+                    .lock()
+                    .ok()
+                    .map(|engine| engine.gate(field_kind, Some(app_id), line).is_none())
+            })
+            .unwrap_or(false);
+        if !allowed {
+            trace(format!("phonetic offer blocked for {app_id}"));
+            return Vec::new();
+        }
+        return finished_word_offer(app, line, exact, app_id, target)
+            .into_iter()
+            .collect();
     }
-    let state = app.try_state::<AppState>()?;
+    let Some(state) = app.try_state::<AppState>() else {
+        return Vec::new();
+    };
     // The lock must end before the spelling fallback runs: that fallback asks
     // the same engine a question, and a guard held across the call would
     // deadlock this thread and leave the assist loop silently stopped.
     let prediction = {
-        let mut engine = state.engine.lock().ok()?;
+        let Ok(mut engine) = state.engine.lock() else {
+            return Vec::new();
+        };
         engine.predict(&PredictRequest {
             text_before: line.to_string(),
             context: Some(context.to_string()),
             app_id: Some(app_id.to_string()),
             field_kind,
             max_words: None,
-            // Auto does not hard-lock a mixed document to one script. The
-            // predictor keeps the caret script first and can still offer the
-            // other language as an alternative.
-            language: Some(Language::Auto),
+            language: Some(ghost_language(app)),
         })
     };
     if prediction.blocked.is_some() {
         trace(format!("local engine blocked: {:?}", prediction.blocked));
-        return None;
+        return Vec::new();
     }
-    let Some(suggestion) = prediction.suggestions.into_iter().next() else {
+    let mut offers: Vec<Offer> = Vec::new();
+    // The engine already ranks candidates. Keep the best three so the writer
+    // can cycle without another prediction, and drop duplicates that arrive as
+    // both a correction and a completion.
+    for suggestion in prediction.suggestions.into_iter().take(3) {
+        let Some(offer) = offer_from_suggestion(line, &suggestion, exact, app_id, target) else {
+            continue;
+        };
+        if !offers
+            .iter()
+            .any(|existing| existing.replacement == offer.replacement)
+        {
+            offers.push(offer);
+        }
+    }
+    if offers.is_empty() {
         trace("local engine had no suggestion");
         // A finished word can still be a typo: "whate is you neme " has no
         // continuation, but the word before the space may need a fix. Ask the
         // engine about the word as if the writer were still typing it.
-        return fix_previous_word(app, line, context, exact, app_id, target, field_kind);
-    };
+        return fix_previous_word(app, line, context, exact, app_id, target, field_kind)
+            .into_iter()
+            .collect();
+    }
+    offers
+}
+
+/// Turn one ranked engine suggestion into an offer. Returns `None` for an
+/// empty text or for a rewrite that a value-only field cannot apply safely.
+fn offer_from_suggestion(
+    line: &str,
+    suggestion: &lekhok_core::Suggestion,
+    exact: bool,
+    app_id: &str,
+    target: isize,
+) -> Option<Offer> {
     let text = suggestion.text.trim();
     if text.is_empty() {
-        trace("local engine returned empty text");
         return None;
     }
-    trace(format!(
-        "offer kind={:?} replace={} text={:?}",
-        suggestion.kind, suggestion.replace_chars, text
-    ));
     let keep_chars = line
         .chars()
         .count()
@@ -1170,6 +1429,10 @@ fn build_local_offer(
         // that would need deleting text there.
         return None;
     }
+    trace(format!(
+        "offer kind={:?} replace={} text={:?}",
+        suggestion.kind, suggestion.replace_chars, text
+    ));
     Some(Offer {
         base: line.to_string(),
         replacement,
@@ -1202,7 +1465,7 @@ fn fix_previous_word(
         app_id: Some(app_id.to_string()),
         field_kind,
         max_words: None,
-        language: Some(Language::Auto),
+        language: Some(ghost_language(app)),
     });
     if prediction.blocked.is_some() {
         return None;
@@ -1412,8 +1675,9 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
     let font_style = field.font_style.clone();
     let dark = field.dark;
     let allow_replace = field.exact;
+    let length = assist.length.clone();
     std::thread::spawn(move || {
-        let result = run_ai(&app, &base, &reference, local);
+        let result = run_ai(&app, &base, &reference, local, &length);
         state().ai_busy.store(false, Ordering::SeqCst);
         let Some(replacement) = result else {
             return;
@@ -1448,22 +1712,53 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
     });
 }
 
-fn run_ai(app: &AppHandle, base: &str, reference: &str, local: bool) -> Option<String> {
-    let extra = "Correct spelling, grammar and punctuation in Text, preserve naturally mixed English and Bengali, \
+fn assist_instruction(length: &str) -> &'static str {
+    match length {
+        "short" => {
+            "Correct spelling, grammar and punctuation in Text, preserve naturally mixed English and Bengali, \
+then continue with at most five words in the language of the final segment. Context is reference only: \
+do not repeat or rewrite it. Text after the caret is read-only. Return only the corrected and continued Text."
+        }
+        "long" => {
+            "Correct spelling, grammar and punctuation in Text, preserve naturally mixed English and Bengali, \
+then continue with up to two sentences in the language of the final segment. Context is reference only: \
+do not repeat or rewrite it. Text after the caret is read-only. Return only the corrected and continued Text."
+        }
+        _ => {
+            "Correct spelling, grammar and punctuation in Text, preserve naturally mixed English and Bengali, \
 then continue with at most one short sentence in the language of the final segment. Context is reference only: \
-do not repeat or rewrite it. Text after the caret is read-only. Return only the corrected and continued Text.";
+do not repeat or rewrite it. Text after the caret is read-only. Return only the corrected and continued Text."
+        }
+    }
+}
+
+fn run_ai(
+    app: &AppHandle,
+    base: &str,
+    reference: &str,
+    local: bool,
+    length: &str,
+) -> Option<String> {
     let request = AiActionRequest {
         action: AiAction::Assist,
         text: base.to_string(),
         context: (!reference.trim().is_empty()).then(|| reference.to_string()),
-        instruction: Some(extra.to_string()),
+        instruction: Some(assist_instruction(length).to_string()),
     };
     if local {
         // The downloaded pack runs on this machine and never touches a socket.
-        // Its runtime is single-flight, so a busy model returns None instead of
-        // queueing work behind the writer's typing.
+        // Its runtime is single-flight, so a busy model used to drop the ghost
+        // silently. Retry once after a short beat, which covers the common
+        // collision with an explicit editor AI action.
         let runtime = app.try_state::<std::sync::Arc<crate::local_model::LocalModelRuntime>>()?;
-        let result = runtime.run(&request).ok()?;
+        let result = match runtime.run(&request) {
+            Ok(result) => Some(result),
+            Err(crate::local_model::ModelPackError::Busy) => {
+                std::thread::sleep(Duration::from_millis(120));
+                runtime.run(&request).ok()
+            }
+            Err(_) => None,
+        }?;
         let text = crate::local_model::clean_local_output(&result.text);
         return merge_ai(base, &text);
     }
@@ -2801,18 +3096,19 @@ unsafe extern "system" fn keyboard_hook(
     if code >= 0 && (wparam.0 as u32 == WM_KEYDOWN || wparam.0 as u32 == WM_SYSKEYDOWN) {
         use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
         let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-        // Defaults are Tab (accept), → (next word) and Esc (dismiss); Settings
-        // can rebind each to Enter, ` or none. Modifier combinations keep their
-        // normal meaning.
-        let plain = unsafe {
-            (GetAsyncKeyState(0x11) as u16 & 0x8000) == 0
-                && (GetAsyncKeyState(0x12) as u16 & 0x8000) == 0
-                && (GetAsyncKeyState(0x10) as u16 & 0x8000) == 0
-        };
-        let accept_key = ACCEPT_KEY.load(Ordering::SeqCst);
-        let word_key = WORD_KEY.load(Ordering::SeqCst);
-        let dismiss_key = DISMISS_KEY.load(Ordering::SeqCst);
-        if plain && accept_key != 0 && info.vkCode == accept_key {
+        // A modifier arriving on its own must not dismiss the ghost while the
+        // writer is halfway through a chord such as Alt+→ or Shift+Tab.
+        if matches!(info.vkCode, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C) {
+            return CallNextHookEx(None, code, wparam, lparam);
+        }
+        let ctrl = (GetAsyncKeyState(0x11) as u16 & 0x8000) != 0;
+        let alt = (GetAsyncKeyState(0x12) as u16 & 0x8000) != 0;
+        let shift = (GetAsyncKeyState(0x10) as u16 & 0x8000) != 0;
+        let accept_key = KeyBinding::decode(ACCEPT_KEY.load(Ordering::SeqCst));
+        let word_key = KeyBinding::decode(WORD_KEY.load(Ordering::SeqCst));
+        let dismiss_key = KeyBinding::decode(DISMISS_KEY.load(Ordering::SeqCst));
+        let cycle_key = KeyBinding::decode(CYCLE_KEY.load(Ordering::SeqCst));
+        if accept_key.matches(info.vkCode, ctrl, alt, shift) {
             if let Some(app) = APP.get().cloned() {
                 std::thread::spawn(move || accept(&app));
             }
@@ -2821,15 +3117,21 @@ unsafe extern "system" fn keyboard_hook(
         // The next-word key takes only the next word, the way Typeahead does.
         // It is swallowed only while a suggestion is on screen, so it never
         // steals the normal caret movement at other times.
-        if plain && word_key != 0 && info.vkCode == word_key {
+        if word_key.matches(info.vkCode, ctrl, alt, shift) {
             if let Some(app) = APP.get().cloned() {
                 std::thread::spawn(move || accept_word(&app));
             }
             return windows::Win32::Foundation::LRESULT(1);
         }
-        if plain && dismiss_key != 0 && info.vkCode == dismiss_key {
+        if dismiss_key.matches(info.vkCode, ctrl, alt, shift) {
             if let Some(app) = APP.get().cloned() {
                 std::thread::spawn(move || hide(&app));
+            }
+            return windows::Win32::Foundation::LRESULT(1);
+        }
+        if cycle_key.matches(info.vkCode, ctrl, alt, shift) {
+            if let Some(app) = APP.get().cloned() {
+                std::thread::spawn(move || cycle(&app));
             }
             return windows::Win32::Foundation::LRESULT(1);
         }
@@ -3034,12 +3336,14 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        change_label, clamp_continuation, classify_field_text, finished_word_offer_with,
-        first_word_offer, font_px_from_points, ghost_char_limit, ghost_text, key_code, key_label,
-        merge_ai, preceding_value_context, prose_has_sensitive_data, replacement_plan,
-        sanitize_font_family, sanitize_font_weight, Offer,
+        assist_instruction, binding_id, change_label, clamp_continuation, classify_field_text,
+        finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
+        ghost_text, language_from_name, merge_ai, normalize_key_choice, preceding_value_context,
+        prose_has_sensitive_data, replacement_plan, sanitize_font_family, sanitize_font_weight,
+        KeyBinding, Offer, ACCEPT_KEY_CHOICES, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES,
+        WORD_KEY_CHOICES,
     };
-    use lekhok_core::FieldKind;
+    use lekhok_core::{FieldKind, Language};
 
     fn offer(base: &str, replacement: &str) -> Offer {
         Offer {
@@ -3249,16 +3553,71 @@ mod tests {
 
     #[test]
     fn ghost_keys_map_to_windows_virtual_codes() {
-        assert_eq!(key_code("tab"), 0x09);
-        assert_eq!(key_code("enter"), 0x0D);
-        assert_eq!(key_code("right"), 0x27);
-        assert_eq!(key_code("esc"), 0x1B);
-        assert_eq!(key_code("backtick"), 0xC0);
+        assert_eq!(KeyBinding::parse("tab").vk, 0x09);
+        assert_eq!(KeyBinding::parse("enter").vk, 0x0D);
+        assert_eq!(KeyBinding::parse("right").vk, 0x27);
+        assert_eq!(KeyBinding::parse("esc").vk, 0x1B);
+        assert_eq!(KeyBinding::parse("backtick").vk, 0xC0);
         // "none" and an unknown name disable the action instead of guessing.
-        assert_eq!(key_code("none"), 0);
-        assert_eq!(key_code("f13"), 0);
-        assert_eq!(key_label("right"), "→");
-        assert_eq!(key_label("none"), "");
+        assert_eq!(KeyBinding::parse("none").encode(), 0);
+        assert_eq!(KeyBinding::parse("f13").encode(), 0);
+        assert_eq!(KeyBinding::parse("right").label(), "→");
+        assert_eq!(KeyBinding::parse("alt+right").label(), "Alt+→");
+        assert_eq!(KeyBinding::parse("none").label(), "None");
+    }
+
+    #[test]
+    fn modifier_chords_are_distinct_and_match_exactly() {
+        let cycle = KeyBinding::parse("alt+right");
+        assert!(cycle.matches(0x27, false, true, false));
+        assert!(!cycle.matches(0x27, false, false, false));
+        assert!(!cycle.matches(0x27, true, true, false));
+        assert!(!cycle.matches(0x27, false, true, true));
+        // A plain Right must not fire the Alt+Right cycle binding.
+        assert_ne!(binding_id("right"), binding_id("alt+right"));
+        let chord = KeyBinding::parse("ctrl+shift+tab");
+        assert_eq!(chord.label(), "Ctrl+Shift+Tab");
+        assert_eq!(binding_id(&chord.label()), chord.encode());
+    }
+
+    #[test]
+    fn key_choices_normalize_and_fall_back() {
+        assert_eq!(
+            normalize_key_choice("Shift+Tab", ACCEPT_KEY_CHOICES, "tab"),
+            "shift+tab"
+        );
+        assert_eq!(
+            normalize_key_choice("f13", ACCEPT_KEY_CHOICES, "tab"),
+            "tab"
+        );
+        assert_eq!(
+            normalize_key_choice("ctrl+right", WORD_KEY_CHOICES, "right"),
+            "ctrl+right"
+        );
+        assert_eq!(
+            normalize_key_choice("alt+right", CYCLE_KEY_CHOICES, "alt+right"),
+            "alt+right"
+        );
+        assert_eq!(
+            normalize_key_choice("shift+esc", DISMISS_KEY_CHOICES, "esc"),
+            "shift+esc"
+        );
+    }
+
+    #[test]
+    fn language_choice_reaches_the_ghost_request() {
+        assert_eq!(language_from_name("english"), Language::English);
+        assert_eq!(language_from_name("bengali"), Language::Bengali);
+        assert_eq!(language_from_name("auto"), Language::Auto);
+        assert_eq!(language_from_name("anything else"), Language::Auto);
+    }
+
+    #[test]
+    fn length_setting_changes_the_model_instruction() {
+        assert!(assist_instruction("short").contains("five words"));
+        assert!(assist_instruction("medium").contains("one short sentence"));
+        assert!(assist_instruction("long").contains("two sentences"));
+        assert_eq!(assist_instruction("unknown"), assist_instruction("medium"));
     }
 
     #[test]

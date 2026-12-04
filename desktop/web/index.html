@@ -522,8 +522,10 @@
               <div class="shortcut-label">
                 <strong>Ghost keys</strong>
                 <small>
-                  Work only while a suggestion is visible. A conflicting pair falls
-                  back to Tab / → / Esc on save.
+                  Work only while a suggestion is visible. Accept takes the whole
+                  suggestion; Next word takes one word at a time; Next suggestion
+                  cycles the best three. A conflicting pair falls back to
+                  Tab / → / Esc / Alt+→ on save.
                 </small>
               </div>
               <div class="shortcut-input assist-key-grid">
@@ -532,6 +534,8 @@
                   <select id="acceptKey" class="bar-select">
                     <option value="tab">Tab</option>
                     <option value="enter">Enter</option>
+                    <option value="shift+tab">Shift+Tab</option>
+                    <option value="ctrl+enter">Ctrl+Enter</option>
                     <option value="backtick">`</option>
                   </select>
                 </label>
@@ -539,6 +543,7 @@
                   Next word
                   <select id="wordKey" class="bar-select">
                     <option value="right">→</option>
+                    <option value="ctrl+right">Ctrl+→</option>
                     <option value="backtick">`</option>
                     <option value="none">None</option>
                   </select>
@@ -547,6 +552,16 @@
                   Dismiss
                   <select id="dismissKey" class="bar-select">
                     <option value="esc">Esc</option>
+                    <option value="shift+esc">Shift+Esc</option>
+                    <option value="backtick">`</option>
+                    <option value="none">None</option>
+                  </select>
+                </label>
+                <label>
+                  Next suggestion
+                  <select id="cycleKey" class="bar-select">
+                    <option value="alt+right">Alt+→</option>
+                    <option value="ctrl+right">Ctrl+→</option>
                     <option value="backtick">`</option>
                     <option value="none">None</option>
                   </select>
@@ -568,8 +583,8 @@
             <p class="ai-note" id="assistHint">
               Rest the caret anywhere in the focused text. A grey ghost line grows from
               the caret when appending is safe; otherwise Lekhok shows the exact fix.
-              Accept, next-word and dismiss keys are the ones chosen above — Tab, → and
-              Esc by default.
+              Accept, next-word, dismiss and cycle keys are the ones chosen above —
+              Tab, →, Esc and Alt+→ by default.
               Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> anywhere to pause or
               resume. Suggestions never appear in password fields.
             </p>

@@ -93,9 +93,10 @@ interface DesktopSettings {
     | "rose";
   assistBold: boolean;
   assistIncognito: boolean;
-  acceptKey: "tab" | "enter" | "backtick";
-  wordKey: "right" | "backtick" | "none";
-  dismissKey: "esc" | "backtick" | "none";
+  acceptKey: "tab" | "enter" | "shift+tab" | "ctrl+enter" | "backtick";
+  wordKey: "right" | "ctrl+right" | "backtick" | "none";
+  dismissKey: "esc" | "shift+esc" | "backtick" | "none";
+  cycleKey: "alt+right" | "ctrl+right" | "backtick" | "none";
   floatingAiEnabled: boolean;
 }
 
@@ -321,6 +322,7 @@ const assistIncognito = element<HTMLInputElement>("assistIncognito");
 const acceptKey = element<HTMLSelectElement>("acceptKey");
 const wordKey = element<HTMLSelectElement>("wordKey");
 const dismissKey = element<HTMLSelectElement>("dismissKey");
+const cycleKey = element<HTMLSelectElement>("cycleKey");
 const floatingAiEnabled = element<HTMLInputElement>("floatingAiEnabled");
 const localRuntimeState = element<HTMLElement>("localRuntimeState");
 const localCheck = element<HTMLButtonElement>("localCheck");
@@ -441,6 +443,7 @@ let desktopSettings: DesktopSettings = {
   acceptKey: "tab",
   wordKey: "right",
   dismissKey: "esc",
+  cycleKey: "alt+right",
   floatingAiEnabled: false,
 };
 let recordingShortcut = false;
@@ -508,6 +511,7 @@ function refreshAssistTuning(): void {
     acceptKey,
     wordKey,
     dismissKey,
+    cycleKey,
   ].forEach((control) => {
     control.disabled = !assistOn;
   });
@@ -535,6 +539,7 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   acceptKey.value = settings.acceptKey || "tab";
   wordKey.value = settings.wordKey || "right";
   dismissKey.value = settings.dismissKey || "esc";
+  cycleKey.value = settings.cycleKey || "alt+right";
   refreshAssistTuning();
   floatingAiEnabled.checked = settings.floatingAiEnabled;
   barLanguage.value = settings.suggestionLanguage;
@@ -660,6 +665,7 @@ function collectDesktopSettings(): DesktopSettings {
     acceptKey: acceptKey.value as DesktopSettings["acceptKey"],
     wordKey: wordKey.value as DesktopSettings["wordKey"],
     dismissKey: dismissKey.value as DesktopSettings["dismissKey"],
+    cycleKey: cycleKey.value as DesktopSettings["cycleKey"],
     floatingAiEnabled: floatingAiEnabled.checked,
   };
 }

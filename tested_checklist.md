@@ -96,6 +96,23 @@ Assurance only: no compatibility row becomes **Verified**.
 
 ---
 
+## 2026-12-04 — ghost inline parity slice
+
+- [x] Desktop Rust tests: **41 passed / 1 ignored** (+4: chord matching and
+      round-trip, choice normalisation, language mapping, length instruction).
+- [x] `npm run build` (tsc) passed; `cargo fmt --check` passed.
+- [x] Settings persist `cycleKey`; accept/word/dismiss/cycle chords normalize and
+      fall back on a physical-chord collision during save.
+- [x] The ghost keeps up to three ranked offers; Alt+→ cycles and the overlay
+      shows `1/3`.
+- [x] The ghost sends the Settings English/Bengali lock instead of always Auto.
+- [x] A missing caret rect suppresses the ghost instead of painting at the
+      window's previous position.
+- [x] Short/Medium/Long changes the model instruction, not only the clamp.
+- [x] A busy local model retries once instead of dropping the ghost silently.
+- [ ] Live UI check of alternatives/cycle, chord swallowing, language lock and
+      caret-unknown suppression in Notepad, Word and Chrome/Gmail.
+
 ## 2026-12-04 — ghost-inline parity settings
 
 - [x] Desktop Rust tests: **35 passed / 1 ignored** (+3 tests: key map,
