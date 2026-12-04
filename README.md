@@ -125,6 +125,9 @@ published from GitHub Actions to the public
   and instant/balanced/on-pause model timing. Accept, next-word and dismiss keys are
   rebindable (Tab, → and Esc by default); a conflicting pair falls back on save.
   **Incognito** keeps Tier 0 working while stopping every model call, local or remote.
+  Where Windows exposes it, the ghost also copies the host font's family, weight,
+  italic and underline, and the model pass is withheld when the focused prose holds
+  a link, an email address, a card/account number or a long opaque token.
 - **Works mid-sentence.** The text after the caret is preserved: accepting at
   `hel| world` produces `hello world`, never `hellolo world`. A caret inside a word
   only gets a change that replaces typed text, not an append.
@@ -285,10 +288,11 @@ Classic Unicode composer, privacy gates, caret-scoped grammar edits,
 disabled-app blocking and the forgotten-word profile rule (158 tests, plus two
 ignored live OpenCode catalogue tests). `desktop` covers the assist offer/apply
 plans, ghost key bindings and continuation clamping, OpenCode lane migration and
-shared-key handling, verified model-pack storage and fail-closed runtime, and the
-caret icon integration (35 tests, plus one ignored real-model smoke that was run
-separately). The standalone caret-icon crate has 21 unit tests and a manually
-exercised Windows native-window contract.
+shared-key handling, verified model-pack storage and fail-closed runtime, host
+font sanitising, the prose PII guard, and the caret icon integration (37 tests,
+plus one ignored real-model smoke that was run separately). The standalone
+caret-icon crate has 21 unit tests and a manually exercised Windows native-window
+contract.
 
 `bench` is the accuracy and latency gate: it runs the real core over JSONL
 corpora, reports top-1/top-3/MRR, keystroke savings, spelling and grammar

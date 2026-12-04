@@ -120,7 +120,18 @@
             "--ghost-opacity",
             isFinite(opacity) ? String(Math.max(0.35, Math.min(1, opacity))) : "1"
           );
-          text.style.fontWeight = payload.bold ? "600" : "";
+          // Match the face the writer sees: family, weight, italic, underline.
+          // Values come sanitised from the host, but stay quoted as CSS.
+          var family = typeof payload.fontFamily === "string" ? payload.fontFamily : "";
+          text.style.fontFamily = family ? '"' + family + '", sans-serif' : "";
+          var weight = Number(payload.fontWeight);
+          text.style.fontWeight = payload.bold
+            ? "600"
+            : weight >= 100 && weight <= 900
+              ? String(weight)
+              : "";
+          text.style.fontStyle = payload.italic ? "italic" : "";
+          text.style.textDecoration = payload.underline ? "underline" : "";
           var color = COLORS[payload.color];
           text.style.color = color ? (payload.dark ? color.dark : color.light) : "";
           var accept = payload.acceptLabel || "Tab";

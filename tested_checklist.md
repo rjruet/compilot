@@ -18,6 +18,17 @@ Unchecked items are either not done or not yet verified; they are for later work
       short/medium/long length, and incognito in Notepad, Word and Chrome/Gmail.
 - [ ] Local-pack ghost inference live check with a verified `.lekhokmodel` pack.
 
+### 2026-12-04 — host font match and prose PII guard
+
+- [x] Desktop Rust tests: **37 passed / 1 ignored** (+2: host font sanitising and
+      point-to-pixel conversion; prose PII guard).
+- [x] `cargo fmt --check` passed and the desktop crate compiles with the UIA
+      Variant features.
+- [ ] Live check that the ghost matches the host face in Notepad, Word and a
+      browser field (font family, weight, italic, underline, size).
+- [ ] Live check that a line with a link, email or card number shows Tier 0 but
+      receives no model continuation, local or remote.
+
 ---
 
 ## 2026-11-24 — integrated Windows slice

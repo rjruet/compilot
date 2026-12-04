@@ -255,6 +255,13 @@ struct AssistPayload {
     bold: bool,
     /// `auto`, or a named color-blind-safe palette entry.
     color: String,
+    /// Host font read through UI Automation, so the ghost sits in the same
+    /// face as the writer's text. Empty when the surface exposes only a value.
+    font_family: String,
+    /// Host font weight (100–900); 400 when it is unavailable.
+    font_weight: u32,
+    italic: bool,
+    underline: bool,
 }
 
 /// What the floating bar shows about the surface the ghost line is reading.
@@ -543,6 +550,7 @@ pub fn start(app: &AppHandle) {
                     &suffix,
                     field.caret,
                     field.font_px,
+                    field.font_style.clone(),
                     field.dark,
                     field.exact,
                     &field.app_id,
@@ -806,7 +814,14 @@ fn change_label(base: &str, replacement: &str) -> String {
     String::new()
 }
 
-fn show_offer(app: &AppHandle, offer: Offer, caret: Option<RECT>, font_px: f64, dark: bool) {
+fn show_offer(
+    app: &AppHandle,
+    offer: Offer,
+    caret: Option<RECT>,
+    font_px: f64,
+    font_style: FontStyle,
+    dark: bool,
+) {
     let assist = prefs(app);
     let limit = ghost_char_limit(&assist.length);
     let offer = Offer {
@@ -839,6 +854,14 @@ fn show_offer(app: &AppHandle, offer: Offer, caret: Option<RECT>, font_px: f64, 
             opacity: assist.opacity.clamp(0.35, 1.0),
             bold: assist.bold,
             color: assist.ghost_color,
+            font_family: font_style.family,
+            font_weight: if font_style.weight == 0 {
+                400
+            } else {
+                font_style.weight
+            },
+            italic: font_style.italic,
+            underline: font_style.underline,
         };
         if let Some(caret) = caret {
             place_window(&window, caret, &payload);
@@ -855,6 +878,7 @@ fn show_local(
     suffix: &str,
     caret: Option<RECT>,
     font_px: f64,
+    font_style: FontStyle,
     dark: bool,
     exact: bool,
     app_id: &str,
@@ -877,7 +901,7 @@ fn show_local(
         trace("mid-word append offer refused");
         return false;
     }
-    show_offer(app, offer, caret, font_px, dark);
+    show_offer(app, offer, caret, font_px, font_style, dark);
     true
 }
 
@@ -933,6 +957,7 @@ pub fn force_review(app: &AppHandle) {
             },
             field.caret,
             field.font_px,
+            field.font_style.clone(),
             field.dark,
         );
         return;
@@ -1231,6 +1256,49 @@ fn char_boundary(text: &str, index: usize) -> usize {
         .unwrap_or(text.len())
 }
 
+/// Prose that carries an obvious link, address or long identifier must not be
+/// sent to a model, local or remote. Tier 0 completions do not call one, so
+/// they keep working; the AI pass simply stays quiet.
+fn prose_has_sensitive_data(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    if lower.contains("http://") || lower.contains("https://") || lower.contains("www.") {
+        return true;
+    }
+    for word in text.split_whitespace() {
+        let word = word.trim_matches(|ch: char| !ch.is_alphanumeric() && !"@._-+".contains(ch));
+        if let Some((local, domain)) = word.split_once('@') {
+            let domain_ok = domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+                && !domain.contains('@');
+            if !local.is_empty() && domain_ok {
+                return true;
+            }
+        }
+        // One long opaque token that a password manager would recognise.
+        if word.len() >= 32
+            && word
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || "_-+=".contains(ch))
+        {
+            return true;
+        }
+    }
+    // Card and account runs, including the usual spaced or dashed grouping.
+    let mut digits = 0;
+    for ch in text.chars() {
+        if ch.is_ascii_digit() {
+            digits += 1;
+            if digits >= 13 {
+                return true;
+            }
+        } else if !matches!(ch, ' ' | '-' | '.') {
+            digits = 0;
+        }
+    }
+    false
+}
+
 fn ai_reference(field: &FocusedField) -> String {
     let mut out = String::new();
     if !field.context.trim().is_empty() {
@@ -1305,6 +1373,10 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
         trace("AI assist blocked by privacy gate");
         return;
     }
+    if prose_has_sensitive_data(&privacy_text) {
+        trace("AI assist blocked: prose carries a link or identifier");
+        return;
+    }
 
     let key = ai_key(field, &reference);
     {
@@ -1337,6 +1409,7 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
     let target = field.target;
     let caret = field.caret;
     let font_px = field.font_px;
+    let font_style = field.font_style.clone();
     let dark = field.dark;
     let allow_replace = field.exact;
     std::thread::spawn(move || {
@@ -1371,7 +1444,7 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
             app_id,
             target,
         };
-        show_offer(&app, offer, caret, font_px, dark);
+        show_offer(&app, offer, caret, font_px, font_style, dark);
     });
 }
 
@@ -1589,6 +1662,51 @@ fn read_caret_surface() -> Option<CaretSurface> {
     None
 }
 
+/// Host type, read from the caret's text range. Values are sanitised before
+/// they reach the overlay: a provider can return anything, including empty
+/// strings and weights outside the CSS range.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct FontStyle {
+    family: String,
+    weight: u32,
+    italic: bool,
+    underline: bool,
+}
+
+/// Keep a recognised face name, drop anything that is not a plain family.
+fn sanitize_font_family(raw: &str) -> String {
+    let family = raw.trim();
+    if family.is_empty() || family.chars().count() > 64 {
+        return String::new();
+    }
+    if family
+        .chars()
+        .any(|ch| ch.is_control() || "\"',;{}".contains(ch))
+    {
+        return String::new();
+    }
+    family.to_string()
+}
+
+/// UIA reports CSS-like weights; anything else falls back to regular.
+fn sanitize_font_weight(raw: f64) -> u32 {
+    if (100.0..=900.0).contains(&raw) {
+        let rounded = (raw / 100.0).round() * 100.0;
+        (rounded as u32).clamp(100, 900)
+    } else {
+        400
+    }
+}
+
+/// UI Automation sizes are points; the overlay styles in CSS pixels.
+fn font_px_from_points(points: f64) -> Option<f64> {
+    if (8.0..=54.0).contains(&points) {
+        Some((points * 4.0 / 3.0).clamp(10.0, 42.0))
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone)]
 struct FocusedField {
     /// Text from the start of the line to the caret, trailing spaces kept.
@@ -1611,6 +1729,8 @@ struct FocusedField {
     field_kind: FieldKind,
     /// Approximate text size of the focused field, taken from the caret box.
     font_px: f64,
+    /// Face, weight and style of the text at the caret, when UIA exposes them.
+    font_style: FontStyle,
     /// True when the surface behind the caret is dark, so the ghost is light.
     dark: bool,
     /// Text pattern gives an exact caret index; Value pattern does not.
@@ -1923,11 +2043,13 @@ fn read_focused_field() -> Option<FocusedField> {
         return None;
     }
 
-    let (line, suffix, context, exact, text_caret) = if let Ok(pattern) =
+    let (line, suffix, context, exact, text_caret, font_style, font_px_hint) = if let Ok(pattern) =
         unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
     {
         match line_from_text_pattern(&pattern) {
-            Some((line, suffix, context, rect)) => (line, suffix, context, true, rect),
+            Some((line, suffix, context, rect, style, px)) => {
+                (line, suffix, context, true, rect, style, px)
+            }
             None => {
                 trace("text pattern gave no line");
                 return None;
@@ -1945,7 +2067,15 @@ fn read_focused_field() -> Option<FocusedField> {
             // safe, but it can still yield useful earlier context.
             Some(line) => {
                 let context = preceding_value_context(&value, &line);
-                (line, String::new(), context, false, None)
+                (
+                    line,
+                    String::new(),
+                    context,
+                    false,
+                    None,
+                    FontStyle::default(),
+                    None,
+                )
             }
             None => {
                 trace("value pattern gave no line");
@@ -1965,7 +2095,8 @@ fn read_focused_field() -> Option<FocusedField> {
         return None;
     }
     let caret = text_caret.or_else(|| caret_rect(&element));
-    let (font_px, dark) = caret.map(text_metrics).unwrap_or((15.0, false));
+    let (caret_px, dark) = caret.map(text_metrics).unwrap_or((15.0, false));
+    let font_px = font_px_hint.unwrap_or(caret_px);
     Some(FocusedField {
         line,
         selection: None,
@@ -1977,6 +2108,7 @@ fn read_focused_field() -> Option<FocusedField> {
         window_title: title,
         field_kind,
         font_px,
+        font_style,
         dark,
         exact,
     })
@@ -1987,10 +2119,91 @@ fn read_focused_field() -> Option<FocusedField> {
     None
 }
 
+/// Read the caret's type attributes so the ghost can copy the writer's face.
+/// Providers may report mixed or unsupported values; anything that is not a
+/// plain string, number or bool is treated as unavailable.
+#[cfg(windows)]
+fn caret_font_style(
+    range: &windows::Win32::UI::Accessibility::IUIAutomationTextRange,
+) -> (FontStyle, Option<f64>) {
+    use windows::Win32::UI::Accessibility::{
+        UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_FontWeightAttributeId,
+        UIA_IsItalicAttributeId, UIA_TEXTATTRIBUTE_ID,
+    };
+    // The crate does not declare this one; 40017 is the documented text
+    // attribute id for underline.
+    const UIA_IS_UNDERLINE: UIA_TEXTATTRIBUTE_ID = UIA_TEXTATTRIBUTE_ID(40017);
+    let mut style = FontStyle::default();
+    if let Ok(value) = unsafe { range.GetAttributeValue(UIA_FontNameAttributeId) } {
+        style.family = unsafe { variant_text(&value) };
+    }
+    if let Ok(value) = unsafe { range.GetAttributeValue(UIA_FontWeightAttributeId) } {
+        if let Some(weight) = unsafe { variant_number(&value) } {
+            style.weight = sanitize_font_weight(weight);
+        }
+    }
+    if let Ok(value) = unsafe { range.GetAttributeValue(UIA_IsItalicAttributeId) } {
+        style.italic = unsafe { variant_bool(&value) }.unwrap_or(false);
+    }
+    if let Ok(value) = unsafe { range.GetAttributeValue(UIA_IS_UNDERLINE) } {
+        style.underline = unsafe { variant_bool(&value) }.unwrap_or(false);
+    }
+    let px = unsafe { range.GetAttributeValue(UIA_FontSizeAttributeId) }
+        .ok()
+        .and_then(|value| unsafe { variant_number(&value) })
+        .and_then(font_px_from_points);
+    (style, px)
+}
+
+#[cfg(windows)]
+unsafe fn variant_text(value: &windows::Win32::System::Variant::VARIANT) -> String {
+    use windows::Win32::System::Variant::VT_BSTR;
+    let body = &*value.Anonymous.Anonymous;
+    if body.vt == VT_BSTR {
+        return sanitize_font_family(&body.Anonymous.bstrVal.to_string());
+    }
+    String::new()
+}
+
+#[cfg(windows)]
+unsafe fn variant_number(value: &windows::Win32::System::Variant::VARIANT) -> Option<f64> {
+    use windows::Win32::System::Variant::{VT_I2, VT_I4, VT_R4, VT_R8, VT_UI2, VT_UI4};
+    let body = &*value.Anonymous.Anonymous;
+    if body.vt == VT_R8 {
+        return Some(body.Anonymous.dblVal);
+    }
+    if body.vt == VT_R4 {
+        return Some(body.Anonymous.fltVal as f64);
+    }
+    if body.vt == VT_I4 {
+        return Some(body.Anonymous.lVal as f64);
+    }
+    if body.vt == VT_I2 {
+        return Some(body.Anonymous.iVal as f64);
+    }
+    if body.vt == VT_UI4 {
+        return Some(body.Anonymous.ulVal as f64);
+    }
+    if body.vt == VT_UI2 {
+        return Some(body.Anonymous.uiVal as f64);
+    }
+    None
+}
+
+#[cfg(windows)]
+unsafe fn variant_bool(value: &windows::Win32::System::Variant::VARIANT) -> Option<bool> {
+    use windows::Win32::System::Variant::VT_BOOL;
+    let body = &*value.Anonymous.Anonymous;
+    if body.vt == VT_BOOL {
+        return Some(body.Anonymous.boolVal.as_bool());
+    }
+    None
+}
+
 #[cfg(windows)]
 fn line_from_text_pattern(
     pattern: &windows::Win32::UI::Accessibility::IUIAutomationTextPattern,
-) -> Option<(String, String, String, Option<RECT>)> {
+) -> Option<(String, String, String, Option<RECT>, FontStyle, Option<f64>)> {
     use windows::Win32::UI::Accessibility::{
         TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
         TextUnit_Line, TextUnit_Word,
@@ -2028,6 +2241,7 @@ fn line_from_text_pattern(
             return None; // a real selection, not a caret
         }
         let caret_rect = caret_range_rect(&caret);
+        let (font_style, font_px) = caret_font_style(&caret);
         let line = caret.Clone().ok()?;
         line.ExpandToEnclosingUnit(TextUnit_Line).ok()?;
         // In Notepad, Word and RichEdit the caret at the end of a line sits
@@ -2092,7 +2306,7 @@ fn line_from_text_pattern(
                     context.chars().count()
                 ));
             }
-            Some((before, suffix, context, caret_rect))
+            Some((before, suffix, context, caret_rect, font_style, font_px))
         }
     }
 }
@@ -2336,6 +2550,7 @@ fn read_scintilla_field(
                 FieldKind::Normal
             },
             font_px,
+            font_style: FontStyle::default(),
             dark,
             exact: true,
         })
@@ -2820,8 +3035,9 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 mod tests {
     use super::{
         change_label, clamp_continuation, classify_field_text, finished_word_offer_with,
-        first_word_offer, ghost_char_limit, ghost_text, key_code, key_label, merge_ai,
-        preceding_value_context, replacement_plan, Offer,
+        first_word_offer, font_px_from_points, ghost_char_limit, ghost_text, key_code, key_label,
+        merge_ai, preceding_value_context, prose_has_sensitive_data, replacement_plan,
+        sanitize_font_family, sanitize_font_weight, Offer,
     };
     use lekhok_core::FieldKind;
 
@@ -3074,6 +3290,36 @@ mod tests {
         assert!(ghost_char_limit("short") < ghost_char_limit("medium"));
         assert!(ghost_char_limit("medium") < ghost_char_limit("long"));
         assert_eq!(ghost_char_limit("unknown"), ghost_char_limit("medium"));
+    }
+
+    #[test]
+    fn host_font_values_are_sanitised_for_css() {
+        assert_eq!(sanitize_font_family("  Calibri "), "Calibri");
+        assert_eq!(sanitize_font_family(""), "");
+        assert_eq!(sanitize_font_family("Segoe UI; color: red"), "");
+        assert_eq!(sanitize_font_family("a\"b"), "");
+        assert_eq!(sanitize_font_weight(700.0), 700);
+        assert_eq!(sanitize_font_weight(450.0), 500);
+        assert_eq!(sanitize_font_weight(0.0), 400);
+        assert_eq!(sanitize_font_weight(1200.0), 400);
+        // UIA points become CSS pixels; out-of-range sizes are ignored.
+        assert_eq!(font_px_from_points(12.0), Some(16.0));
+        assert_eq!(font_px_from_points(4.0), None);
+        assert_eq!(font_px_from_points(96.0), None);
+    }
+
+    #[test]
+    fn prose_guard_blocks_links_addresses_and_identifiers() {
+        assert!(prose_has_sensitive_data("see https://example.com/x"));
+        assert!(prose_has_sensitive_data("open www.example.com"));
+        assert!(prose_has_sensitive_data("mail me at ripon@example.com"));
+        assert!(prose_has_sensitive_data("card 4111 1111 1111 1111"));
+        assert!(prose_has_sensitive_data(
+            "token ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+        ));
+        assert!(!prose_has_sensitive_data("ami bhalo achhi"));
+        assert!(!prose_has_sensitive_data("dont forget the meeting at 5"));
+        assert!(!prose_has_sensitive_data("call @someone about the notes"));
     }
 
     #[test]
