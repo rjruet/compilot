@@ -1,6 +1,6 @@
 # Lekhok — all-platform tested checklist
 
-**Date:** 2026-11-24
+**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-04.
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
