@@ -9,9 +9,9 @@ touches the network and never creates a user profile.
 | Split | What it measures | How to read it |
 |---|---|---|
 | `seed` | Regression safety on continuations derived from the engine's own seed lines | **Do not treat as product quality.** It is high because the corpus is aligned with the seed; it only proves nothing broke. |
-| `heldout` | Generalization on everyday lines that are **not** in the seed corpus | The honest number today. It is the number that must improve in Phase 2. |
+| `heldout` | Generalization on everyday lines that are **not** in the seed corpus | The honest number, and the number that must improve in Phase 2. Since 2026-11-25 a fresh profile scores **0.0%** here because the seed dictionaries were removed; see "Seed removal" below. |
 
-The current baseline (2026-11-22, release build):
+The baseline below is the **pre-seed-removal** reference (2026-11-22, release build):
 
 ```
 seed     top1 97.9%  top3 99.0%  MRR 0.985  savings 87.4%  (97 cases)
@@ -28,9 +28,30 @@ Latest local run on 2026-11-22 after the Phase 0–4 batch: `latency p50 0.082
 ms, p95 0.635 ms, p99 0.974 ms`; the gate still passes. Do not replace the
 stored baseline with a single quiet-machine run without a written comparison.
 
-The held-out result is the important one: the n-gram engine memorizes seeded
-phrases but generalizes poorly. Phase 2 adds the neural reranker and is gated
-on raising the held-out split, not the seed split.
+### Seed removal — 2026-11-25
+
+`COMMON_WORDS`, `EXTRA_WORDS`, `BENGALI_WORDS`, `SEED_LINES` and
+`Predictor::merge_seed()` were deleted (`gaps.md` Appendix E). Tier 0 now starts
+empty on a fresh install and learns only from the writer's own text.
+
+Consequence for this harness: **the next-word floors were reset to 0**, so
+`--check` still reports `gate: PASS`, but that PASS carries no accuracy meaning
+for next-word. The 2026-12-04 run measured:
+
+```
+next     top1 0.0%  top3 0.0%  MRR 0.000  (137 cases)
+heldout  top1 0.0%  top3 0.0%  MRR 0.000  (40 cases)
+english  top1 0.0%  top3 0.0%  MRR 0.000  (59 cases)
+typos / grammar / LID / latency gates unchanged and still meaningful
+```
+
+Do not quote 7.5% or 96.6% as the current product state. They are the
+pre-removal reference that the Phase 2 target is stated against until a
+post-removal Phase 1 baseline is recorded on a warm learner profile.
+
+The held-out result is the important one: with the seed gone, the n-gram engine
+only generalizes from text it has actually seen. Phase 2 adds the neural
+reranker and is gated on raising the held-out split, not the seed split.
 
 The **English** slice is scored separately (`englishTop1`, `englishTop3`),
 and so are **Bengali typos** and **Bengali grammar** (`bengaliTypo*`,
@@ -222,18 +243,24 @@ powershell -ExecutionPolicy Bypass -File scripts/sync-conformance.ps1
    `regressionTolerance` below it.
 3. Corpus size floors prevent a shrunken corpus from passing silently.
 4. The held-out split has its own floor and must contain at least
-   `minHeldoutCases`.
+   `minHeldoutCases`. **As of 2026-11-25 that floor, and the next-word,
+   English, and savings floors, are all `0.0`** (see "Seed removal"). Only the
+   typo, grammar, LID, latency, and corpus-size floors currently reject a
+   result. A green `--check` therefore proves the engine did not crash and the
+   deterministic gates held — not that next-word quality is acceptable.
 5. Update the baseline only in a commit that explains the change.
 
 ## Phase 2 target
 
-| Metric | Today (heldout) | Phase 2 gate |
-|---|---|---|
-| top1 | 7.5% | **≥ 35%** |
-| top3 | 15.0% | **≥ 55%** |
-| keystroke savings | 5.0% | **≥ 30%** |
-| p95 latency | 0.19 ms | **≤ 40 ms** with the reranker |
-| memory | — | **≤ 250 MB** desktop |
+| Metric | Pre-removal (heldout) | Fresh profile today | Phase 2 gate |
+|---|---|---|---|
+| top1 | 7.5% | 0.0% | **≥ 35%** |
+| top3 | 15.0% | 0.0% | **≥ 55%** |
+| keystroke savings | 5.0% | 0.0% | **≥ 30%** |
+| p95 latency | 0.19 ms | 0.005 ms (empty Tier 0) | **≤ 40 ms** with the reranker |
+| memory | — | — | **≤ 250 MB** desktop |
 
-Do not lower these gates to make a release pass; add a model or the phase is not
-done.
+The Phase 2 gate values are unchanged. The "pre-removal" column is the stated
+reference; a fresh profile cannot reproduce it without the deleted seeds, so a
+Phase 2 run must say which baseline it is claiming against. Do not lower these
+gates to make a release pass; add a model or the phase is not done.

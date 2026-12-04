@@ -8,38 +8,46 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ## 2026-12-04 — Gate 1 automatable gate (branch feat/remove-seed-dictionary)
 
-Run on Windows 11 Pro 10.0.26200, Rust 1.100.0, Node 26.13.0, JDK 21. Parallel
-Cargo jobs used isolated `target-parallel/*` dirs. This is a code/build gate;
-**no row becomes Verified**.
+Run on Windows 11 Pro 10.0.26200, branch `feat/remove-seed-dictionary`
+(`34005ba`), Rust 1.100.0, Node 26.13.0, JDK 21. Parallel Cargo jobs used
+isolated `target-parallel/*` dirs. This is a **code/build gate only**; no
+compatibility row becomes **Verified**.
 
-- [x] Core: **156 passed / 2 ignored** (`--all-targets`); the ignored tests hit
-      public OpenCode Zen/Go endpoints.
+- [x] Core `cargo test --all-targets`: **156 passed / 2 ignored** (ignored tests
+      hit public OpenCode Zen/Go endpoints).
 - [x] Bench `--check`: **PASS**; 175 samples, p50 0.002 ms, p95 0.005 ms, p99
-      0.014 ms; typos/grammar 100%; LID 99.1%. Next-word top-1 **0.0%** (the
-      floors were reset to 0 with the seed removal) — empty-Tier-0 state.
+      0.014 ms; typos/grammar 100%; LID 99.1%. Next-word top-1 **0.0%**
+      (held-out/English/domains 0.0%) — seed removal reset next-word floors to 0;
+      expected empty-Tier-0 state, not a quality claim. PASS covers crash-free
+      execution, corpus size, typo, grammar, LID and latency only.
 - [x] FFI: **12 unit + 2 conformance passed / 1 ignored**.
-- [x] Desktop: `npm run build` PASS; **37 passed / 1 ignored**. The ignored
-      real-GGUF smoke needs `LEKHOK_LLAMA_DIR`/`LEKHOK_TEST_MODEL_PACK`; not run
-      because no pack was present.
-- [x] Windows TSF IME: **23 passed**; release `lekhok_ime.dll` built.
-- [x] Mobile core (`--no-default-features`): **132 passed**.
-- [x] Caret icon: **21 unit tests passed**; ignored native-window contract
-      re-run with `--ignored` and **passed**.
+- [x] Desktop `npm run build` + `cargo test`: **build PASS; 37 passed / 1
+      ignored**. Ignored real-GGUF smoke needs `LEKHOK_LLAMA_DIR` /
+      `LEKHOK_TEST_MODEL_PACK`; no pack present, not run.
+- [x] Windows TSF IME: **23 passed**.
+- [x] Mobile core `--no-default-features`: **132 passed**.
+- [x] Caret icon: **21 unit passed**; ignored native-window contract re-run with
+      `--ignored`: **1 passed**.
 - [x] `npm test`: **3 passed**.
 - [x] Android `:app:assembleDebug` (JDK 21): **BUILD SUCCESSFUL**.
-- [x] All Cargo `fmt --check` gates: **PASS**.
+- [x] All six Cargo `fmt --check` gates: **PASS**.
 - [x] PowerShell parse over all 23 `*.ps1`: **0 failures**.
 - [x] `scripts/verify-tsf-bundle.ps1`: **PASS**; `Lekhok_0.1.3_x64-setup.exe`,
-      installer SHA-256 `A6267E43…7453`, payload/release SHA-256
-      `3068EB28…66C2`, both hooks present.
-- [x] `scripts/check-android-privacy.ps1`: **PASS**.
-- [ ] `cargo deny check`: **not run** — `cargo-deny` is not installed here.
-- [ ] Manual/physical gate (needs a VM, apps, devices, or keys): clean-profile
-      TSF install/uninstall/rollback; Notepad/Gmail/Word ten checks;
-      direct-Bengali host matrix; live TSF English candidate UI; caret-icon
-      app/password matrix; authenticated BYOK; Android full-corpus on the
-      remaining four device classes; Phase 2 runtime gates; licensed corpora;
-      release signing; assurance audit.
+      installer SHA-256 `A6267E43BA0E39E50D14E403E66D919D14DB353F3AE946B0EC47332CF77D7453`,
+      payload/release SHA-256 `3068EB28C883A2B24F16C72ABC748D8DC5FD4A3005B39C045B3327E9BC8566C2`,
+      postinstall + preuninstall hooks present.
+- [x] `scripts/check-android-privacy.ps1`: **PASS** (no network permission, no
+      cleartext traffic, overlay permission explicit).
+- [ ] `cargo deny check`: **not run** — `cargo-deny` not installed.
+- [ ] Manual/physical gate (needs VM/apps/devices/keys): clean-profile TSF
+      install/uninstall/rollback; Notepad/Gmail/Word ten checks; direct-Bengali
+      host matrix (64-bit Word, Gmail/Chrome, 32-bit, elevated, secure desktop);
+      live TSF English candidate UI; caret-icon app/password matrix; authenticated
+      BYOK Zen/Go with real user key; Android full-corpus on remaining four device
+      classes; Phase 2 runtime gates (model UI, RSS/battery, ARM64, publisher
+      signatures, quality corpus); licensed EN/BN corpora; release
+      signing/`RELEASE_REPO_TOKEN`/auto-update/rollback; `cargo-deny`/SBOM/WCAG/
+      reproducible-build assurance.
 
 ---
 
@@ -77,7 +85,9 @@ Cargo jobs used isolated `target-parallel/*` dirs. This is a code/build gate;
       conformance passed / 1 ignored**; web build + **3 tests**; Android debug
       build; all Cargo format checks and PowerShell parse checks.
 - [x] Bench gate **PASS**: p95 **0.779 ms**, held-out top1 **7.5%**, typos and
-      grammar **100%**, LID **99.1%**.
+      grammar **100%**, LID **99.1%**. *(Pre-removal: measured with the seed
+      dictionaries present. Those were deleted on 2026-11-25; a fresh profile
+      now scores 0.0% next-word.)*
 - [x] Bijoy Classic Unicode persisted `unibijoy` profile, pure-composer rules,
       exact Backspace, no AltGr, and the zero-width TSF fix. Notepad clipboard
       codepoints passed for `dj `, `cjf `, `gf `, `jgk `, Avro, and English;

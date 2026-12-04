@@ -1067,6 +1067,20 @@ Cargo jobs ran in parallel with isolated `target-parallel/*` dirs.
   0.014 ms; typos/grammar 100%; LID 99.1%. **Next-word top-1 0.0%** because the
   floors were reset to 0 with the seed removal (Appendix E) — the empty-Tier-0
   state, not the earlier 7.5% held-out number.
+  - **Read this PASS narrowly.** The 2026-12-04 run measured `next` (137
+    cases), `heldout` (40) and `english next` (59) all at top-1 0.0%, top-3
+    0.0%, MRR 0.000, and `domains` at 0.0% average. `bench/thresholds.json`
+    holds `nextTop1`, `nextTop3`, `nextMrr`, `keystrokeSavings`, `heldoutTop1`,
+    `englishTop1` and `englishTop3` at `0.0`, so those assertions cannot fail.
+    The gate still proves the engine runs, the corpora are intact, and the
+    typo (0.9/0.6), grammar (0.8), LID (0.95) and latency (10 ms) floors hold.
+    It proves nothing about next-word quality.
+  - The live 7.5% held-out and 96.6% English figures were seed-derived and are
+    now pre-removal reference values only. Phase 2's "+10 points over Phase 1"
+    target must name the baseline it is claimed against until a post-removal
+    Phase 1 baseline is recorded on a warm learner profile. Reconciled in
+    `implementation-plan.md` and `bench/README.md` on 2026-12-04; no code,
+    test, or threshold was changed.
 - FFI: **12 unit + 2 conformance passed / 1 ignored**.
 - Desktop: `npm run build` PASS; **37 passed / 1 ignored**; the ignored real-GGUF
   smoke was not run because no `LEKHOK_TEST_MODEL_PACK` is present.

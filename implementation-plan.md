@@ -105,8 +105,19 @@ These are the last recorded numbers, not a claim that the current working tree i
 
 **Bench quality baseline:**
 
+> **Superseded on 2026-11-25 by the seed-dictionary removal** (`gaps.md`
+> Appendix E). Every figure below was measured with the built-in seed
+> dictionaries present. Those dictionaries are deleted, so a fresh profile now
+> scores **0.0% top-1 on every next-word split — held-out, English, and
+> domains** (measured 2026-12-04: `next`/`heldout`/`english next` all
+> 0.0 / 0.0 / MRR 0.000). The bench gate still reports PASS because the
+> next-word floors were reset to 0 at the same time, so **PASS on `bench
+> --check` is not an accuracy result**. Typo, grammar, LID, and latency gates
+> are unaffected and still meaningful. The numbers below are retained only as
+> the pre-removal reference that Phase 2's target is stated against.
+
 - Seed split: top-1 97.9%, top-3 99.0%, MRR 0.985 (regression only; do not present as product quality).
-- Held-out split: **top-1 7.5%**, top-3 15.0%, MRR 0.113 (the honest baseline).
+- Held-out split: **top-1 7.5%**, top-3 15.0%, MRR 0.113 (the pre-removal honest baseline).
 - English slice: top-1 96.6%, top-3 98.3%.
 - Typos: 100% precision/recall on 38 cases, including 12 Bengali.
 - Grammar: F0.5 1.000 on 50 cases, including 13 Bengali.
@@ -150,7 +161,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 
 | Capability | Lightkey | Typeahead | Lekhok today | Target |
 |---|---|---|---|---|
-| Next-word prediction | Yes | Yes | Partial; held-out top-1 7.5% | Phase 2 |
+| Next-word prediction | Yes | Yes | Partial; fresh profile 0.0% (7.5% held-out was seed-derived, removed 2026-11-25) | Phase 2 |
 | Phrase completion | Yes | Yes | Partial | Phase 2 |
 | Full-sentence / next-sentence generation | No; 18-word max | Yes | No | Phase 2–4 |
 | Single suggestion up to 18 words | Yes | n/s | Partial; desktop 18, Android 3 | Phase 5 |
@@ -233,7 +244,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 
 **Behind**
 
-- Full-sentence and next-sentence quality; held-out top-1 is 7.5%.
+- Full-sentence and next-sentence quality; held-out top-1 is 0.0% on a fresh profile (7.5% before the 2026-11-25 seed removal).
 - Local-model quality, publisher signatures, UI, RSS/battery, and ARM64 proof despite working Windows x64/Android inference.
 - Inline pixel-matched ghost text.
 - Window/clipboard context and per-app styles.
@@ -355,7 +366,7 @@ Still missing:
 - A trained Tier 1 reranker/generator that actually beats the n-gram floor, prefix cache, cancellation, token healing, and Tier 2.
 - A production model download/update path and hardware-gated model manager UI.
 - Publisher signature verification (ECDSA P-256) and a signed production model artifact. Real smoke models exist, but they are not publisher-signed release assets.
-- An accuracy jump: the held-out top-1 is still 7.5%, and the linear tier does not change it.
+- An accuracy jump: the held-out top-1 is 0.0% on a fresh profile after the 2026-11-25 seed removal (7.5% before it), and the linear tier does not change it.
 - Live authenticated OpenCode inference with a user-supplied key; catalog discovery alone does not verify the request path.
 
 Build:
@@ -374,10 +385,10 @@ Build:
 - Desktop p95 ≤ 40 ms warm; Android p95 ≤ 80 ms; cold start ≤ 300 ms.
 - Memory: desktop ≤ 250 MB with Tier 1; Android IME ≤ 120 MB.
 - Battery: ≤ 5% per 10k keystrokes over baseline; no wake locks.
-- Quality: keystroke savings ≥ 35% EN / ≥ 25% BN; top-1 +10 points over Phase 1; no latency regression.
+- Quality: keystroke savings ≥ 35% EN / ≥ 25% BN; top-1 +10 points over the Phase 1 figure, measured against the pre-removal 7.5% held-out reference until a post-removal Phase 1 baseline is re-recorded on a warm learner profile; no latency regression.
 - Automatic rollback if any gate fails.
 
-**Exit gate:** a measurable accuracy jump with hard latency/memory ceilings. The held-out top-1 is the number that must move. **Not met:** real inference smoke does not establish accuracy lift or the resource/signature gates.
+**Exit gate:** a measurable accuracy jump with hard latency/memory ceilings. The held-out top-1 is the number that must move, and it must be measured against a stated baseline: the 7.5% pre-removal reference, or a post-removal Phase 1 baseline re-recorded on a warm learner profile — whichever the Phase 2 run names. **Not met:** real inference smoke does not establish accuracy lift or the resource/signature gates.
 
 **Competitor read:** this is where Typeahead’s local-LLM full-sentence quality and Lightkey’s neural prediction are matched. Tier 0 must still work with zero model, zero network, and zero permissions.
 
@@ -656,7 +667,7 @@ Release cuts are phase exits, not dates.
 | Release | Contents | Gate |
 |---|---|---|
 | **v0.2 — Trusted Windows** | Phase 0/1 core gates; Phase 5 Windows excellence | Three Verified workflows; signed installer; no P0 privacy defects; exact preview/accept; stale-offer tests |
-| **v0.3 — Neural tier** | Phase 2 | Held-out top-1 +10 points; savings ≥ 35% EN / ≥ 25% BN; latency/memory/battery gates; automatic rollback |
+| **v0.3 — Neural tier** | Phase 2 | Held-out top-1 +10 points over the named baseline (7.5% pre-removal reference, or a re-recorded post-removal Phase 1 number); savings ≥ 35% EN / ≥ 25% BN; latency/memory/battery gates; automatic rollback |
 | **v0.4 — Multilingual** | Phases 3–4 | 20 languages with published scores; LID ≥ 98%; grammar F0.5 and false-fix gates |
 | **v1.0 — Five platforms** | Phases 6–8 plus Phase 9 proof | Signed/notarized/rollback; 80+ languages; WCAG 2.2 AA; crash-free ≥ 99.7%; public scorecard |
 
@@ -877,7 +888,7 @@ Manual workflow checks (record pass/fail, Windows/app/browser versions, and note
 5. **Complete the caret AI icon matrix:** visibility/focus/click across the supported apps and explicit suppression in sensitive fields.
 6. **Verify authenticated BYOK with a user-supplied key:** exercise both OpenCode Zen and Go request paths. Public catalog discovery (108/37 models) is not authenticated inference evidence.
 7. **Run the Android full-corpus test** (`FullCorpusInstrumentedTest`) on the remaining four device classes; LDPlayer Android 9 already passes 5/5.
-8. **Close Phase 2 runtime gates:** model-manager UI, peak RSS/battery, ARM64 device proof, publisher signatures, and an EN/BN quality corpus; then train/evaluate a Tier 1 model that beats the 7.5% held-out top-1. The linear asset stays shadow-only.
+8. **Close Phase 2 runtime gates:** model-manager UI, peak RSS/battery, ARM64 device proof, publisher signatures, and an EN/BN quality corpus; then train/evaluate a Tier 1 model that beats the named baseline — the 7.5% pre-removal held-out top-1, or a post-removal Phase 1 baseline re-recorded on a warm learner profile, since a fresh profile now measures 0.0%. The linear asset stays shadow-only.
 9. **Replace synthetic data:** obtain licensed/consented EN/BN and 20-pack slices; keep the held-out split frozen.
 10. **Harden the release surface:** Authenticode + Android keystore secrets, `RELEASE_REPO_TOKEN`, auto-update, and rollback exercise.
 11. **Run assurance gates:** `cargo-deny`, reviewed SBOM, WCAG/accessibility audit, and reproducible-build comparison.
@@ -1035,5 +1046,6 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-24 | Release gate | Not met: zero Verified workflows; no publisher signatures, live authenticated BYOK, or clean-profile install claim |
 | 2026-12-04 | Gate 1 automatable gate | Core 156/2 ignored; mobile 132; desktop 37/1 ignored; IME 23 + release build; caret 21 + native contract passed; FFI 12+2/1; npm build + 3 tests; Android debug build (JDK 21); all fmt and PowerShell parse checks pass; bench PASS at 175 samples, p95 0.005 ms, but next-word top-1 0.0% because seed removal reset the floors; TSF bundle verifier PASS (installer SHA-256 `A6267E43…7453`); Android privacy PASS. **Code/build gate only — no workflow Verified.** |
 | 2026-12-04 | Gate 1 manual items | Still blocking: clean-profile TSF install/uninstall/rollback, Notepad/Gmail/Word ten checks, direct-Bengali host matrix, live TSF English candidate UI, caret-icon app/password matrix, authenticated BYOK Zen/Go, Android full-corpus on the remaining four device classes, Phase 2 runtime gates, licensed corpora, release signing, `cargo-deny`/SBOM/WCAG assurance. These need the user's VM, apps, devices, or keys and were not run. |
+| 2026-12-04 | Accuracy baseline reconciled | The 2026-11-25 seed removal voided every next-word metric: the 2026-12-04 run measures `next`/`heldout`/`english` all at top-1 0.0%, top-3 0.0%, MRR 0.000, with `bench/thresholds.json` nextTop1/nextTop3/nextMrr/keystrokeSavings/heldoutTop1/englishTop1/englishTop3 all `0.0`. `bench --check` PASS is therefore a crash/determinism result, not an accuracy result. Plan, `bench/README.md`, and the Phase 2 targets were corrected to state the 7.5% held-out / 96.6% English figures as the pre-removal reference rather than current state, and the Phase 2 exit gate now requires naming which baseline it is claimed against. No test, code, or threshold was changed. |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*

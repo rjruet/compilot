@@ -1,8 +1,8 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-11-24
+**Snapshot date:** 2026-11-24 (historical integrated slice); **automatable Gate 1 gate recorded:** 2026-12-04 (local, code/build only — no workflow Verified).
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.1 (Tauri v2, Windows), Android IME v0.1.1, Windows TSF text service v0.1.0.
+**Build:** desktop v0.1.3 (Tauri v2, Windows), Android IME v0.1.3, Windows TSF text service v0.1.3 (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -21,39 +21,41 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
-## Gate 1 automatable gate (2026-12-04)
+## 2026-12-04 automatable Gate 1 gate (local)
 
-Local automatable gate run on Windows 11 Pro 10.0.26200, branch
-`feat/remove-seed-dictionary` (seed dictionaries removed per `gaps.md` Appendix
-E), Rust 1.100.0, Node 26.13.0, JDK 21 for Android. Each Cargo job used its own
-`CARGO_TARGET_DIR` under `target-parallel/`; the parallel jobs were independent
-and the Android build is Gradle-isolated.
+Run on Windows 11 Pro 10.0.26200, branch `feat/remove-seed-dictionary`
+(`34005ba`, dirty working tree: `bench/Cargo.lock`, `core-ffi/Cargo.lock`,
+`desktop/web/paint.js` modified; `MyNote.txt` untracked and untouched). Tools:
+Rust 1.100.0, Node 26.13.0, JDK 21 for Android. Independent Cargo jobs ran in
+parallel with isolated `CARGO_TARGET_DIR`s under `target-parallel/`. This is a
+**code/build gate only** — it does **not** make any compatibility row Verified.
 
 | Suite | Command | Result |
 |---|---|---|
-| Core | `cargo test --manifest-path core/Cargo.toml --all-targets` | **156 passed, 0 failed, 2 ignored** (the ignored tests hit public OpenCode Zen/Go endpoints) |
-| Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **PASS**; 175 samples, p50 0.002 ms, p95 0.005 ms, p99 0.014 ms; typo/grammar 100%; LID 99.1% (117 tokens, mixed 14/14). **Next-word top-1 0.0% because the floors were reset to 0 with the seed removal** — this is the empty-Tier-0 state, not the earlier 7.5% held-out number. |
-| FFI | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 2 conformance passed, 1 ignored** |
-| Desktop shell | `npm run build --prefix desktop` + `cargo test --manifest-path desktop/src-tauri/Cargo.toml` | **build passed; 37 passed, 0 failed, 1 ignored** (the ignored real-GGUF smoke needs `LEKHOK_LLAMA_DIR`/`LEKHOK_TEST_MODEL_PACK`; no pack was present, so it was not run) |
-| Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` + release build | **23 passed; release `lekhok_ime.dll` built** |
+| Core | `cargo test --manifest-path core/Cargo.toml --all-targets` | **156 passed, 0 failed, 2 ignored** (ignored tests hit public OpenCode Zen/Go endpoints) |
 | Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **132 passed; AI/network layer excluded** |
-| Native caret icon | `cargo test --manifest-path desktop/caret-icon/Cargo.toml` | **21 unit tests passed; ignored native-window contract re-run with `--ignored`: 1 passed** |
+| Desktop shell | `npm run build --prefix desktop` + `cargo test --manifest-path desktop/src-tauri/Cargo.toml` | **build passed; 37 passed, 0 failed, 1 ignored** (ignored real-GGUF smoke needs `LEKHOK_LLAMA_DIR`/`LEKHOK_TEST_MODEL_PACK`; no pack present, not run) |
+| Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **23 passed** |
+| Native caret icon | `cargo test --manifest-path desktop/caret-icon/Cargo.toml` + `-- --ignored` | **21 unit tests passed; ignored native-window contract re-run with `--ignored`: 1 passed** |
+| FFI | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 2 conformance passed, 1 ignored** |
 | Web tests | `npm test --prefix desktop` | **3 passed** |
-| Android debug build | `:app:assembleDebug` (JDK 21) | **BUILD SUCCESSFUL (24 s)** |
+| Android debug build | `:app:assembleDebug` in `android` (JDK 21) | **BUILD SUCCESSFUL** |
+| Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **PASS**; 175 samples, p50 0.002 ms, p95 0.005 ms, p99 0.014 ms; typo/grammar 100%; LID 99.1% (117 tokens, mixed 14/14). **Next-word top-1 0.0% (held-out/English/domains also 0.0%) because seed removal reset next-word floors to 0** — expected empty-Tier-0 state, not a quality claim. |
 | Format checks | all six Cargo `fmt --check` gates | **PASS** |
 | PowerShell parse | `Parser::ParseFile` over all 23 `*.ps1` | **0 failures** |
-| TSF bundle verifier | `powershell -File scripts/verify-tsf-bundle.ps1` | **PASS**; `Lekhok_0.1.3_x64-setup.exe`, installer SHA-256 `A6267E43BA0E39E50D14E403E66D919D14DB353F3AE946B0EC47332CF77D7453`, payload/release SHA-256 `3068EB28C883A2B24F16C72ABC748D8DC5FD4A3005B39C045B3327E9BC8566C2`, postinstall + preuninstall hooks present |
-| Android privacy guard | `powershell -File scripts/check-android-privacy.ps1` | **PASS**; no network permission, no cleartext traffic, overlay permission explicit |
+| TSF bundle verifier | `scripts/verify-tsf-bundle.ps1` | **PASS**; `Lekhok_0.1.3_x64-setup.exe`, installer SHA-256 `A6267E43BA0E39E50D14E403E66D919D14DB353F3AE946B0EC47332CF77D7453`, payload/release SHA-256 `3068EB28C883A2B24F16C72ABC748D8DC5FD4A3005B39C045B3327E9BC8566C2`, postinstall + preuninstall hooks present |
+| Android privacy guard | `scripts/check-android-privacy.ps1` | **PASS**; no network permission, no cleartext traffic, overlay permission explicit |
 | Dependency policy | `cargo deny check` | **Not run**: `cargo-deny` is not installed on this machine (Phase 8 assurance gate) |
 
-This is a **code/build gate only**. It does **not** make any compatibility row
-Verified. Still requiring the user's VM, apps, devices, or keys: the clean-profile
-TSF install/uninstall/rollback, the Notepad/Gmail/Word ten-check workflows, the
-direct-Bengali host matrix (64-bit Word, Gmail/Chrome, 32-bit, elevated, secure
-desktop), the live TSF English candidate UI, the caret-icon app/password matrix,
-authenticated BYOK Zen/Go inference, the Android full-corpus run on the remaining
-four device classes, the Phase 2 runtime gates, licensed corpora, release
-signing, and the assurance audit.
+**Gate 1 manual blockers still open (require user's VM/apps/devices/keys):**
+clean-profile TSF install/uninstall/rollback; Notepad/Gmail/Word ten-check
+workflows; direct-Bengali host matrix (64-bit Word, Gmail/Chrome, 32-bit,
+elevated, secure desktop); live TSF English candidate UI; caret-icon
+app/password matrix; authenticated BYOK Zen/Go inference with a real user key;
+Android full-corpus run on the remaining four device classes; Phase 2 runtime
+gates (model UI, RSS/battery, ARM64, publisher signatures, quality corpus);
+licensed EN/BN corpora; release signing/`RELEASE_REPO_TOKEN`/auto-update/rollback;
+`cargo-deny`/SBOM/WCAG/reproducible-build assurance.
 
 ## Test results
 
@@ -70,7 +72,7 @@ Final integrated slice, run locally on Windows 11 Pro 10.0.26200 and recorded
 | FFI bridge | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 2 conformance passed; 1 ignored** |
 | Web build and tests | `npm run build` + `npm test` in `desktop` | **build passed; 3 tests passed** |
 | Android debug build | `:app:assembleDebug` in `android` (JDK 21) | **exit 0** |
-| Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **PASS; p95 0.779 ms; held-out top1 7.5%; typos/grammar 100%; LID 99.1%** |
+| Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **PASS; p95 0.779 ms; held-out top1 7.5% (pre-removal, seeds present); typos/grammar 100%; LID 99.1%** |
 | Format checks | all Cargo `fmt --check` gates | **PASS** |
 | PowerShell parse checks | install/uninstall/status and bundle scripts | **PASS** |
 | OpenCode catalog discovery | no-key Zen/Go catalog requests | **Zen HTTP 200 / 108 models; Go HTTP 200 / 37 models**; ignored core tests for both lanes passed |
@@ -144,6 +146,20 @@ runs reported bench p95 0.635 ms and `predict_bench` p95 2.05 ms over 640 calls;
 those measurements are retained above as history. The held-out number is the
 honest quality baseline and the target for the Phase 2 neural tier; see
 `bench/README.md`.
+
+**Superseded 2026-11-25 by the seed-dictionary removal** (`gaps.md` Appendix E).
+Every next-word figure in that paragraph was measured with the built-in seed
+dictionaries. With them deleted, the 2026-12-04 run measures `next`
+(137 cases), `heldout` (40) and `english next` (59) all at **top-1 0.0%, top-3
+0.0%, MRR 0.000**, and `domains` at 0.0% average. Because
+`bench/thresholds.json` now holds `nextTop1`/`nextTop3`/`nextMrr`/
+`keystrokeSavings`/`heldoutTop1`/`englishTop1`/`englishTop3` at `0.0`, a
+`bench --check` PASS asserts crash-free execution, corpus size, the typo,
+grammar, LID and latency floors only — **it is not an accuracy result**. The
+7.5% and 96.6% figures remain as the pre-removal reference that Phase 2's
+"+10 points" target is stated against, until a post-removal Phase 1 baseline is
+recorded on a warm learner profile. No test, code, or threshold was changed to
+reach this conclusion.
 
 ## Preview release v0.1.1 (2026-11-22)
 
@@ -462,8 +478,8 @@ mobile core 134, desktop 32/1 ignored (the ignored real-model smoke passed
 separately), Windows IME 23, caret icon 21 unit plus the manually run native
 contract, FFI 12 unit + 2 conformance/1 ignored, web build + 3 tests, Android
 debug build, all Cargo format checks, and all PowerShell parse checks passed.
-The bench gate passed with p95 0.779 ms, held-out top1 7.5%, typo/grammar 100%,
-and LID 99.1%.
+The bench gate passed with p95 0.779 ms, held-out top1 7.5% (pre-removal, seeds
+present), typo/grammar 100%, and LID 99.1%.
 
 Still unverified: live Zen/Go inference with a key, Gmail and full Word
 workflows, clean-profile installer behavior, model-pack desktop UI, the caret
