@@ -722,6 +722,11 @@ This appendix adds only gaps that were not already explicit in the audit above. 
   open.
 - **New A.1.12** — the OS ghost now honours the Settings English/Bengali lock
   instead of always sending `Auto`. Unit-tested; live check open.
+- **New A.1.13** — the desktop shell now enforces an explicit app allow-list
+  instead of treating every app outside the legacy blocklist as enabled. Apps
+  seen in focus are listed in Settings (id and display name only) and can be
+  enabled or disabled without a code change. Unit-tested; live discovery check
+  open.
 
 ### A.2 Privacy, secrets and user control
 

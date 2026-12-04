@@ -106,6 +106,11 @@ struct DesktopSettings {
     dismiss_key: String,
     /// Cycles through the ranked suggestions while a ghost is visible.
     cycle_key: String,
+    /// Apps the writer explicitly enabled for Write anywhere. Unknown apps stay
+    /// silent until they appear here; the engine's own disabled list can still
+    /// veto one. This is what makes the Settings promise "every app starts off"
+    /// true instead of relying on the engine's legacy blocklist.
+    enabled_apps: Vec<String>,
 }
 
 impl Default for DesktopSettings {
@@ -137,6 +142,7 @@ impl Default for DesktopSettings {
             word_key: "right".into(),
             dismiss_key: "esc".into(),
             cycle_key: "alt+right".into(),
+            enabled_apps: Vec::new(),
         }
     }
 }
@@ -705,20 +711,61 @@ fn disabled_apps(state: State<'_, AppState>) -> Vec<String> {
 }
 
 #[tauri::command]
+fn enabled_apps(desktop: State<'_, DesktopState>) -> Vec<String> {
+    desktop
+        .settings
+        .lock()
+        .map(|settings| settings.enabled_apps.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
 fn set_app_enabled(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
+    desktop: State<'_, DesktopState>,
     app_id: String,
     enabled: bool,
 ) -> Vec<String> {
-    let Ok(mut engine) = state.engine.lock() else {
+    let app_id = app_id.trim().to_ascii_lowercase();
+    if app_id.is_empty() {
         return Vec::new();
+    }
+    if let Ok(mut engine) = state.engine.lock() {
+        engine.set_app_enabled(&app_id, enabled);
+    }
+    let snapshot = match desktop.settings.lock() {
+        Ok(mut settings) => {
+            if enabled {
+                if !settings
+                    .enabled_apps
+                    .iter()
+                    .any(|existing| existing == &app_id)
+                    && settings.enabled_apps.len() < 64
+                {
+                    settings.enabled_apps.push(app_id.clone());
+                }
+            } else {
+                settings.enabled_apps.retain(|existing| existing != &app_id);
+            }
+            settings.clone()
+        }
+        Err(_) => return Vec::new(),
     };
-    engine.set_app_enabled(&app_id, enabled);
-    let apps = engine.disabled_apps();
-    drop(engine);
+    let _ = save_desktop_settings(&app, &snapshot);
     assist::refresh(&app);
-    apps
+    state
+        .engine
+        .lock()
+        .map(|engine| engine.disabled_apps())
+        .unwrap_or_default()
+}
+
+/// Apps Write anywhere has seen while reading an editable field. IDs and
+/// display names only; no text and no window titles leave this process.
+#[tauri::command]
+fn assist_detected_apps() -> Vec<assist::DetectedApp> {
+    assist::detected_apps()
 }
 
 /// What the floating bar should say about the surface it is reading.
@@ -817,6 +864,22 @@ fn desktop_save_settings(
     if dismiss != 0 && (dismiss == accept || dismiss == word || dismiss == cycle) {
         settings.dismiss_key = "esc".into();
     }
+    // Normalise the explicit allow-list. The desktop shell blocks every app
+    // that is not on it, so a malformed or duplicated id must not become a
+    // back door. Cap the list: a settings file is not an app inventory.
+    let mut enabled_apps: Vec<String> = Vec::new();
+    for app in settings.enabled_apps {
+        let app = app.trim().to_ascii_lowercase();
+        let valid = !app.is_empty()
+            && app.len() <= 64
+            && app
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '.' | '_' | ' '));
+        if valid && !enabled_apps.contains(&app) && enabled_apps.len() < 64 {
+            enabled_apps.push(app);
+        }
+    }
+    settings.enabled_apps = enabled_apps;
     // A taken accelerator must not throw away the other settings the writer
     // just changed. Keep whichever shortcut is actually live, finish the save,
     // and let Settings explain what happened.

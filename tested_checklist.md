@@ -96,6 +96,18 @@ Assurance only: no compatibility row becomes **Verified**.
 
 ---
 
+## 2026-12-04 — desktop app coverage
+
+- [x] Desktop Rust tests: **42 passed / 1 ignored** (+1: explicit allow-list
+      matching is case-insensitive and does not enable an app by absence).
+- [x] `npm run build` (tsc) passed; `npm test` **3 passed**; `cargo fmt --check`
+      passed.
+- [x] Unknown apps are silent until enabled; the engine veto list still wins.
+- [x] Settings lists detected apps (id + display name only, capped at 64) and
+      can enable/disable any of them; the allow-list persists.
+- [x] The caret AI icon uses the veto list, not the ghost allow-list.
+- [ ] Live check of discovery and enable/disable in Notepad, Word and Chrome.
+
 ## 2026-12-04 — ghost inline parity slice
 
 - [x] Desktop Rust tests: **41 passed / 1 ignored** (+4: chord matching and
