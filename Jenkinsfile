@@ -69,7 +69,9 @@ pipeline {
         stage('android') {
             agent { label 'built-in' }
             environment {
-                JAVA_HOME = '/opt/java/jdk21' // Java 21 LTS JDK (for Gradle/Kotlin compatibility)
+                JAVA_HOME = '/opt/java/jdk21' // Java 21 LTS JDK (Gradle/Kotlin compatibility)
+                ANDROID_HOME = '/opt/android-sdk' // Android SDK installed in the controller
+                ANDROID_SDK_ROOT = '/opt/android-sdk'
             }
             steps {
                 dir('android') {
@@ -81,6 +83,7 @@ pipeline {
         }
     }
 }
+
 
 
 
