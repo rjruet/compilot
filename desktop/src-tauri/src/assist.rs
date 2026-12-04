@@ -223,6 +223,7 @@ fn ai_min_interval(name: &str) -> Duration {
 struct AssistPrefs {
     ai_on: bool,
     incognito: bool,
+    learning_on: bool,
     ai_source: String,
     length: String,
     delay: String,
@@ -238,6 +239,7 @@ fn prefs(app: &AppHandle) -> AssistPrefs {
             desktop.settings.lock().ok().map(|settings| AssistPrefs {
                 ai_on: settings.assist_ai,
                 incognito: settings.assist_incognito,
+                learning_on: settings.assist_learning,
                 ai_source: settings.assist_ai_source.clone(),
                 length: settings.assist_length.clone(),
                 delay: settings.assist_delay.clone(),
@@ -250,6 +252,7 @@ fn prefs(app: &AppHandle) -> AssistPrefs {
         .unwrap_or(AssistPrefs {
             ai_on: false,
             incognito: false,
+            learning_on: false,
             ai_source: "remote".into(),
             length: "medium".into(),
             delay: "balanced".into(),
@@ -312,6 +315,9 @@ struct AiMemo {
 static STATE: OnceLock<AssistState> = OnceLock::new();
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static CARET_ICON: OnceLock<Mutex<Option<CaretIcon>>> = OnceLock::new();
+/// The last sentence learned from an external app. Prevents the same UIA
+/// snapshot from being counted again when focus or context changes.
+static LAST_LEARNED: Mutex<String> = Mutex::new(String::new());
 
 /// Debug-build diagnostics only; release builds compile this to nothing.
 fn trace(message: impl AsRef<str>) {
@@ -685,6 +691,7 @@ pub fn start(app: &AppHandle) {
                 || suffix != last_suffix
                 || field.context != last_context
             {
+                let previous_line = last_line.clone();
                 trace(format!(
                     "field target={} chars={} after={} caret={} exact={} app={}",
                     field.target,
@@ -700,6 +707,7 @@ pub fn start(app: &AppHandle) {
                 last_context = field.context.clone();
                 last_change = Instant::now();
                 stable = 0;
+                learn_from_line(&handle, &previous_line, &line, &field);
                 let stale = current_offer()
                     .map(|offer| offer.base.trim_end() != line || offer.suffix != suffix)
                     .unwrap_or(false);
@@ -1599,6 +1607,92 @@ fn prose_has_sensitive_data(text: &str) -> bool {
         }
     }
     false
+}
+
+/// The last sentence in a line, if the line ends with a sentence terminator.
+/// Danda is included so Bengali prose finishes a sentence the same way English
+/// does.
+fn last_finished_sentence(line: &str) -> Option<&str> {
+    let line = line.trim_end();
+    let last = line.chars().last()?;
+    if !matches!(last, '.' | '!' | '?' | '।') {
+        return None;
+    }
+    let boundary = line[..line.len() - last.len_utf8()]
+        .char_indices()
+        .rev()
+        .find_map(|(index, ch)| {
+            if !matches!(ch, '.' | '!' | '?' | '।') {
+                return None;
+            }
+            // A terminator only ends a sentence when whitespace follows it.
+            // Otherwise `example.com` would split into a fake sentence.
+            let after = &line[index + ch.len_utf8()..];
+            after
+                .chars()
+                .next()
+                .is_some_and(|next| next.is_whitespace())
+                .then_some(index + ch.len_utf8())
+        })
+        .unwrap_or(0);
+    let sentence = line[boundary..].trim();
+    (!sentence.is_empty()).then_some(sentence)
+}
+
+/// The opt-in learning candidate. It must be new text appended to the line
+/// (not a static field the writer focused), a finished sentence of a useful
+/// length, and free of secrets, links, addresses and long opaque tokens.
+fn learning_candidate(previous: &str, line: &str) -> Option<String> {
+    let previous = previous.trim_end();
+    let line = line.trim_end();
+    if previous.is_empty() || line == previous || !line.starts_with(previous) {
+        return None;
+    }
+    let sentence = last_finished_sentence(line)?;
+    let words = sentence.split_whitespace().count();
+    if !(4..=60).contains(&words) || sentence.chars().count() > 300 {
+        return None;
+    }
+    if PrivacyPolicy::default().contains_secret(sentence) || prose_has_sensitive_data(sentence) {
+        return None;
+    }
+    Some(sentence.to_string())
+}
+
+/// Learn one finished sentence from an enabled external app. This never runs
+/// while incognito, in a sensitive field, or for an app that is not explicitly
+/// enabled for Write anywhere. The profile stays local and is the same one the
+/// editor's "Learned here" list can review and forget.
+fn learn_from_line(app: &AppHandle, previous: &str, line: &str, field: &FocusedField) {
+    let assist = prefs(app);
+    if !assist.learning_on || assist.incognito || app_disabled(app, &field.app_id) {
+        return;
+    }
+    let Some(sentence) = learning_candidate(previous, line) else {
+        return;
+    };
+    if PrivacyPolicy::default()
+        .check(field.field_kind, Some(&field.app_id), &sentence, true)
+        .is_some()
+    {
+        return;
+    }
+    if let Ok(mut last) = LAST_LEARNED.lock() {
+        if last.as_str() == sentence.as_str() {
+            return;
+        }
+        *last = sentence.clone();
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(mut engine) = state.engine.lock() {
+            engine.observe(&sentence);
+        }
+    }
+    trace(format!(
+        "learned finished sentence from {} ({} chars)",
+        field.app_id,
+        sentence.chars().count()
+    ));
 }
 
 fn ai_reference(field: &FocusedField) -> String {
@@ -3402,10 +3496,11 @@ mod tests {
     use super::{
         app_enabled_in, assist_instruction, binding_id, change_label, clamp_continuation,
         classify_field_text, finished_word_offer_with, first_word_offer, font_px_from_points,
-        ghost_char_limit, ghost_text, language_from_name, merge_ai, normalize_key_choice,
-        preceding_value_context, prose_has_sensitive_data, replacement_plan, sanitize_font_family,
-        sanitize_font_weight, KeyBinding, Offer, ACCEPT_KEY_CHOICES, CYCLE_KEY_CHOICES,
-        DISMISS_KEY_CHOICES, WORD_KEY_CHOICES,
+        ghost_char_limit, ghost_text, language_from_name, last_finished_sentence,
+        learning_candidate, merge_ai, normalize_key_choice, preceding_value_context,
+        prose_has_sensitive_data, replacement_plan, sanitize_font_family, sanitize_font_weight,
+        KeyBinding, Offer, ACCEPT_KEY_CHOICES, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES,
+        WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
 
@@ -3677,6 +3772,63 @@ mod tests {
         assert!(!app_enabled_in(&enabled, ""));
         // An app is not enabled just because it is absent from a blocklist.
         assert!(!app_enabled_in(&[], "notepad"));
+    }
+
+    #[test]
+    fn finished_sentences_are_extracted_and_guarded() {
+        assert_eq!(
+            last_finished_sentence("Thanks. I will send the report tomorrow."),
+            Some("I will send the report tomorrow.")
+        );
+        assert_eq!(
+            last_finished_sentence("আমি কাল রিপোর্ট পাঠাব।"),
+            Some("আমি কাল রিপোর্ট পাঠাব।")
+        );
+        assert_eq!(last_finished_sentence("no terminator here"), None);
+        assert_eq!(
+            learning_candidate(
+                "Thanks. I will send the report",
+                "Thanks. I will send the report tomorrow."
+            )
+            .as_deref(),
+            Some("I will send the report tomorrow.")
+        );
+        // Static text on focus, no growth, or a mid-line move must not learn.
+        assert_eq!(
+            learning_candidate("", "I will send the report tomorrow."),
+            None
+        );
+        assert_eq!(
+            learning_candidate(
+                "I will send the report tomorrow.",
+                "I will send the report tomorrow."
+            ),
+            None
+        );
+        assert_eq!(
+            learning_candidate("unrelated text", "I will send the report tomorrow."),
+            None
+        );
+        // Too short, a link, an address and a long token are refused.
+        assert_eq!(learning_candidate("I", "Hi."), None);
+        assert_eq!(
+            learning_candidate("See", "See https://example.com for the details."),
+            None
+        );
+        assert_eq!(
+            learning_candidate("Mail", "Mail me at person@example.com today."),
+            None
+        );
+        assert_eq!(
+            learning_candidate("Card", "Card 4111 1111 1111 1111 is ready."),
+            None
+        );
+    }
+
+    #[test]
+    fn learning_candidate_respects_the_length_cap() {
+        let long = format!("Start. {} done.", "word ".repeat(70));
+        assert_eq!(learning_candidate("Start.", &long), None);
     }
 
     #[test]

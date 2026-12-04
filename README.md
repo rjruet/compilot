@@ -135,6 +135,12 @@ published from GitHub Actions to the public
   focus while Write anywhere is on appear in the list (id and display name only);
   enable the ones you trust. Password managers and finance apps stay blocked by
   policy whatever the switch says.
+- **Learns only what you opt into.** **Learn my finished sentences here** is off
+  by default. When on, a sentence you finish in an enabled app joins the same
+  local profile as the editor, so Tier 0 can suggest your own phrasing there.
+  Incognito, sensitive fields, links, emails, card numbers and long tokens are
+  never learned. The profile is a plain JSON file on this PC; review or forget
+  learned phrases in the editor's “Learned here” list.
 - **Works mid-sentence.** The text after the caret is preserved: accepting at
   `hel| world` produces `hello world`, never `hellolo world`. A caret inside a word
   only gets a change that replaces typed text, not an append.

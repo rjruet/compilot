@@ -93,6 +93,7 @@ interface DesktopSettings {
     | "rose";
   assistBold: boolean;
   assistIncognito: boolean;
+  assistLearning: boolean;
   acceptKey: "tab" | "enter" | "shift+tab" | "ctrl+enter" | "backtick";
   wordKey: "right" | "ctrl+right" | "backtick" | "none";
   dismissKey: "esc" | "shift+esc" | "backtick" | "none";
@@ -321,6 +322,7 @@ const assistOpacityValue = element<HTMLOutputElement>("assistOpacityValue");
 const assistGhostColor = element<HTMLSelectElement>("assistGhostColor");
 const assistBold = element<HTMLInputElement>("assistBold");
 const assistIncognito = element<HTMLInputElement>("assistIncognito");
+const assistLearning = element<HTMLInputElement>("assistLearning");
 const acceptKey = element<HTMLSelectElement>("acceptKey");
 const wordKey = element<HTMLSelectElement>("wordKey");
 const dismissKey = element<HTMLSelectElement>("dismissKey");
@@ -441,6 +443,7 @@ let desktopSettings: DesktopSettings = {
   assistGhostColor: "auto",
   assistBold: false,
   assistIncognito: false,
+  assistLearning: false,
   acceptKey: "tab",
   wordKey: "right",
   dismissKey: "esc",
@@ -510,6 +513,7 @@ function refreshAssistTuning(): void {
     assistGhostColor,
     assistBold,
     assistIncognito,
+    assistLearning,
     acceptKey,
     wordKey,
     dismissKey,
@@ -538,6 +542,7 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   assistGhostColor.value = settings.assistGhostColor || "auto";
   assistBold.checked = Boolean(settings.assistBold);
   assistIncognito.checked = Boolean(settings.assistIncognito);
+  assistLearning.checked = Boolean(settings.assistLearning);
   enabledApps = new Set(
     (settings.enabledApps ?? []).map(normalizeAppId).filter(Boolean),
   );
@@ -668,6 +673,7 @@ function collectDesktopSettings(): DesktopSettings {
       assistGhostColor.value as DesktopSettings["assistGhostColor"],
     assistBold: assistBold.checked,
     assistIncognito: assistIncognito.checked,
+    assistLearning: assistLearning.checked,
     acceptKey: acceptKey.value as DesktopSettings["acceptKey"],
     wordKey: wordKey.value as DesktopSettings["wordKey"],
     dismissKey: dismissKey.value as DesktopSettings["dismissKey"],

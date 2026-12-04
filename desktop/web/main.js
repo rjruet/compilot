@@ -60,6 +60,7 @@ const assistOpacityValue = element("assistOpacityValue");
 const assistGhostColor = element("assistGhostColor");
 const assistBold = element("assistBold");
 const assistIncognito = element("assistIncognito");
+const assistLearning = element("assistLearning");
 const acceptKey = element("acceptKey");
 const wordKey = element("wordKey");
 const dismissKey = element("dismissKey");
@@ -166,6 +167,7 @@ let desktopSettings = {
     assistGhostColor: "auto",
     assistBold: false,
     assistIncognito: false,
+    assistLearning: false,
     acceptKey: "tab",
     wordKey: "right",
     dismissKey: "esc",
@@ -228,6 +230,7 @@ function refreshAssistTuning() {
         assistGhostColor,
         assistBold,
         assistIncognito,
+        assistLearning,
         acceptKey,
         wordKey,
         dismissKey,
@@ -255,6 +258,7 @@ function renderDesktopSettings(settings) {
     assistGhostColor.value = settings.assistGhostColor || "auto";
     assistBold.checked = Boolean(settings.assistBold);
     assistIncognito.checked = Boolean(settings.assistIncognito);
+    assistLearning.checked = Boolean(settings.assistLearning);
     enabledApps = new Set((settings.enabledApps ?? []).map(normalizeAppId).filter(Boolean));
     renderApps();
     acceptKey.value = settings.acceptKey || "tab";
@@ -360,6 +364,7 @@ function collectDesktopSettings() {
         assistGhostColor: assistGhostColor.value,
         assistBold: assistBold.checked,
         assistIncognito: assistIncognito.checked,
+        assistLearning: assistLearning.checked,
         acceptKey: acceptKey.value,
         wordKey: wordKey.value,
         dismissKey: dismissKey.value,
