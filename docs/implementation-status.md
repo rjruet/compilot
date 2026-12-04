@@ -21,6 +21,37 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-04 desktop ghost parity slice (local)
+
+Run on the `feat/desktop-ghost-parity` branch from `main` (`7657499`). This is a
+code/unit-test record only; no named-app UI workflow was run.
+
+- **Ranked alternatives:** the ghost keeps the engine's best three suggestions
+  for one caret, shows `1/3`, and cycles with Alt+→ (rebindable). Accepting the
+  selected one goes through the existing stale-offer, app, suffix and privacy
+  gate.
+- **Modifier chords:** accept / next-word / dismiss / cycle now accept Shift and
+  Ctrl chords (Shift+Tab, Ctrl+Enter, Ctrl+→, Alt+→). Collisions fall back to
+  Tab / → / Esc / Alt+→ on save; modifier key-down events no longer dismiss the
+  ghost before a chord completes.
+- **Language lock:** the OS ghost now sends the Settings English/Bengali lock to
+  the engine instead of always sending `Auto`.
+- **Caret unknown:** the ghost is suppressed instead of painting at the window's
+  previous position.
+- **Length:** Short/Medium/Long now changes the model instruction (five words /
+  one short sentence / two sentences), not only the post-answer clamp.
+- **Local model busy:** one short retry instead of silently dropping the ghost.
+
+| Suite | Command | Result |
+|---|---|---|
+| Desktop shell | `cargo test --manifest-path desktop/src-tauri/Cargo.toml` | **41 passed, 0 failed, 1 ignored** (+4 tests: chord matching/round-trip, choice normalisation, language mapping, length instruction) |
+| Desktop web | `npm run build --prefix desktop` | **PASS** |
+| Format | `cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check` | **PASS** |
+
+**Not verified:** live Notepad/Chrome/Word ghost, the cycle key and `1/3` badge,
+chord swallowing in a real app, caret-unknown suppression, and local-pack
+latency. None of these rows becomes Verified from this run.
+
 ## 2026-12-04 automatable Gate 1 gate (local)
 
 Run on Windows 11 Pro 10.0.26200, branch `feat/remove-seed-dictionary`
@@ -551,7 +582,7 @@ signatures, a model quality corpus, and stable signing.
 | English/Bengali language handling | **Partial** | `Auto` keeps the caret script first and can return the other script as an alternative. Explicit English/Bengali locks still filter. Unit-tested, with scoped live TSF codepoint checks in Notepad; OS-wide UIA ghost workflows remain unverified. |
 | Avro phonetic + Bijoy Classic Unicode | **Partial** | Mapping and per-word conversion work in Lekhok's own editor. The system-wide direct path is the TSF IME below; the persisted `unibijoy` setting and profile GUID are implemented. |
 | Windows TSF IME (system-wide Bengali/English) | **Partial** | `windows-ime/` registers Avro, Bijoy Classic Unicode (`unibijoy`, `{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}`), and English under `en-US`. The zero-width composition fix, exact Backspace, and scoped Notepad codepoint checks passed. The current installed/staged DLL hash is verified and stale bundle payloads are rejected. The NSIS installer and host install/uninstall path have been exercised, but the full Notepad ten-check workflow, Gmail, Word, 32-bit hosts, and a clean profile remain pending. |
-| OS-wide UIA ghost line (opt-in) | **Partial** | Settings → Write anywhere; reads before-caret text, the suffix, and a 600-character backward context window where UIA supports character ranges (plus value/Scintilla fallbacks). Semantic field roles now distinguish password, email headers, URL, number/OTP and code surfaces. Draws an overlay at the caret and an exact `old → new` label for fixes. `Ctrl+Alt+F` forces a line review. 2026-12-04 parity settings: rebindable accept/next-word/dismiss keys, opacity, bold, seven color-blind-safe palettes, short/medium/long length, instant/balanced/on-pause model timing, incognito, and a local-pack vs remote-endpoint model source. The ghost also copies the host font family, weight, italic, underline and point size from UIA when the provider exposes them, and the model pass is withheld when the focused prose carries a link, email, long card/account number or opaque token. Implemented and unit-tested (37 desktop tests); never verified in a named editor. |
+| OS-wide UIA ghost line (opt-in) | **Partial** | Settings → Write anywhere; reads before-caret text, the suffix, and a 600-character backward context window where UIA supports character ranges (plus value/Scintilla fallbacks). Semantic field roles now distinguish password, email headers, URL, number/OTP and code surfaces. Draws an overlay at the caret and an exact `old → new` label for fixes. `Ctrl+Alt+F` forces a line review. 2026-12-04 parity settings: rebindable accept/next-word/dismiss/cycle keys with modifier chords, opacity, bold, seven color-blind-safe palettes, short/medium/long length (now shapes the model prompt), instant/balanced/on-pause model timing, incognito, and a local-pack vs remote-endpoint model source. The ghost keeps the best three suggestions and cycles them with Alt+→; it sends the Settings English/Bengali lock; it is suppressed when the caret rect is unknown; it also copies the host font family, weight, italic, underline and point size from UIA when the provider exposes them, and the model pass is withheld when the focused prose carries a link, email, long card/account number or opaque token. Implemented and unit-tested (41 desktop tests); never verified in a named editor. |
 | Mid-line acceptance | **Implemented, unverified** | The reader no longer refuses a caret with text after it; accept compares the suffix and leaves it untouched; a mid-word append is refused. |
 | Per-app controls and privacy | **Implemented, unverified** | PID → process name → `app_id`; `disabled_apps` / `set_app_enabled` commands; Settings Apps section; engine gate before prediction; privacy block list now applies to the external path. |
 | BYOK AI | **Partial** | One OpenCode provider with Zen/Go lanes, one shared `opencode-api-key` Credential Manager account, schema-2 migration from legacy `ai-api-key`, official endpoints, and session/`User-Agent` headers. No-key catalog discovery passed (Zen 108, Go 37 models) and both ignored core catalog tests passed. Real inference with a user key is not verified. |

@@ -104,6 +104,8 @@ struct DesktopSettings {
     accept_key: String,
     word_key: String,
     dismiss_key: String,
+    /// Cycles through the ranked suggestions while a ghost is visible.
+    cycle_key: String,
 }
 
 impl Default for DesktopSettings {
@@ -134,6 +136,7 @@ impl Default for DesktopSettings {
             accept_key: "tab".into(),
             word_key: "right".into(),
             dismiss_key: "esc".into(),
+            cycle_key: "alt+right".into(),
         }
     }
 }
@@ -788,27 +791,30 @@ fn desktop_save_settings(
         "local" => "local".into(),
         _ => "remote".into(),
     };
-    settings.accept_key = match settings.accept_key.as_str() {
-        "enter" => "enter".into(),
-        "backtick" => "backtick".into(),
-        _ => "tab".into(),
-    };
-    settings.word_key = match settings.word_key.as_str() {
-        "backtick" => "backtick".into(),
-        "none" => "none".into(),
-        _ => "right".into(),
-    };
-    settings.dismiss_key = match settings.dismiss_key.as_str() {
-        "backtick" => "backtick".into(),
-        "none" => "none".into(),
-        _ => "esc".into(),
-    };
-    // One physical key cannot mean two things to the hook; fall back rather
-    // than leave the writer with an accept key that also dismisses.
-    if settings.word_key == settings.accept_key {
+    settings.accept_key =
+        assist::normalize_key_choice(&settings.accept_key, assist::ACCEPT_KEY_CHOICES, "tab");
+    settings.word_key =
+        assist::normalize_key_choice(&settings.word_key, assist::WORD_KEY_CHOICES, "right");
+    settings.dismiss_key =
+        assist::normalize_key_choice(&settings.dismiss_key, assist::DISMISS_KEY_CHOICES, "esc");
+    settings.cycle_key =
+        assist::normalize_key_choice(&settings.cycle_key, assist::CYCLE_KEY_CHOICES, "alt+right");
+    // One physical chord cannot mean two things to the hook; fall back rather
+    // than leave the writer with an accept key that also dismisses or cycles.
+    // `none` encodes as zero and never collides with another action.
+    let accept = assist::binding_id(&settings.accept_key);
+    let mut word = assist::binding_id(&settings.word_key);
+    let mut cycle = assist::binding_id(&settings.cycle_key);
+    let dismiss = assist::binding_id(&settings.dismiss_key);
+    if word != 0 && word == accept {
         settings.word_key = "none".into();
+        word = 0;
     }
-    if settings.dismiss_key == settings.accept_key || settings.dismiss_key == settings.word_key {
+    if cycle != 0 && (cycle == accept || cycle == word) {
+        settings.cycle_key = "none".into();
+        cycle = 0;
+    }
+    if dismiss != 0 && (dismiss == accept || dismiss == word || dismiss == cycle) {
         settings.dismiss_key = "esc".into();
     }
     // A taken accelerator must not throw away the other settings the writer
@@ -865,6 +871,7 @@ fn desktop_save_settings(
         &settings.accept_key,
         &settings.word_key,
         &settings.dismiss_key,
+        &settings.cycle_key,
     );
     let _ = app.emit("lekhok-language", settings.suggestion_language.clone());
     assist::refresh(&app);
@@ -1539,6 +1546,7 @@ fn main() {
                 &settings.accept_key,
                 &settings.word_key,
                 &settings.dismiss_key,
+                &settings.cycle_key,
             );
 
             let mut engine = Engine::with_profile(profile_path);

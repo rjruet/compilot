@@ -707,6 +707,22 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 | A.1.9 | **On-demand “suggest now” command** | Foretype provides a force-activation shortcut that bypasses the debounce. | ✅ `Ctrl+Alt+F` now forces a focused-text review for spelling/grammar and falls back to AI continuation when enabled. | P2 |
 | A.1.10 | **Linux support** | Foretype lists Linux as in testing. | ✗ Windows desktop plus Android only; the public roadmap names macOS but not Linux. | P2 |
 
+**2026-12-04 ghost parity slice (partial closure):**
+
+- **A.1.2** — accept, next-word, dismiss and cycle are now rebindable
+  (Tab / Enter / Shift+Tab / Ctrl+Enter / `` ` ``, → / Ctrl+→,
+  Esc / Shift+Esc, Alt+→) with a physical-chord collision fallback. Arbitrary
+  key capture and a separate force-suggestion binding remain open.
+- **A.1.3** — host font family, weight, italic, underline and size are matched,
+  and a missing caret rect now suppresses the ghost instead of painting at the
+  window's previous position. Zoom/mixed-DPI proof and a bubble fallback remain
+  open.
+- **New A.1.11** — ranked alternatives: the best three suggestions are kept for
+  one caret and Alt+→ cycles them with a `1/3` badge. Unit-tested; live UI check
+  open.
+- **New A.1.12** — the OS ghost now honours the Settings English/Bengali lock
+  instead of always sending `Auto`. Unit-tested; live check open.
+
 ### A.2 Privacy, secrets and user control
 
 | # | New gap | Competitor / evidence | Lekhok today | Priority |

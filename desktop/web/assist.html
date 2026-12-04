@@ -43,6 +43,19 @@
       html[data-dark="true"] .ghost[data-fix="true"] .text {
         color: #eef3f8;
       }
+      /* A ranked list keeps the ghost tiny; this badge says which one is
+         painted so the cycle key has visible feedback. */
+      .alt {
+        margin-left: 6px;
+        font: 600 9px "Segoe UI", system-ui, sans-serif;
+        line-height: 1.45;
+        letter-spacing: 0.04em;
+        color: #9aa4ad;
+        opacity: 0.9;
+      }
+      html[data-dark="true"] .alt {
+        color: #8b95a1;
+      }
       /* The suggestion continues the sentence, so a long line wraps inside the
          same ghost instead of being cut off at the screen edge. */
       .text {
@@ -84,6 +97,7 @@
   <body>
     <div class="ghost" id="ghost" hidden>
       <span class="text" id="text"></span>
+      <span class="alt" id="alt" hidden></span>
       <span class="key" id="key">Tab</span>
     </div>
     <script>
@@ -92,6 +106,7 @@
         var ghost = document.getElementById("ghost");
         var text = document.getElementById("text");
         var key = document.getElementById("key");
+        var alt = document.getElementById("alt");
         // Seven color-blind-safe palettes plus auto. Each entry has a light and
         // a dark value so the ghost keeps a readable contrast in both themes.
         var COLORS = {
@@ -150,12 +165,21 @@
             // the last words off the line.
             key.hidden = payload.text.length > 72;
           }
+          var total = Number(payload.alternatives) || 1;
+          var index = Number(payload.alternativeIndex) || 0;
+          if (total > 1) {
+            alt.textContent = index + 1 + "/" + total;
+            alt.hidden = false;
+          } else {
+            alt.hidden = true;
+          }
           ghost.hidden = false;
         }
 
         function hide() {
           ghost.hidden = true;
           text.textContent = "";
+          alt.hidden = true;
         }
 
         if (bridge && bridge.event) {

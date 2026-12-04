@@ -64,8 +64,9 @@ published from GitHub Actions to the public
   drawn at the caret.
 - **Autocomplete like typeahead:** the ghost sentence can wrap onto up to three
   lines across the screen. `Tab` accepts the whole suggestion, `→` accepts just
-  the next word (so a long quote can be taken a word at a time), `Esc` dismisses,
-  and any normal key rejects the ghost and keeps typing.
+  the next word (so a long quote can be taken a word at a time), `Alt+→` cycles
+  the best three suggestions, `Esc` dismisses, and any normal key rejects the
+  ghost and keeps typing. Each action is rebindable.
 - Field-kind simulator (normal / password / email / URL / number) shows the
   privacy gate in action; secret-looking content is blocked.
 - On-device learning with an inspectable phrase list, "Forget a word", and a
@@ -118,12 +119,14 @@ published from GitHub Actions to the public
   before and after the caret, plus up to 600 characters of nearby context where
   Windows exposes it, through UI Automation. It draws a grey ghost continuation
   **at the caret**, in the size of the text you are typing. `Tab` accepts it as
-  real keystrokes, `→` takes one word, and `Esc` dismisses it. There is no popup
-  and no panel.
+  real keystrokes, `→` takes one word, `Alt+→` cycles the best three, and `Esc`
+  dismisses it. There is no popup and no panel. If Windows cannot report the caret
+  rectangle, the ghost stays hidden rather than painting in the wrong place.
 - **Tuned to your eye.** Settings → Write anywhere has ghost opacity, bold, seven
   color-blind-safe palettes (light and dark), short/medium/long suggestion length,
-  and instant/balanced/on-pause model timing. Accept, next-word and dismiss keys are
-  rebindable (Tab, → and Esc by default); a conflicting pair falls back on save.
+  and instant/balanced/on-pause model timing. Accept, next-word, dismiss and cycle
+  keys are rebindable, including Shift/Ctrl chords (Tab / → / Esc / Alt+→ by
+  default); a conflicting chord falls back on save.
   **Incognito** keeps Tier 0 working while stopping every model call, local or remote.
   Where Windows exposes it, the ghost also copies the host font's family, weight,
   italic and underline, and the model pass is withheld when the focused prose holds
