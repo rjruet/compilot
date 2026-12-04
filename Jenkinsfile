@@ -59,7 +59,7 @@ pipeline {
                     def out = "C:\\My_Java_Home\\githubJenkin\\build-output\\desktop\\windows\\${versionTag()}"
                     bat "if not exist \"${out}\" mkdir \"${out}\""
                     bat "copy /Y \"desktop\\src-tauri\\target\\release\\lekhok-desktop.exe\" \"${out}\\lekhok-desktop.exe\""
-                    bat "copy /Y \"desktop\\src-tauri\\target\\release\\bundle\\nsis\\*.exe\" \"${out}\\""
+                    bat "copy /Y \"desktop\\src-tauri\\target\\release\\bundle\\nsis\\*.exe\" \"${out}\\\""
                     bat "echo build=%BUILD_NUMBER% commit=%GIT_COMMIT% branch=%GIT_BRANCH%> \"${out}\\build-info.txt\""
                 }
             }
