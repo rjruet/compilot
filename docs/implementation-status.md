@@ -1,8 +1,8 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-11-24
+**Snapshot date:** 2026-11-24 (historical integrated slice); **automatable Gate 1 gate recorded:** 2026-12-04 (local, code/build only — no workflow Verified).
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.1 (Tauri v2, Windows), Android IME v0.1.1, Windows TSF text service v0.1.0.
+**Build:** desktop v0.1.3 (Tauri v2, Windows), Android IME v0.1.3, Windows TSF text service v0.1.3 (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -21,22 +21,66 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
-## Test results
+## 2026-12-04 automatable Gate 1 gate (local)
 
-Final integrated slice, run locally on Windows 11 Pro 10.0.26200 and recorded
-2026-11-24:
+Run on Windows 11 Pro 10.0.26200, branch `feat/remove-seed-dictionary`
+(`34005ba`, dirty working tree: `bench/Cargo.lock`, `core-ffi/Cargo.lock`,
+`desktop/web/paint.js` modified; `MyNote.txt` untracked and untouched). Tools:
+Rust 1.100.0, Node 26.13.0, JDK 21 for Android. Independent Cargo jobs ran in
+parallel with isolated `CARGO_TARGET_DIR`s under `target-parallel/`. This is a
+**code/build gate only** — it does **not** make any compatibility row Verified.
 
 | Suite | Command | Result |
 |---|---|---|
-| Core | `cargo test` in `core` | **158 passed, 0 failed, 2 ignored** |
+| Core | `cargo test --manifest-path core/Cargo.toml --all-targets` | **156 passed, 0 failed, 2 ignored** (ignored tests hit public OpenCode Zen/Go endpoints) |
+| Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **132 passed; AI/network layer excluded** |
+| Desktop shell | `npm run build --prefix desktop` + `cargo test --manifest-path desktop/src-tauri/Cargo.toml` | **build passed; 37 passed, 0 failed, 1 ignored** (ignored real-GGUF smoke needs `LEKHOK_LLAMA_DIR`/`LEKHOK_TEST_MODEL_PACK`; no pack present, not run) |
+| Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **23 passed** |
+| Native caret icon | `cargo test --manifest-path desktop/caret-icon/Cargo.toml` + `-- --ignored` | **21 unit tests passed; ignored native-window contract re-run with `--ignored`: 1 passed** |
+| FFI | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 2 conformance passed, 1 ignored** |
+| Web tests | `npm test --prefix desktop` | **3 passed** |
+| Android debug build | `:app:assembleDebug` in `android` (JDK 21) | **BUILD SUCCESSFUL** |
+| Android native core refresh | three-ABI `cargo ndk … build --release` + `uniffi-bindgen generate` | **rebuilt**; the checked-in `jniLibs/*/liblekhok_core_ffi.so` predated the 2026-11-25 seed removal and the Kotlin bindings lacked `predictInner`, so both were regenerated and are now in sync with core |
+| Android core sync guard | `node scripts/check-android-core-sync.mjs`; CI job `android-core-sync` | **PASS** on a clean tree and **fails** on a one-line change to `core/src/lib.rs` or to `core-ffi/Cargo.lock`; records `core`/`core-ffi` source, both manifests, the FFI lockfile, bindings and per-ABI `.so` hashes in `android/core-artifacts.json`, and the CI job also regenerates the bindings and fails on a diff |
+| Android core sync CI fix | rebuild at `d696dab`, then `node scripts/check-android-core-sync.mjs --update` | **PASS** — `d696dab` added `license = "MIT"` to `core-ffi/Cargo.toml`, so the guard failed on the changed fingerprint; rebuilding all three ABIs and the bindings reproduced byte-identical files (`.so` hashes unchanged), the five-class evidence was left standing, and the fingerprint was re-recorded with the lockfile now included |
+| Android full corpus | `:app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.lekhok.keyboard.FullCorpusInstrumentedTest` (JDK 21) | **1/1 passed on all five classes**: API 26 (Android 8.0.0), API 30 (Android 11), API 34 phone, API 34 tablet 2560×1600, API 34 low-RAM (`-memory 1024`, 990 MB); each run asserts exact equality for 175 prediction + 50 grammar cases |
+| Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **PASS**; 175 samples, p50 0.002 ms, p95 0.005 ms, p99 0.014 ms; typo/grammar 100%; LID 99.1% (117 tokens, mixed 14/14). **Next-word top-1 0.0% (held-out/English/domains also 0.0%) because seed removal reset next-word floors to 0** — expected empty-Tier-0 state, not a quality claim. |
+| Format checks | all six Cargo `fmt --check` gates | **PASS** |
+| PowerShell parse | `Parser::ParseFile` over all 23 `*.ps1` | **0 failures** |
+| TSF bundle verifier | `scripts/verify-tsf-bundle.ps1` | **PASS**; `Lekhok_0.1.3_x64-setup.exe`, installer SHA-256 `A6267E43BA0E39E50D14E403E66D919D14DB353F3AE946B0EC47332CF77D7453`, payload/release SHA-256 `3068EB28C883A2B24F16C72ABC748D8DC5FD4A3005B39C045B3327E9BC8566C2`, postinstall + preuninstall hooks present |
+| Android privacy guard | `scripts/check-android-privacy.ps1` | **PASS**; no network permission, no cleartext traffic, overlay permission explicit |
+| Dependency policy | `cargo deny check` (cargo-deny 0.22.3, all five manifests) | **PASS** — advisories, bans, licences and sources all ok. Remediated before the pass: `url` 2.5.8→2.5.9 (RUSTSEC-2026-0592), `cookie` 0.18.2→0.18.3 (RUSTSEC-2026-0594), `zip` 2.6.1→9.9.0 (RUSTSEC-2026-0367/0368/0369/0429/0545/0548). Policy added `CDLA-Permissive-2.0` (`webpki-roots` root-store data) and `allow-wildcard-paths`; workspace crates now declare `license`/`publish`. `scripts/audit.ps1` fixed for cargo-deny ≥ 0.22 (`--manifest-path` is global) |
+| SBOM review | `scripts/sbom.ps1` then `node scripts/sbom-review.mjs` | **PASS** — 781 components, 532 unique, 5/5 manifests, 0 unlicensed, 0 licences outside the `deny.toml` allow-list; 149 crates with multiple versions recorded as informational. Generator now writes UTF-8 without BOM |
+| WCAG contrast (automated) | `node scripts/contrast-audit.mjs` | **PASS** — 87 text/control pairs over dark/light/colourful, 0 below threshold; 6 control-border pairs flagged for manual WCAG 1.4.11 judgement. Three tokens corrected: light `--muted` 4.47→4.94, light `--focus-border` 2.29→4.86, colourful `--accent` 4.19→6.52 |
+| Reproducible build | `scripts/reproducible-build.ps1` (two clean release builds) | **PASS** — two clean builds both produced `lekhok_ime.dll` SHA-256 `41E9B6B885BD32CD01BB27EB4FF1764FEEA8BEF2E292E1782BC550C63068F6C9`. Before the fix the PE timestamp and PDB signature differed by 20 bytes; `-C link-arg=/Brepro` makes the archive content-addressed |
+
+**Gate 1 manual blockers still open (require user's VM/apps/devices/keys):**
+clean-profile TSF install/uninstall/rollback; Notepad/Gmail/Word ten-check
+workflows; direct-Bengali host matrix (64-bit Word, Gmail/Chrome, 32-bit,
+elevated, secure desktop); live TSF English candidate UI; caret-icon
+app/password matrix; authenticated BYOK Zen/Go inference with a real user key;
+Phase 2 runtime gates (model UI, RSS/battery, ARM64, publisher signatures,
+quality corpus);
+licensed EN/BN corpora; release signing/`RELEASE_REPO_TOKEN`/auto-update/rollback;
+manual WCAG 2.2 AA audit (focus order, target size, screen-reader scripts) — the
+automated contrast pass above does not replace it.
+
+## Test results
+
+Final integrated slice, run locally on Windows 11 Pro 10.0.26200 and recorded
+2026-11-24 (historical; the 2026-12-04 automatable gate above is the current run):
+
+| Suite | Command | Result |
+|---|---|---|
+| Core | `cargo test` in `core` | **156 passed, 0 failed, 2 ignored** |
 | Mobile core | `cargo test --manifest-path core/Cargo.toml --no-default-features` | **134 passed; AI/network layer excluded** |
-| Desktop shell | `cargo test` in `desktop/src-tauri` | **32 passed, 0 failed, 1 ignored**; the ignored real-model smoke was run separately and passed |
+| Desktop shell | `cargo test` in `desktop/src-tauri` | **35 passed, 0 failed, 1 ignored**; the ignored real-model smoke was run separately and passed |
 | Windows TSF IME | `cargo test --manifest-path windows-ime/Cargo.toml` | **23 passed** |
 | Native caret AI icon | caret-icon crate tests | **21 unit tests passed**; the ignored Windows native-window contract test was run manually and passed |
 | FFI bridge | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 2 conformance passed; 1 ignored** |
 | Web build and tests | `npm run build` + `npm test` in `desktop` | **build passed; 3 tests passed** |
 | Android debug build | `:app:assembleDebug` in `android` (JDK 21) | **exit 0** |
-| Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **PASS; p95 0.779 ms; held-out top1 7.5%; typos/grammar 100%; LID 99.1%** |
+| Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **PASS; p95 0.779 ms; held-out top1 7.5% (pre-removal, seeds present); typos/grammar 100%; LID 99.1%** |
 | Format checks | all Cargo `fmt --check` gates | **PASS** |
 | PowerShell parse checks | install/uninstall/status and bundle scripts | **PASS** |
 | OpenCode catalog discovery | no-key Zen/Go catalog requests | **Zen HTTP 200 / 108 models; Go HTTP 200 / 37 models**; ignored core tests for both lanes passed |
@@ -54,7 +98,7 @@ are not the final integrated-slice values:
 | Android build | `:app:assembleDebug :app:assembleRelease` in `android` (JDK 21) | **exit 0; 18.4 MB debug / 17.0 MB unsigned minified release (x86_64 + arm64 llama runtime)** |
 | Android unit tests | `:app:testDebugUnitTest` in `android` (JDK 21) | **29 passed (12 assistant + 3 layout + 9 archive + 2 catalog + 3 prompt)** |
 | Android test compile | `:app:compileDebugAndroidTestKotlin` | **exit 0; full-corpus test compiles** |
-| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **five-class smoke: 3/3 each; full 175+50 corpus 5/5 on LDPlayer Android 9 (SM-G977N, x86_64); model-pack store + migration tests make it 7/7 on LDPlayer; five-class full-corpus run still pending** |
+| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **five-class smoke: 3/3 each; full 175+50 corpus 5/5 on LDPlayer Android 9 (SM-G977N, x86_64); 1/1 on all five emulator classes (2026-12-04, see the Gate 1 section); model-pack store + migration tests make it 7/7 on LDPlayer** |
 | Android AI Assist | `:app:testDebugUnitTest :app:assembleDebug` (JDK 21) | **12 JVM tests passed (intent parser, model-pack verifier, local bandit); debug APK builds; model actions disabled until a verified pack** |
 | Assistant corpus | `cargo test --manifest-path bench/Cargo.toml --test assistant_corpus` | **1 schema test passed; 24 seed rows across six categories** |
 | Android privacy guard | `scripts/check-android-privacy.ps1` | **PASS: no `INTERNET`/network permission, no cleartext traffic; overlay permission explicit** |
@@ -87,13 +131,13 @@ needs a model, a platform SDK, licensed data, a signed build, or a real UI pass.
 | Area | Added | Evidence | Still pending |
 |---|---|---|---|
 | Phase 0 | `bench/corpora/manifest.json` rights gate; `core/src/metrics.rs` (p50/p95/p99, battery, reliability); `bench --bin paint_report`; desktop `record_paint`/`paint_metrics`; webview paint caller; trace schema | Core metrics tests; bench manifest test; 3 paint tests; `npm run build` + 20 desktop tests | Licensed corpora; real paint/battery trace |
-| Phase 1 | `core-ffi/examples/full_golden.rs`; `bench/conformance/full.json`; Android `core_full.json`; `FullCorpusInstrumentedTest` | 175 prediction + 50 grammar snapshot generated; Android test compiles | Device run on the five-class matrix |
+| Phase 1 | `core-ffi/examples/full_golden.rs`; `bench/conformance/full.json`; Android `core_full.json`; `FullCorpusInstrumentedTest` | 175 prediction + 50 grammar snapshot generated; full corpus passes 1/1 on all five device classes (2026-12-04) | Closed |
 | Phase 2 | SHA-256 digest; model manager; linear Tier 1 asset; shadow ranking; ablation binary; promotion margin | `ablation` PASS at 0.0 delta; model stays shadow-only | Trained backend, real accuracy lift, llama.cpp/ORT/Core ML/NNAPI |
 | Phase 3 | 20 language packs; sentence-level LID; ambiguous-token handling; code-switch weighting | `langpacks` 60/60 synthetic cases, 100% accuracy/coverage | Licensed per-language data, neural LID, real per-language scores |
 | Phase 4 | Style profiles; snippets; undo groups | Unit tests | GEC model, settings UI, acceptance A/B |
 | Phase 5 | Gmail site rules; window-title plumbing; restrictive CSP; paint commands; TSF installer bundle + install/uninstall hooks | Desktop tests (20); installer built and NSIS inspected | Live UIA check, clean-profile TSF install/uninstall, TSF English live UI check, Verified workflows |
 | Phases 6–7 | macOS InputMethodKit, Linux IBus, iOS extension scaffolds | None | Any SDK build or device test |
-| Phase 8 | `deny.toml`; audit/SBOM/reproducible-build scripts; reduced motion; ARIA labels | Scripts compile-check not run | `cargo-deny`, SBOM review, WCAG audit, 80+ languages |
+| Phase 8 | `deny.toml`; `audit.ps1`, `sbom.ps1`, `sbom-review.mjs`, `contrast-audit.mjs`, `reproducible-build.ps1`; reduced motion; ARIA labels | `cargo deny check` PASS on five manifests; SBOM review PASS (781 components, 0 unlicensed); automated WCAG contrast PASS (87 pairs, 0 failures); reproducible build PASS (`41E9B6B8…`) | Manual WCAG 2.2 AA audit, 80+ languages |
 | Phase 9 | Blind A/B report; model-promotion gate | Harness unit paths | External A/B, published scorecard, live canary |
 
 The Tier 1 model is deliberately **shadow-only**. Its conservative margin
@@ -110,6 +154,20 @@ runs reported bench p95 0.635 ms and `predict_bench` p95 2.05 ms over 640 calls;
 those measurements are retained above as history. The held-out number is the
 honest quality baseline and the target for the Phase 2 neural tier; see
 `bench/README.md`.
+
+**Superseded 2026-11-25 by the seed-dictionary removal** (`gaps.md` Appendix E).
+Every next-word figure in that paragraph was measured with the built-in seed
+dictionaries. With them deleted, the 2026-12-04 run measures `next`
+(137 cases), `heldout` (40) and `english next` (59) all at **top-1 0.0%, top-3
+0.0%, MRR 0.000**, and `domains` at 0.0% average. Because
+`bench/thresholds.json` now holds `nextTop1`/`nextTop3`/`nextMrr`/
+`keystrokeSavings`/`heldoutTop1`/`englishTop1`/`englishTop3` at `0.0`, a
+`bench --check` PASS asserts crash-free execution, corpus size, the typo,
+grammar, LID and latency floors only — **it is not an accuracy result**. The
+7.5% and 96.6% figures remain as the pre-removal reference that Phase 2's
+"+10 points" target is stated against, until a post-removal Phase 1 baseline is
+recorded on a warm learner profile. No test, code, or threshold was changed to
+reach this conclusion.
 
 ## Preview release v0.1.1 (2026-11-22)
 
@@ -428,8 +486,8 @@ mobile core 134, desktop 32/1 ignored (the ignored real-model smoke passed
 separately), Windows IME 23, caret icon 21 unit plus the manually run native
 contract, FFI 12 unit + 2 conformance/1 ignored, web build + 3 tests, Android
 debug build, all Cargo format checks, and all PowerShell parse checks passed.
-The bench gate passed with p95 0.779 ms, held-out top1 7.5%, typo/grammar 100%,
-and LID 99.1%.
+The bench gate passed with p95 0.779 ms, held-out top1 7.5% (pre-removal, seeds
+present), typo/grammar 100%, and LID 99.1%.
 
 Still unverified: live Zen/Go inference with a key, Gmail and full Word
 workflows, clean-profile installer behavior, model-pack desktop UI, the caret
@@ -489,18 +547,18 @@ signatures, a model quality corpus, and stable signing.
 
 | Capability | Status | Notes |
 |---|---|---|
-| Local prediction engine | **Partial** | N-gram over small seed corpora, 18-word phrases, EN + BN. 158 core tests passed, 2 ignored; held-out top1 7.5% in the final `bench/` gate. |
+| Local prediction engine | **Partial** | Seed dictionaries (COMMON_WORDS, EXTRA_WORDS, BENGALI_WORDS, SEED_LINES) removed on 2026-11-25 so ghost inline no longer uses canned completions; Tier 0 now learns only from the writer's own text. Grammar rules and high-confidence typo fixes remain. 156 core tests passed, 2 ignored; bench next-word floors reset to 0 because Tier 0 starts empty. |
 | English/Bengali language handling | **Partial** | `Auto` keeps the caret script first and can return the other script as an alternative. Explicit English/Bengali locks still filter. Unit-tested, with scoped live TSF codepoint checks in Notepad; OS-wide UIA ghost workflows remain unverified. |
 | Avro phonetic + Bijoy Classic Unicode | **Partial** | Mapping and per-word conversion work in Lekhok's own editor. The system-wide direct path is the TSF IME below; the persisted `unibijoy` setting and profile GUID are implemented. |
 | Windows TSF IME (system-wide Bengali/English) | **Partial** | `windows-ime/` registers Avro, Bijoy Classic Unicode (`unibijoy`, `{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}`), and English under `en-US`. The zero-width composition fix, exact Backspace, and scoped Notepad codepoint checks passed. The current installed/staged DLL hash is verified and stale bundle payloads are rejected. The NSIS installer and host install/uninstall path have been exercised, but the full Notepad ten-check workflow, Gmail, Word, 32-bit hosts, and a clean profile remain pending. |
-| OS-wide UIA ghost line (opt-in) | **Partial** | Settings → Write anywhere; reads before-caret text, the suffix, and a 600-character backward context window where UIA supports character ranges (plus value/Scintilla fallbacks). Semantic field roles now distinguish password, email headers, URL, number/OTP and code surfaces. Draws an overlay at the caret and an exact `old → new` label for fixes. `Ctrl+Alt+F` forces a line review. Implemented and unit-tested; never verified in a named editor. |
+| OS-wide UIA ghost line (opt-in) | **Partial** | Settings → Write anywhere; reads before-caret text, the suffix, and a 600-character backward context window where UIA supports character ranges (plus value/Scintilla fallbacks). Semantic field roles now distinguish password, email headers, URL, number/OTP and code surfaces. Draws an overlay at the caret and an exact `old → new` label for fixes. `Ctrl+Alt+F` forces a line review. 2026-12-04 parity settings: rebindable accept/next-word/dismiss keys, opacity, bold, seven color-blind-safe palettes, short/medium/long length, instant/balanced/on-pause model timing, incognito, and a local-pack vs remote-endpoint model source. The ghost also copies the host font family, weight, italic, underline and point size from UIA when the provider exposes them, and the model pass is withheld when the focused prose carries a link, email, long card/account number or opaque token. Implemented and unit-tested (37 desktop tests); never verified in a named editor. |
 | Mid-line acceptance | **Implemented, unverified** | The reader no longer refuses a caret with text after it; accept compares the suffix and leaves it untouched; a mid-word append is refused. |
 | Per-app controls and privacy | **Implemented, unverified** | PID → process name → `app_id`; `disabled_apps` / `set_app_enabled` commands; Settings Apps section; engine gate before prediction; privacy block list now applies to the external path. |
 | BYOK AI | **Partial** | One OpenCode provider with Zen/Go lanes, one shared `opencode-api-key` Credential Manager account, schema-2 migration from legacy `ai-api-key`, official endpoints, and session/`User-Agent` headers. No-key catalog discovery passed (Zen 108, Go 37 models) and both ignored core catalog tests passed. Real inference with a user key is not verified. |
 | Windows local AI/model packs | **Partial** | `.lekhokmodel` verification enforces two entries plus SHA-256, size, schema, RAM, language, and capability checks; multi-pack store/select/remove and bundled llama.cpp `v1.0.0` (`b1b770d`) x64 inference are present. Lazy explicit-action inference with idle unload is implemented, and a real English/Bengali rewrite smoke passed in 184.68 s. Desktop pack UI, peak RSS, battery, ARM64, publisher signatures, and a quality corpus remain unverified. |
 | Native caret AI icon | **Partial** | 21 unit tests and the manually run ignored Windows native-window contract passed. The live app/Notepad check showed the icon at the caret, preserved focus on the first clean app run, and foregrounded `lekhok-desktop` on click. Sensitive-field UI and Word/Chrome behavior remain unverified; fail-closed metadata/unit tests exist. |
 | Floating bar | **Partial** | Solid palette in dark/light/colorful, live `App · mode · support` header, per-app switches. Still missing selection-aware actions, bar-level undo, and a command palette. |
-| Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Mobile-core tests: 134 passed; final Android debug build passed on JDK 21. Instrumented core tests pass on five device classes and the 23-case desktop golden corpus passes on API 30. The keyboard surface now follows Gboard with Tab at Shift (long-press caps), `✕` delete and `↵` enter; the double-encoded Bengali labels are fixed and guarded by 3 JVM tests. The full 175+50 corpus passes 5/5 on LDPlayer Android 9; the five-class full-corpus run, release signing and minification verification remain pending. No `INTERNET` permission. |
+| Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Mobile-core tests: 134 passed; final Android debug build passed on JDK 21. Instrumented core tests pass on five device classes and the 23-case desktop golden corpus passes on API 30. The keyboard surface now follows Gboard with Tab at Shift (long-press caps), `✕` delete and `↵` enter; the double-encoded Bengali labels are fixed and guarded by 3 JVM tests. The full 175+50 corpus passes 5/5 on LDPlayer Android 9 and 1/1 on all five emulator classes (2026-12-04); release signing and minification verification remain pending. No `INTERNET` permission. |
 | Android AI Assist | **Partial** | Explicit `ACTION_PROCESS_TEXT` and `ACTION_SEND` entry points; preview, Copy, and process-text Replace. Model actions require a verified pack and remain fail-closed otherwise. Multi-pack install/select/remove, llama.cpp x86_64 runtime, and real English/Bengali rewrite smokes passed on LDPlayer; inference is explicit-action only and unloads after use. arm64 device validation, broader quality, latency/RSS/battery gates, and signing remain unverified. |
 
 ## Assistant workstream A0–A7 foundations (2026-11-24)

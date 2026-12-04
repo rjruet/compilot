@@ -6,13 +6,15 @@
 //! suggestion. Nothing is stored, logged or learned from another application.
 //!
 //! Password fields and Lekhok's own windows are skipped. A keyboard hook is
-//! installed only while a suggestion is on screen, and only to catch Tab
-//! (accept) and Esc (dismiss); it never records keystrokes.
+//! installed only while a suggestion is on screen, and only to catch the
+//! writer's accept, next-word and dismiss keys (Tab, →, Esc by default; each
+//! is rebindable in Settings); it never records keystrokes.
 //!
 //! Layer A suggests instantly. If the user opted in and configured a model,
 //! the same line is sent to that model for a grammar correction plus a short
-//! continuation. A local Ollama model keeps that on the machine; the settings
-//! sheet says plainly when a remote endpoint will receive text.
+//! continuation. A local `.lekhokmodel` pack or an Ollama model keeps that on
+//! the machine; the settings sheet says plainly when a remote endpoint will
+//! receive text.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -52,6 +54,117 @@ const AI_MIN_INTERVAL: Duration = Duration::from_millis(1_100);
 const AI_MIN_CHARS: usize = 12;
 const ASSIST_WIDTH: f64 = 450.0;
 const ASSIST_HEIGHT: f64 = 72.0;
+
+/// How much continuation a ghost may draw, chosen in Settings. `short` stays
+/// at phrase length, `medium` is the previous 480-character ceiling, and
+/// `long` allows a full following sentence.
+const GHOST_SHORT: usize = 80;
+const GHOST_MEDIUM: usize = 480;
+const GHOST_LONG: usize = 900;
+
+/// Key bindings are cached in atomics because the low-level keyboard hook runs
+/// on the OS hook thread: taking a mutex there can stall every application's
+/// keyboard while the settings lock is held.
+static ACCEPT_KEY: AtomicU32 = AtomicU32::new(0x09); // Tab
+static WORD_KEY: AtomicU32 = AtomicU32::new(0x27); // Right
+static DISMISS_KEY: AtomicU32 = AtomicU32::new(0x1B); // Esc
+
+fn key_code(name: &str) -> u32 {
+    match name {
+        "tab" => 0x09,
+        "enter" => 0x0D,
+        "esc" => 0x1B,
+        "right" => 0x27,
+        "backtick" => 0xC0,
+        _ => 0,
+    }
+}
+
+fn key_label(name: &str) -> &'static str {
+    match name {
+        "tab" => "Tab",
+        "enter" => "Enter",
+        "esc" => "Esc",
+        "right" => "→",
+        "backtick" => "`",
+        _ => "",
+    }
+}
+
+/// Publish the writer's key choices to the hook thread. Called at startup and
+/// after every settings save; a zero code disables that action.
+pub fn bind_keys(accept: &str, word: &str, dismiss: &str) {
+    ACCEPT_KEY.store(key_code(accept), Ordering::SeqCst);
+    WORD_KEY.store(key_code(word), Ordering::SeqCst);
+    DISMISS_KEY.store(key_code(dismiss), Ordering::SeqCst);
+}
+
+fn ghost_char_limit(length: &str) -> usize {
+    match length {
+        "short" => GHOST_SHORT,
+        "long" => GHOST_LONG,
+        _ => GHOST_MEDIUM,
+    }
+}
+
+fn ai_delay(name: &str) -> Duration {
+    match name {
+        "instant" => Duration::from_millis(250),
+        "pause" => Duration::from_millis(900),
+        _ => AI_IDLE,
+    }
+}
+
+fn ai_min_interval(name: &str) -> Duration {
+    match name {
+        "instant" => Duration::from_millis(700),
+        "pause" => Duration::from_millis(1_600),
+        _ => AI_MIN_INTERVAL,
+    }
+}
+
+/// A snapshot of the settings the ghost and its keyboard hook need. Read once
+/// per loop tick; no field is used outside this module's policy checks.
+#[derive(Clone)]
+struct AssistPrefs {
+    ai_on: bool,
+    incognito: bool,
+    ai_source: String,
+    length: String,
+    delay: String,
+    opacity: f64,
+    bold: bool,
+    ghost_color: String,
+    accept_key: String,
+}
+
+fn prefs(app: &AppHandle) -> AssistPrefs {
+    app.try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop.settings.lock().ok().map(|settings| AssistPrefs {
+                ai_on: settings.assist_ai,
+                incognito: settings.assist_incognito,
+                ai_source: settings.assist_ai_source.clone(),
+                length: settings.assist_length.clone(),
+                delay: settings.assist_delay.clone(),
+                opacity: settings.assist_opacity,
+                bold: settings.assist_bold,
+                ghost_color: settings.assist_ghost_color.clone(),
+                accept_key: settings.accept_key.clone(),
+            })
+        })
+        .unwrap_or(AssistPrefs {
+            ai_on: false,
+            incognito: false,
+            ai_source: "remote".into(),
+            length: "medium".into(),
+            delay: "balanced".into(),
+            opacity: 1.0,
+            bold: false,
+            ghost_color: "auto".into(),
+            accept_key: "tab".into(),
+        })
+}
 
 #[derive(Clone)]
 struct Offer {
@@ -134,6 +247,21 @@ struct AssistPayload {
     /// For a fix: the changed text (`dont → doesn't`, or `hello`). Empty for a
     /// pure continuation ghost.
     label: String,
+    /// The writer's accept key, so the key hint never names a key that will
+    /// not accept the suggestion.
+    accept_label: String,
+    /// Ghost strength, 0.35–1.0. Painter stays at 1.0 by default.
+    opacity: f64,
+    bold: bool,
+    /// `auto`, or a named color-blind-safe palette entry.
+    color: String,
+    /// Host font read through UI Automation, so the ghost sits in the same
+    /// face as the writer's text. Empty when the surface exposes only a value.
+    font_family: String,
+    /// Host font weight (100–900); 400 when it is unavailable.
+    font_weight: u32,
+    italic: bool,
+    underline: bool,
 }
 
 /// What the floating bar shows about the surface the ghost line is reading.
@@ -422,6 +550,7 @@ pub fn start(app: &AppHandle) {
                     &suffix,
                     field.caret,
                     field.font_px,
+                    field.font_style.clone(),
                     field.dark,
                     field.exact,
                     &field.app_id,
@@ -445,7 +574,13 @@ pub fn start(app: &AppHandle) {
 /// Start the metadata-only caret icon. It never reads field text; clicking it
 /// opens the same explicit AI Assist panel as Ctrl+Alt+A.
 pub fn start_caret_icon(app: &AppHandle) {
-    let (icon, events) = match CaretIcon::new(CaretIconConfig::default()) {
+    let (icon, events) = match CaretIcon::new(CaretIconConfig {
+        options: lekhok_caret_icon::IconOptions {
+            logical_diameter_px: 24,
+            logical_gap_px: 20,
+        },
+        ..CaretIconConfig::default()
+    }) {
         Ok(pair) => pair,
         Err(error) => {
             eprintln!("caret AI icon unavailable: {error}");
@@ -458,7 +593,29 @@ pub fn start_caret_icon(app: &AppHandle) {
     std::thread::spawn(move || {
         for event in events {
             if event == IconEvent::Clicked {
-                crate::open_ai_assist(&event_app);
+                let selection = current_selection();
+                if selection.as_deref().unwrap_or("").trim().is_empty() {
+                    unsafe {
+                        windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                            std::ptr::null_mut(),
+                            "Select text first to extend, shorten, or summarize."
+                                .encode_utf16()
+                                .chain(std::iter::once(0))
+                                .collect::<Vec<u16>>()
+                                .as_ptr(),
+                            "Lekhok"
+                                .encode_utf16()
+                                .chain(std::iter::once(0))
+                                .collect::<Vec<u16>>()
+                                .as_ptr(),
+                            0x00000040, // MB_ICONINFORMATION
+                        );
+                    }
+                } else {
+                    // Do not open the full panel; emit the selection for the
+                    // compact action menu (implemented in the next step).
+                    let _ = event_app.emit("lekhok-caret-selection", selection.unwrap_or_default());
+                }
             }
         }
     });
@@ -579,13 +736,49 @@ fn ghost_text(offer: &Offer) -> (String, bool) {
         if head == base || head.eq_ignore_ascii_case(base) {
             let tail: String = replaced[base_chars..].iter().collect();
             if !tail.trim().is_empty() {
-                // A sentence, not just the next word: the ghost may run the
-                // rest of the line, up to what the field itself can hold.
-                return (tail.chars().take(480).collect(), false);
+                // The offer itself was already clamped to the writer's chosen
+                // length, so what is drawn is exactly what accepting types.
+                return (tail, false);
             }
         }
     }
     (String::new(), true)
+}
+
+/// Trim a pure continuation so it ends on a word boundary within `limit`
+/// characters. A replacement that rewrites earlier text is left alone: cutting
+/// a correction would turn it into a different, wrong sentence.
+fn clamp_continuation(base: &str, replacement: &str, limit: usize) -> String {
+    let base_trim = base.trim_end();
+    if !replacement.starts_with(base_trim) {
+        return replacement.to_string();
+    }
+    let base_chars = base_trim.chars().count();
+    if replacement.chars().count() <= base_chars + limit {
+        return replacement.to_string();
+    }
+    // Cut after the last whitespace that fits inside the budget, so the drawn
+    // tail ends on a whole word. With no whitespace at all, a hard cut is the
+    // only option (the field itself may not allow a longer line).
+    let mut best_end: Option<usize> = None;
+    let mut count = 0;
+    for (index, ch) in replacement.char_indices() {
+        count += 1;
+        if count > base_chars + limit {
+            break;
+        }
+        if ch.is_whitespace() && count > base_chars {
+            best_end = Some(index);
+        }
+    }
+    let end = best_end.unwrap_or_else(|| {
+        replacement
+            .char_indices()
+            .nth(base_chars + limit)
+            .map(|(index, _)| index)
+            .unwrap_or(replacement.len())
+    });
+    replacement[..end].trim_end().to_string()
 }
 
 /// One short, human-readable summary of what accepting will change, e.g.
@@ -621,7 +814,20 @@ fn change_label(base: &str, replacement: &str) -> String {
     String::new()
 }
 
-fn show_offer(app: &AppHandle, offer: Offer, caret: Option<RECT>, font_px: f64, dark: bool) {
+fn show_offer(
+    app: &AppHandle,
+    offer: Offer,
+    caret: Option<RECT>,
+    font_px: f64,
+    font_style: FontStyle,
+    dark: bool,
+) {
+    let assist = prefs(app);
+    let limit = ghost_char_limit(&assist.length);
+    let offer = Offer {
+        replacement: clamp_continuation(&offer.base, &offer.replacement, limit),
+        ..offer
+    };
     let (text, fix) = ghost_text(&offer);
     if !fix && text.is_empty() {
         return;
@@ -644,6 +850,18 @@ fn show_offer(app: &AppHandle, offer: Offer, caret: Option<RECT>, font_px: f64, 
             font_px: font_px / scale,
             dark,
             fix,
+            accept_label: key_label(&assist.accept_key).to_string(),
+            opacity: assist.opacity.clamp(0.35, 1.0),
+            bold: assist.bold,
+            color: assist.ghost_color,
+            font_family: font_style.family,
+            font_weight: if font_style.weight == 0 {
+                400
+            } else {
+                font_style.weight
+            },
+            italic: font_style.italic,
+            underline: font_style.underline,
         };
         if let Some(caret) = caret {
             place_window(&window, caret, &payload);
@@ -660,6 +878,7 @@ fn show_local(
     suffix: &str,
     caret: Option<RECT>,
     font_px: f64,
+    font_style: FontStyle,
     dark: bool,
     exact: bool,
     app_id: &str,
@@ -682,7 +901,7 @@ fn show_local(
         trace("mid-word append offer refused");
         return false;
     }
-    show_offer(app, offer, caret, font_px, dark);
+    show_offer(app, offer, caret, font_px, font_style, dark);
     true
 }
 
@@ -738,6 +957,7 @@ pub fn force_review(app: &AppHandle) {
             },
             field.caret,
             field.font_px,
+            field.font_style.clone(),
             field.dark,
         );
         return;
@@ -1036,6 +1256,49 @@ fn char_boundary(text: &str, index: usize) -> usize {
         .unwrap_or(text.len())
 }
 
+/// Prose that carries an obvious link, address or long identifier must not be
+/// sent to a model, local or remote. Tier 0 completions do not call one, so
+/// they keep working; the AI pass simply stays quiet.
+fn prose_has_sensitive_data(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    if lower.contains("http://") || lower.contains("https://") || lower.contains("www.") {
+        return true;
+    }
+    for word in text.split_whitespace() {
+        let word = word.trim_matches(|ch: char| !ch.is_alphanumeric() && !"@._-+".contains(ch));
+        if let Some((local, domain)) = word.split_once('@') {
+            let domain_ok = domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+                && !domain.contains('@');
+            if !local.is_empty() && domain_ok {
+                return true;
+            }
+        }
+        // One long opaque token that a password manager would recognise.
+        if word.len() >= 32
+            && word
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || "_-+=".contains(ch))
+        {
+            return true;
+        }
+    }
+    // Card and account runs, including the usual spaced or dashed grouping.
+    let mut digits = 0;
+    for ch in text.chars() {
+        if ch.is_ascii_digit() {
+            digits += 1;
+            if digits >= 13 {
+                return true;
+            }
+        } else if !matches!(ch, ' ' | '-' | '.') {
+            digits = 0;
+        }
+    }
+    false
+}
+
 fn ai_reference(field: &FocusedField) -> String {
     let mut out = String::new();
     if !field.context.trim().is_empty() {
@@ -1072,13 +1335,24 @@ fn app_disabled(app: &AppHandle, app_id: &str) -> bool {
 }
 
 fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
-    let (_, ai_on, _) = settings_snapshot(app);
-    let focus_chars = field.line.chars().count() + field.context.chars().count();
-    if !ai_on || idle < AI_IDLE || focus_chars < AI_MIN_CHARS {
+    let assist = prefs(app);
+    // Incognito withdraws every model call, including a local pack. The ghost
+    // itself still works from Tier 0; the ghost path never learns either way.
+    if !assist.ai_on || assist.incognito {
         return;
     }
-    let config = crate::load_ai_config(app);
-    if !config.enabled || config.model.trim().is_empty() {
+    if idle < ai_delay(&assist.delay) {
+        return;
+    }
+    let local = assist.ai_source == "local";
+    if !local {
+        let config = crate::load_ai_config(app);
+        if !config.enabled || config.model.trim().is_empty() {
+            return;
+        }
+    }
+    let focus_chars = field.line.chars().count() + field.context.chars().count();
+    if focus_chars < AI_MIN_CHARS {
         return;
     }
     if app_disabled(app, &field.app_id) {
@@ -1099,6 +1373,10 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
         trace("AI assist blocked by privacy gate");
         return;
     }
+    if prose_has_sensitive_data(&privacy_text) {
+        trace("AI assist blocked: prose carries a link or identifier");
+        return;
+    }
 
     let key = ai_key(field, &reference);
     {
@@ -1108,7 +1386,7 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
         if let Some(memo) = last.as_ref() {
             // Never call twice for the same snapshot, and cap distinct calls
             // to roughly one per second while the writer is actively typing.
-            if memo.key == key || memo.at.elapsed() < AI_MIN_INTERVAL {
+            if memo.key == key || memo.at.elapsed() < ai_min_interval(&assist.delay) {
                 return;
             }
         }
@@ -1131,10 +1409,11 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
     let target = field.target;
     let caret = field.caret;
     let font_px = field.font_px;
+    let font_style = field.font_style.clone();
     let dark = field.dark;
     let allow_replace = field.exact;
     std::thread::spawn(move || {
-        let result = run_ai(&app, &base, &reference);
+        let result = run_ai(&app, &base, &reference, local);
         state().ai_busy.store(false, Ordering::SeqCst);
         let Some(replacement) = result else {
             return;
@@ -1165,16 +1444,11 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
             app_id,
             target,
         };
-        show_offer(&app, offer, caret, font_px, dark);
+        show_offer(&app, offer, caret, font_px, font_style, dark);
     });
 }
 
-fn run_ai(app: &AppHandle, base: &str, reference: &str) -> Option<String> {
-    let mut config = crate::load_ai_config(app);
-    if !config.enabled || config.model.trim().is_empty() {
-        return None;
-    }
-    let key = read_ai_key().unwrap_or_default();
+fn run_ai(app: &AppHandle, base: &str, reference: &str, local: bool) -> Option<String> {
     let extra = "Correct spelling, grammar and punctuation in Text, preserve naturally mixed English and Bengali, \
 then continue with at most one short sentence in the language of the final segment. Context is reference only: \
 do not repeat or rewrite it. Text after the caret is read-only. Return only the corrected and continued Text.";
@@ -1184,6 +1458,20 @@ do not repeat or rewrite it. Text after the caret is read-only. Return only the 
         context: (!reference.trim().is_empty()).then(|| reference.to_string()),
         instruction: Some(extra.to_string()),
     };
+    if local {
+        // The downloaded pack runs on this machine and never touches a socket.
+        // Its runtime is single-flight, so a busy model returns None instead of
+        // queueing work behind the writer's typing.
+        let runtime = app.try_state::<std::sync::Arc<crate::local_model::LocalModelRuntime>>()?;
+        let result = runtime.run(&request).ok()?;
+        let text = crate::local_model::clean_local_output(&result.text);
+        return merge_ai(base, &text);
+    }
+    let mut config = crate::load_ai_config(app);
+    if !config.enabled || config.model.trim().is_empty() {
+        return None;
+    }
+    let key = read_ai_key().unwrap_or_default();
     ai::prepare(&config, &key, &request).ok()?;
     config.begin_request(unix_now()).ok()?;
     let config_for_call = config.clone();
@@ -1374,10 +1662,57 @@ fn read_caret_surface() -> Option<CaretSurface> {
     None
 }
 
+/// Host type, read from the caret's text range. Values are sanitised before
+/// they reach the overlay: a provider can return anything, including empty
+/// strings and weights outside the CSS range.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct FontStyle {
+    family: String,
+    weight: u32,
+    italic: bool,
+    underline: bool,
+}
+
+/// Keep a recognised face name, drop anything that is not a plain family.
+fn sanitize_font_family(raw: &str) -> String {
+    let family = raw.trim();
+    if family.is_empty() || family.chars().count() > 64 {
+        return String::new();
+    }
+    if family
+        .chars()
+        .any(|ch| ch.is_control() || "\"',;{}".contains(ch))
+    {
+        return String::new();
+    }
+    family.to_string()
+}
+
+/// UIA reports CSS-like weights; anything else falls back to regular.
+fn sanitize_font_weight(raw: f64) -> u32 {
+    if (100.0..=900.0).contains(&raw) {
+        let rounded = (raw / 100.0).round() * 100.0;
+        (rounded as u32).clamp(100, 900)
+    } else {
+        400
+    }
+}
+
+/// UI Automation sizes are points; the overlay styles in CSS pixels.
+fn font_px_from_points(points: f64) -> Option<f64> {
+    if (8.0..=54.0).contains(&points) {
+        Some((points * 4.0 / 3.0).clamp(10.0, 42.0))
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone)]
 struct FocusedField {
     /// Text from the start of the line to the caret, trailing spaces kept.
     line: String,
+    /// Currently selected text in the focused field, if any.
+    selection: Option<String>,
     /// Earlier text in the same field (previous lines / paragraphs), bounded
     /// by `MAX_CONTEXT_CHARS`. Used only to rank suggestions and spelling.
     context: String,
@@ -1394,6 +1729,8 @@ struct FocusedField {
     field_kind: FieldKind,
     /// Approximate text size of the focused field, taken from the caret box.
     font_px: f64,
+    /// Face, weight and style of the text at the caret, when UIA exposes them.
+    font_style: FontStyle,
     /// True when the surface behind the caret is dark, so the ghost is light.
     dark: bool,
     /// Text pattern gives an exact caret index; Value pattern does not.
@@ -1584,6 +1921,50 @@ fn classify_field_text(
 }
 
 #[cfg(windows)]
+fn current_selection() -> Option<String> {
+    use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, UIA_TextPatternId};
+    let automation = automation()?;
+    let element = unsafe { automation.GetFocusedElement().ok() }?;
+    let pattern = unsafe {
+        element
+            .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+            .ok()?
+    };
+    let selection = unsafe { pattern.GetSelection().ok() }?;
+    let count = unsafe { selection.Length().ok()? };
+    if count < 1 {
+        return None;
+    }
+    let range = unsafe { selection.GetElement(0).ok() }?;
+    // Only treat it as a real selection when the endpoints differ.
+    let start = unsafe {
+        range
+            .CompareEndpoints(
+                windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_Start,
+                &range,
+                windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_End,
+            )
+            .ok()?
+    };
+    if start == 0 {
+        // caret, not a selection
+        let end_check = unsafe {
+            range
+                .CompareEndpoints(
+                    windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_End,
+                    &range,
+                    windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_Start,
+                )
+                .ok()?
+        };
+        if end_check == 0 {
+            return None;
+        }
+    }
+    unsafe { range.GetText(-1).ok().map(|v| v.to_string()) }
+}
+
+#[cfg(windows)]
 fn read_focused_field() -> Option<FocusedField> {
     use windows::Win32::UI::Accessibility::{
         IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_DocumentControlTypeId,
@@ -1662,11 +2043,13 @@ fn read_focused_field() -> Option<FocusedField> {
         return None;
     }
 
-    let (line, suffix, context, exact, text_caret) = if let Ok(pattern) =
+    let (line, suffix, context, exact, text_caret, font_style, font_px_hint) = if let Ok(pattern) =
         unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
     {
         match line_from_text_pattern(&pattern) {
-            Some((line, suffix, context, rect)) => (line, suffix, context, true, rect),
+            Some((line, suffix, context, rect, style, px)) => {
+                (line, suffix, context, true, rect, style, px)
+            }
             None => {
                 trace("text pattern gave no line");
                 return None;
@@ -1684,7 +2067,15 @@ fn read_focused_field() -> Option<FocusedField> {
             // safe, but it can still yield useful earlier context.
             Some(line) => {
                 let context = preceding_value_context(&value, &line);
-                (line, String::new(), context, false, None)
+                (
+                    line,
+                    String::new(),
+                    context,
+                    false,
+                    None,
+                    FontStyle::default(),
+                    None,
+                )
             }
             None => {
                 trace("value pattern gave no line");
@@ -1704,9 +2095,11 @@ fn read_focused_field() -> Option<FocusedField> {
         return None;
     }
     let caret = text_caret.or_else(|| caret_rect(&element));
-    let (font_px, dark) = caret.map(text_metrics).unwrap_or((15.0, false));
+    let (caret_px, dark) = caret.map(text_metrics).unwrap_or((15.0, false));
+    let font_px = font_px_hint.unwrap_or(caret_px);
     Some(FocusedField {
         line,
+        selection: None,
         context,
         suffix,
         caret,
@@ -1715,6 +2108,7 @@ fn read_focused_field() -> Option<FocusedField> {
         window_title: title,
         field_kind,
         font_px,
+        font_style,
         dark,
         exact,
     })
@@ -1725,10 +2119,91 @@ fn read_focused_field() -> Option<FocusedField> {
     None
 }
 
+/// Read the caret's type attributes so the ghost can copy the writer's face.
+/// Providers may report mixed or unsupported values; anything that is not a
+/// plain string, number or bool is treated as unavailable.
+#[cfg(windows)]
+fn caret_font_style(
+    range: &windows::Win32::UI::Accessibility::IUIAutomationTextRange,
+) -> (FontStyle, Option<f64>) {
+    use windows::Win32::UI::Accessibility::{
+        UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_FontWeightAttributeId,
+        UIA_IsItalicAttributeId, UIA_TEXTATTRIBUTE_ID,
+    };
+    // The crate does not declare this one; 40017 is the documented text
+    // attribute id for underline.
+    const UIA_IS_UNDERLINE: UIA_TEXTATTRIBUTE_ID = UIA_TEXTATTRIBUTE_ID(40017);
+    let mut style = FontStyle::default();
+    if let Ok(value) = unsafe { range.GetAttributeValue(UIA_FontNameAttributeId) } {
+        style.family = unsafe { variant_text(&value) };
+    }
+    if let Ok(value) = unsafe { range.GetAttributeValue(UIA_FontWeightAttributeId) } {
+        if let Some(weight) = unsafe { variant_number(&value) } {
+            style.weight = sanitize_font_weight(weight);
+        }
+    }
+    if let Ok(value) = unsafe { range.GetAttributeValue(UIA_IsItalicAttributeId) } {
+        style.italic = unsafe { variant_bool(&value) }.unwrap_or(false);
+    }
+    if let Ok(value) = unsafe { range.GetAttributeValue(UIA_IS_UNDERLINE) } {
+        style.underline = unsafe { variant_bool(&value) }.unwrap_or(false);
+    }
+    let px = unsafe { range.GetAttributeValue(UIA_FontSizeAttributeId) }
+        .ok()
+        .and_then(|value| unsafe { variant_number(&value) })
+        .and_then(font_px_from_points);
+    (style, px)
+}
+
+#[cfg(windows)]
+unsafe fn variant_text(value: &windows::Win32::System::Variant::VARIANT) -> String {
+    use windows::Win32::System::Variant::VT_BSTR;
+    let body = &*value.Anonymous.Anonymous;
+    if body.vt == VT_BSTR {
+        return sanitize_font_family(&body.Anonymous.bstrVal.to_string());
+    }
+    String::new()
+}
+
+#[cfg(windows)]
+unsafe fn variant_number(value: &windows::Win32::System::Variant::VARIANT) -> Option<f64> {
+    use windows::Win32::System::Variant::{VT_I2, VT_I4, VT_R4, VT_R8, VT_UI2, VT_UI4};
+    let body = &*value.Anonymous.Anonymous;
+    if body.vt == VT_R8 {
+        return Some(body.Anonymous.dblVal);
+    }
+    if body.vt == VT_R4 {
+        return Some(body.Anonymous.fltVal as f64);
+    }
+    if body.vt == VT_I4 {
+        return Some(body.Anonymous.lVal as f64);
+    }
+    if body.vt == VT_I2 {
+        return Some(body.Anonymous.iVal as f64);
+    }
+    if body.vt == VT_UI4 {
+        return Some(body.Anonymous.ulVal as f64);
+    }
+    if body.vt == VT_UI2 {
+        return Some(body.Anonymous.uiVal as f64);
+    }
+    None
+}
+
+#[cfg(windows)]
+unsafe fn variant_bool(value: &windows::Win32::System::Variant::VARIANT) -> Option<bool> {
+    use windows::Win32::System::Variant::VT_BOOL;
+    let body = &*value.Anonymous.Anonymous;
+    if body.vt == VT_BOOL {
+        return Some(body.Anonymous.boolVal.as_bool());
+    }
+    None
+}
+
 #[cfg(windows)]
 fn line_from_text_pattern(
     pattern: &windows::Win32::UI::Accessibility::IUIAutomationTextPattern,
-) -> Option<(String, String, String, Option<RECT>)> {
+) -> Option<(String, String, String, Option<RECT>, FontStyle, Option<f64>)> {
     use windows::Win32::UI::Accessibility::{
         TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
         TextUnit_Line, TextUnit_Word,
@@ -1766,6 +2241,7 @@ fn line_from_text_pattern(
             return None; // a real selection, not a caret
         }
         let caret_rect = caret_range_rect(&caret);
+        let (font_style, font_px) = caret_font_style(&caret);
         let line = caret.Clone().ok()?;
         line.ExpandToEnclosingUnit(TextUnit_Line).ok()?;
         // In Notepad, Word and RichEdit the caret at the end of a line sits
@@ -1830,7 +2306,7 @@ fn line_from_text_pattern(
                     context.chars().count()
                 ));
             }
-            Some((before, suffix, context, caret_rect))
+            Some((before, suffix, context, caret_rect, font_style, font_px))
         }
     }
 }
@@ -2061,6 +2537,7 @@ fn read_scintilla_field(
         trace(format!("scintilla line {} chars", line.chars().count()));
         Some(FocusedField {
             line,
+            selection: None,
             context,
             suffix: String::new(),
             caret: Some(caret),
@@ -2073,6 +2550,7 @@ fn read_scintilla_field(
                 FieldKind::Normal
             },
             font_px,
+            font_style: FontStyle::default(),
             dark,
             exact: true,
         })
@@ -2323,29 +2801,33 @@ unsafe extern "system" fn keyboard_hook(
     if code >= 0 && (wparam.0 as u32 == WM_KEYDOWN || wparam.0 as u32 == WM_SYSKEYDOWN) {
         use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
         let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-        // 0x09 = Tab, 0x27 = Right, 0x1B = Esc. Modifier combinations keep
-        // their normal meaning.
+        // Defaults are Tab (accept), → (next word) and Esc (dismiss); Settings
+        // can rebind each to Enter, ` or none. Modifier combinations keep their
+        // normal meaning.
         let plain = unsafe {
             (GetAsyncKeyState(0x11) as u16 & 0x8000) == 0
                 && (GetAsyncKeyState(0x12) as u16 & 0x8000) == 0
                 && (GetAsyncKeyState(0x10) as u16 & 0x8000) == 0
         };
-        if plain && info.vkCode == 0x09 {
+        let accept_key = ACCEPT_KEY.load(Ordering::SeqCst);
+        let word_key = WORD_KEY.load(Ordering::SeqCst);
+        let dismiss_key = DISMISS_KEY.load(Ordering::SeqCst);
+        if plain && accept_key != 0 && info.vkCode == accept_key {
             if let Some(app) = APP.get().cloned() {
                 std::thread::spawn(move || accept(&app));
             }
             return windows::Win32::Foundation::LRESULT(1);
         }
-        // Right arrow takes only the next word, the way Typeahead does. It is
-        // swallowed only while a suggestion is on screen, so it never steals
-        // the normal caret movement at other times.
-        if plain && info.vkCode == 0x27 {
+        // The next-word key takes only the next word, the way Typeahead does.
+        // It is swallowed only while a suggestion is on screen, so it never
+        // steals the normal caret movement at other times.
+        if plain && word_key != 0 && info.vkCode == word_key {
             if let Some(app) = APP.get().cloned() {
                 std::thread::spawn(move || accept_word(&app));
             }
             return windows::Win32::Foundation::LRESULT(1);
         }
-        if plain && info.vkCode == 0x1B {
+        if plain && dismiss_key != 0 && info.vkCode == dismiss_key {
             if let Some(app) = APP.get().cloned() {
                 std::thread::spawn(move || hide(&app));
             }
@@ -2552,8 +3034,10 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        change_label, classify_field_text, finished_word_offer_with, first_word_offer, ghost_text,
-        merge_ai, preceding_value_context, replacement_plan, Offer,
+        change_label, clamp_continuation, classify_field_text, finished_word_offer_with,
+        first_word_offer, font_px_from_points, ghost_char_limit, ghost_text, key_code, key_label,
+        merge_ai, preceding_value_context, prose_has_sensitive_data, replacement_plan,
+        sanitize_font_family, sanitize_font_weight, Offer,
     };
     use lekhok_core::FieldKind;
 
@@ -2761,6 +3245,81 @@ mod tests {
         assert!(context.chars().count() >= 100);
         assert!(context.starts_with("Thank you"));
         assert!(!context.contains(line));
+    }
+
+    #[test]
+    fn ghost_keys_map_to_windows_virtual_codes() {
+        assert_eq!(key_code("tab"), 0x09);
+        assert_eq!(key_code("enter"), 0x0D);
+        assert_eq!(key_code("right"), 0x27);
+        assert_eq!(key_code("esc"), 0x1B);
+        assert_eq!(key_code("backtick"), 0xC0);
+        // "none" and an unknown name disable the action instead of guessing.
+        assert_eq!(key_code("none"), 0);
+        assert_eq!(key_code("f13"), 0);
+        assert_eq!(key_label("right"), "→");
+        assert_eq!(key_label("none"), "");
+    }
+
+    #[test]
+    fn continuation_clamps_on_a_word_boundary() {
+        let base = "I will send";
+        let long = format!("{base} {}", "the very long line ".repeat(40));
+        let clamped = clamp_continuation(base, &long, 80);
+        assert!(clamped.starts_with(base));
+        assert!(clamped.chars().count() <= base.chars().count() + 80);
+        assert!(!clamped.ends_with(' '));
+        // Nothing is cut mid-word: the tail ends with a whole token.
+        let tail = clamped.strip_prefix(base).unwrap().trim();
+        assert!(tail.split_whitespace().all(|word| !word.is_empty()));
+        assert!(long.starts_with(&clamped));
+        // A rewrite of earlier text is never truncated into a wrong sentence.
+        assert_eq!(
+            clamp_continuation("i went", "I went to the market.", 4),
+            "I went to the market."
+        );
+        // Short text is returned unchanged.
+        assert_eq!(
+            clamp_continuation("hello", "hello there", 80),
+            "hello there"
+        );
+    }
+
+    #[test]
+    fn ghost_length_modes_are_ordered() {
+        assert!(ghost_char_limit("short") < ghost_char_limit("medium"));
+        assert!(ghost_char_limit("medium") < ghost_char_limit("long"));
+        assert_eq!(ghost_char_limit("unknown"), ghost_char_limit("medium"));
+    }
+
+    #[test]
+    fn host_font_values_are_sanitised_for_css() {
+        assert_eq!(sanitize_font_family("  Calibri "), "Calibri");
+        assert_eq!(sanitize_font_family(""), "");
+        assert_eq!(sanitize_font_family("Segoe UI; color: red"), "");
+        assert_eq!(sanitize_font_family("a\"b"), "");
+        assert_eq!(sanitize_font_weight(700.0), 700);
+        assert_eq!(sanitize_font_weight(450.0), 500);
+        assert_eq!(sanitize_font_weight(0.0), 400);
+        assert_eq!(sanitize_font_weight(1200.0), 400);
+        // UIA points become CSS pixels; out-of-range sizes are ignored.
+        assert_eq!(font_px_from_points(12.0), Some(16.0));
+        assert_eq!(font_px_from_points(4.0), None);
+        assert_eq!(font_px_from_points(96.0), None);
+    }
+
+    #[test]
+    fn prose_guard_blocks_links_addresses_and_identifiers() {
+        assert!(prose_has_sensitive_data("see https://example.com/x"));
+        assert!(prose_has_sensitive_data("open www.example.com"));
+        assert!(prose_has_sensitive_data("mail me at ripon@example.com"));
+        assert!(prose_has_sensitive_data("card 4111 1111 1111 1111"));
+        assert!(prose_has_sensitive_data(
+            "token ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+        ));
+        assert!(!prose_has_sensitive_data("ami bhalo achhi"));
+        assert!(!prose_has_sensitive_data("dont forget the meeting at 5"));
+        assert!(!prose_has_sensitive_data("call @someone about the notes"));
     }
 
     #[test]

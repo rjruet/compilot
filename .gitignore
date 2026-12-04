@@ -13,13 +13,20 @@ Thumbs.db
 /bench/target/
 /desktop/src-tauri/target*/
 /desktop/src-tauri/target-*/
+/desktop/caret-icon/target*/
 /windows-ime/target/
 /windows-ime/target-*/
+# Parallel CARGO_TARGET_DIR roots used for concurrent jobs.
+/target-par/
+/target-parallel/
 
 # --- Generated evaluation output (keep baseline.json and reviewed evidence) ---
 /bench/results/*
 !/bench/results/ablation.json
 !/bench/results/langpacks.json
+
+# Release SBOM is regenerated per release and reviewed with scripts/sbom-review.mjs.
+/sbom.json
 
 # --- Tauri generated schemas ---
 /desktop/src-tauri/gen/schemas/

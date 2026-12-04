@@ -11,7 +11,9 @@ $cargo = Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe"
 if (-not (Test-Path $cargo)) { $cargo = "cargo" }
 
 $env:CARGO_INCREMENTAL = "0"
-$env:RUSTFLAGS = "--remap-path-prefix=$root=."
+# /Brepro removes the MSVC linker's wall-clock PE timestamp and replaces the
+# debug-directory/PDB signature with a content hash, so two builds match.
+$env:RUSTFLAGS = "--remap-path-prefix=$root=. -C link-arg=/Brepro"
 $artifactPath = Join-Path $root $Artifact
 
 Push-Location $root

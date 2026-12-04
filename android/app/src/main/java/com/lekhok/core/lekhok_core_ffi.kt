@@ -687,6 +687,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lekhok_core_ffi_checksum_method_lekhokengine_predict(
     ): Int
+    external fun uniffi_lekhok_core_ffi_checksum_method_lekhokengine_predict_inner(
+    ): Int
     external fun uniffi_lekhok_core_ffi_checksum_method_lekhokengine_review_line(
     ): Int
     external fun uniffi_lekhok_core_ffi_checksum_method_lekhokengine_save(
@@ -740,6 +742,8 @@ internal object UniffiLib {
     external fun uniffi_lekhok_core_ffi_fn_method_lekhokengine_observe(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_lekhok_core_ffi_fn_method_lekhokengine_predict(`ptr`: Long,`request`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lekhok_core_ffi_fn_method_lekhokengine_predict_inner(`ptr`: Long,`request`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lekhok_core_ffi_fn_method_lekhokengine_review_line(`ptr`: Long,`text`: RustBuffer.ByValue,`context`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -889,7 +893,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lekhok_core_ffi_checksum_method_lekhokengine_observe() and 0xFFFF) != 10277) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_lekhok_core_ffi_checksum_method_lekhokengine_predict() and 0xFFFF) != 57687) {
+    if ((lib.uniffi_lekhok_core_ffi_checksum_method_lekhokengine_predict() and 0xFFFF) != 35589) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lekhok_core_ffi_checksum_method_lekhokengine_predict_inner() and 0xFFFF) != 18939) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lekhok_core_ffi_checksum_method_lekhokengine_review_line() and 0xFFFF) != 17111) {
@@ -1348,8 +1355,14 @@ public interface LekhokEngineInterface {
     
     /**
      * Rank suggestions for the text before the caret.
+     *
+     * A panic in the engine is contained at the FFI boundary: the shell gets a
+     * blocked/no-suggestion result and the engine remains usable on the next
+     * call. This is the crash-isolation guarantee the Android IME relies on.
      */
     fun `predict`(`request`: FfiRequest): FfiPrediction
+    
+    fun `predictInner`(`request`: FfiRequest): FfiPrediction
     
     /**
      * Review a finished line: grammar plus high-confidence spelling.
@@ -1588,11 +1601,29 @@ open class LekhokEngine: Disposable, AutoCloseable, LekhokEngineInterface
     
     /**
      * Rank suggestions for the text before the caret.
+     *
+     * A panic in the engine is contained at the FFI boundary: the shell gets a
+     * blocked/no-suggestion result and the engine remains usable on the next
+     * call. This is the crash-isolation guarantee the Android IME relies on.
      */override fun `predict`(`request`: FfiRequest): FfiPrediction {
             return FfiConverterTypeFfiPrediction.lift(
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_lekhok_core_ffi_fn_method_lekhokengine_predict(
+        it,
+        
+        FfiConverterTypeFfiRequest.lower(`request`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `predictInner`(`request`: FfiRequest): FfiPrediction {
+            return FfiConverterTypeFfiPrediction.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lekhok_core_ffi_fn_method_lekhokengine_predict_inner(
         it,
         
         FfiConverterTypeFfiRequest.lower(`request`),_status)

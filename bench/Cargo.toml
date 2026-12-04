@@ -5,6 +5,7 @@ edition = "2021"
 publish = false
 default-run = "lekhok-bench"
 description = "Offline accuracy and latency harness for the Lekhok prediction core"
+license = "MIT"
 
 [dependencies]
 lekhok-core = { path = "../core" }

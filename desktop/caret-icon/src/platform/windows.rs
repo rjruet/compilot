@@ -5,8 +5,9 @@ use std::thread;
 
 use windows_sys::Win32::Foundation::{GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, CreateEllipticRgn, CreateSolidBrush, DeleteObject, Ellipse, EndPaint, FillRect,
-    InvalidateRect, SelectObject, SetWindowRgn, UpdateWindow, PAINTSTRUCT,
+    BeginPaint, CreateEllipticRgn, CreateFontW, CreateSolidBrush, DeleteObject, Ellipse, EndPaint,
+    FillRect, InvalidateRect, SelectObject, SetBkMode, SetTextColor, SetWindowRgn, TextOutW,
+    UpdateWindow, PAINTSTRUCT, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
@@ -15,14 +16,15 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
-    GetWindowLongPtrW, LoadCursorW, PostQuitMessage, PostThreadMessageW, RegisterClassExW,
-    SetCursor, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    TranslateMessage, UnregisterClassW, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HCURSOR,
-    HWND_TOPMOST, IDC_HAND, LWA_COLORKEY, MA_NOACTIVATE, MSG, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SW_HIDE, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEACTIVATE, WM_NCDESTROY, WM_NULL, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos,
+    GetMessageW, GetWindowLongPtrW, GetWindowRect, LoadCursorW, PostQuitMessage,
+    PostThreadMessageW, RegisterClassExW, SetCursor, SetLayeredWindowAttributes, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, UnregisterClassW, CS_HREDRAW, CS_VREDRAW,
+    GWLP_USERDATA, HCURSOR, HWND_TOPMOST, IDC_HAND, LWA_COLORKEY, MA_NOACTIVATE, MSG,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_NULL, WM_PAINT,
+    WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 
 use crate::{
@@ -206,6 +208,12 @@ struct WindowState {
     wants_visible: Cell<bool>,
     visible: Cell<bool>,
     last_placement: Cell<Option<IconPlacement>>,
+    dragging: Cell<bool>,
+    drag_start: Cell<(i32, i32)>,
+    window_start: Cell<(i32, i32)>,
+    drag_moved: Cell<bool>,
+    user_moved: Cell<bool>,
+    moved_position: Cell<(i32, i32)>,
 }
 
 struct NativeWindow {
@@ -322,6 +330,12 @@ impl NativeWindow {
             wants_visible: Cell::new(false),
             visible: Cell::new(false),
             last_placement: Cell::new(None),
+            dragging: Cell::new(false),
+            drag_start: Cell::new((0, 0)),
+            window_start: Cell::new((0, 0)),
+            drag_moved: Cell::new(false),
+            user_moved: Cell::new(false),
+            moved_position: Cell::new((0, 0)),
         };
 
         // SAFETY: `state` lives on this worker stack until after the message loop
@@ -372,11 +386,21 @@ impl NativeWindow {
     fn handle_command(&mut self, command: Command, state: &WindowState) -> bool {
         match command {
             Command::Show { placement, reply } => {
+                if let Some(previous) = state.last_placement.get() {
+                    if previous.anchor != placement.anchor {
+                        state.user_moved.set(false);
+                    }
+                }
                 state.wants_visible.set(true);
                 state.last_placement.set(Some(placement));
                 let _ = reply.send(self.refresh_placement(state));
             }
             Command::UpdatePosition { placement, reply } => {
+                if let Some(previous) = state.last_placement.get() {
+                    if previous.anchor != placement.anchor {
+                        state.user_moved.set(false);
+                    }
+                }
                 state.last_placement.set(Some(placement));
                 let _ = reply.send(self.refresh_placement(state));
             }
@@ -410,6 +434,26 @@ impl NativeWindow {
     }
 
     fn refresh_placement(&mut self, state: &WindowState) -> Result<(), CaretIconError> {
+        if state.dragging.get() {
+            // The user is moving the icon; do not fight them with auto-placement.
+            return Ok(());
+        }
+        if state.user_moved.get() {
+            // Keep the icon where the user dropped it until the caret moves.
+            let (x, y) = state.moved_position.get();
+            let _ = unsafe {
+                SetWindowPos(
+                    self.hwnd,
+                    HWND_TOPMOST,
+                    x,
+                    y,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                )
+            };
+            return Ok(());
+        }
         if !state.wants_visible.get() {
             return self.hide_window(state);
         }
@@ -544,8 +588,48 @@ unsafe extern "system" fn window_proc(
             1
         }
         WM_LBUTTONDOWN => {
+            if let Some(state) = state {
+                state.dragging.set(true);
+                state.drag_moved.set(false);
+                let mut cursor =
+                    unsafe { std::mem::zeroed::<windows_sys::Win32::Foundation::POINT>() };
+                let _ = unsafe { GetCursorPos(&mut cursor) };
+                state.drag_start.set((cursor.x, cursor.y));
+                let mut rect =
+                    unsafe { std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>() };
+                let _ = unsafe { GetWindowRect(hwnd, &mut rect) };
+                state.window_start.set((rect.left, rect.top));
+            }
             unsafe {
                 SetCapture(hwnd);
+            }
+            0
+        }
+        WM_MOUSEMOVE => {
+            if let Some(state) = state {
+                if state.dragging.get() {
+                    let mut cursor =
+                        unsafe { std::mem::zeroed::<windows_sys::Win32::Foundation::POINT>() };
+                    let _ = unsafe { GetCursorPos(&mut cursor) };
+                    let (sx, sy) = state.drag_start.get();
+                    let (wx, wy) = state.window_start.get();
+                    let dx = cursor.x - sx;
+                    let dy = cursor.y - sy;
+                    if dx.abs() > 3 || dy.abs() > 3 {
+                        state.drag_moved.set(true);
+                    }
+                    let _ = unsafe {
+                        SetWindowPos(
+                            hwnd,
+                            HWND_TOPMOST,
+                            wx + dx,
+                            wy + dy,
+                            0,
+                            0,
+                            SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                        )
+                    };
+                }
             }
             0
         }
@@ -554,7 +638,18 @@ unsafe extern "system" fn window_proc(
                 ReleaseCapture();
             }
             if let Some(state) = state {
-                let _ = state.events.send(IconEvent::Clicked);
+                let was_drag = state.drag_moved.get();
+                state.dragging.set(false);
+                state.drag_moved.set(false);
+                if was_drag {
+                    let mut rect =
+                        unsafe { std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>() };
+                    let _ = unsafe { GetWindowRect(hwnd, &mut rect) };
+                    state.moved_position.set((rect.left, rect.top));
+                    state.user_moved.set(true);
+                } else {
+                    let _ = state.events.send(IconEvent::Clicked);
+                }
             }
             0
         }
@@ -659,6 +754,44 @@ fn paint_icon(hwnd: HWND, appearance: Appearance) {
                 Ellipse(hdc, 0, 0, client.right - 1, client.bottom - 1);
                 if !previous.is_null() {
                     SelectObject(hdc, previous);
+                }
+
+                // Draw a small "AI" glyph in white on top of the coloured circle.
+                SetBkMode(hdc, TRANSPARENT as i32);
+                SetTextColor(hdc, 0x00FFFFFF);
+                let font_height = (client.bottom - client.top) / 2;
+                let font = CreateFontW(
+                    font_height,
+                    0,
+                    0,
+                    0,
+                    700,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0,
+                    0,
+                    0,
+                    std::ptr::null(),
+                );
+                let old_font = if !font.is_null() {
+                    SelectObject(hdc, font)
+                } else {
+                    std::ptr::null_mut()
+                };
+                let label: Vec<u16> = "AI".encode_utf16().collect();
+                let text_width = client.right - client.left;
+                let text_height = client.bottom - client.top;
+                let x = (text_width - (label.len() as i32 * font_height / 2)) / 2;
+                let y = (text_height - font_height) / 2;
+                TextOutW(hdc, x.max(0), y.max(0), label.as_ptr(), label.len() as i32);
+                if !old_font.is_null() {
+                    SelectObject(hdc, old_font);
+                }
+                if !font.is_null() {
+                    DeleteObject(font);
                 }
             }
         }

@@ -88,9 +88,9 @@
   --kbd-text: #334155;
   --line: #dbe3ee;
   --line-soft: #e8eef6;
-  --focus-border: #7aa7f2;
+  --focus-border: #2563eb;
   --text: #0f172a;
-  --muted: #64748b;
+  --muted: #5f6d82;
   --faint: #5c6b80;
   --accent: #2563eb;
   --accent-2: #0891b2;
@@ -161,9 +161,9 @@
   --text: #f8fafc;
   --muted: #c7d2fe;
   --faint: #a5b4fc;
-  --accent: #8b5cf6;
+  --accent: #a78bfa;
   --accent-2: #f472b6;
-  --accent-soft: rgba(139, 92, 246, 0.22);
+  --accent-soft: rgba(167, 139, 250, 0.22);
   --green: #34d399;
   --green-text: #6ee7b7;
   --green-soft: #123328;
@@ -1308,6 +1308,40 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
   color: var(--accent);
+}
+
+.assist-key-grid {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.assist-key-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.assist-key-grid .bar-select {
+  min-width: 92px;
+}
+
+#assistOpacity {
+  width: 150px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+#assistOpacityValue {
+  min-width: 38px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
 }
 
 /* Free on-device models */

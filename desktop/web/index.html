@@ -423,6 +423,136 @@
                 </small>
               </span>
             </label>
+            <div class="shortcut-row">
+              <div class="shortcut-label">
+                <strong>Model for corrections</strong>
+                <small>
+                  <strong>Local pack</strong> runs the verified model downloaded in
+                  Local models — no socket is opened. <strong>Cloud endpoint</strong>
+                  uses the AI configuration above. Tier 0 completions never depend on
+                  either.
+                </small>
+              </div>
+              <div class="shortcut-input">
+                <select id="assistAiSource" class="bar-select" aria-label="Ghost model source">
+                  <option value="remote">Cloud endpoint</option>
+                  <option value="local">Local model pack</option>
+                </select>
+              </div>
+            </div>
+            <div class="shortcut-row">
+              <div class="shortcut-label">
+                <strong>When to ask a model</strong>
+                <small>
+                  <strong>Instant</strong> asks after 250 ms, <strong>Balanced</strong>
+                  after about half a second, <strong>On pause</strong> waits for a
+                  beat. Tier 0 still paints immediately in every mode.
+                </small>
+              </div>
+              <div class="shortcut-input">
+                <select id="assistDelay" class="bar-select" aria-label="Model timing">
+                  <option value="instant">Instant</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="pause">On pause</option>
+                </select>
+                <select id="assistLength" class="bar-select" aria-label="Suggestion length">
+                  <option value="short">Short</option>
+                  <option value="medium">Medium</option>
+                  <option value="long">Long</option>
+                </select>
+              </div>
+            </div>
+            <div class="shortcut-row">
+              <div class="shortcut-label">
+                <strong>Ghost strength</strong>
+                <small>The grey line is drawn at this opacity over the real text.</small>
+              </div>
+              <div class="shortcut-input">
+                <input
+                  id="assistOpacity"
+                  type="range"
+                  min="35"
+                  max="100"
+                  step="5"
+                  aria-label="Ghost opacity"
+                />
+                <output id="assistOpacityValue" for="assistOpacity">100%</output>
+              </div>
+            </div>
+            <div class="shortcut-row">
+              <div class="shortcut-label">
+                <strong>Ghost color</strong>
+                <small>
+                  Auto follows the theme. The other seven are color-blind-safe
+                  palettes, each with a light and dark value.
+                </small>
+              </div>
+              <div class="shortcut-input">
+                <select id="assistGhostColor" class="bar-select" aria-label="Ghost color">
+                  <option value="auto">Auto</option>
+                  <option value="slate">Slate</option>
+                  <option value="blue">Blue</option>
+                  <option value="teal">Teal</option>
+                  <option value="green">Green</option>
+                  <option value="amber">Amber</option>
+                  <option value="violet">Violet</option>
+                  <option value="rose">Rose</option>
+                </select>
+              </div>
+            </div>
+            <label class="toggle-row">
+              <input id="assistBold" type="checkbox" />
+              <span>
+                <strong>Bold ghost</strong>
+                <small>Draw the completion a little heavier, matching bold body text.</small>
+              </span>
+            </label>
+            <label class="toggle-row">
+              <input id="assistIncognito" type="checkbox" />
+              <span>
+                <strong>Incognito</strong>
+                <small>
+                  Tier 0 completions keep working, but no model — local or cloud —
+                  is called for the ghost line while this is on. Explicit AI Assist
+                  still runs only when you open it.
+                </small>
+              </span>
+            </label>
+            <div class="shortcut-row">
+              <div class="shortcut-label">
+                <strong>Ghost keys</strong>
+                <small>
+                  Work only while a suggestion is visible. A conflicting pair falls
+                  back to Tab / → / Esc on save.
+                </small>
+              </div>
+              <div class="shortcut-input assist-key-grid">
+                <label>
+                  Accept
+                  <select id="acceptKey" class="bar-select">
+                    <option value="tab">Tab</option>
+                    <option value="enter">Enter</option>
+                    <option value="backtick">`</option>
+                  </select>
+                </label>
+                <label>
+                  Next word
+                  <select id="wordKey" class="bar-select">
+                    <option value="right">→</option>
+                    <option value="backtick">`</option>
+                    <option value="none">None</option>
+                  </select>
+                </label>
+                <label>
+                  Dismiss
+                  <select id="dismissKey" class="bar-select">
+                    <option value="esc">Esc</option>
+                    <option value="backtick">`</option>
+                    <option value="none">None</option>
+                  </select>
+                </label>
+              </div>
+            </div>
             <label class="toggle-row">
               <input id="floatingAiEnabled" type="checkbox" />
               <span>
@@ -438,7 +568,8 @@
             <p class="ai-note" id="assistHint">
               Rest the caret anywhere in the focused text. A grey ghost line grows from
               the caret when appending is safe; otherwise Lekhok shows the exact fix.
-              Press <kbd>Tab</kbd> to accept it and <kbd>Esc</kbd> to dismiss it.
+              Accept, next-word and dismiss keys are the ones chosen above — Tab, → and
+              Esc by default.
               Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> anywhere to pause or
               resume. Suggestions never appear in password fields.
             </p>

@@ -1,7 +1,9 @@
 # cargo-deny policy for every Lekhok workspace.
 # Run from the repository root with:
 #   cargo deny --manifest-path core/Cargo.toml check
-# or use scripts/audit.ps1, which loops the workspaces.
+# or use scripts/audit.ps1, which loops the workspaces. The manifest path is a
+# global option and must come before `check` (cargo-deny >= 0.22). cargo-deny
+# discovers this file from the working directory, so always run from the root.
 
 [advisories]
 db-urls = ["https://github.com/rustsec/advisory-db"]
@@ -18,12 +20,18 @@ allow = [
     "Unicode-3.0",
     "Zlib",
     "MPL-2.0",
+    # Mozilla root-store data shipped by webpki-roots (via ureq). Permissive,
+    # OSI-approved data licence; no code-linkage obligation.
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.8
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Workspace-local path dependencies carry no version, which the wildcard lint
+# would otherwise reject. They are unpublished, version-locked by the repo.
+allow-wildcard-paths = true
 deny = []
 
 [sources]

@@ -118,7 +118,16 @@ published from GitHub Actions to the public
   before and after the caret, plus up to 600 characters of nearby context where
   Windows exposes it, through UI Automation. It draws a grey ghost continuation
   **at the caret**, in the size of the text you are typing. `Tab` accepts it as
-  real keystrokes, `Esc` dismisses it. There is no popup and no panel.
+  real keystrokes, `→` takes one word, and `Esc` dismisses it. There is no popup
+  and no panel.
+- **Tuned to your eye.** Settings → Write anywhere has ghost opacity, bold, seven
+  color-blind-safe palettes (light and dark), short/medium/long suggestion length,
+  and instant/balanced/on-pause model timing. Accept, next-word and dismiss keys are
+  rebindable (Tab, → and Esc by default); a conflicting pair falls back on save.
+  **Incognito** keeps Tier 0 working while stopping every model call, local or remote.
+  Where Windows exposes it, the ghost also copies the host font's family, weight,
+  italic and underline, and the model pass is withheld when the focused prose holds
+  a link, an email address, a card/account number or a long opaque token.
 - **Works mid-sentence.** The text after the caret is preserved: accepting at
   `hel| world` produces `hello world`, never `hellolo world`. A caret inside a word
   only gets a change that replaces typed text, not an append.
@@ -139,9 +148,9 @@ published from GitHub Actions to the public
   `Ctrl+Alt+A` without stealing the caret while the icon is merely visible.
 - **Fix grammar and continue with AI** sends the focused text and read-only nearby
   context to the model configured in Settings after a short pause. English and
-  Bengali are handled independently, including mixed text. A downloaded local
-  model keeps it on this computer; a cloud key means the text goes to your
-  endpoint. Off by default.
+  Bengali are handled independently, including mixed text. Choose **Local model
+  pack** to run a verified `.lekhokmodel` download entirely offline, or **Cloud
+  endpoint** for the BYOK configuration. Off by default.
 - **Ctrl+Alt+P** pauses or resumes the ghost line from anywhere. Password fields,
   Lekhok's own windows and non-text controls are never read; keystrokes are never
   recorded.
@@ -278,10 +287,12 @@ cargo run --release -- --check
 Classic Unicode composer, privacy gates, caret-scoped grammar edits,
 disabled-app blocking and the forgotten-word profile rule (158 tests, plus two
 ignored live OpenCode catalogue tests). `desktop` covers the assist offer/apply
-plans, OpenCode lane migration and shared-key handling, verified model-pack
-storage and fail-closed runtime, and the caret icon integration (32 tests, plus
-one ignored real-model smoke that was run separately). The standalone caret-icon
-crate has 21 unit tests and a manually exercised Windows native-window contract.
+plans, ghost key bindings and continuation clamping, OpenCode lane migration and
+shared-key handling, verified model-pack storage and fail-closed runtime, host
+font sanitising, the prose PII guard, and the caret icon integration (37 tests,
+plus one ignored real-model smoke that was run separately). The standalone
+caret-icon crate has 21 unit tests and a manually exercised Windows native-window
+contract.
 
 `bench` is the accuracy and latency gate: it runs the real core over JSONL
 corpora, reports top-1/top-3/MRR, keystroke savings, spelling and grammar

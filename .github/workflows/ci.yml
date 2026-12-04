@@ -186,6 +186,38 @@ jobs:
       - name: Build the core without AI
         run: cargo test --manifest-path core/Cargo.toml --no-default-features
 
+  android-core-sync:
+    name: Android core sync (bindings + native artifacts)
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core-ffi
+
+      # Build the FFI for the host and regenerate the Kotlin bindings. No NDK
+      # is needed: the native libraries are checked in and only verified here.
+      - name: Rebuild the Kotlin bindings from source
+        shell: pwsh
+        run: ./scripts/build-android-core.ps1 -SkipAndroid
+
+      # Catches FFI-surface drift the checked-in bindings never received.
+      - name: Fail if the checked-in bindings drifted
+        shell: pwsh
+        run: git diff --exit-code -- android/app/src/main/java/com/lekhok/core/lekhok_core_ffi.kt
+
+      # Catches native libraries built from older core sources, which is what
+      # let a pre-seed-removal .so ship while the corpus snapshot moved on.
+      - name: Verify the native libraries match the recorded core
+        shell: pwsh
+        run: node scripts/check-android-core-sync.mjs
+
   android:
     name: Android (debug APK)
     runs-on: ubuntu-latest

@@ -105,8 +105,19 @@ These are the last recorded numbers, not a claim that the current working tree i
 
 **Bench quality baseline:**
 
+> **Superseded on 2026-11-25 by the seed-dictionary removal** (`gaps.md`
+> Appendix E). Every figure below was measured with the built-in seed
+> dictionaries present. Those dictionaries are deleted, so a fresh profile now
+> scores **0.0% top-1 on every next-word split — held-out, English, and
+> domains** (measured 2026-12-04: `next`/`heldout`/`english next` all
+> 0.0 / 0.0 / MRR 0.000). The bench gate still reports PASS because the
+> next-word floors were reset to 0 at the same time, so **PASS on `bench
+> --check` is not an accuracy result**. Typo, grammar, LID, and latency gates
+> are unaffected and still meaningful. The numbers below are retained only as
+> the pre-removal reference that Phase 2's target is stated against.
+
 - Seed split: top-1 97.9%, top-3 99.0%, MRR 0.985 (regression only; do not present as product quality).
-- Held-out split: **top-1 7.5%**, top-3 15.0%, MRR 0.113 (the honest baseline).
+- Held-out split: **top-1 7.5%**, top-3 15.0%, MRR 0.113 (the pre-removal honest baseline).
 - English slice: top-1 96.6%, top-3 98.3%.
 - Typos: 100% precision/recall on 38 cases, including 12 Bengali.
 - Grammar: F0.5 1.000 on 50 cases, including 13 Bengali.
@@ -120,7 +131,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 - The Windows TSF IME now uses Bijoy Classic Unicode behind persisted `unibijoy` with its GUID unchanged. Focused Notepad checks pass for কি, কো, আ, ক্ত, exact Backspace, no AltGr, plus Avro and English passthrough. Word, Gmail, 32-bit hosts, elevated windows, and the secure desktop remain unverified.
 - The installed/staged release DLL mismatch is repaired: SHA-256 `A7928D76D0C5ACF4A8F5E02CF059A36384756FEBC9D545C5BA66DCAC4A0D542D`. English profile code is present and `status.ps1` is corrected; live English candidate UI is still unverified, and the bundle verifier now rejects stale payloads.
 - No row in the compatibility matrix is **Verified**, so the v0.2 release gate is not met. A clean-profile install is not proven.
-- The Android IME has no `INTERNET` permission; five-class smoke tests pass, and the full-corpus device run is partial.
+- The Android IME has no `INTERNET` permission; five-class smoke tests pass, and the full 175+50 corpus passes on all five device classes (2026-12-04).
 - CSP is restrictive but not runtime-verified; signing is configured in CI but not exercised; no auto-update.
 
 ### 2.4 Phase position
@@ -128,14 +139,14 @@ The gap between the seed and held-out splits is the central quality problem Phas
 | Phase | Position | Meaning |
 |---|---|---|
 | 0 — Measurement lab | **Partial** | Harness, CI gate, baseline, corpus-rights manifest, cold start/memory, editor paint trace, and paint/battery report primitives exist; licensed corpora and native/external paint/battery traces are missing |
-| 1 - One core | **Complete (code); device run partial** | FFI bridge, Android native core, profile v3, panic isolation, 10k/100k differential, five-class matrix, and a full 137/38/50 snapshot asset exist; the full 175+50 corpus passes 5/5 on LDPlayer Android 9, while four device classes still need the full run |
+| 1 - One core | **Complete (code and device parity)** | FFI bridge, Android native core, profile v3, panic isolation, 10k/100k differential, five-class matrix, and a full 137/38/50 snapshot asset exist; the full 175+50 corpus passes 5/5 on LDPlayer Android 9 and 1/1 on all five emulator classes (2026-12-04) |
 | 2 - Neural tier | **Partial (runtime)** | Model lifecycle and shadow linear Tier 1 exist; Windows x64 and Android `.lekhokmodel`/llama.cpp runtimes pass real inference smoke (Windows 184.68 s). No trained prediction lift, publisher signature, quality corpus, UI/resource proof, or ARM64 device result. |
 | 3 — Multilingual | **Partial** | 20 language packs, sentence-level LID, romanized-Bengali floor, synthetic per-language slices, and focused Bijoy Classic Unicode TSF composition exist; no licensed per-language corpora, neural LID, full code-switch ranking, or broad direct-input host proof. |
 | 4 — Grammar/style | **Partial** | Rule grammar/spellfix plus style profiles, snippets, and undo groups exist; no GEC model or acceptance A/B |
 | 5 — Windows excellence | **Partial** | TSF payload mismatch repaired; Bijoy Classic Unicode Notepad checks and caret AI icon checks pass; English profile code is present. No Verified workflow, live English candidate UI, clean-profile install, publisher signature, or complete Word/Gmail/32-bit/elevated/secure-desktop proof. |
 | 6 — macOS/Linux | **Scaffold only** | InputMethodKit and IBus source scaffolds exist; neither is built or tested |
 | 7 — iOS | **Scaffold only** | Keyboard-extension source + local-only Info.plist exist; not built or tested |
-| 8 — Scale/assurance | **Partial (tooling)** | Audit/SBOM/reproducible-build scripts, dependency policy, reduced-motion and ARIA fixes exist; no audit run, WCAG audit, or 80+ languages |
+| 8 — Scale/assurance | **Partial** | `cargo deny check` PASS on five manifests; SBOM review PASS (781 components); automated WCAG contrast PASS (87 pairs); reproducible build PASS (`lekhok_ime.dll` byte-identical). Still open: manual WCAG 2.2 AA audit, 80+ languages, and cross-platform release engineering |
 | 9 — Prove against field | **Partial (harness)** | Blind A/B report and model-promotion gate exist; no external A/B or published scorecard |
 
 ---
@@ -150,13 +161,13 @@ The gap between the seed and held-out splits is the central quality problem Phas
 
 | Capability | Lightkey | Typeahead | Lekhok today | Target |
 |---|---|---|---|---|
-| Next-word prediction | Yes | Yes | Partial; held-out top-1 7.5% | Phase 2 |
+| Next-word prediction | Yes | Yes | Partial; fresh profile 0.0% (7.5% held-out was seed-derived, removed 2026-11-25) | Phase 2 |
 | Phrase completion | Yes | Yes | Partial | Phase 2 |
 | Full-sentence / next-sentence generation | No; 18-word max | Yes | No | Phase 2–4 |
 | Single suggestion up to 18 words | Yes | n/s | Partial; desktop 18, Android 3 | Phase 5 |
 | Inline ghost text at the caret | Yes | Yes | Partial; floating bar/UIA overlay | Phase 5 |
-| Tab / Right-arrow / Esc | Tab | Yes | Partial; desktop Tab, Right, Esc; Android tap | Phase 5 |
-| Type-to-steer and custom accept keys | No / Yes | Yes | No | Phase 5 |
+| Tab / Right-arrow / Esc | Tab | Yes | Yes; desktop rebindable (Tab/→/Esc defaults), Android tap | Phase 5 |
+| Type-to-steer and custom accept keys | No / Yes | Yes | Partial; desktop accept/next-word/dismiss rebindable; type-to-steer absent | Phase 5 |
 | Real-time spelling correction | Yes | Yes | Partial; small corpus | Phase 3 |
 | Grammar correction | Not claimed | No | Partial; rule layer | Phase 4 |
 | Adaptive typing speed/density/timing | Yes | Yes | Yes; core adaptive timing | Phase 0–2 |
@@ -201,16 +212,16 @@ The gap between the seed and held-out splits is the central quality problem Phas
 | Zero network in keyboard/IME | Partial; licence checks | Claimed | Partial; IME no `INTERNET`; desktop BYOK opt-in | Phase 2/8 |
 | Secret/card/link filtering | Partial | Yes | Partial | Phase 1 |
 | App-font-matched ghost text | Yes | Yes | Partial; not pixel-matched | Phase 5 |
-| Color-blind-safe themes | Yes | Yes | Partial; themes exist, not audited | Phase 8 |
+| Color-blind-safe themes | Yes | Yes | Partial; seven ghost palettes with light/dark values; full themes not audited | Phase 8 |
 | Read-aloud | Yes | No | No | Phase 8 |
-| Screen-reader / WCAG 2.2 AA | Yes; AT edition | Partial | No | Phase 8 |
+| Screen-reader / WCAG 2.2 AA | Yes; AT edition; automated contrast passes, manual AA audit open | Partial | No | Phase 8 |
 | Dyslexia/ADHD optimisation | Yes | No | No | Phase 8 |
 | Metrics/insights | Yes | Yes | Partial; core stats, no dashboard | Post-1.0 |
 | Team dictionary/analytics | Yes | No | No | Post-1.0 |
 | Silent enterprise deployment | Yes | No | No | Post-1.0 |
 | Trial/licensing | Yes | Yes | No; free v1 | Post-1.0 decision |
 | Auto-update | Yes | Yes | Partial; manual installer | Phase 5/8 |
-| Local model choice / GGUF | No | Yes | Partial; `.lekhokmodel` + llama.cpp on Windows x64 and Android; signatures/UI/quality/resources open | Phase 2; custom GGUF post-1.0 |
+| Local model choice / GGUF | No | Yes | Partial; `.lekhokmodel` + llama.cpp on Windows x64 and Android; ghost can select the local pack instead of a remote endpoint; signatures/quality/resources open | Phase 2; custom GGUF post-1.0 |
 | Model sleep/memory management | No | Yes | Partial; idle unload exists; UI, peak RSS, and battery unmeasured | Phase 2 |
 
 ### 3.5 Where Lekhok stands
@@ -233,7 +244,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 
 **Behind**
 
-- Full-sentence and next-sentence quality; held-out top-1 is 7.5%.
+- Full-sentence and next-sentence quality; held-out top-1 is 0.0% on a fresh profile (7.5% before the 2026-11-25 seed removal).
 - Local-model quality, publisher signatures, UI, RSS/battery, and ARM64 proof despite working Windows x64/Android inference.
 - Inline pixel-matched ghost text.
 - Window/clipboard context and per-app styles.
@@ -293,7 +304,7 @@ Still missing:
 
 ### Phase 1 — One core, one truth (verdict weeks 3–9)
 
-**Status: Complete (code); full-corpus device run partial (LDPlayer Android 9, 5/5; four device classes pending).**
+**Status: Complete (code and device parity); the full 175 + 50 corpus passes on LDPlayer 9 (Android 9) and on all five emulator classes (2026-12-04).**
 
 Already present:
 
@@ -309,6 +320,12 @@ Already present:
 - Android instrumented tests on five device classes: API 26, 30, 34, low-RAM,
   and tablet (3/3 each); a 23-case desktop-generated golden corpus passes on
   API 30 (4/4 including the existing core tests).
+- `FullCorpusInstrumentedTest` passes the full 175 prediction + 50 grammar
+  corpus on all five classes (2026-12-04: API 26 / Android 8.0.0, API 30 /
+  Android 11, API 34 phone, API 34 tablet 2560×1600, API 34 low-RAM at 990 MB
+  `MemTotal`). The run required rebuilding the checked-in Android `.so` files
+  and regenerating the UniFFI Kotlin bindings, both of which had drifted from
+  the post-seed-removal core (see `gaps.md` Appendix G.3).
 - LDPlayer 9 (`SM-G977N`, Android 9, x86_64) passes the full 175 prediction +
   50 grammar corpus through the same instrumentation (5/5, 0.447 s).
 - Transliteration and the Bijoy Classic Unicode layout live in `core`; TSF uses both, and Android consumes the shared core.
@@ -316,13 +333,15 @@ Already present:
   50 grammar cases) is generated through UniFFI and mirrored in the Android
   instrumented assets; `FullCorpusInstrumentedTest` compiles.
 
-Residual measurement (not a code gap):
+Residual measurement (closed 2026-12-04):
 
-- Run `FullCorpusInstrumentedTest` on the remaining four device classes.
-  LDPlayer 9 already passes 5/5 (175 prediction + 50 grammar, 0.447 s). The
-  supporting evidence is the same core, the 10k/100k FFI differential, the
-  five-class smoke suite, the 23-case golden snapshot, and the full snapshot
-  asset. The hosted nightly 100k run passed on 2026-11-22 (run 44977074666).
+- `FullCorpusInstrumentedTest` now runs on all five classes, not only LDPlayer 9
+  (Android 9, 5/5, 0.447 s). Supporting evidence is the same core, the 10k/100k
+  FFI differential, the five-class smoke suite, the 23-case golden snapshot,
+  and the full snapshot asset. The hosted nightly 100k run passed on 2026-11-22
+  (run 44977074666). What this does **not** prove: any real-app Android UI
+  workflow (WhatsApp/Chrome end-to-end) or on-device latency/memory, which stay
+  in the Phase 2 and Phase 5 gates.
 
 **Exit gate:** one implementation, Android accuracy equals desktop, zero
 conformance drift. The Kotlin engine is deleted; the FFI/conformance evidence
@@ -355,7 +374,7 @@ Still missing:
 - A trained Tier 1 reranker/generator that actually beats the n-gram floor, prefix cache, cancellation, token healing, and Tier 2.
 - A production model download/update path and hardware-gated model manager UI.
 - Publisher signature verification (ECDSA P-256) and a signed production model artifact. Real smoke models exist, but they are not publisher-signed release assets.
-- An accuracy jump: the held-out top-1 is still 7.5%, and the linear tier does not change it.
+- An accuracy jump: the held-out top-1 is 0.0% on a fresh profile after the 2026-11-25 seed removal (7.5% before it), and the linear tier does not change it.
 - Live authenticated OpenCode inference with a user-supplied key; catalog discovery alone does not verify the request path.
 
 Build:
@@ -374,10 +393,10 @@ Build:
 - Desktop p95 ≤ 40 ms warm; Android p95 ≤ 80 ms; cold start ≤ 300 ms.
 - Memory: desktop ≤ 250 MB with Tier 1; Android IME ≤ 120 MB.
 - Battery: ≤ 5% per 10k keystrokes over baseline; no wake locks.
-- Quality: keystroke savings ≥ 35% EN / ≥ 25% BN; top-1 +10 points over Phase 1; no latency regression.
+- Quality: keystroke savings ≥ 35% EN / ≥ 25% BN; top-1 +10 points over the Phase 1 figure, measured against the pre-removal 7.5% held-out reference until a post-removal Phase 1 baseline is re-recorded on a warm learner profile; no latency regression.
 - Automatic rollback if any gate fails.
 
-**Exit gate:** a measurable accuracy jump with hard latency/memory ceilings. The held-out top-1 is the number that must move. **Not met:** real inference smoke does not establish accuracy lift or the resource/signature gates.
+**Exit gate:** a measurable accuracy jump with hard latency/memory ceilings. The held-out top-1 is the number that must move, and it must be measured against a stated baseline: the 7.5% pre-removal reference, or a post-removal Phase 1 baseline re-recorded on a warm learner profile — whichever the Phase 2 run names. **Not met:** real inference smoke does not establish accuracy lift or the resource/signature gates.
 
 **Competitor read:** this is where Typeahead’s local-LLM full-sentence quality and Lightkey’s neural prediction are matched. Tier 0 must still work with zero model, zero network, and zero permissions.
 
@@ -656,7 +675,7 @@ Release cuts are phase exits, not dates.
 | Release | Contents | Gate |
 |---|---|---|
 | **v0.2 — Trusted Windows** | Phase 0/1 core gates; Phase 5 Windows excellence | Three Verified workflows; signed installer; no P0 privacy defects; exact preview/accept; stale-offer tests |
-| **v0.3 — Neural tier** | Phase 2 | Held-out top-1 +10 points; savings ≥ 35% EN / ≥ 25% BN; latency/memory/battery gates; automatic rollback |
+| **v0.3 — Neural tier** | Phase 2 | Held-out top-1 +10 points over the named baseline (7.5% pre-removal reference, or a re-recorded post-removal Phase 1 number); savings ≥ 35% EN / ≥ 25% BN; latency/memory/battery gates; automatic rollback |
 | **v0.4 — Multilingual** | Phases 3–4 | 20 languages with published scores; LID ≥ 98%; grammar F0.5 and false-fix gates |
 | **v1.0 — Five platforms** | Phases 6–8 plus Phase 9 proof | Signed/notarized/rollback; 80+ languages; WCAG 2.2 AA; crash-free ≥ 99.7%; public scorecard |
 
@@ -849,7 +868,9 @@ cd ..\core
 cargo test --no-default-features
 
 # Android
-cd ..\android
+cd ..
+node scripts/check-android-core-sync.mjs
+cd android
 .\gradlew :app:assembleDebug
 ```
 
@@ -876,11 +897,11 @@ Manual workflow checks (record pass/fail, Windows/app/browser versions, and note
 4. **Live-verify TSF English suggestions:** candidate list/tooltip, Tab/Esc/Backspace, and prefix replacement in Notepad and Chrome.
 5. **Complete the caret AI icon matrix:** visibility/focus/click across the supported apps and explicit suppression in sensitive fields.
 6. **Verify authenticated BYOK with a user-supplied key:** exercise both OpenCode Zen and Go request paths. Public catalog discovery (108/37 models) is not authenticated inference evidence.
-7. **Run the Android full-corpus test** (`FullCorpusInstrumentedTest`) on the remaining four device classes; LDPlayer Android 9 already passes 5/5.
-8. **Close Phase 2 runtime gates:** model-manager UI, peak RSS/battery, ARM64 device proof, publisher signatures, and an EN/BN quality corpus; then train/evaluate a Tier 1 model that beats the 7.5% held-out top-1. The linear asset stays shadow-only.
+7. ~~**Run the Android full-corpus test** (`FullCorpusInstrumentedTest`) on the remaining four device classes.~~ **Done 2026-12-04:** 1/1 passed on API 26, API 30, API 34 phone, API 34 tablet, and API 34 low-RAM (990 MB), after rebuilding the stale `.so` files and bindings; LDPlayer Android 9 already passed 5/5.
+8. **Close Phase 2 runtime gates:** model-manager UI, peak RSS/battery, ARM64 device proof, publisher signatures, and an EN/BN quality corpus; then train/evaluate a Tier 1 model that beats the named baseline — the 7.5% pre-removal held-out top-1, or a post-removal Phase 1 baseline re-recorded on a warm learner profile, since a fresh profile now measures 0.0%. The linear asset stays shadow-only.
 9. **Replace synthetic data:** obtain licensed/consented EN/BN and 20-pack slices; keep the held-out split frozen.
 10. **Harden the release surface:** Authenticode + Android keystore secrets, `RELEASE_REPO_TOKEN`, auto-update, and rollback exercise.
-11. **Run assurance gates:** `cargo-deny`, reviewed SBOM, WCAG/accessibility audit, and reproducible-build comparison.
+11. ~~**Run assurance gates:** `cargo-deny`, reviewed SBOM, WCAG/accessibility audit, and reproducible-build comparison.~~ **Done 2026-12-04 (automated parts):** `cargo deny check` PASS on five manifests after remediating three advisories (`url`, `cookie`, `zip`); SBOM review PASS (781 components, 0 unlicensed); automated contrast audit PASS (87 pairs); two release builds of `lekhok_ime.dll` byte-identical. Still open: the manual WCAG 2.2 AA audit with screen-reader scripts, and an asset-level reproducibility check against a published release.
 
 ---
 
@@ -989,6 +1010,9 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-22 | Phase 0 lab | LID 40 cases / 117 tokens at 99.1%, mixed 14/14; 20 domains / 60 cases; cold p50 0.560 / p95 0.643 ms; RSS 4.8 MB; scorecard added |
 | 2026-11-22 | Preview v0.1.1 | Published prerelease on `rjruet/compilot-release`; checksums, Android clean install/uninstall, Windows app install/uninstall, and previous-preview rollback hash verified. Unsigned Windows + debug Android; stable not released |
 | 2026-11-22 | Phase 2 | Partial: runtime trait, budget, no-op reranker, and shadow comparison exist; backends, Tier 1, and model manager missing |
+| 2026-12-04 | Android core sync guard | `scripts/check-android-core-sync.mjs` + `android/core-artifacts.json` + CI job `android-core-sync`: fails when `core`/`core-ffi` sources, the Kotlin bindings, or any `.so` hash move without a rebuild; CI also regenerates bindings and diffs them |
+| 2026-12-04 | Android core sync guard fix | After `d696dab` added `license = "MIT"` to `core-ffi/Cargo.toml`, CI failed on the changed fingerprint as designed; rebuilding all three ABIs and the bindings at that commit produced byte-identical files, so the fingerprint was re-recorded with `core-ffi/Cargo.lock` added to the hashed inputs and the five-class evidence left unchanged |
+| 2026-12-04 | Android full corpus | `FullCorpusInstrumentedTest` 1/1 on all five classes (API 26, API 30, API 34 phone, API 34 tablet, API 34 low-RAM 990 MB) after rebuilding the checked-in `.so` files and regenerating the stale Kotlin bindings; Phase 1 device parity closed |
 | 2026-11-22 | Phase 3 | Partial: script + romanized-Bengali LID floor and mixed scoring; 20 language packs, neural LID, and code-switch ranking missing |
 | 2026-11-22 | Phase 4 | Partial: rule grammar/spellfix; GEC/style missing |
 | 2026-11-22 | Phase 5 | Partial/early: TSF IME and UIA assist exist; verified workflows, pixel ghost, signing, P0 fixes missing |
@@ -1027,8 +1051,15 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-24 | OpenCode Zen/Go | One provider, separate lane URLs/models, shared key, schema-2 migration, official endpoints, `x-opencode-session`, User-Agent. Public discovery passed (Zen 108, Go 37). Live authenticated inference unverified: no user key |
 | 2026-11-24 | Windows local model | `.lekhokmodel` import/store/select/remove plus bundled llama.cpp v1.0.0 (`b1b770d`) x64; real English/Bengali smoke passed in 184.68 s. UI/RSS/battery/ARM64/signatures/quality corpus open |
 | 2026-11-24 | Caret AI icon | Native non-activating overlay; 21 tests + native window contract pass; live Notepad visibility/focus/click pass. Full app matrix and sensitive-field UI open |
+| 2026-12-04 | Ghost parity settings | Desktop: rebindable accept/next-word/dismiss keys, opacity/bold/7 color-blind palettes, short/medium/long length, instant/balanced/on-pause model timing, incognito, and local-pack vs remote ghost model source. Desktop 35 tests pass (+3), web build + 3 tests pass. No named-app UI verification; see `gaps.md` Appendix F |
+| 2026-12-04 | Ghost font and PII | The ghost reads host font family/weight/italic/underline and point size from UIA, sanitises them for CSS, and falls back to the caret box; prose carrying a link, email, 13+ digit run or 32+ char opaque token blocks the model pass while Tier 0 continues. Desktop 37 tests pass (+2); live UI check open; see `gaps.md` Appendix F |
 | 2026-11-24 | Final gates | Core 158/2 ignored; mobile 134; desktop 32/1 ignored plus real-model ignored test separately; IME 23; caret 21; FFI 12+2; npm 3; Android debug build; bench PASS p95 0.779 ms; fmt/parse pass |
+| 2026-11-25 | Seed dictionaries removed | COMMON_WORDS, EXTRA_WORDS, BENGALI_WORDS, SEED_LINES and merge_seed() deleted from core/src/predictor.rs; core 156/2 ignored; core-ffi 12+2; desktop 32/1; windows-ime 23; mobile 132; bench PASS with next-word floors reset to 0; fmt pass |
 | 2026-11-24 | Installer bundle | Unsigned NSIS preview 4,943,136 bytes, SHA-256 `7991E8440D894E14D1775BDE2C6994F58894912DEDD2D3F65F40BF6EF50957EC`; TSF bundle verifier PASS; llama.cpp DLLs/license/source present; clean-profile install unverified |
 | 2026-11-24 | Release gate | Not met: zero Verified workflows; no publisher signatures, live authenticated BYOK, or clean-profile install claim |
+| 2026-12-04 | Gate 1 automatable gate | Core 156/2 ignored; mobile 132; desktop 37/1 ignored; IME 23 + release build; caret 21 + native contract passed; FFI 12+2/1; npm build + 3 tests; Android debug build (JDK 21); all fmt and PowerShell parse checks pass; bench PASS at 175 samples, p95 0.005 ms, but next-word top-1 0.0% because seed removal reset the floors; TSF bundle verifier PASS (installer SHA-256 `A6267E43…7453`); Android privacy PASS. **Code/build gate only — no workflow Verified.** |
+| 2026-12-04 | Gate 1 manual items | Still blocking: clean-profile TSF install/uninstall/rollback, Notepad/Gmail/Word ten checks, direct-Bengali host matrix, live TSF English candidate UI, caret-icon app/password matrix, authenticated BYOK Zen/Go, Phase 2 runtime gates, licensed corpora, release signing, manual WCAG 2.2 AA audit. These need the user's VM, apps, devices, or keys and were not run. The Android full-corpus item and the automated assurance gates (`cargo-deny`, SBOM, contrast, reproducible build) are closed (see rows below and `gaps.md` Appendix G.4). |
+| 2026-12-04 | Accuracy baseline reconciled | The 2026-11-25 seed removal voided every next-word metric: the 2026-12-04 run measures `next`/`heldout`/`english` all at top-1 0.0%, top-3 0.0%, MRR 0.000, with `bench/thresholds.json` nextTop1/nextTop3/nextMrr/keystrokeSavings/heldoutTop1/englishTop1/englishTop3 all `0.0`. `bench --check` PASS is therefore a crash/determinism result, not an accuracy result. Plan, `bench/README.md`, and the Phase 2 targets were corrected to state the 7.5% held-out / 96.6% English figures as the pre-removal reference rather than current state, and the Phase 2 exit gate now requires naming which baseline it is claimed against. No test, code, or threshold was changed. |
+| 2026-12-04 | Assurance gates | `cargo deny check` (0.22.3) PASS on `core`, `core-ffi`, `bench`, `desktop/src-tauri`, `windows-ime` after `url` 2.5.8→2.5.9 (RUSTSEC-2026-0592), `cookie` 0.18.2→0.18.3 (RUSTSEC-2026-0594) and `zip` 2.6.1→9.9.0 (six RUSTSEC IDs, one call-site change in `local_model.rs`); `CDLA-Permissive-2.0` and `allow-wildcard-paths` added to `deny.toml`; `license`/`publish` metadata added to three crates; `scripts/audit.ps1` fixed for cargo-deny ≥ 0.22. SBOM review PASS: 781 components, 532 unique, 5/5 manifests, 0 unlicensed, 0 outside allow-list. Automated WCAG contrast PASS: 87 pairs across three themes, 0 below threshold, 6 border pairs for manual 1.4.11 judgement; three tokens corrected. Reproducible build PASS: two clean builds of `lekhok_ime.dll` byte-identical, SHA-256 `41E9B6B8…C63068F6C9`, after `-C link-arg=/Brepro`. **Assurance only — no workflow Verified.** Manual WCAG 2.2 AA audit remains open. |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*

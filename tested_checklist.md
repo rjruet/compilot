@@ -1,8 +1,123 @@
 # Lekhok — all-platform tested checklist
 
-**Date:** 2026-11-24
+**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-04.
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
+
+---
+
+## 2026-12-04 — Gate 1 automatable gate (branch feat/remove-seed-dictionary)
+
+Run on Windows 11 Pro 10.0.26200, branch `feat/remove-seed-dictionary`
+(`34005ba`), Rust 1.100.0, Node 26.13.0, JDK 21. Parallel Cargo jobs used
+isolated `target-parallel/*` dirs. This is a **code/build gate only**; no
+compatibility row becomes **Verified**.
+
+- [x] Core `cargo test --all-targets`: **156 passed / 2 ignored** (ignored tests
+      hit public OpenCode Zen/Go endpoints).
+- [x] Bench `--check`: **PASS**; 175 samples, p50 0.002 ms, p95 0.005 ms, p99
+      0.014 ms; typos/grammar 100%; LID 99.1%. Next-word top-1 **0.0%**
+      (held-out/English/domains 0.0%) — seed removal reset next-word floors to 0;
+      expected empty-Tier-0 state, not a quality claim. PASS covers crash-free
+      execution, corpus size, typo, grammar, LID and latency only.
+- [x] FFI: **12 unit + 2 conformance passed / 1 ignored**.
+- [x] Desktop `npm run build` + `cargo test`: **build PASS; 37 passed / 1
+      ignored**. Ignored real-GGUF smoke needs `LEKHOK_LLAMA_DIR` /
+      `LEKHOK_TEST_MODEL_PACK`; no pack present, not run.
+- [x] Windows TSF IME: **23 passed**.
+- [x] Mobile core `--no-default-features`: **132 passed**.
+- [x] Caret icon: **21 unit passed**; ignored native-window contract re-run with
+      `--ignored`: **1 passed**.
+- [x] `npm test`: **3 passed**.
+- [x] Android `:app:assembleDebug` (JDK 21): **BUILD SUCCESSFUL**.
+- [x] All six Cargo `fmt --check` gates: **PASS**.
+- [x] PowerShell parse over all 23 `*.ps1`: **0 failures**.
+- [x] `scripts/verify-tsf-bundle.ps1`: **PASS**; `Lekhok_0.1.3_x64-setup.exe`,
+      installer SHA-256 `A6267E43BA0E39E50D14E403E66D919D14DB353F3AE946B0EC47332CF77D7453`,
+      payload/release SHA-256 `3068EB28C883A2B24F16C72ABC748D8DC5FD4A3005B39C045B3327E9BC8566C2`,
+      postinstall + preuninstall hooks present.
+- [x] `scripts/check-android-privacy.ps1`: **PASS** (no network permission, no
+      cleartext traffic, overlay permission explicit).
+- [x] `cargo deny check` (0.22.3) on all five manifests: **PASS** —
+      advisories/bans/licences/sources clean after `url` 2.5.8→2.5.9,
+      `cookie` 0.18.2→0.18.3, `zip` 2.6.1→9.9.0 and the `deny.toml` policy
+      additions.
+- [x] SBOM review: **PASS** — 781 components, 532 unique, 5/5 manifests,
+      0 unlicensed, 0 outside the allow-list.
+- [x] Automated WCAG contrast audit: **PASS** — 87 pairs over three themes,
+      0 below threshold, 6 border pairs for manual 1.4.11 judgement.
+- [x] Reproducible build: **PASS** — two clean builds of `lekhok_ime.dll`
+      byte-identical, SHA-256 `41E9B6B8…C63068F6C9` (`-C link-arg=/Brepro`).
+- [ ] Manual/physical gate (needs VM/apps/devices/keys): clean-profile TSF
+      install/uninstall/rollback; Notepad/Gmail/Word ten checks; direct-Bengali
+      host matrix (64-bit Word, Gmail/Chrome, 32-bit, elevated, secure desktop);
+      live TSF English candidate UI; caret-icon app/password matrix; authenticated
+      BYOK Zen/Go with real user key; Phase 2 runtime gates (model UI, RSS/battery, ARM64, publisher
+      signatures, quality corpus); licensed EN/BN corpora; release
+      signing/`RELEASE_REPO_TOKEN`/auto-update/rollback; manual WCAG 2.2 AA
+      audit with screen-reader scripts.
+
+---
+
+## 2026-12-04 — assurance gates (branch feat/remove-seed-dictionary)
+
+Same machine and branch as the Gate 1 run above, `cargo-deny` 0.22.3.
+Assurance only: no compatibility row becomes **Verified**.
+
+- [x] `cargo deny check` on `core`, `core-ffi`, `bench`,
+      `desktop/src-tauri` and `windows-ime`: **PASS** (advisories, bans,
+      licences, sources). Remediated before the pass: `url` 2.5.8→2.5.9
+      (RUSTSEC-2026-0592), `cookie` 0.18.2→0.18.3 (RUSTSEC-2026-0594), `zip`
+      2.6.1→9.9.0 (six RUSTSEC IDs); added `CDLA-Permissive-2.0` and
+      `allow-wildcard-paths` to `deny.toml`; added `license`/`publish`
+      metadata to three workspace crates; fixed `scripts/audit.ps1` for the
+      cargo-deny ≥ 0.22 global `--manifest-path`.
+- [x] Zip 9 call-site update in `desktop/src-tauri/src/local_model.rs`
+      (`ZipEntry::name()` now returns `Result<Cow<'_, str>, ZipError>`);
+      desktop tests **37 passed / 1 ignored** after it.
+- [x] `scripts/sbom.ps1` → `scripts/sbom-review.mjs`: **PASS**; 781
+      components, 532 unique, 5/5 manifests, 0 unlicensed, 0 outside the
+      allow-list, 149 multi-version informational. Output is UTF-8 without
+      BOM.
+- [x] `scripts/contrast-audit.mjs`: **PASS**; 87 pairs across the dark,
+      light and colorful token sets, 0 below threshold, 6 `--line` borders
+      flagged for manual 1.4.11 judgement. Token fixes: light `--muted`,
+      light `--focus-border`, colorful `--accent`/`--accent-soft`.
+- [x] `scripts/reproducible-build.ps1`: **PASS**; two clean release builds of
+      `lekhok_ime.dll` byte-identical,
+      SHA-256 `41E9B6B885BD32CD01BB27EB4FF1764FEEA8BEF2E292E1782BC550C63068F6C9`,
+      after adding `-C link-arg=/Brepro` (the 20-byte delta was the PE
+      timestamp and PDB RSDS GUID).
+- [ ] Manual WCAG 2.2 AA audit: focus order/visibility, target size,
+      screen-reader scripts, and the six border-pair judgements. Needs a real
+      UI pass; not run.
+- [ ] Bench `--check` re-run: skipped deliberately — no prediction code
+      changed in this slice (lockfile patch only).
+
+---
+
+## 2026-12-04 — ghost-inline parity settings
+
+- [x] Desktop Rust tests: **35 passed / 1 ignored** (+3 tests: key map,
+      word-boundary length clamp, length ordering).
+- [x] `npm run build` (tsc) passed; `npm test` **3 passed**.
+- [x] Settings model: accept/next-word/dismiss keys, opacity, bold, palette,
+      length, delay, incognito, and local/remote model source persist and
+      normalize on save.
+- [ ] Live UI check of rebinding (e.g. Enter to accept), ghost opacity/palette,
+      short/medium/long length, and incognito in Notepad, Word and Chrome/Gmail.
+- [ ] Local-pack ghost inference live check with a verified `.lekhokmodel` pack.
+
+### 2026-12-04 — host font match and prose PII guard
+
+- [x] Desktop Rust tests: **37 passed / 1 ignored** (+2: host font sanitising and
+      point-to-pixel conversion; prose PII guard).
+- [x] `cargo fmt --check` passed and the desktop crate compiles with the UIA
+      Variant features.
+- [ ] Live check that the ghost matches the host face in Notepad, Word and a
+      browser field (font family, weight, italic, underline, size).
+- [ ] Live check that a line with a link, email or card number shows Tier 0 but
+      receives no model continuation, local or remote.
 
 ---
 
@@ -15,7 +130,9 @@ Unchecked items are either not done or not yet verified; they are for later work
       conformance passed / 1 ignored**; web build + **3 tests**; Android debug
       build; all Cargo format checks and PowerShell parse checks.
 - [x] Bench gate **PASS**: p95 **0.779 ms**, held-out top1 **7.5%**, typos and
-      grammar **100%**, LID **99.1%**.
+      grammar **100%**, LID **99.1%**. *(Pre-removal: measured with the seed
+      dictionaries present. Those were deleted on 2026-11-25; a fresh profile
+      now scores 0.0% next-word.)*
 - [x] Bijoy Classic Unicode persisted `unibijoy` profile, pure-composer rules,
       exact Backspace, no AltGr, and the zero-width TSF fix. Notepad clipboard
       codepoints passed for `dj `, `cjf `, `gf `, `jgk `, Avro, and English;
@@ -388,8 +505,8 @@ evidence, not the full ten-check app matrix.
 - [ ] Test all-field-kind privacy blocking on device.
 - [x] 23-case desktop-generated golden corpus passes on Android API 30 (4/4
       tests including the golden snapshot).
-- [x] Run the full 137/38/50 corpus on Android on LDPlayer (5/5); the remaining
-      four device classes in the five-class matrix are still pending.
+- [x] Run the full 175/50 corpus on Android on LDPlayer (5/5) and on all five
+      emulator device classes (1/1 each, 2026-12-04).
 - [ ] Treat the setup screen's "enabled but not selected" text as unreliable on
       the LDPlayer ROM: its `Settings.Secure.DEFAULT_INPUT_METHOD` stays on the
       built-in pinyin IME even while Lekhok is the active IME.
@@ -567,8 +684,19 @@ verification stay unchecked even when the source exists.
       (`bench/conformance/full.json`, `core_full.json`; 175 prediction + 50
       grammar cases).
 - [x] `FullCorpusInstrumentedTest` compiles with `:app:compileDebugAndroidTestKotlin`.
-- [ ] Run `FullCorpusInstrumentedTest` on API 26, 30, 34 phone, 34 tablet, and
-      34 low-RAM; record the result.
+- [x] Android core sync guard: `node scripts/check-android-core-sync.mjs` passes
+      on the committed tree and fails on a core-source edit or a
+      `core-ffi/Cargo.lock` edit (2026-12-04); CI job `android-core-sync` runs
+      it and also diffs regenerated Kotlin bindings. After `d696dab` changed
+      `core-ffi/Cargo.toml`, rebuilding all three ABIs and the bindings produced
+      byte-identical files, so only the source fingerprint was re-recorded.
+- [x] `FullCorpusInstrumentedTest` (175 prediction + 50 grammar) passed 1/1 on
+      API 26 (Android 8.0.0), API 30 (Android 11), API 34 phone (Pixel_8),
+      API 34 tablet (2560×1600), and API 34 low-RAM (`-memory 1024`, 990 MB
+      `MemTotal`) on 2026-12-04. The run required rebuilding the checked-in
+      `jniLibs/*/liblekhok_core_ffi.so` (they predated the 2026-11-25 seed
+      removal) and regenerating `lekhok_core_ffi.kt`, which had drifted from
+      the FFI (see `gaps.md` Appendix G.3).
 - [ ] Full property/fuzz suite with coverage and shrinkers.
 
 ### Phase 2 — neural tier
@@ -670,9 +798,12 @@ verification stay unchecked even when the source exists.
       `scripts/reproducible-build.ps1`.
 - [x] Reliability counters with the crash-free/ANR gate arithmetic.
 - [x] Reduced-motion CSS and basic ARIA labels in the desktop shell.
-- [ ] Run `cargo-deny` and review findings.
-- [ ] Generate and review an SBOM for a release.
-- [ ] WCAG 2.2 AA audit plus manual screen-reader scripts.
+- [x] Run `cargo-deny` and review findings: **PASS**, five manifests.
+- [x] Generate and review an SBOM for a release: **PASS**, 781 components.
+- [x] Automated WCAG contrast audit (`scripts/contrast-audit.mjs`): **PASS**,
+      87 pairs, 0 failures.
+- [x] Reproducible-build comparison: **PASS**, `lekhok_ime.dll` byte-identical.
+- [ ] Manual WCAG 2.2 AA audit plus manual screen-reader scripts.
 - [ ] 80+ languages each with top-1/top-3, latency, memory and verifications.
 - [ ] Signed/notarized/rollback release engineering across five platforms.
 
@@ -706,6 +837,8 @@ npm test --prefix desktop
 powershell -ExecutionPolicy Bypass -File scripts\verify-tsf-bundle.ps1
 powershell -ExecutionPolicy Bypass -File windows-ime\scripts\status.ps1
 android\gradlew.bat :app:connectedDebugAndroidTest   # API 26/30/34 phone, tablet, low-RAM
+android\gradlew.bat :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.lekhok.keyboard.FullCorpusInstrumentedTest
+node scripts/check-android-core-sync.mjs   # fails when the Android .so or bindings drift from core
 ```
 
 Latest integrated local results (2026-11-24):

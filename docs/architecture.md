@@ -186,4 +186,5 @@ NSIS hooks; the clean-profile install path is still unverified.
 Android uses the same prediction, privacy and profile code as desktop. The
 instrumented suite covers API 26, 30, 34 phone, API 34 tablet and API 34 low-RAM,
 plus a 23-case smoke snapshot. A full 175+50 case snapshot and test are in the
-tree; the five-class device run is still pending.
+tree and pass 1/1 on all five classes (2026-12-04); real-app Android workflows
+and on-device latency/memory remain unmeasured.
