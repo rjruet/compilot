@@ -638,6 +638,9 @@ verification stay unchecked even when the source exists.
       (`bench/conformance/full.json`, `core_full.json`; 175 prediction + 50
       grammar cases).
 - [x] `FullCorpusInstrumentedTest` compiles with `:app:compileDebugAndroidTestKotlin`.
+- [x] Android core sync guard: `node scripts/check-android-core-sync.mjs` passes
+      on the committed tree and fails on a core-source edit (2026-12-04); CI job
+      `android-core-sync` runs it and also diffs regenerated Kotlin bindings.
 - [x] `FullCorpusInstrumentedTest` (175 prediction + 50 grammar) passed 1/1 on
       API 26 (Android 8.0.0), API 30 (Android 11), API 34 phone (Pixel_8),
       API 34 tablet (2560×1600), and API 34 low-RAM (`-memory 1024`, 990 MB
@@ -783,6 +786,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-tsf-bundle.ps1
 powershell -ExecutionPolicy Bypass -File windows-ime\scripts\status.ps1
 android\gradlew.bat :app:connectedDebugAndroidTest   # API 26/30/34 phone, tablet, low-RAM
 android\gradlew.bat :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.lekhok.keyboard.FullCorpusInstrumentedTest
+node scripts/check-android-core-sync.mjs   # fails when the Android .so or bindings drift from core
 ```
 
 Latest integrated local results (2026-11-24):

@@ -868,7 +868,9 @@ cd ..\core
 cargo test --no-default-features
 
 # Android
-cd ..\android
+cd ..
+node scripts/check-android-core-sync.mjs
+cd android
 .\gradlew :app:assembleDebug
 ```
 
@@ -1008,6 +1010,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-22 | Phase 0 lab | LID 40 cases / 117 tokens at 99.1%, mixed 14/14; 20 domains / 60 cases; cold p50 0.560 / p95 0.643 ms; RSS 4.8 MB; scorecard added |
 | 2026-11-22 | Preview v0.1.1 | Published prerelease on `rjruet/compilot-release`; checksums, Android clean install/uninstall, Windows app install/uninstall, and previous-preview rollback hash verified. Unsigned Windows + debug Android; stable not released |
 | 2026-11-22 | Phase 2 | Partial: runtime trait, budget, no-op reranker, and shadow comparison exist; backends, Tier 1, and model manager missing |
+| 2026-12-04 | Android core sync guard | `scripts/check-android-core-sync.mjs` + `android/core-artifacts.json` + CI job `android-core-sync`: fails when `core`/`core-ffi` sources, the Kotlin bindings, or any `.so` hash move without a rebuild; CI also regenerates bindings and diffs them |
 | 2026-12-04 | Android full corpus | `FullCorpusInstrumentedTest` 1/1 on all five classes (API 26, API 30, API 34 phone, API 34 tablet, API 34 low-RAM 990 MB) after rebuilding the checked-in `.so` files and regenerating the stale Kotlin bindings; Phase 1 device parity closed |
 | 2026-11-22 | Phase 3 | Partial: script + romanized-Bengali LID floor and mixed scoring; 20 language packs, neural LID, and code-switch ranking missing |
 | 2026-11-22 | Phase 4 | Partial: rule grammar/spellfix; GEC/style missing |

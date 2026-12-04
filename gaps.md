@@ -1149,12 +1149,18 @@ Each run replays the same 175 prediction + 50 grammar snapshot through the
 shipped UniFFI surface and asserts exact equality, so "passed" means zero
 conformance drift on that device, not a smoke check.
 
-**Residual risk (new):** nothing in CI rebuilds the Android `.so` files or
-verifies that the checked-in bindings match the FFI, so this drift can recur
-silently after any core change. Until a CI job or a repo check covers it,
-treat a green `assembleDebug` as no evidence that the Android native core is
-current. The ARM ABIs (`arm64-v8a`, `armeabi-v7a`) were rebuilt alongside
-`x86_64`, but all five runs used x86_64 emulators, so ARM device execution of
-the refreshed artifacts is still unproven.
+**Residual risk, now guarded:** the same drift is why this shipped unnoticed.
+`scripts/check-android-core-sync.mjs` plus `android/core-artifacts.json` now
+record a hash of `core/src` + `core-ffi/src` + their manifests, the hash of the
+checked-in Kotlin bindings, and the hash of each `.so`, and the CI job
+`android-core-sync` fails when any of them moves without a refresh. The same job
+re-runs `uniffi-bindgen` and fails on a bindings diff, so the FFI surface cannot
+change while the checked-in bindings stay behind. What the guard still does
+**not** do: rebuild the `.so` files, so a deliberate `--update` after a real
+build is still trusted, and it never runs on a device. The five-class
+`FullCorpusInstrumentedTest` remains the proof that a rebuild is correct. The ARM
+ABIs (`arm64-v8a`, `armeabi-v7a`) were rebuilt alongside `x86_64`, but all five
+runs used x86_64 emulators, so ARM device execution of the refreshed artifacts
+is still unproven.
 
 No compatibility row moves to **Verified** from this gate.
