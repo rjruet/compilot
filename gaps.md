@@ -727,6 +727,10 @@ This appendix adds only gaps that were not already explicit in the audit above. 
   seen in focus are listed in Settings (id and display name only) and can be
   enabled or disabled without a code change. Unit-tested; live discovery check
   open.
+- **New A.2.6** — opt-in learning from enabled Write-anywhere apps now feeds the
+  same local profile as the editor, with incognito, sensitive-field and PII
+  exclusions and review/forget in the editor. Encrypted-at-rest (A.2.1) and a
+  per-sentence review/export flow remain open.
 
 ### A.2 Privacy, secrets and user control
 

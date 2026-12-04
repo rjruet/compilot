@@ -96,6 +96,23 @@ Assurance only: no compatibility row becomes **Verified**.
 
 ---
 
+## 2026-12-04 — desktop assist learning
+
+- [x] Desktop Rust tests: **44 passed / 1 ignored** (+2: sentence extraction and
+      guards, length cap).
+- [x] `npm run build` (tsc) passed; `npm test` **3 passed**; `cargo fmt --check`
+      passed.
+- [x] Learning is off by default; the toggle persists in desktop settings.
+- [x] Only new text appended to a focused line is considered; the sentence must
+      end in `. ! ? ।`, be 4–60 words and at most 300 chars.
+- [x] Incognito, sensitive fields, disabled apps, links, emails, card runs and
+      long tokens are refused; the same sentence is not learned twice.
+- [x] Learned text lands in the existing profile and is reviewable/forgettable
+      in the editor.
+- [ ] Live check of learning in Notepad/Word/Chrome, incognito exclusion, and
+      the Learned-here review after an external sentence.
+- [ ] Encrypted profile at rest (gap A.2.1) remains open.
+
 ## 2026-12-04 — desktop app coverage
 
 - [x] Desktop Rust tests: **42 passed / 1 ignored** (+1: explicit allow-list

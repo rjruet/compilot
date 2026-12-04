@@ -98,6 +98,10 @@ struct DesktopSettings {
     assist_delay: String,
     /// Suppresses every model call and local pack inference. Tier 0 still runs.
     assist_incognito: bool,
+    /// Opt-in: learn the writer's finished sentences from enabled Write-anywhere
+    /// apps into the local profile. Off by default; never runs in incognito or
+    /// sensitive fields, and never leaves this computer.
+    assist_learning: bool,
     /// `remote` (configured endpoint) or `local` (verified `.lekhokmodel` pack).
     assist_ai_source: String,
     /// Keyboard hook bindings while a ghost is visible.
@@ -137,6 +141,7 @@ impl Default for DesktopSettings {
             assist_length: "medium".into(),
             assist_delay: "balanced".into(),
             assist_incognito: false,
+            assist_learning: false,
             assist_ai_source: "remote".into(),
             accept_key: "tab".into(),
             word_key: "right".into(),
