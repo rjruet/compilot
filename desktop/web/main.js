@@ -52,6 +52,17 @@ const bengaliInput = element("bengaliInput");
 const quickBengaliLayout = element("quickBengaliLayout");
 const assistEnabled = element("assistEnabled");
 const assistAi = element("assistAi");
+const assistAiSource = element("assistAiSource");
+const assistDelay = element("assistDelay");
+const assistLength = element("assistLength");
+const assistOpacity = element("assistOpacity");
+const assistOpacityValue = element("assistOpacityValue");
+const assistGhostColor = element("assistGhostColor");
+const assistBold = element("assistBold");
+const assistIncognito = element("assistIncognito");
+const acceptKey = element("acceptKey");
+const wordKey = element("wordKey");
+const dismissKey = element("dismissKey");
 const floatingAiEnabled = element("floatingAiEnabled");
 const localRuntimeState = element("localRuntimeState");
 const localCheck = element("localCheck");
@@ -146,6 +157,16 @@ let desktopSettings = {
     bengaliInput: "phonetic",
     assistEnabled: false,
     assistAi: false,
+    assistAiSource: "remote",
+    assistDelay: "balanced",
+    assistLength: "medium",
+    assistOpacity: 1,
+    assistGhostColor: "auto",
+    assistBold: false,
+    assistIncognito: false,
+    acceptKey: "tab",
+    wordKey: "right",
+    dismissKey: "esc",
     floatingAiEnabled: false,
 };
 let recordingShortcut = false;
@@ -187,6 +208,29 @@ function setShortcutField(value) {
     languageShortcut.value = next;
     languageShortcut.dataset.value = next;
 }
+/**
+ * Write anywhere settings stay visible but inert until the ghost line is on,
+ * and the model source only matters once the AI pass is on as well.
+ */
+function refreshAssistTuning() {
+    const assistOn = assistEnabled.checked;
+    // AI stays a separate opt-in; enabling Write anywhere must not turn it on.
+    assistAi.disabled = !assistOn;
+    assistAiSource.disabled = !assistOn || !assistAi.checked;
+    [
+        assistDelay,
+        assistLength,
+        assistOpacity,
+        assistGhostColor,
+        assistBold,
+        assistIncognito,
+        acceptKey,
+        wordKey,
+        dismissKey,
+    ].forEach((control) => {
+        control.disabled = !assistOn;
+    });
+}
 function renderDesktopSettings(settings) {
     desktopSettings = settings;
     applyTheme(settings.theme);
@@ -197,7 +241,19 @@ function renderDesktopSettings(settings) {
     quickBengaliLayout.value = settings.bengaliInput;
     assistEnabled.checked = settings.assistEnabled;
     assistAi.checked = settings.assistAi;
-    assistAi.disabled = !settings.assistEnabled;
+    assistAiSource.value = settings.assistAiSource || "remote";
+    assistDelay.value = settings.assistDelay || "balanced";
+    assistLength.value = settings.assistLength || "medium";
+    const opacity = Math.round((settings.assistOpacity ?? 1) * 100);
+    assistOpacity.value = String(opacity);
+    assistOpacityValue.textContent = `${opacity}%`;
+    assistGhostColor.value = settings.assistGhostColor || "auto";
+    assistBold.checked = Boolean(settings.assistBold);
+    assistIncognito.checked = Boolean(settings.assistIncognito);
+    acceptKey.value = settings.acceptKey || "tab";
+    wordKey.value = settings.wordKey || "right";
+    dismissKey.value = settings.dismissKey || "esc";
+    refreshAssistTuning();
     floatingAiEnabled.checked = settings.floatingAiEnabled;
     barLanguage.value = settings.suggestionLanguage;
     if (!recordingShortcut) {
@@ -289,6 +345,16 @@ function collectDesktopSettings() {
         bengaliInput: bengaliInput.value,
         assistEnabled: assistEnabled.checked,
         assistAi: assistAi.checked,
+        assistAiSource: assistAiSource.value,
+        assistDelay: assistDelay.value,
+        assistLength: assistLength.value,
+        assistOpacity: Number(assistOpacity.value) / 100,
+        assistGhostColor: assistGhostColor.value,
+        assistBold: assistBold.checked,
+        assistIncognito: assistIncognito.checked,
+        acceptKey: acceptKey.value,
+        wordKey: wordKey.value,
+        dismissKey: dismissKey.value,
         floatingAiEnabled: floatingAiEnabled.checked,
     };
 }
@@ -1311,8 +1377,13 @@ function wireEvents() {
         });
     });
     assistEnabled.addEventListener("change", () => {
-        // AI stays a separate opt-in; enabling Write anywhere must not turn it on.
-        assistAi.disabled = !assistEnabled.checked;
+        refreshAssistTuning();
+    });
+    assistAi.addEventListener("change", () => {
+        refreshAssistTuning();
+    });
+    assistOpacity.addEventListener("input", () => {
+        assistOpacityValue.textContent = `${assistOpacity.value}%`;
     });
     phoneticTyping.addEventListener("change", () => {
         if (!phoneticTyping.checked)
@@ -2285,7 +2356,7 @@ async function wireTauriEvents() {
         await event.listen("lekhok-assist-enabled", (message) => {
             desktopSettings.assistEnabled = Boolean(message.payload);
             assistEnabled.checked = desktopSettings.assistEnabled;
-            assistAi.disabled = !desktopSettings.assistEnabled;
+            refreshAssistTuning();
         });
         await event.listen("lekhok-assist-context", (message) => {
             renderAssistContext(message.payload);

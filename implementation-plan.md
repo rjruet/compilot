@@ -155,8 +155,8 @@ The gap between the seed and held-out splits is the central quality problem Phas
 | Full-sentence / next-sentence generation | No; 18-word max | Yes | No | Phase 2–4 |
 | Single suggestion up to 18 words | Yes | n/s | Partial; desktop 18, Android 3 | Phase 5 |
 | Inline ghost text at the caret | Yes | Yes | Partial; floating bar/UIA overlay | Phase 5 |
-| Tab / Right-arrow / Esc | Tab | Yes | Partial; desktop Tab, Right, Esc; Android tap | Phase 5 |
-| Type-to-steer and custom accept keys | No / Yes | Yes | No | Phase 5 |
+| Tab / Right-arrow / Esc | Tab | Yes | Yes; desktop rebindable (Tab/→/Esc defaults), Android tap | Phase 5 |
+| Type-to-steer and custom accept keys | No / Yes | Yes | Partial; desktop accept/next-word/dismiss rebindable; type-to-steer absent | Phase 5 |
 | Real-time spelling correction | Yes | Yes | Partial; small corpus | Phase 3 |
 | Grammar correction | Not claimed | No | Partial; rule layer | Phase 4 |
 | Adaptive typing speed/density/timing | Yes | Yes | Yes; core adaptive timing | Phase 0–2 |
@@ -201,7 +201,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 | Zero network in keyboard/IME | Partial; licence checks | Claimed | Partial; IME no `INTERNET`; desktop BYOK opt-in | Phase 2/8 |
 | Secret/card/link filtering | Partial | Yes | Partial | Phase 1 |
 | App-font-matched ghost text | Yes | Yes | Partial; not pixel-matched | Phase 5 |
-| Color-blind-safe themes | Yes | Yes | Partial; themes exist, not audited | Phase 8 |
+| Color-blind-safe themes | Yes | Yes | Partial; seven ghost palettes with light/dark values; full themes not audited | Phase 8 |
 | Read-aloud | Yes | No | No | Phase 8 |
 | Screen-reader / WCAG 2.2 AA | Yes; AT edition | Partial | No | Phase 8 |
 | Dyslexia/ADHD optimisation | Yes | No | No | Phase 8 |
@@ -210,7 +210,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 | Silent enterprise deployment | Yes | No | No | Post-1.0 |
 | Trial/licensing | Yes | Yes | No; free v1 | Post-1.0 decision |
 | Auto-update | Yes | Yes | Partial; manual installer | Phase 5/8 |
-| Local model choice / GGUF | No | Yes | Partial; `.lekhokmodel` + llama.cpp on Windows x64 and Android; signatures/UI/quality/resources open | Phase 2; custom GGUF post-1.0 |
+| Local model choice / GGUF | No | Yes | Partial; `.lekhokmodel` + llama.cpp on Windows x64 and Android; ghost can select the local pack instead of a remote endpoint; signatures/quality/resources open | Phase 2; custom GGUF post-1.0 |
 | Model sleep/memory management | No | Yes | Partial; idle unload exists; UI, peak RSS, and battery unmeasured | Phase 2 |
 
 ### 3.5 Where Lekhok stands
@@ -1027,6 +1027,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-24 | OpenCode Zen/Go | One provider, separate lane URLs/models, shared key, schema-2 migration, official endpoints, `x-opencode-session`, User-Agent. Public discovery passed (Zen 108, Go 37). Live authenticated inference unverified: no user key |
 | 2026-11-24 | Windows local model | `.lekhokmodel` import/store/select/remove plus bundled llama.cpp v1.0.0 (`b1b770d`) x64; real English/Bengali smoke passed in 184.68 s. UI/RSS/battery/ARM64/signatures/quality corpus open |
 | 2026-11-24 | Caret AI icon | Native non-activating overlay; 21 tests + native window contract pass; live Notepad visibility/focus/click pass. Full app matrix and sensitive-field UI open |
+| 2026-12-04 | Ghost parity settings | Desktop: rebindable accept/next-word/dismiss keys, opacity/bold/7 color-blind palettes, short/medium/long length, instant/balanced/on-pause model timing, incognito, and local-pack vs remote ghost model source. Desktop 35 tests pass (+3), web build + 3 tests pass. No named-app UI verification; see `gaps.md` Appendix F |
 | 2026-11-24 | Final gates | Core 158/2 ignored; mobile 134; desktop 32/1 ignored plus real-model ignored test separately; IME 23; caret 21; FFI 12+2; npm 3; Android debug build; bench PASS p95 0.779 ms; fmt/parse pass |
 | 2026-11-25 | Seed dictionaries removed | COMMON_WORDS, EXTRA_WORDS, BENGALI_WORDS, SEED_LINES and merge_seed() deleted from core/src/predictor.rs; core 156/2 ignored; core-ffi 12+2; desktop 32/1; windows-ime 23; mobile 132; bench PASS with next-word floors reset to 0; fmt pass |
 | 2026-11-24 | Installer bundle | Unsigned NSIS preview 4,943,136 bytes, SHA-256 `7991E8440D894E14D1775BDE2C6994F58894912DEDD2D3F65F40BF6EF50957EC`; TSF bundle verifier PASS; llama.cpp DLLs/license/source present; clean-profile install unverified |

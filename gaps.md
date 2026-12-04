@@ -998,3 +998,57 @@ Grammar rules and `HIGH_CONFIDENCE_FIXES` remain.
 
 Tier 0 starts empty on a fresh install and learns only from the writer's own text.
 Offline ghost inline therefore depends on learned text or the optional AI model.
+
+---
+
+## Appendix F — 2026-12-04 ghost-inline parity audit
+
+Compared `desktop/` against Foretype, TypeSeer, Lightkey and Typeahead on
+ghost-inline completion and model integration only (pricing and billing
+excluded). The table records what this change closes in code; none of it is a
+**Verified** UI result.
+
+### F.1 Closed in code (unit-tested, live UI check pending)
+
+| Gap vs competitors | Fix |
+|---|---|
+| Accept keys were hard-coded to Tab, → and Esc | `acceptKey`, `wordKey`, `dismissKey` settings; hook reads atomic bindings. Defaults unchanged; Enter, ` and none are selectable; a conflicting pair falls back to Tab/→/Esc on save |
+| No ghost appearance control | Opacity 35–100 %, bold, and seven color-blind-safe palettes (`slate`, `blue`, `teal`, `green`, `amber`, `violet`, `rose`) each with light and dark values, plus Auto. Key hint now names the configured accept key |
+| No suggestion-length choice | `short` (80 chars), `medium` (480, previous default) and `long` (900). A continuation is clamped at a word boundary before the offer is stored, so the drawn ghost and Tab's result are identical |
+| One fixed model delay | `instant` (250 ms), `balanced` (520 ms, previous default) and `pause` (900 ms) gate only the model layer. Tier 0 still paints on the first stable tick |
+| No incognito | `assistIncognito` stops every model call (local and remote) while Tier 0 keeps working. Explicit AI Assist remains user-initiated |
+| Ghost model path only used the configured remote endpoint | `assistAiSource` selects `local` (verified `.lekhokmodel` pack through `LocalModelRuntime`, single-flight, RAM/language/capability gates, idle unload, no socket) or `remote` (existing BYOK). Both use the same Assist prompt and `merge_ai` policy; local output passes `clean_local_output` |
+
+### F.2 Still lacking after this change
+
+1. **Pixel app-font match.** Only size is copied; family, weight and zoom level
+   from the host app are not read through UI Automation. Bold is a manual setting.
+2. **Bubble fallback.** When the inline ghost would overlap existing content the
+   overlay shows a fix label, but there is no floating bubble placement mode.
+3. **Screen and clipboard context.** The model still receives only the focused
+   line plus up to 600 characters of preceding text; clipboard context is absent.
+4. **Type-to-steer, per-app tone/style, and next-sentence readiness.** Not wired
+   to the ghost path.
+5. **Snippets with `{date}`, `{time}`, `{clipboard}`, `{input:Name}`, `{cursor}`.**
+   A core snippet table exists but is not exposed in desktop Settings.
+6. **Double-accept and a dedicated force-suggestion key.** `Ctrl+Alt+F` reviews
+   the current line, but there is no Tab-Tab sentence accept or force-offer key.
+7. **Streaming local ghost.** The local pack returns one completed line after
+   inference; tokens are not painted as they arrive.
+8. **Multiple suggestions and cycling.** Only the first engine suggestion is offered.
+9. **PII hold-back beyond field roles.** Password, email, URL, number, code and
+   finance fields are blocked; URL/@mention detection inside prose is not.
+10. **Arbitrary GGUF import.** Only signed `.lekhokmodel` packs are accepted.
+11. **Hardware recommendation in the ghost settings.** The model manager reports
+    RAM/disk, but the ghost sheet does not recommend a pack.
+12. **Live UI verification.** Notepad, Word, Chrome/Gmail and WhatsApp ghost,
+    accept, undo, stale-offer and new key bindings have not been run in a real app.
+
+### F.3 Evidence
+
+```text
+desktop cargo test: 35 passed, 0 failed, 1 ignored (was 32; +3 new tests)
+npm run build:      tsc PASS
+npm test:           3 passed
+UI verification:    not run; no workflow row becomes Verified
+```

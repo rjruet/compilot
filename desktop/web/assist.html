@@ -55,7 +55,7 @@
       }
       @keyframes ghost-in {
         to {
-          opacity: 1;
+          opacity: var(--ghost-opacity, 1);
         }
       }
       .key {
@@ -76,7 +76,7 @@
       @media (prefers-reduced-motion: reduce) {
         .text {
           animation: none;
-          opacity: 1;
+          opacity: var(--ghost-opacity, 1);
         }
       }
     </style>
@@ -92,6 +92,17 @@
         var ghost = document.getElementById("ghost");
         var text = document.getElementById("text");
         var key = document.getElementById("key");
+        // Seven color-blind-safe palettes plus auto. Each entry has a light and
+        // a dark value so the ghost keeps a readable contrast in both themes.
+        var COLORS = {
+          slate: { light: "#7d8791", dark: "#9aa5b0" },
+          blue: { light: "#5f7fa3", dark: "#8fb3d9" },
+          teal: { light: "#4f8d87", dark: "#7fc0b9" },
+          green: { light: "#5f8a5a", dark: "#93c48d" },
+          amber: { light: "#967a3f", dark: "#d6b878" },
+          violet: { light: "#7a6f9e", dark: "#b3a7dc" },
+          rose: { light: "#966d7c", dark: "#d6a8b8" },
+        };
 
         function show(payload) {
           if (!payload || (!payload.text && !payload.fix)) {
@@ -104,17 +115,26 @@
           if (size >= 9 && size <= 64) {
             ghost.style.fontSize = size + "px";
           }
+          var opacity = Number(payload.opacity);
+          ghost.style.setProperty(
+            "--ghost-opacity",
+            isFinite(opacity) ? String(Math.max(0.35, Math.min(1, opacity))) : "1"
+          );
+          text.style.fontWeight = payload.bold ? "600" : "";
+          var color = COLORS[payload.color];
+          text.style.color = color ? (payload.dark ? color.dark : color.light) : "";
+          var accept = payload.acceptLabel || "Tab";
           if (payload.fix) {
             // The label is built from the same base/replacement pair that
             // accepting types, so what is shown here is exactly the change.
             text.textContent = payload.label || "Fix this word";
             ghost.dataset.fix = "true";
-            key.textContent = "Tab to fix";
+            key.textContent = accept + " to fix";
             key.hidden = false;
           } else {
             text.textContent = payload.text;
             delete ghost.dataset.fix;
-            key.textContent = "Tab";
+            key.textContent = accept;
             // A sentence-length ghost needs the width; the hint would push
             // the last words off the line.
             key.hidden = payload.text.length > 72;

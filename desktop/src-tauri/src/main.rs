@@ -86,6 +86,24 @@ struct DesktopSettings {
     /// Show a small AI entry icon beside editable carets. Metadata-only; it
     /// never reads field text until the user opens the assistant.
     floating_ai_enabled: bool,
+    /// Ghost appearance and pacing. Defaults preserve the previous behaviour:
+    /// full-strength grey, medium length, a 520 ms pause before a model call.
+    assist_opacity: f64,
+    assist_bold: bool,
+    /// `auto` or one of the seven color-blind-safe palette names.
+    assist_ghost_color: String,
+    /// `short` | `medium` | `long`.
+    assist_length: String,
+    /// `instant` | `balanced` | `pause`.
+    assist_delay: String,
+    /// Suppresses every model call and local pack inference. Tier 0 still runs.
+    assist_incognito: bool,
+    /// `remote` (configured endpoint) or `local` (verified `.lekhokmodel` pack).
+    assist_ai_source: String,
+    /// Keyboard hook bindings while a ghost is visible.
+    accept_key: String,
+    word_key: String,
+    dismiss_key: String,
 }
 
 impl Default for DesktopSettings {
@@ -95,9 +113,9 @@ impl Default for DesktopSettings {
             // from `target/` (dev or a local build) must not touch startup.
             start_with_windows: !cfg!(debug_assertions) && is_installed_build(),
             start_minimized: false,
-            theme: "dark".into(),
+            theme: "light".into(),
             ui_language: "en".into(),
-            suggestion_language: "auto".into(),
+            suggestion_language: "english".into(),
             language_shortcut: DEFAULT_LANGUAGE_SHORTCUT.into(),
             phonetic_typing: true,
             bengali_input: "phonetic".into(),
@@ -106,6 +124,16 @@ impl Default for DesktopSettings {
             // start sending the focused text to a model.
             assist_ai: false,
             floating_ai_enabled: false,
+            assist_opacity: 1.0,
+            assist_bold: false,
+            assist_ghost_color: "auto".into(),
+            assist_length: "medium".into(),
+            assist_delay: "balanced".into(),
+            assist_incognito: false,
+            assist_ai_source: "remote".into(),
+            accept_key: "tab".into(),
+            word_key: "right".into(),
+            dismiss_key: "esc".into(),
         }
     }
 }
@@ -735,6 +763,54 @@ fn desktop_save_settings(
         "unibijoy" => "unibijoy".into(),
         _ => "phonetic".into(),
     };
+    settings.assist_opacity = if settings.assist_opacity.is_finite() {
+        settings.assist_opacity.clamp(0.35, 1.0)
+    } else {
+        1.0
+    };
+    settings.assist_length = match settings.assist_length.as_str() {
+        "short" => "short".into(),
+        "long" => "long".into(),
+        _ => "medium".into(),
+    };
+    settings.assist_delay = match settings.assist_delay.as_str() {
+        "instant" => "instant".into(),
+        "pause" => "pause".into(),
+        _ => "balanced".into(),
+    };
+    settings.assist_ghost_color = match settings.assist_ghost_color.as_str() {
+        "slate" | "blue" | "teal" | "green" | "amber" | "violet" | "rose" => {
+            settings.assist_ghost_color.clone()
+        }
+        _ => "auto".into(),
+    };
+    settings.assist_ai_source = match settings.assist_ai_source.as_str() {
+        "local" => "local".into(),
+        _ => "remote".into(),
+    };
+    settings.accept_key = match settings.accept_key.as_str() {
+        "enter" => "enter".into(),
+        "backtick" => "backtick".into(),
+        _ => "tab".into(),
+    };
+    settings.word_key = match settings.word_key.as_str() {
+        "backtick" => "backtick".into(),
+        "none" => "none".into(),
+        _ => "right".into(),
+    };
+    settings.dismiss_key = match settings.dismiss_key.as_str() {
+        "backtick" => "backtick".into(),
+        "none" => "none".into(),
+        _ => "esc".into(),
+    };
+    // One physical key cannot mean two things to the hook; fall back rather
+    // than leave the writer with an accept key that also dismisses.
+    if settings.word_key == settings.accept_key {
+        settings.word_key = "none".into();
+    }
+    if settings.dismiss_key == settings.accept_key || settings.dismiss_key == settings.word_key {
+        settings.dismiss_key = "esc".into();
+    }
     // A taken accelerator must not throw away the other settings the writer
     // just changed. Keep whichever shortcut is actually live, finish the save,
     // and let Settings explain what happened.
@@ -785,6 +861,11 @@ fn desktop_save_settings(
         *current = settings.clone();
     }
     save_desktop_settings(&app, &settings)?;
+    assist::bind_keys(
+        &settings.accept_key,
+        &settings.word_key,
+        &settings.dismiss_key,
+    );
     let _ = app.emit("lekhok-language", settings.suggestion_language.clone());
     assist::refresh(&app);
     Ok(settings)
@@ -1454,6 +1535,11 @@ fn main() {
                 app.manage(runtime);
             }
             let settings = load_desktop_settings(app.handle());
+            assist::bind_keys(
+                &settings.accept_key,
+                &settings.word_key,
+                &settings.dismiss_key,
+            );
 
             let mut engine = Engine::with_profile(profile_path);
             let mut preferences = engine.preferences().clone();

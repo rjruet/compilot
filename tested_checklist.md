@@ -6,6 +6,20 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ---
 
+## 2026-12-04 — ghost-inline parity settings
+
+- [x] Desktop Rust tests: **35 passed / 1 ignored** (+3 tests: key map,
+      word-boundary length clamp, length ordering).
+- [x] `npm run build` (tsc) passed; `npm test` **3 passed**.
+- [x] Settings model: accept/next-word/dismiss keys, opacity, bold, palette,
+      length, delay, incognito, and local/remote model source persist and
+      normalize on save.
+- [ ] Live UI check of rebinding (e.g. Enter to accept), ghost opacity/palette,
+      short/medium/long length, and incognito in Notepad, Word and Chrome/Gmail.
+- [ ] Local-pack ghost inference live check with a verified `.lekhokmodel` pack.
+
+---
+
 ## 2026-11-24 — integrated Windows slice
 
 - [x] Final gates: core **158 passed / 2 ignored**; mobile core **134 passed**;

@@ -1310,6 +1310,40 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
   color: var(--accent);
 }
 
+.assist-key-grid {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.assist-key-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.assist-key-grid .bar-select {
+  min-width: 92px;
+}
+
+#assistOpacity {
+  width: 150px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+#assistOpacityValue {
+  min-width: 38px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+
 /* Free on-device models */
 .local-runtime {
   display: flex;
