@@ -43,8 +43,7 @@ compatibility row becomes **Verified**.
       install/uninstall/rollback; Notepad/Gmail/Word ten checks; direct-Bengali
       host matrix (64-bit Word, Gmail/Chrome, 32-bit, elevated, secure desktop);
       live TSF English candidate UI; caret-icon app/password matrix; authenticated
-      BYOK Zen/Go with real user key; Android full-corpus on remaining four device
-      classes; Phase 2 runtime gates (model UI, RSS/battery, ARM64, publisher
+      BYOK Zen/Go with real user key; Phase 2 runtime gates (model UI, RSS/battery, ARM64, publisher
       signatures, quality corpus); licensed EN/BN corpora; release
       signing/`RELEASE_REPO_TOKEN`/auto-update/rollback; `cargo-deny`/SBOM/WCAG/
       reproducible-build assurance.
@@ -460,8 +459,8 @@ evidence, not the full ten-check app matrix.
 - [ ] Test all-field-kind privacy blocking on device.
 - [x] 23-case desktop-generated golden corpus passes on Android API 30 (4/4
       tests including the golden snapshot).
-- [x] Run the full 137/38/50 corpus on Android on LDPlayer (5/5); the remaining
-      four device classes in the five-class matrix are still pending.
+- [x] Run the full 175/50 corpus on Android on LDPlayer (5/5) and on all five
+      emulator device classes (1/1 each, 2026-12-04).
 - [ ] Treat the setup screen's "enabled but not selected" text as unreliable on
       the LDPlayer ROM: its `Settings.Secure.DEFAULT_INPUT_METHOD` stays on the
       built-in pinyin IME even while Lekhok is the active IME.
@@ -639,8 +638,13 @@ verification stay unchecked even when the source exists.
       (`bench/conformance/full.json`, `core_full.json`; 175 prediction + 50
       grammar cases).
 - [x] `FullCorpusInstrumentedTest` compiles with `:app:compileDebugAndroidTestKotlin`.
-- [ ] Run `FullCorpusInstrumentedTest` on API 26, 30, 34 phone, 34 tablet, and
-      34 low-RAM; record the result.
+- [x] `FullCorpusInstrumentedTest` (175 prediction + 50 grammar) passed 1/1 on
+      API 26 (Android 8.0.0), API 30 (Android 11), API 34 phone (Pixel_8),
+      API 34 tablet (2560×1600), and API 34 low-RAM (`-memory 1024`, 990 MB
+      `MemTotal`) on 2026-12-04. The run required rebuilding the checked-in
+      `jniLibs/*/liblekhok_core_ffi.so` (they predated the 2026-11-25 seed
+      removal) and regenerating `lekhok_core_ffi.kt`, which had drifted from
+      the FFI (see `gaps.md` Appendix G.3).
 - [ ] Full property/fuzz suite with coverage and shrinkers.
 
 ### Phase 2 — neural tier
@@ -778,6 +782,7 @@ npm test --prefix desktop
 powershell -ExecutionPolicy Bypass -File scripts\verify-tsf-bundle.ps1
 powershell -ExecutionPolicy Bypass -File windows-ime\scripts\status.ps1
 android\gradlew.bat :app:connectedDebugAndroidTest   # API 26/30/34 phone, tablet, low-RAM
+android\gradlew.bat :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.lekhok.keyboard.FullCorpusInstrumentedTest
 ```
 
 Latest integrated local results (2026-11-24):

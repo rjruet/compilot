@@ -40,6 +40,8 @@ parallel with isolated `CARGO_TARGET_DIR`s under `target-parallel/`. This is a
 | FFI | `cargo test --manifest-path core-ffi/Cargo.toml` | **12 unit + 2 conformance passed, 1 ignored** |
 | Web tests | `npm test --prefix desktop` | **3 passed** |
 | Android debug build | `:app:assembleDebug` in `android` (JDK 21) | **BUILD SUCCESSFUL** |
+| Android native core refresh | three-ABI `cargo ndk … build --release` + `uniffi-bindgen generate` | **rebuilt**; the checked-in `jniLibs/*/liblekhok_core_ffi.so` predated the 2026-11-25 seed removal and the Kotlin bindings lacked `predictInner`, so both were regenerated and are now in sync with core |
+| Android full corpus | `:app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.lekhok.keyboard.FullCorpusInstrumentedTest` (JDK 21) | **1/1 passed on all five classes**: API 26 (Android 8.0.0), API 30 (Android 11), API 34 phone, API 34 tablet 2560×1600, API 34 low-RAM (`-memory 1024`, 990 MB); each run asserts exact equality for 175 prediction + 50 grammar cases |
 | Bench gate | `cargo run --release --manifest-path bench/Cargo.toml -- --check` | **PASS**; 175 samples, p50 0.002 ms, p95 0.005 ms, p99 0.014 ms; typo/grammar 100%; LID 99.1% (117 tokens, mixed 14/14). **Next-word top-1 0.0% (held-out/English/domains also 0.0%) because seed removal reset next-word floors to 0** — expected empty-Tier-0 state, not a quality claim. |
 | Format checks | all six Cargo `fmt --check` gates | **PASS** |
 | PowerShell parse | `Parser::ParseFile` over all 23 `*.ps1` | **0 failures** |
@@ -52,8 +54,8 @@ clean-profile TSF install/uninstall/rollback; Notepad/Gmail/Word ten-check
 workflows; direct-Bengali host matrix (64-bit Word, Gmail/Chrome, 32-bit,
 elevated, secure desktop); live TSF English candidate UI; caret-icon
 app/password matrix; authenticated BYOK Zen/Go inference with a real user key;
-Android full-corpus run on the remaining four device classes; Phase 2 runtime
-gates (model UI, RSS/battery, ARM64, publisher signatures, quality corpus);
+Phase 2 runtime gates (model UI, RSS/battery, ARM64, publisher signatures,
+quality corpus);
 licensed EN/BN corpora; release signing/`RELEASE_REPO_TOKEN`/auto-update/rollback;
 `cargo-deny`/SBOM/WCAG/reproducible-build assurance.
 
@@ -90,7 +92,7 @@ are not the final integrated-slice values:
 | Android build | `:app:assembleDebug :app:assembleRelease` in `android` (JDK 21) | **exit 0; 18.4 MB debug / 17.0 MB unsigned minified release (x86_64 + arm64 llama runtime)** |
 | Android unit tests | `:app:testDebugUnitTest` in `android` (JDK 21) | **29 passed (12 assistant + 3 layout + 9 archive + 2 catalog + 3 prompt)** |
 | Android test compile | `:app:compileDebugAndroidTestKotlin` | **exit 0; full-corpus test compiles** |
-| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **five-class smoke: 3/3 each; full 175+50 corpus 5/5 on LDPlayer Android 9 (SM-G977N, x86_64); model-pack store + migration tests make it 7/7 on LDPlayer; five-class full-corpus run still pending** |
+| Android instrumented | `:app:connectedDebugAndroidTest` on API 26, 30, 34 phone, 34 tablet, 34 low-RAM | **five-class smoke: 3/3 each; full 175+50 corpus 5/5 on LDPlayer Android 9 (SM-G977N, x86_64); 1/1 on all five emulator classes (2026-12-04, see the Gate 1 section); model-pack store + migration tests make it 7/7 on LDPlayer** |
 | Android AI Assist | `:app:testDebugUnitTest :app:assembleDebug` (JDK 21) | **12 JVM tests passed (intent parser, model-pack verifier, local bandit); debug APK builds; model actions disabled until a verified pack** |
 | Assistant corpus | `cargo test --manifest-path bench/Cargo.toml --test assistant_corpus` | **1 schema test passed; 24 seed rows across six categories** |
 | Android privacy guard | `scripts/check-android-privacy.ps1` | **PASS: no `INTERNET`/network permission, no cleartext traffic; overlay permission explicit** |
@@ -123,7 +125,7 @@ needs a model, a platform SDK, licensed data, a signed build, or a real UI pass.
 | Area | Added | Evidence | Still pending |
 |---|---|---|---|
 | Phase 0 | `bench/corpora/manifest.json` rights gate; `core/src/metrics.rs` (p50/p95/p99, battery, reliability); `bench --bin paint_report`; desktop `record_paint`/`paint_metrics`; webview paint caller; trace schema | Core metrics tests; bench manifest test; 3 paint tests; `npm run build` + 20 desktop tests | Licensed corpora; real paint/battery trace |
-| Phase 1 | `core-ffi/examples/full_golden.rs`; `bench/conformance/full.json`; Android `core_full.json`; `FullCorpusInstrumentedTest` | 175 prediction + 50 grammar snapshot generated; Android test compiles | Device run on the five-class matrix |
+| Phase 1 | `core-ffi/examples/full_golden.rs`; `bench/conformance/full.json`; Android `core_full.json`; `FullCorpusInstrumentedTest` | 175 prediction + 50 grammar snapshot generated; full corpus passes 1/1 on all five device classes (2026-12-04) | Closed |
 | Phase 2 | SHA-256 digest; model manager; linear Tier 1 asset; shadow ranking; ablation binary; promotion margin | `ablation` PASS at 0.0 delta; model stays shadow-only | Trained backend, real accuracy lift, llama.cpp/ORT/Core ML/NNAPI |
 | Phase 3 | 20 language packs; sentence-level LID; ambiguous-token handling; code-switch weighting | `langpacks` 60/60 synthetic cases, 100% accuracy/coverage | Licensed per-language data, neural LID, real per-language scores |
 | Phase 4 | Style profiles; snippets; undo groups | Unit tests | GEC model, settings UI, acceptance A/B |
@@ -550,7 +552,7 @@ signatures, a model quality corpus, and stable signing.
 | Windows local AI/model packs | **Partial** | `.lekhokmodel` verification enforces two entries plus SHA-256, size, schema, RAM, language, and capability checks; multi-pack store/select/remove and bundled llama.cpp `v1.0.0` (`b1b770d`) x64 inference are present. Lazy explicit-action inference with idle unload is implemented, and a real English/Bengali rewrite smoke passed in 184.68 s. Desktop pack UI, peak RSS, battery, ARM64, publisher signatures, and a quality corpus remain unverified. |
 | Native caret AI icon | **Partial** | 21 unit tests and the manually run ignored Windows native-window contract passed. The live app/Notepad check showed the icon at the caret, preserved focus on the first clean app run, and foregrounded `lekhok-desktop` on click. Sensitive-field UI and Word/Chrome behavior remain unverified; fail-closed metadata/unit tests exist. |
 | Floating bar | **Partial** | Solid palette in dark/light/colorful, live `App · mode · support` header, per-app switches. Still missing selection-aware actions, bar-level undo, and a command palette. |
-| Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Mobile-core tests: 134 passed; final Android debug build passed on JDK 21. Instrumented core tests pass on five device classes and the 23-case desktop golden corpus passes on API 30. The keyboard surface now follows Gboard with Tab at Shift (long-press caps), `✕` delete and `↵` enter; the double-encoded Bengali labels are fixed and guarded by 3 JVM tests. The full 175+50 corpus passes 5/5 on LDPlayer Android 9; the five-class full-corpus run, release signing and minification verification remain pending. No `INTERNET` permission. |
+| Android IME | **Partial** | One Rust-core implementation through UniFFI; the duplicate Kotlin predictor is removed. Mobile-core tests: 134 passed; final Android debug build passed on JDK 21. Instrumented core tests pass on five device classes and the 23-case desktop golden corpus passes on API 30. The keyboard surface now follows Gboard with Tab at Shift (long-press caps), `✕` delete and `↵` enter; the double-encoded Bengali labels are fixed and guarded by 3 JVM tests. The full 175+50 corpus passes 5/5 on LDPlayer Android 9 and 1/1 on all five emulator classes (2026-12-04); release signing and minification verification remain pending. No `INTERNET` permission. |
 | Android AI Assist | **Partial** | Explicit `ACTION_PROCESS_TEXT` and `ACTION_SEND` entry points; preview, Copy, and process-text Replace. Model actions require a verified pack and remain fail-closed otherwise. Multi-pack install/select/remove, llama.cpp x86_64 runtime, and real English/Bengali rewrite smokes passed on LDPlayer; inference is explicit-action only and unloads after use. arm64 device validation, broader quality, latency/RSS/battery gates, and signing remain unverified. |
 
 ## Assistant workstream A0–A7 foundations (2026-11-24)

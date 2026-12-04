@@ -526,7 +526,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.8.1 | **Docs contradict the product** | ◐ README counts corrected and `docs/implementation-status.md` added; `implementation-plan.md` now owns scope; `docs/architecture.md` still needs the same truth pass | P0 |
 | 3.8.2 | **No CI** | ✅ **Added** `.github/workflows/ci.yml` for core (format + tests + benchmark), desktop (web build + Rust tests + installer on `main`), and Android (debug APK). `.github/workflows/release.yml` builds tagged/manual releases and publishes them to the public `rjruet/compilot-release` repository. Hosted CI passes; the release workflow build jobs passed a dry-run. Publishing is pending `RELEASE_REPO_TOKEN` and signing secrets | P0 |
 | 3.8.3 | **No latency benchmark** | ✅ `core/examples/predict_bench.rs` + `startup_bench`; latest bench PASS at p95 0.779 ms; cold p50 0.560 / p95 0.643 ms, first predict p50 0.007 ms, RSS 4.8 MB. Editor paint p95 33.7 ms; external UIA/native ghost traces and battery remain unmeasured | P0 |
-| 3.8.4 | **No Android tests** | ✅ Instrumented core tests pass 3/3 on API 26, API 30, API 34 phone, API 34 tablet, and API 34 low-RAM; API 30 passes the 23-case golden snapshot (4/4); LDPlayer 9 (Android 9, x86_64) passes the full 175+50 corpus (5/5, 0.447 s layout build; 5/5, 1.279 s integrated tree). The Gboard-style keyboard surface is checked on LDPlayer; WhatsApp/Chrome end-to-end and the five-class full-corpus run remain open | P1 |
+| 3.8.4 | **No Android tests** | ✅ Instrumented core tests pass 3/3 on API 26, API 30, API 34 phone, API 34 tablet, and API 34 low-RAM; API 30 passes the 23-case golden snapshot (4/4); LDPlayer 9 (Android 9, x86_64) passes the full 175+50 corpus (5/5, 0.447 s layout build; 5/5, 1.279 s integrated tree); `FullCorpusInstrumentedTest` passes 1/1 on all five classes (2026-12-04, Appendix G.3). The Gboard-style keyboard surface is checked on LDPlayer; WhatsApp/Chrome end-to-end remains open | P1 |
 | 3.8.5 | **End-to-end UI checks** | ◐ Focused Notepad TSF codepoint/Backspace and caret-icon visibility/focus/click checks passed; the complete §2.5 workflow matrix has not been executed | P0 |
 | 3.8.6 | **App block list bypassed in assist** | ✅ Fixed: PID → process image name becomes `app_id`, which reaches `Privacy::check`; a blocked process gets no offer | P0 |
 | 3.8.7 | **Mid-line refusal** | ✅ Fixed: `line_from_text_pattern` returns before-caret text and suffix | P0 |
@@ -861,7 +861,7 @@ the remaining work needs a model, an SDK, licensed data, a device, or a UI pass.
 | Area | Artifact | Local evidence | Still open |
 |---|---|---|---|
 | Phase 0 | `core/src/metrics.rs`, `bench/src/bin/paint_report.rs`, desktop `record_paint`/`paint_metrics` + webview caller, `bench/corpora/manifest.json` | Unit tests; manifest test; 3 paint tests; `npm run build` + 20 desktop tests | Real paint/battery traces; licensed corpora |
-| Phase 1 | `core-ffi/examples/full_golden.rs`, `bench/conformance/full.json`, Android `core_full.json`, `FullCorpusInstrumentedTest` | 175 prediction + 50 grammar cases generated; Android test compiles | Five-class device run |
+| Phase 1 | `core-ffi/examples/full_golden.rs`, `bench/conformance/full.json`, Android `core_full.json`, `FullCorpusInstrumentedTest` | 175 prediction + 50 grammar cases generated; Android test compiles; full corpus passes 1/1 on all five device classes (2026-12-04) | Closed |
 | Phase 2 | `core/src/digest.rs`, `model_manager.rs`, `tier1.rs`, `models/tier1-linear-v1.json`, `bench --bin ablation` | Model-manager/Tier1 tests; 0.0 top-1 delta; shadow-only | Trained backend, accuracy lift, real runtime |
 | Phase 3 | `core/src/langpack.rs`, `bench/corpora/languages.jsonl`, `bench --bin langpacks` | 60 synthetic cases, 100% classified accuracy/coverage | Licensed data, neural LID, real scores |
 | Phase 4 | `core/src/style.rs` | Style/snippet/undo tests | GEC, settings wiring, A/B |
@@ -878,8 +878,10 @@ the remaining work needs a model, an SDK, licensed data, a device, or a UI pass.
 2. **20-pack LID is synthetic.** 100% on 60 hand-authored cases is a floor and a
    regression check, not a product-quality claim. Shared Malay/Indonesian words
    are still ambiguous.
-3. **Full corpus device evidence is not recorded.** The snapshot and Android
-   test exist; the five-class run is pending.
+3. **Full corpus device evidence is recorded (2026-12-04).** The snapshot and
+   Android test exist and pass 1/1 on all five classes (Appendix G.3). What is
+   still missing is real-app WhatsApp/Chrome end-to-end use and on-device
+   latency/memory numbers.
 4. **Gmail rules are unit-tested, not live-tested.** The UIA title/role signals
    need a real Chrome/Gmail pass before the row can move to Verified.
 5. **CSP runtime is unverified.** A restrictive policy can break a screen that
@@ -1090,6 +1092,8 @@ Cargo jobs ran in parallel with isolated `target-parallel/*` dirs.
   with `--ignored` and passed.
 - `npm test`: **3 passed**.
 - Android `:app:assembleDebug` (JDK 21): **BUILD SUCCESSFUL**.
+- Android full corpus in `FullCorpusInstrumentedTest`: **1/1 passed on all five
+  classes** — see G.3.
 - All six Cargo `fmt --check` gates: **PASS**.
 - PowerShell parse over all 23 `*.ps1`: **0 failures**.
 - `verify-tsf-bundle.ps1`: **PASS**; installer `Lekhok_0.1.3_x64-setup.exe`,
@@ -1104,7 +1108,53 @@ Cargo jobs ran in parallel with isolated `target-parallel/*` dirs.
   profiles → uninstall/rollback; Notepad/Gmail/Word ten checks; direct-Bengali
   host matrix (64-bit Word, Gmail/Chrome, 32-bit, elevated, secure desktop);
   live TSF English candidate UI; caret-icon app/password matrix; authenticated
-  BYOK Zen/Go; Android full-corpus on the remaining four device classes; Phase 2
-  runtime gates; licensed corpora; release signing; assurance audit.
+  BYOK Zen/Go; Phase 2 runtime gates; licensed corpora; release signing;
+  assurance audit.
+
+### G.3 Android full-corpus device run (2026-12-04)
+
+The Gate 1 blocker was that `FullCorpusInstrumentedTest` failed on API 26 with
+`count @ 0 expected:<0> but was:<1>` for `en_next.jsonl` case
+`"Thank you for your "`. Root cause was **stale checked-in artifacts, not a
+core regression**:
+
+- `android/app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/liblekhok_core_ffi.so`
+  were last committed on 2026-11-22, before the 2026-11-25 seed removal
+  (commit 75a7dc2 changed `core_full.json` but not the `.so` files; no CI job
+  rebuilds or stages them). The device therefore still ran a core with seed
+  dictionaries and returned one suggestion where the post-removal snapshot
+  expects zero.
+- `android/app/src/main/java/com/lekhok/core/lekhok_core_ffi.kt` was also
+  stale: it lacked `predictInner` (from `37a6336`) and carried a different
+  `predict` API checksum, which a rebuilt library rejects at load.
+
+Fix: rebuilt all three ABIs with
+`cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../android/app/src/main/jniLibs build --release`
+(the body of `scripts/build-android-core.ps1`, run without the
+execution-policy flag its invocation would need) and regenerated the Kotlin
+bindings with `uniffi-bindgen generate --library target/release/lekhok_core_ffi.dll --language kotlin`.
+Both are now in sync with core at this branch tip.
+
+Results, JDK 21, one emulator at a time (shared adb/Gradle state, so serial):
+
+| Device class | Image | Result |
+|---|---|---|
+| API 26 phone | Android 8.0.0, x86_64 (`Lekhok_API26`) | 1/1 passed |
+| API 30 phone | Android 11, x86_64 (`Lekhok_API30`) | 1/1 passed |
+| API 34 phone | Android 14, 2 GB (`Pixel_8`) | 1/1 passed |
+| API 34 tablet | Android 14, 2560×1600 (`Lekhok_Tablet`) | 1/1 passed |
+| API 34 low-RAM | Android 14, `-memory 1024`, 990 MB `MemTotal` (`Pixel_8`) | 1/1 passed, 8.651 s |
+
+Each run replays the same 175 prediction + 50 grammar snapshot through the
+shipped UniFFI surface and asserts exact equality, so "passed" means zero
+conformance drift on that device, not a smoke check.
+
+**Residual risk (new):** nothing in CI rebuilds the Android `.so` files or
+verifies that the checked-in bindings match the FFI, so this drift can recur
+silently after any core change. Until a CI job or a repo check covers it,
+treat a green `assembleDebug` as no evidence that the Android native core is
+current. The ARM ABIs (`arm64-v8a`, `armeabi-v7a`) were rebuilt alongside
+`x86_64`, but all five runs used x86_64 emulators, so ARM device execution of
+the refreshed artifacts is still unproven.
 
 No compatibility row moves to **Verified** from this gate.

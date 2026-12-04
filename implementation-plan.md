@@ -131,7 +131,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 - The Windows TSF IME now uses Bijoy Classic Unicode behind persisted `unibijoy` with its GUID unchanged. Focused Notepad checks pass for কি, কো, আ, ক্ত, exact Backspace, no AltGr, plus Avro and English passthrough. Word, Gmail, 32-bit hosts, elevated windows, and the secure desktop remain unverified.
 - The installed/staged release DLL mismatch is repaired: SHA-256 `A7928D76D0C5ACF4A8F5E02CF059A36384756FEBC9D545C5BA66DCAC4A0D542D`. English profile code is present and `status.ps1` is corrected; live English candidate UI is still unverified, and the bundle verifier now rejects stale payloads.
 - No row in the compatibility matrix is **Verified**, so the v0.2 release gate is not met. A clean-profile install is not proven.
-- The Android IME has no `INTERNET` permission; five-class smoke tests pass, and the full-corpus device run is partial.
+- The Android IME has no `INTERNET` permission; five-class smoke tests pass, and the full 175+50 corpus passes on all five device classes (2026-12-04).
 - CSP is restrictive but not runtime-verified; signing is configured in CI but not exercised; no auto-update.
 
 ### 2.4 Phase position
@@ -139,7 +139,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 | Phase | Position | Meaning |
 |---|---|---|
 | 0 — Measurement lab | **Partial** | Harness, CI gate, baseline, corpus-rights manifest, cold start/memory, editor paint trace, and paint/battery report primitives exist; licensed corpora and native/external paint/battery traces are missing |
-| 1 - One core | **Complete (code); device run partial** | FFI bridge, Android native core, profile v3, panic isolation, 10k/100k differential, five-class matrix, and a full 137/38/50 snapshot asset exist; the full 175+50 corpus passes 5/5 on LDPlayer Android 9, while four device classes still need the full run |
+| 1 - One core | **Complete (code and device parity)** | FFI bridge, Android native core, profile v3, panic isolation, 10k/100k differential, five-class matrix, and a full 137/38/50 snapshot asset exist; the full 175+50 corpus passes 5/5 on LDPlayer Android 9 and 1/1 on all five emulator classes (2026-12-04) |
 | 2 - Neural tier | **Partial (runtime)** | Model lifecycle and shadow linear Tier 1 exist; Windows x64 and Android `.lekhokmodel`/llama.cpp runtimes pass real inference smoke (Windows 184.68 s). No trained prediction lift, publisher signature, quality corpus, UI/resource proof, or ARM64 device result. |
 | 3 — Multilingual | **Partial** | 20 language packs, sentence-level LID, romanized-Bengali floor, synthetic per-language slices, and focused Bijoy Classic Unicode TSF composition exist; no licensed per-language corpora, neural LID, full code-switch ranking, or broad direct-input host proof. |
 | 4 — Grammar/style | **Partial** | Rule grammar/spellfix plus style profiles, snippets, and undo groups exist; no GEC model or acceptance A/B |
@@ -304,7 +304,7 @@ Still missing:
 
 ### Phase 1 — One core, one truth (verdict weeks 3–9)
 
-**Status: Complete (code); full-corpus device run partial (LDPlayer Android 9, 5/5; four device classes pending).**
+**Status: Complete (code and device parity); the full 175 + 50 corpus passes on LDPlayer 9 (Android 9) and on all five emulator classes (2026-12-04).**
 
 Already present:
 
@@ -320,6 +320,12 @@ Already present:
 - Android instrumented tests on five device classes: API 26, 30, 34, low-RAM,
   and tablet (3/3 each); a 23-case desktop-generated golden corpus passes on
   API 30 (4/4 including the existing core tests).
+- `FullCorpusInstrumentedTest` passes the full 175 prediction + 50 grammar
+  corpus on all five classes (2026-12-04: API 26 / Android 8.0.0, API 30 /
+  Android 11, API 34 phone, API 34 tablet 2560×1600, API 34 low-RAM at 990 MB
+  `MemTotal`). The run required rebuilding the checked-in Android `.so` files
+  and regenerating the UniFFI Kotlin bindings, both of which had drifted from
+  the post-seed-removal core (see `gaps.md` Appendix G.3).
 - LDPlayer 9 (`SM-G977N`, Android 9, x86_64) passes the full 175 prediction +
   50 grammar corpus through the same instrumentation (5/5, 0.447 s).
 - Transliteration and the Bijoy Classic Unicode layout live in `core`; TSF uses both, and Android consumes the shared core.
@@ -327,13 +333,15 @@ Already present:
   50 grammar cases) is generated through UniFFI and mirrored in the Android
   instrumented assets; `FullCorpusInstrumentedTest` compiles.
 
-Residual measurement (not a code gap):
+Residual measurement (closed 2026-12-04):
 
-- Run `FullCorpusInstrumentedTest` on the remaining four device classes.
-  LDPlayer 9 already passes 5/5 (175 prediction + 50 grammar, 0.447 s). The
-  supporting evidence is the same core, the 10k/100k FFI differential, the
-  five-class smoke suite, the 23-case golden snapshot, and the full snapshot
-  asset. The hosted nightly 100k run passed on 2026-11-22 (run 44977074666).
+- `FullCorpusInstrumentedTest` now runs on all five classes, not only LDPlayer 9
+  (Android 9, 5/5, 0.447 s). Supporting evidence is the same core, the 10k/100k
+  FFI differential, the five-class smoke suite, the 23-case golden snapshot,
+  and the full snapshot asset. The hosted nightly 100k run passed on 2026-11-22
+  (run 44977074666). What this does **not** prove: any real-app Android UI
+  workflow (WhatsApp/Chrome end-to-end) or on-device latency/memory, which stay
+  in the Phase 2 and Phase 5 gates.
 
 **Exit gate:** one implementation, Android accuracy equals desktop, zero
 conformance drift. The Kotlin engine is deleted; the FFI/conformance evidence
@@ -887,7 +895,7 @@ Manual workflow checks (record pass/fail, Windows/app/browser versions, and note
 4. **Live-verify TSF English suggestions:** candidate list/tooltip, Tab/Esc/Backspace, and prefix replacement in Notepad and Chrome.
 5. **Complete the caret AI icon matrix:** visibility/focus/click across the supported apps and explicit suppression in sensitive fields.
 6. **Verify authenticated BYOK with a user-supplied key:** exercise both OpenCode Zen and Go request paths. Public catalog discovery (108/37 models) is not authenticated inference evidence.
-7. **Run the Android full-corpus test** (`FullCorpusInstrumentedTest`) on the remaining four device classes; LDPlayer Android 9 already passes 5/5.
+7. ~~**Run the Android full-corpus test** (`FullCorpusInstrumentedTest`) on the remaining four device classes.~~ **Done 2026-12-04:** 1/1 passed on API 26, API 30, API 34 phone, API 34 tablet, and API 34 low-RAM (990 MB), after rebuilding the stale `.so` files and bindings; LDPlayer Android 9 already passed 5/5.
 8. **Close Phase 2 runtime gates:** model-manager UI, peak RSS/battery, ARM64 device proof, publisher signatures, and an EN/BN quality corpus; then train/evaluate a Tier 1 model that beats the named baseline — the 7.5% pre-removal held-out top-1, or a post-removal Phase 1 baseline re-recorded on a warm learner profile, since a fresh profile now measures 0.0%. The linear asset stays shadow-only.
 9. **Replace synthetic data:** obtain licensed/consented EN/BN and 20-pack slices; keep the held-out split frozen.
 10. **Harden the release surface:** Authenticode + Android keystore secrets, `RELEASE_REPO_TOKEN`, auto-update, and rollback exercise.
@@ -1000,6 +1008,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-22 | Phase 0 lab | LID 40 cases / 117 tokens at 99.1%, mixed 14/14; 20 domains / 60 cases; cold p50 0.560 / p95 0.643 ms; RSS 4.8 MB; scorecard added |
 | 2026-11-22 | Preview v0.1.1 | Published prerelease on `rjruet/compilot-release`; checksums, Android clean install/uninstall, Windows app install/uninstall, and previous-preview rollback hash verified. Unsigned Windows + debug Android; stable not released |
 | 2026-11-22 | Phase 2 | Partial: runtime trait, budget, no-op reranker, and shadow comparison exist; backends, Tier 1, and model manager missing |
+| 2026-12-04 | Android full corpus | `FullCorpusInstrumentedTest` 1/1 on all five classes (API 26, API 30, API 34 phone, API 34 tablet, API 34 low-RAM 990 MB) after rebuilding the checked-in `.so` files and regenerating the stale Kotlin bindings; Phase 1 device parity closed |
 | 2026-11-22 | Phase 3 | Partial: script + romanized-Bengali LID floor and mixed scoring; 20 language packs, neural LID, and code-switch ranking missing |
 | 2026-11-22 | Phase 4 | Partial: rule grammar/spellfix; GEC/style missing |
 | 2026-11-22 | Phase 5 | Partial/early: TSF IME and UIA assist exist; verified workflows, pixel ghost, signing, P0 fixes missing |
@@ -1045,7 +1054,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-24 | Installer bundle | Unsigned NSIS preview 4,943,136 bytes, SHA-256 `7991E8440D894E14D1775BDE2C6994F58894912DEDD2D3F65F40BF6EF50957EC`; TSF bundle verifier PASS; llama.cpp DLLs/license/source present; clean-profile install unverified |
 | 2026-11-24 | Release gate | Not met: zero Verified workflows; no publisher signatures, live authenticated BYOK, or clean-profile install claim |
 | 2026-12-04 | Gate 1 automatable gate | Core 156/2 ignored; mobile 132; desktop 37/1 ignored; IME 23 + release build; caret 21 + native contract passed; FFI 12+2/1; npm build + 3 tests; Android debug build (JDK 21); all fmt and PowerShell parse checks pass; bench PASS at 175 samples, p95 0.005 ms, but next-word top-1 0.0% because seed removal reset the floors; TSF bundle verifier PASS (installer SHA-256 `A6267E43…7453`); Android privacy PASS. **Code/build gate only — no workflow Verified.** |
-| 2026-12-04 | Gate 1 manual items | Still blocking: clean-profile TSF install/uninstall/rollback, Notepad/Gmail/Word ten checks, direct-Bengali host matrix, live TSF English candidate UI, caret-icon app/password matrix, authenticated BYOK Zen/Go, Android full-corpus on the remaining four device classes, Phase 2 runtime gates, licensed corpora, release signing, `cargo-deny`/SBOM/WCAG assurance. These need the user's VM, apps, devices, or keys and were not run. |
+| 2026-12-04 | Gate 1 manual items | Still blocking: clean-profile TSF install/uninstall/rollback, Notepad/Gmail/Word ten checks, direct-Bengali host matrix, live TSF English candidate UI, caret-icon app/password matrix, authenticated BYOK Zen/Go, Phase 2 runtime gates, licensed corpora, release signing, `cargo-deny`/SBOM/WCAG assurance. These need the user's VM, apps, devices, or keys and were not run. The Android full-corpus item is closed (row above). |
 | 2026-12-04 | Accuracy baseline reconciled | The 2026-11-25 seed removal voided every next-word metric: the 2026-12-04 run measures `next`/`heldout`/`english` all at top-1 0.0%, top-3 0.0%, MRR 0.000, with `bench/thresholds.json` nextTop1/nextTop3/nextMrr/keystrokeSavings/heldoutTop1/englishTop1/englishTop3 all `0.0`. `bench --check` PASS is therefore a crash/determinism result, not an accuracy result. Plan, `bench/README.md`, and the Phase 2 targets were corrected to state the 7.5% held-out / 96.6% English figures as the pre-removal reference rather than current state, and the Phase 2 exit gate now requires naming which baseline it is claimed against. No test, code, or threshold was changed. |
 
 *Update this log after every phase gate. A passing build is not a compatibility result.*
