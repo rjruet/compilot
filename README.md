@@ -84,11 +84,17 @@ published from GitHub Actions to the public
   lanes: separate base URLs and models, one shared Console key, and the required
   session header. *Find models* lists the active endpoint's catalogue grouped
   into **Free**, **Paid** and unpriced models.
+- **Recommended model, one click.** Settings → Recommended on-device model lists
+  Qwen3 0.6B / 1.7B / 4B and Qwen2.5 1.5B; the recommended row is chosen from
+  this PC's RAM. The download is streamed with progress, checked for exact size
+  and SHA-256, and installed through the same verifier.
 - **Verified local model packs.** Install an Android-style `.lekhokmodel` ZIP;
   Lekhok verifies its exact size, SHA-256, schema, RAM, languages and
   capabilities, stores multiple packs, and runs the selected GGUF through the
-  bundled x64 llama.cpp runtime. Loading is lazy and only an explicit AI action
-  can invoke it. Packs are user-supplied and unsigned.
+  bundled x64 llama.cpp runtime. Loading is lazy; an explicit AI action or the
+  opt-in ghost (when **Local model pack** is chosen) can invoke it. Packs are
+  user-supplied and unsigned; catalog downloads are SHA-256 verified but not
+  publisher-signed.
 - **Themes**: dark, light and colorful, with the floating bar tinted to match.
 - No network access except an AI call you explicitly run, and the AI layer is
   disabled by default.

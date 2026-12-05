@@ -23,6 +23,24 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-06 desktop curated model catalog (local)
+
+- **Catalog:** Qwen3 0.6B (Q8_0), Qwen3 1.7B (Q8_0), Qwen3 4B (Q4_K_M) and
+  Qwen2.5 1.5B Instruct (Q4_K_M), all Apache-2.0. Sizes and SHA-256 values are
+  taken from the publishers' file metadata.
+- **Recommendation:** below 6 GB RAM → 0.6B; 6–16 GB → 1.7B; 16 GB+ → 4B.
+  Qwen2.5 1.5B is the measured Bengali fallback, not the default.
+- **Download:** streamed with progress, a 3× model-size disk gate, exact byte
+  count and SHA-256 verification, then wrapped into the existing
+  `.lekhokmodel` format and installed through the same verifier. A failed
+  download never installs a partial model.
+- **UI:** a “Recommended on-device model” card with size, RAM requirement,
+  licence and Install/Use state; progress and errors are shown in Settings.
+- **Tests:** desktop **47 passed, 0 failed, 1 ignored** (+3: catalog shape,
+  RAM recommendation, generated pack verifies and extracts).
+- **Not run:** a real 0.6–2.5 GB network download, the UI click path, and
+  llama.cpp inference with a catalog-installed model. No row is Verified.
+
 ## 2026-12-04 desktop assist learning (local)
 
 - **Opt-in only:** Settings → Write anywhere → **Learn my finished sentences
@@ -628,7 +646,7 @@ signatures, a model quality corpus, and stable signing.
 | English/Bengali language handling | **Partial** | `Auto` keeps the caret script first and can return the other script as an alternative. Explicit English/Bengali locks still filter. Unit-tested, with scoped live TSF codepoint checks in Notepad; OS-wide UIA ghost workflows remain unverified. |
 | Avro phonetic + Bijoy Classic Unicode | **Partial** | Mapping and per-word conversion work in Lekhok's own editor. The system-wide direct path is the TSF IME below; the persisted `unibijoy` setting and profile GUID are implemented. |
 | Windows TSF IME (system-wide Bengali/English) | **Partial** | `windows-ime/` registers Avro, Bijoy Classic Unicode (`unibijoy`, `{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}`), and English under `en-US`. The zero-width composition fix, exact Backspace, and scoped Notepad codepoint checks passed. The current installed/staged DLL hash is verified and stale bundle payloads are rejected. The NSIS installer and host install/uninstall path have been exercised, but the full Notepad ten-check workflow, Gmail, Word, 32-bit hosts, and a clean profile remain pending. |
-| OS-wide UIA ghost line (opt-in) | **Partial** | Settings → Write anywhere; reads before-caret text, the suffix, and a 600-character backward context window where UIA supports character ranges (plus value/Scintilla fallbacks). Semantic field roles now distinguish password, email headers, URL, number/OTP and code surfaces. Draws an overlay at the caret and an exact `old → new` label for fixes. `Ctrl+Alt+F` forces a line review. 2026-12-04 parity settings: rebindable accept/next-word/dismiss/cycle keys with modifier chords, opacity, bold, seven color-blind-safe palettes, short/medium/long length (now shapes the model prompt), instant/balanced/on-pause model timing, incognito, and a local-pack vs remote-endpoint model source. The ghost keeps the best three suggestions and cycles them with Alt+→; it sends the Settings English/Bengali lock; it is suppressed when the caret rect is unknown; it also copies the host font family, weight, italic, underline and point size from UIA when the provider exposes them, and the model pass is withheld when the focused prose carries a link, email, long card/account number or opaque token. App coverage is an explicit allow-list: apps seen in focus are listed in Settings and stay silent until enabled. A separate opt-in learns finished sentences from enabled apps into the local profile, with incognito, sensitive fields and PII excluded. Implemented and unit-tested (44 desktop tests); never verified in a named editor. |
+| OS-wide UIA ghost line (opt-in) | **Partial** | Settings → Write anywhere; reads before-caret text, the suffix, and a 600-character backward context window where UIA supports character ranges (plus value/Scintilla fallbacks). Semantic field roles now distinguish password, email headers, URL, number/OTP and code surfaces. Draws an overlay at the caret and an exact `old → new` label for fixes. `Ctrl+Alt+F` forces a line review. 2026-12-04 parity settings: rebindable accept/next-word/dismiss/cycle keys with modifier chords, opacity, bold, seven color-blind-safe palettes, short/medium/long length (now shapes the model prompt), instant/balanced/on-pause model timing, incognito, and a local-pack vs remote-endpoint model source. The ghost keeps the best three suggestions and cycles them with Alt+→; it sends the Settings English/Bengali lock; it is suppressed when the caret rect is unknown; it also copies the host font family, weight, italic, underline and point size from UIA when the provider exposes them, and the model pass is withheld when the focused prose carries a link, email, long card/account number or opaque token. App coverage is an explicit allow-list: apps seen in focus are listed in Settings and stay silent until enabled. A separate opt-in learns finished sentences from enabled apps into the local profile, with incognito, sensitive fields and PII excluded. Implemented and unit-tested (47 desktop tests); never verified in a named editor. |
 | Mid-line acceptance | **Implemented, unverified** | The reader no longer refuses a caret with text after it; accept compares the suffix and leaves it untouched; a mid-word append is refused. |
 | Per-app controls and privacy | **Implemented, unverified** | PID → process name → `app_id`; `disabled_apps` / `set_app_enabled` commands; Settings Apps section; engine gate before prediction; privacy block list now applies to the external path. |
 | BYOK AI | **Partial** | One OpenCode provider with Zen/Go lanes, one shared `opencode-api-key` Credential Manager account, schema-2 migration from legacy `ai-api-key`, official endpoints, and session/`User-Agent` headers. No-key catalog discovery passed (Zen 108, Go 37 models) and both ignored core catalog tests passed. Real inference with a user key is not verified. |

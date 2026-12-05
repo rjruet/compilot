@@ -573,12 +573,12 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | Floating bar | Control Center | Menu bar | ✅ solid bar with live app/mode header and per-app switches; ◐ native caret AI icon passes Notepad checks; no selection actions or bar-level undo |
 | Context/styles | App-aware, team tone | Window/clipboard context, per-app styles | ◐ same-field earlier text only; no window/thread read, clipboard, or per-app styles |
 | Learning | Import, backup, team lexicon | Search/filter/per-app | ◐ editor list + one-word Forget, plus opt-in finished-sentence learning from enabled external apps; profile is plaintext, no per-sentence export/source |
-| AI/local model | Cloud/local options | Local Gemma/Qwen/GGUF | ◐ `.lekhokmodel` runtime on Windows x64/Android plus Ollama/BYOK; OpenCode discovery passes. No curated catalog, GPU offload, streaming, or publisher signatures; live BYOK and quality/resources open |
+| AI/local model | Cloud/local options | Local Gemma/Qwen/GGUF | ◐ `.lekhokmodel` runtime on Windows x64/Android plus Ollama/BYOK; curated Qwen catalog with one-click SHA-256 download exists. No GPU offload, streaming, or publisher signatures; live BYOK and quality/resources open |
 | Accessibility | AT edition | Color-blind palette | ◐ reduced-motion/ARIA basics and seven color-blind ghost palettes; no WCAG or screen-reader audit |
 | Price | Paid | Paid | ✅ free to use |
 | Distribution | Installer, extensions, updates | Signed app, updates | ◐ unsigned preview NSIS + debug APK; no signed stable, auto-update, or rollback proof |
 
-**2026-12-05 delta:** the three merged desktop slices added ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, language lock, caret-unknown suppression, prompt-length control, an explicit app allow-list with local discovery, and opt-in finished-sentence learning. Recorded counts: core 156/2 ignored, desktop 44/1 ignored, npm 3. The remaining P0 is model delivery (curated catalog, GPU, streaming, context); no workflow is Verified.
+**2026-12-06 delta:** a curated Qwen3/Qwen2.5 catalog with exact SHA-256, RAM recommendation and one-click verified download is implemented (desktop 47 tests). Remaining P0: GPU offload, streaming/cancellation, KV-cache reuse, thread context. No workflow is Verified.
 
 ---
 
@@ -601,7 +601,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 
 ### P0 — required for the niche-first release
 
-**New P0 (2026-12-05):** a curated model catalog with one-click download, streaming/cancellation, GPU offload, and thread/window context. Ghost mechanics are now close to parity; model delivery is the top blocker. See §5 item 10 and `docs/competitor-scorecard.md`.
+**New P0 (2026-12-05, updated 2026-12-06):** the curated model catalog and verified one-click download are implemented. Still missing: GPU offload, streaming/cancellation, KV-cache reuse, and thread/window context. Ghost mechanics are now close to parity; those runtime items are the top blocker.
 
 1. **Bengali direct-input coverage.** ◐ TSF path implemented; Bijoy Classic Unicode and Avro pass focused Notepad checks. 64-bit Word, Gmail, 32-bit hosts, elevated windows, secure desktop, and clean-profile install remain open.
 2. **Preview/accept integrity.** ✅ Implemented for local and AI offers (exact `base`/`replacement`, `old → new` label, same plan typed, suffix preserved mid-line).
@@ -652,7 +652,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 11. **Bengali wording in the UI.** ✅ The README's *Write anywhere* section now describes the current ghost/TSF behaviour and the cycle/learning controls.
 12. **Locale honesty.** ◐ Still to document: Android BN-BD versus the Windows voice path's BN-IN.
 13. **Ghost UI parity slice (2026-12-04/05).** ✅ Ranked alternatives + cycle key, rebindable Shift/Ctrl chords, language lock, caret-unknown suppression, prompt-length control, explicit app allow-list with discovery, and opt-in external sentence learning. Unit-tested; named-app UI checks remain open.
-14. **Next build priority.** ◐ Curated model catalog + one-click download, streaming/cancellation, GPU offload, then thread/window context. This is the remaining P0 parity gap.
+14. **Next build priority.** ◐ Curated Qwen catalog and verified download are in; streaming/cancellation, GPU offload, then thread/window context remain the P0 parity gap.
 
 ---
 

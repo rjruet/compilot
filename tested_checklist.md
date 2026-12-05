@@ -96,6 +96,19 @@ Assurance only: no compatibility row becomes **Verified**.
 
 ---
 
+## 2026-12-06 — desktop curated model catalog
+
+- [x] Desktop Rust tests: **47 passed / 1 ignored** (+3: catalog shape,
+      RAM recommendation, generated pack verifies and extracts).
+- [x] `npm run build` (tsc) passed; `cargo fmt --check` passed.
+- [x] Catalog entries carry exact bytes, SHA-256, licence, languages and RAM.
+- [x] Recommendation tiers: <6 GB → 0.6B; 6–16 GB → 1.7B; 16 GB+ → 4B.
+- [x] A generated catalog pack passes the existing verifier and extracts the
+      model.
+- [ ] Real 0.6–2.5 GB download and resume/abort path.
+- [ ] UI click path (Install → progress → installed) in the running app.
+- [ ] llama.cpp inference with a catalog-installed model.
+
 ## 2026-12-04 — desktop assist learning
 
 - [x] Desktop Rust tests: **44 passed / 1 ignored** (+2: sentence extraction and

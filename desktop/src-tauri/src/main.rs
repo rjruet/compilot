@@ -1172,6 +1172,65 @@ fn desktop_insert_text(text: String) -> Result<(), String> {
 // SHA-256/size/schema/RAM checks are integrity checks, not authentication.
 
 #[tauri::command]
+fn model_catalog(state: State<'_, Arc<local_model::LocalModelRuntime>>) -> serde_json::Value {
+    let total_ram = local_model::total_ram_mb().unwrap_or(0);
+    let recommended = local_model::recommended_catalog_model(total_ram).id;
+    let packs = state
+        .status()
+        .map(|status| status.packs)
+        .unwrap_or_default();
+    let models: Vec<serde_json::Value> = local_model::CATALOG
+        .iter()
+        .map(|entry| {
+            let pack = packs.iter().find(|pack| pack.manifest.id == entry.id);
+            serde_json::json!({
+                "id": entry.id,
+                "name": entry.name,
+                "license": entry.license,
+                "parameters": entry.parameters,
+                "quantizedMb": entry.quantized_mb,
+                "minRamMb": entry.min_ram_mb,
+                "languages": entry.languages,
+                "notes": entry.notes,
+                "bytes": entry.bytes,
+                "recommended": entry.id == recommended,
+                "installed": pack.is_some(),
+                "active": pack.map(|pack| pack.active).unwrap_or(false),
+                "status": pack.map(|pack| pack.status),
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "totalRamMb": total_ram,
+        "recommended": recommended,
+        "models": models,
+    })
+}
+
+#[tauri::command]
+fn model_catalog_install(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<local_model::LocalModelRuntime>>,
+    id: String,
+) -> Result<(), String> {
+    let runtime = Arc::clone(state.inner());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(error) = runtime.install_catalog(&app, &id) {
+            let _ = app.emit(
+                "lekhok-model-download",
+                serde_json::json!({
+                    "id": id,
+                    "phase": "error",
+                    "message": error.to_string(),
+                }),
+            );
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
 fn local_model_status(
     state: State<'_, Arc<local_model::LocalModelRuntime>>,
 ) -> Result<local_model::LocalModelStatus, String> {
@@ -1719,6 +1778,8 @@ fn main() {
             local_model::local_model_pick,
             local_model::local_model_install,
             local_model::local_model_run,
+            model_catalog,
+            model_catalog_install,
             local_model_status,
             local_model_select,
             local_model_remove,
@@ -1727,7 +1788,9 @@ fn main() {
             local_model_pull,
             local_runtime_open_download,
             disabled_apps,
+            enabled_apps,
             set_app_enabled,
+            assist_detected_apps,
             assist_current_context,
             desktop_get_settings,
             desktop_save_settings,
