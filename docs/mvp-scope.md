@@ -11,13 +11,13 @@ repository actually does today, not what the plan intends.
 |---|---|---|---|
 | 1 | Word / phrase prediction (both) | ✅ | `core/src/predictor.rs`, both shells |
 | 3 | One suggestion up to 18 words | ✅ desktop, ◐ Android | Desktop slider 1–18; Android chain caps at 3 words |
-| 4 | Inline ghost text | ◐ | Suggestion bar under the editor / above the keyboard; not yet rendered inside the text run |
+| 4 | Inline ghost text | ✅ | Inline ghost at the caret in the editor, plus the opt-in OS-wide UIA ghost with host font matching and a fix label |
 | 5 | Tab / → / Esc | ✅ desktop, ◐ Android | Desktop: Tab = all, → = first word, Esc = dismiss. Android: tap chip, ✕ dismisses |
 | 7 | Real-time spelling correction | ✅ | Edit distance, script-compatible typo map, context-biased ranking and min word frequency |
 | 11 | Typing-speed adaptation | ✅ | `core/src/adaptive.rs`, timing preference, WPM |
 | 12 | Personal learning on-device | ✅ | Word/bigram/trigram counts; desktop profile JSON, Android SharedPreferences |
-| 22 | Windows desktop app | ✅ app, ◐ system-wide | Tauri app with its own editor, plus the opt-in Write-anywhere UI Automation overlay; no TSF/IME service yet |
-| 25 | Manually add any app | ◐ | Per-app switch list plus semantic UIA field roles for password, email headers, URL, number/OTP and code surfaces; arbitrary app profiles and browser host rules are still open |
+| 22 | Windows desktop app | ✅ app, ◐ system-wide | Tauri app with its own editor, the opt-in Write-anywhere UIA overlay, and the Windows TSF Bengali/English service; the full host matrix is unverified |
+| 25 | Manually add any app | ◐ | Explicit per-app allow-list with discovery for any app, semantic UIA field roles, and Gmail compose rules; arbitrary per-app profiles and browser host rules beyond Gmail remain open |
 | 26 | Password / finance block | ✅ | Core field kinds + app patterns + secret scan; Android input-type gate |
 | 28 | No telemetry | ✅ | No analytics, no crash upload, no network in the IME |
 | 30 | Offline mode | ✅ | Prediction and learning never touch the network |
@@ -39,23 +39,26 @@ Legend: ✅ done, ◐ partial, ✗ not started.
 
 ## v1 — next
 
-- Browser site/field rules (for example Gmail compose only), and a TSF/IME path for
-  direct Bengali input in other apps. True inline ghost text inside the text run
-  where UI Automation exposes ranges.
-- Finish the app compatibility record: the opt-in overlay and per-app allow/deny
-  list exist, but the three launch workflows still need the §2.5 UI checks.
+- Browser site/field rules beyond Gmail compose, and the remaining direct-Bengali
+  host matrix for the TSF service (Word, Gmail/Chrome, 32-bit, elevated, secure
+  desktop). The inline ghost already lives in the text run where UIA exposes ranges.
+- Finish the app compatibility record: the opt-in overlay, dynamic allow-list and
+  per-app discovery exist, but the three launch workflows still need the §2.5 UI checks.
 - Per-app style and custom instructions; clipboard context (opt-in with secrecy
   filter).
-- Learning management UI: search, filter, forget-all, vocabulary import.
+- Learning management UI: search, filter, forget-all, vocabulary import; encrypted
+  profile at rest.
 - More languages (plan target starts at 20), remaining UI localization.
-- Read-aloud, screen-reader pass, dyslexia-friendly mode, color-blind themes.
-- Android: link the Rust core via UniFFI, add word-level learning controls,
-  emoji row, and a Bengali phonetic (Avro-style) layout alongside direct input.
+- Read-aloud, screen-reader pass, dyslexia-friendly mode; the seven color-blind
+  ghost palettes exist.
+- Android: word-level learning controls and an emoji row; the Rust core link and
+  both Avro/Bijoy layouts exist.
 
 ## v2 — later
 
 - macOS system-wide support.
-- Custom GGUF models / model marketplace, model sleep and memory management.
+- Custom GGUF models beyond the current side-loaded pack: a curated model catalog,
+  recommended-model download, model sleep/memory management, and GPU offload.
 - Profile backup/restore, 16-language UI.
 - Team dictionary, team analytics, silent enterprise deployment.
 - Auto-update (signed, with a privacy-preserving update check). Lekhok is free;
@@ -71,5 +74,5 @@ From plan section ৭, and where the build stands:
 | Memory | < 300 MB idle | Desktop Tauri app ~40–80 MB debug; Android IME small |
 | Privacy | No network by default | Enforced: IME has no INTERNET; desktop AI off by default |
 | Accessibility | WCAG 2.2 AA etc. | Not audited yet (v1) |
-| Stability | Hook failure must not crash | No hook yet; engine calls are error-tolerant in both shells |
+| Stability | Hook failure must not crash | The low-level accept/dismiss hook exists only while a ghost is visible; engine calls are error-tolerant in both shells |
 | Updates | Signed, rollback | Not built |

@@ -89,14 +89,15 @@ These are the last recorded numbers, not a claim that the current working tree i
 
 | Suite | Last recorded result |
 |---|---|
-| `core` tests | 158 passed, 2 ignored (network tests) |
-| `desktop/src-tauri` tests | 32 passed, 1 ignored; the ignored real-model test passed separately |
+| `core` tests | 156 passed, 2 ignored (network tests) |
+| `desktop/src-tauri` tests | 44 passed, 1 ignored (2026-12-05; +7 from the ghost slices) |
 | `windows-ime` tests | 23 passed; Bengali composition, artifact/profile behavior, English suggestion provider |
 | caret AI overlay tests | 21 passed; native window contract also passed |
 | `core-ffi` tests | 12 unit + 2 conformance passed; transliteration, gating, determinism, differential, panic isolation, full snapshot |
-| Mobile core (`--no-default-features`) | 134 passed; AI/network layer excluded |
+| Mobile core (`--no-default-features`) | 132 passed; AI/network layer excluded |
 | `bench` tests | 10 passed on the 2026-11-22 recorded run; corpus-rights manifest included |
-| `bench --check` | PASS; 137 next, 38 typo, 50 grammar cases; latest engine p95 0.779 ms (2026-11-24) |
+| `bench --check` | PASS; 175 samples, p95 0.005 ms (2026-12-04); next-word 0.0% on an empty profile |
+| Android instrumented | Full 175+50 corpus 1/1 on API 26, 30, 34 phone, 34 tablet, 34 low-RAM (2026-12-04) |
 | `langpacks` gate | PASS (2026-11-22); 20 packs, 60 synthetic cases, 100% classified-token accuracy, 100% coverage |
 | `ablation` gate | PASS (2026-11-22); Tier 1 stays shadow-only, 0.0 top-1 delta |
 | `npm` checks | 3 passed |
@@ -140,7 +141,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 |---|---|---|
 | 0 — Measurement lab | **Partial** | Harness, CI gate, baseline, corpus-rights manifest, cold start/memory, editor paint trace, and paint/battery report primitives exist; licensed corpora and native/external paint/battery traces are missing |
 | 1 - One core | **Complete (code and device parity)** | FFI bridge, Android native core, profile v3, panic isolation, 10k/100k differential, five-class matrix, and a full 137/38/50 snapshot asset exist; the full 175+50 corpus passes 5/5 on LDPlayer Android 9 and 1/1 on all five emulator classes (2026-12-04) |
-| 2 - Neural tier | **Partial (runtime)** | Model lifecycle and shadow linear Tier 1 exist; Windows x64 and Android `.lekhokmodel`/llama.cpp runtimes pass real inference smoke (Windows 184.68 s). No trained prediction lift, publisher signature, quality corpus, UI/resource proof, or ARM64 device result. |
+| 2 - Neural tier | **Partial (runtime)** | Model lifecycle and shadow linear Tier 1 exist; Windows x64 and Android `.lekhokmodel`/llama.cpp runtimes pass real inference smoke (Windows 184.68 s). No curated model catalog, GPU offload, streaming, trained prediction lift, publisher signature, quality corpus, UI/resource proof, or ARM64 device result. |
 | 3 — Multilingual | **Partial** | 20 language packs, sentence-level LID, romanized-Bengali floor, synthetic per-language slices, and focused Bijoy Classic Unicode TSF composition exist; no licensed per-language corpora, neural LID, full code-switch ranking, or broad direct-input host proof. |
 | 4 — Grammar/style | **Partial** | Rule grammar/spellfix plus style profiles, snippets, and undo groups exist; no GEC model or acceptance A/B |
 | 5 — Windows excellence | **Partial** | TSF payload mismatch repaired; Bijoy Classic Unicode Notepad checks and caret AI icon checks pass; English profile code is present. No Verified workflow, live English candidate UI, clean-profile install, publisher signature, or complete Word/Gmail/32-bit/elevated/secure-desktop proof. |
@@ -642,7 +643,7 @@ This workstream adds the private writing assistant on top of the existing Tier 0
 
 **Original immediate slice (historical):** A0 + A1 + the Android entry points (A2). The initial caution against starting with model download or a mouse-following overlay is retained as history; the native caret overlay and model runtime have since been implemented.
 
-**Current immediate slice (2026-11-24):** close A4/A5 evidence gaps — live TSF English UI, full caret-icon/sensitive-field matrix, authenticated BYOK with a user key, model UI/RSS/battery/ARM64/signatures/quality corpus — without claiming Verified workflows.
+**Current immediate slice (2026-12-05):** build the desktop model catalog and runtime (curated Qwen3/Qwen2.5 download, RAM/GPU recommendation, streaming/cancellation, GPU offload), then thread/window context. This is the top parity gap after the ghost-mechanics slices; the A4/A5 manual evidence gaps (live TSF English UI, full caret-icon/sensitive-field matrix, authenticated BYOK with a user key, RSS/battery/ARM64/signatures/quality corpus) remain open without claiming Verified workflows.
 
 **Pending tasklist:** [docs/assistant-pending-tasks.md](docs/assistant-pending-tasks.md) — the actionable A1–A7 checklist for the main worktree.
 
@@ -902,6 +903,7 @@ Manual workflow checks (record pass/fail, Windows/app/browser versions, and note
 9. **Replace synthetic data:** obtain licensed/consented EN/BN and 20-pack slices; keep the held-out split frozen.
 10. **Harden the release surface:** Authenticode + Android keystore secrets, `RELEASE_REPO_TOKEN`, auto-update, and rollback exercise.
 11. ~~**Run assurance gates:** `cargo-deny`, reviewed SBOM, WCAG/accessibility audit, and reproducible-build comparison.~~ **Done 2026-12-04 (automated parts):** `cargo deny check` PASS on five manifests after remediating three advisories (`url`, `cookie`, `zip`); SBOM review PASS (781 components, 0 unlicensed); automated contrast audit PASS (87 pairs); two release builds of `lekhok_ime.dll` byte-identical. Still open: the manual WCAG 2.2 AA audit with screen-reader scripts, and an asset-level reproducibility check against a published release.
+12. **Build the desktop model catalog and runtime (new P0):** curated Qwen3 0.6B/1.7B/4B and Qwen2.5 1.5B entries with SHA-256, RAM/GPU recommendation and one-click download; then streaming/cancellation, GPU offload and 4K context; then opt-in thread/window context. Ghost mechanics are unit-tested, but no named-app UI check has passed.
 
 ---
 
@@ -1052,6 +1054,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-24 | Windows local model | `.lekhokmodel` import/store/select/remove plus bundled llama.cpp v1.0.0 (`b1b770d`) x64; real English/Bengali smoke passed in 184.68 s. UI/RSS/battery/ARM64/signatures/quality corpus open |
 | 2026-11-24 | Caret AI icon | Native non-activating overlay; 21 tests + native window contract pass; live Notepad visibility/focus/click pass. Full app matrix and sensitive-field UI open |
 | 2026-12-04 | Ghost parity settings | Desktop: rebindable accept/next-word/dismiss keys, opacity/bold/7 color-blind palettes, short/medium/long length, instant/balanced/on-pause model timing, incognito, and local-pack vs remote ghost model source. Desktop 35 tests pass (+3), web build + 3 tests pass. No named-app UI verification; see `gaps.md` Appendix F |
+| 2026-12-05 | Docs reconciliation | Reconciled `gaps.md`, `docs/mvp-scope.md`, `docs/competitor-scorecard.md`, `docs/architecture.md`, `docs/assistant-pending-tasks.md`, `implementation-plan.md` and `docs/implementation-status.md` with PR #15/#16/#17. Recorded counts core 156/2 ignored, desktop 44/1 ignored, npm 3; no workflow Verified. Added competitor model claims with confidence labels (TypeSeer Gemma 4 E2B/E4B; Typeahead Gemma/Qwen families; Foretype tiers plus namesake Qwen3/Gemma; Lightkey non-generative engine). |
 | 2026-12-04 | Desktop assist learning | Opt-in (default off) learning of finished sentences from enabled Write-anywhere apps into the local profile; only new appended sentences of 4–60 words/≤300 chars; incognito, sensitive fields, disabled apps, links, emails, card runs and long tokens excluded; same sentence deduped; review/forget via the editor. Desktop 44 tests pass (+2), web build and 3 tests pass. Live learning check and encrypted profile remain open |
 | 2026-12-04 | Desktop app coverage | Desktop shell now enforces an explicit Write-anywhere allow-list (unknown apps silent; engine veto still wins), lists apps seen in focus by id/name only (capped 64) in Settings, and enables/disables any app without a code change. Caret icon keeps the veto-list policy. Desktop 42 tests pass (+1), web build and 3 tests pass; live discovery check open |
 | 2026-12-04 | Ghost inline parity slice | Ranked alternatives (best three, Alt+→ cycle, `1/3` badge), modifier chords for accept/word/dismiss/cycle with collision fallback, Settings English/Bengali lock sent to the ghost, caret-unknown suppression, length setting now shapes the model prompt, and one busy-retry for the local pack. Desktop 41 tests pass (+4), web build and fmt pass. No named-app UI verification; see `gaps.md` Appendix F |

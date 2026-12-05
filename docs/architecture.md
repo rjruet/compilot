@@ -5,7 +5,7 @@ typing; everything above it is optional and explicit.
 
 ```
 Layer C  optional AI (BYOK, explicit action)      desktop: core/src/ai.rs
-Layer B  context, style, per-app tuning           partial: focused-app identity, per-app disable, caret context
+Layer B  context, style, per-app tuning           partial: focused-app identity, explicit app allow-list, caret context, alternatives, opt-in sentence learning
 Layer A  on-device prediction, learning, spellfix core/src/*
 ```
 
@@ -127,6 +127,12 @@ review panel. The opt-in Write-anywhere assist may refine the focused text after
 a short idle pause; it sends that text plus read-only nearby context, and only
 offers a suffix-safe replacement that the writer must accept.
 
+The desktop shell also enforces an explicit app allow-list: an app is silent
+unless enabled in Settings, regardless of the engine's legacy blocklist. Opt-in
+learning from enabled external apps stores only finished sentences (4–60 words,
+≤300 chars) into the same local profile, with incognito, sensitive-field, link,
+email, card and long-token exclusions. The profile remains plaintext JSON.
+
 ## Verified Windows model packs
 
 `desktop/src-tauri/src/local_model.rs` mirrors the Android `.lekhokmodel` flow:
@@ -136,10 +142,11 @@ Multiple packs live in app data; one is active.
 
 The Windows x64 bundle under `desktop/src-tauri/resources/runtime/` contains
 llama.cpp `v1.0.0` / `b1b770d`. `scripts/build-windows-llama.ps1` rebuilds the
-bundle from a pinned checkout. The runtime loads the selected GGUF only for an
-explicit action, clears KV state between actions, and unloads after 120 seconds
-idle. Ollama remains a separate localhost option. The IME process still has no
-network client.
+bundle from a pinned checkout. The runtime loads the selected GGUF for an
+explicit action or the opt-in ghost when the local source is chosen, clears KV
+state between actions, and unloads after 120 seconds idle. There is no curated
+model catalog, GPU offload, streaming or cancellation yet. Ollama remains a
+separate localhost option. The IME process still has no network client.
 
 ## Shells
 
@@ -150,8 +157,11 @@ Tauri v2: Rust commands in `desktop/src-tauri/src/main.rs`, TypeScript UI in
 `window.__TAURI__.core.invoke`. It has an editor, and an opt-in **Write anywhere**
 overlay (`assist.rs`) that reads the focused field and up to 600 characters of
 nearby context through Windows UI Automation, classifies common private field
-roles, and types accepted text with `SendInput`. `site_rules.rs` scopes Gmail to
-the compose body and blocks Search/To/Cc/Bcc/Subject before a field is read. A
+roles, keeps the engine's best three suggestions, cycles them with a rebindable
+chord, and types accepted text with `SendInput`. `site_rules.rs` scopes Gmail to
+the compose body and blocks Search/To/Cc/Bcc/Subject before a field is read. Apps
+are silent until enabled in Settings; discovery is local and stores only id and
+display name (cap 64). A
 separate native, non-activating caret icon (`desktop/caret-icon/`) uses only
 focused-surface metadata and opens the explicit AI Assist panel on click; it
 never reads text while deciding whether to appear. The desktop CSP is restrictive

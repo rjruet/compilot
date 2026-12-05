@@ -1,6 +1,6 @@
 # Assistant pending tasks
 
-**Status:** open after the `feat/ai-assistant` merge.
+**Status:** open items after the 2026-12-04/05 desktop ghost slices. Checkboxes below still reflect recorded evidence; the Windows/Android gates remain unverified.
 **Base worktree:** `C:\My_Java_Home\keyboard\compilot` (main).
 **Rule:** each item is complete only with recorded evidence in `docs/implementation-status.md` and `tested_checklist.md`.
 
@@ -33,13 +33,13 @@
 
 ## A4 — Windows assistant
 
-- [ ] Add a TSF English profile or candidate/display-attribute path.
+- [ ] Add a TSF English profile or candidate/display-attribute path. (Provider code exists; live profile/candidate UI remains open.)
 - [ ] Implement the accept path for TSF English suggestions.
-- [ ] Add the caret-adjacent AI chip; default off, opt-in.
+- [x] Add the caret-adjacent AI chip; default off, opt-in.
 - [ ] Decide whether mouse-follow mode is needed; keep it opt-in.
-- [ ] Test `Ctrl+Alt+A` on the host.
+- [x] Test `Ctrl+Alt+A` on the host.
 - [ ] Record the five-app matrix: Word, Notepad, Chrome, Edge, WhatsApp Desktop.
-- [ ] Keep the UIA + `SendInput` fallback for apps without TSF candidates.
+- [x] Keep the UIA + `SendInput` fallback for apps without TSF candidates, including the explicit app allow-list.
 
 ## A5 — On-device model
 
@@ -56,11 +56,17 @@
 - [x] Wire model-pack verification to the import and status UI.
 - [ ] Add publisher signature verification (ECDSA P-256) and require a signed
       pack before enabling actions.
+- [ ] Add a curated Windows model catalog with one-click download, resume and a
+      RAM/GPU recommendation (P0; see `docs/competitor-scorecard.md`).
+- [ ] Add GPU offload, streaming/cancellation and KV-cache reuse to the desktop
+      runtime (P0).
 - [ ] Add a richer model pack for actions on capable devices.
 - [ ] Add shadow mode, ablation, latency/memory/battery gates, and automatic fallback to Tier 0.
 
 ## A6 — Personalization
 
+- [x] Add opt-in finished-sentence learning from enabled Write-anywhere apps,
+      with incognito/PII exclusions and review/forget through the editor profile.
 - [ ] Persist `LocalPersonalization` state locally and load it at startup.
 - [ ] Wire accept/reject/undo/ignore signals from suggestions and actions.
 - [ ] Add **Pause learning**, **Private mode**, and **Clear personalization** controls.
@@ -100,9 +106,8 @@ powershell -ExecutionPolicy Bypass -File scripts/check-android-privacy.ps1
 
 ## Known release blockers
 
-- GitHub Actions billing/spending limit blocks CI jobs.
 - No verified Notepad/Gmail/Word workflow yet.
-- Qwen2.5-0.5B is installed for a smoke test, but there is no quality corpus,
-  peak-RSS/battery measurement, publisher signature, or arm64 device run.
+- No curated Windows model catalog, GPU offload or streaming; Qwen2.5-0.5B remains a smoke-tested floor.
+- No quality corpus, peak-RSS/battery measurement, publisher signature, or arm64 device run for the model.
 - No device test for the Android overlay or selection/share paths.
-- TSF English suggestions have a pure provider but no profile/candidate UI.
+- TSF English suggestions have a pure provider but no live profile/candidate UI.
