@@ -342,6 +342,11 @@ const localPackRefresh = element<HTMLButtonElement>("localPackRefresh");
 const localPackUnload = element<HTMLButtonElement>("localPackUnload");
 const localPackList = element<HTMLDivElement>("localPackList");
 const localPackStatus = element<HTMLElement>("localPackStatus");
+const catalogList = element<HTMLDivElement>("catalogList");
+const catalogProgressWrap = element<HTMLDivElement>("catalogProgressWrap");
+const catalogProgressBar = element<HTMLSpanElement>("catalogProgressBar");
+const catalogProgressText = element<HTMLSpanElement>("catalogProgressText");
+const catalogStatus = element<HTMLParagraphElement>("catalogStatus");
 const appsStatus = element<HTMLParagraphElement>("appsStatus");
 const appsList = element<HTMLDivElement>("appsList");
 const appsRefresh = element<HTMLButtonElement>("appsRefresh");
@@ -2328,6 +2333,158 @@ async function removeLocalPack(id: string, version: string): Promise<void> {
   }
 }
 
+// --- Curated model catalog -------------------------------------------------
+
+interface CatalogModelView {
+  id: string;
+  name: string;
+  license: string;
+  parameters: string;
+  quantizedMb: number;
+  minRamMb: number;
+  languages: string[];
+  notes: string;
+  bytes: number;
+  recommended: boolean;
+  installed: boolean;
+  active: boolean;
+  status?: "ready" | "missing" | "size_mismatch";
+}
+
+interface CatalogResponse {
+  totalRamMb: number;
+  recommended: string;
+  models: CatalogModelView[];
+}
+
+interface CatalogDownloadEvent {
+  id: string;
+  phase: "downloading" | "verified" | "installed" | "error";
+  downloaded?: number;
+  total?: number;
+  message?: string;
+}
+
+let catalogModels: CatalogModelView[] = [];
+let catalogInstalling = "";
+
+function renderCatalog(): void {
+  catalogList.replaceChildren();
+  for (const model of catalogModels) {
+    const row = document.createElement("div");
+    row.className = "local-model";
+    const text = document.createElement("div");
+    text.className = "local-model-text";
+    const title = document.createElement("strong");
+    title.textContent = model.recommended
+      ? `${model.name} · Recommended`
+      : model.name;
+    const note = document.createElement("small");
+    note.textContent = `${formatBytes(model.bytes)} · needs ${model.minRamMb} MB RAM · ${model.license} · ${model.notes}`;
+    text.append(title, note);
+
+    const actions = document.createElement("div");
+    actions.className = "pause-group";
+    if (model.installed && model.active) {
+      const badge = document.createElement("span");
+      badge.className = "muted";
+      badge.textContent = "Active";
+      actions.append(badge);
+    } else if (model.installed) {
+      const use = document.createElement("button");
+      use.className = "ghost";
+      use.type = "button";
+      use.textContent = "Use";
+      use.addEventListener("click", () => {
+        void selectLocalPack(model.id, "1");
+        void loadCatalog();
+      });
+      actions.append(use);
+    } else {
+      const install = document.createElement("button");
+      install.className = "ghost";
+      install.type = "button";
+      install.textContent =
+        catalogInstalling === model.id ? "Downloading…" : "Install";
+      install.disabled =
+        catalogInstalling !== "" || model.minRamMb > totalRamMb;
+      install.addEventListener("click", () => {
+        void installCatalogModel(model.id);
+      });
+      actions.append(install);
+    }
+    row.append(text, actions);
+    catalogList.append(row);
+  }
+}
+
+let totalRamMb = 0;
+
+async function loadCatalog(): Promise<void> {
+  if (!window.__TAURI__) {
+    catalogStatus.textContent = "The model catalog needs the desktop app.";
+    return;
+  }
+  try {
+    const data = await invoke<CatalogResponse>("model_catalog");
+    totalRamMb = data.totalRamMb;
+    catalogModels = data.models;
+    renderCatalog();
+    const recommended = data.models.find((model) => model.id === data.recommended);
+    catalogStatus.textContent = recommended
+      ? `${Math.round(data.totalRamMb / 1024)} GB RAM detected. Recommended: ${recommended.name}.`
+      : "No recommended model for this PC.";
+  } catch (error) {
+    catalogStatus.textContent = String(error);
+  }
+}
+
+async function installCatalogModel(id: string): Promise<void> {
+  catalogInstalling = id;
+  renderCatalog();
+  catalogProgressWrap.hidden = false;
+  catalogProgressBar.style.width = "0%";
+  catalogProgressText.textContent = "Starting download…";
+  catalogStatus.textContent = "Downloading and verifying. Nothing is installed until SHA-256 matches.";
+  try {
+    await invoke("model_catalog_install", { id });
+  } catch (error) {
+    catalogInstalling = "";
+    catalogProgressWrap.hidden = true;
+    catalogStatus.textContent = String(error);
+    renderCatalog();
+  }
+}
+
+function handleCatalogDownload(event: CatalogDownloadEvent): void {
+  if (event.id !== catalogInstalling) return;
+  if (event.phase === "downloading" || event.phase === "verified") {
+    const received = event.downloaded ?? 0;
+    const total = event.total ?? 0;
+    const percent = total > 0 ? Math.min(100, (received / total) * 100) : 0;
+    catalogProgressBar.style.width = `${percent.toFixed(1)}%`;
+    catalogProgressText.textContent =
+      event.phase === "verified"
+        ? "SHA-256 verified. Installing…"
+        : `${formatBytes(received)} of ${formatBytes(total)}`;
+    return;
+  }
+  if (event.phase === "installed") {
+    catalogInstalling = "";
+    catalogProgressWrap.hidden = true;
+    catalogStatus.textContent = "Model installed, verified and selected. It runs offline.";
+    void loadCatalog();
+    void loadLocalPacks(false);
+    return;
+  }
+  if (event.phase === "error") {
+    catalogInstalling = "";
+    catalogProgressWrap.hidden = true;
+    catalogStatus.textContent = event.message ?? "Model install failed.";
+    renderCatalog();
+  }
+}
+
 // --- Free on-device models (Ollama runtime) -------------------------------
 
 let localRuntime: LocalRuntimeStatus | null = null;
@@ -2887,6 +3044,10 @@ async function wireTauriEvents(): Promise<void> {
     await event.listen<ModelCompleteEvent>("lekhok-model-complete", (message) => {
       void handleModelComplete(message.payload);
     });
+    await event.listen<CatalogDownloadEvent>(
+      "lekhok-model-download",
+      (message) => handleCatalogDownload(message.payload),
+    );
     await event.listen("lekhok-refresh", () => {
       void updateStatus();
     });
@@ -2957,6 +3118,7 @@ async function init(): Promise<void> {
   await updateStatus();
   await loadAiConfig();
   await loadLocalPacks(false);
+  await loadCatalog();
   await loadLocalModels(false);
   await wireTauriEvents();
   editor.focus();

@@ -5,7 +5,7 @@
 //! runtime is pinned to v1.0.0 / b1b770d and loaded only for an explicit action.
 
 use std::ffi::{CStr, CString};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,11 +17,12 @@ use lekhok_core::privacy::PrivacyPolicy;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::os::windows::ffi::OsStrExt;
+use tauri::{AppHandle, Emitter};
 
 pub const MANIFEST_ENTRY: &str = "manifest.json";
 pub const MODEL_ENTRY: &str = "model.bin";
 pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
-pub const MAX_MODEL_BYTES: u64 = 1_500_000_000;
+pub const MAX_MODEL_BYTES: u64 = 4_500_000_000;
 pub const MAX_ARCHIVE_BYTES: u64 = MAX_MODEL_BYTES + MAX_MANIFEST_BYTES + 1024 * 1024;
 pub const MAX_COMPRESSION_RATIO: u64 = 200;
 pub const DISK_SLACK_BYTES: u64 = 64 * 1024 * 1024;
@@ -31,6 +32,95 @@ pub const LLAMA_RUNTIME_DIR: &str = "llama.cpp-v1.0.0-b1b770d";
 pub const LLAMA_RUNTIME_FILES: &[&str] =
     &["ggml-base.dll", "ggml-cpu.dll", "ggml.dll", "llama.dll"];
 pub const IDLE_UNLOAD: Duration = Duration::from_secs(120);
+
+/// One downloadable model in the curated catalog. The hashes and sizes come
+/// from the publisher's file metadata; a download is installed only after the
+/// exact size and SHA-256 match.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogModel {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub license: &'static str,
+    pub parameters: &'static str,
+    pub quantized_mb: u64,
+    pub min_ram_mb: u64,
+    pub languages: &'static [&'static str],
+    pub notes: &'static str,
+    pub url: &'static str,
+    pub bytes: u64,
+    pub sha256: &'static str,
+}
+
+/// Curated Qwen family, chosen to cover the same 0.6B-4B range the competitors
+/// ship. Qwen is Apache-2.0 and supports English and Bengali; the 0.6B entry is
+/// a low-RAM floor, not a quality claim.
+pub const CATALOG: &[CatalogModel] = &[
+    CatalogModel {
+        id: "qwen3-0.6b-q8_0",
+        name: "Qwen3 0.6B (Q8_0)",
+        license: "Apache-2.0",
+        parameters: "0.6B",
+        quantized_mb: 610,
+        min_ram_mb: 2048,
+        languages: &["en", "bn"],
+        notes: "Lowest RAM. Fast, but sentence quality is limited.",
+        url: "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf",
+        bytes: 639_446_688,
+        sha256: "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+    },
+    CatalogModel {
+        id: "qwen3-1.7b-q8_0",
+        name: "Qwen3 1.7B (Q8_0)",
+        license: "Apache-2.0",
+        parameters: "1.7B",
+        quantized_mb: 1750,
+        min_ram_mb: 4096,
+        languages: &["en", "bn"],
+        notes: "Balanced default for 8 GB+ machines.",
+        url: "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf",
+        bytes: 1_834_426_016,
+        sha256: "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
+    },
+    CatalogModel {
+        id: "qwen3-4b-q4_k_m",
+        name: "Qwen3 4B (Q4_K_M)",
+        license: "Apache-2.0",
+        parameters: "4B",
+        quantized_mb: 2382,
+        min_ram_mb: 8192,
+        languages: &["en", "bn"],
+        notes: "Best local quality. Recommended for 16 GB+.",
+        url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+        bytes: 2_497_280_256,
+        sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+    },
+    CatalogModel {
+        id: "qwen2.5-1.5b-instruct-q4_k_m",
+        name: "Qwen2.5 1.5B Instruct (Q4_K_M)",
+        license: "Apache-2.0",
+        parameters: "1.5B",
+        quantized_mb: 1066,
+        min_ram_mb: 4096,
+        languages: &["en", "bn"],
+        notes: "Measured Bengali fallback; less fluent than Qwen3 at the same size.",
+        url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        bytes: 1_117_320_736,
+        sha256: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+    },
+];
+
+/// Pick the entry that fits the machine. The 4B needs 16 GB for a good
+/// experience even though it can start on 8 GB; the 1.7B is the 8-12 GB default.
+pub fn recommended_catalog_model(total_ram_mb: u64) -> &'static CatalogModel {
+    if total_ram_mb >= 16_000 {
+        &CATALOG[2]
+    } else if total_ram_mb >= 6_000 {
+        &CATALOG[1]
+    } else {
+        &CATALOG[0]
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1464,6 +1554,123 @@ pub struct LocalModelRuntime {
     busy: AtomicBool,
 }
 
+fn download_catalog_entry(
+    app: &AppHandle,
+    entry: &CatalogModel,
+    target: &Path,
+) -> Result<(), ModelPackError> {
+    let agent: ureq::Agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(30))
+        .timeout_read(Duration::from_secs(60))
+        .build();
+    let response = agent
+        .get(entry.url)
+        .call()
+        .map_err(|error| invalid(format!("could not download {}: {error}", entry.name)))?;
+    let mut reader = response.into_reader();
+    let mut file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(target)
+        .map_err(|error| io_error("could not create the model download", error))?;
+    let mut hasher = Sha256::new();
+    let mut downloaded = 0u64;
+    let mut buffer = [0u8; 64 * 1024];
+    let mut last_emit = Instant::now();
+    loop {
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|error| io_error("could not read the model download", error))?;
+        if read == 0 {
+            break;
+        }
+        downloaded = downloaded
+            .checked_add(read as u64)
+            .ok_or_else(|| invalid("model download size overflow"))?;
+        if downloaded > entry.bytes {
+            return Err(invalid("model download exceeded the expected size"));
+        }
+        file.write_all(&buffer[..read])
+            .map_err(|error| io_error("could not write the model download", error))?;
+        hasher.update(&buffer[..read]);
+        if last_emit.elapsed() >= Duration::from_millis(250) {
+            let _ = app.emit(
+                "lekhok-model-download",
+                serde_json::json!({
+                    "id": entry.id,
+                    "phase": "downloading",
+                    "downloaded": downloaded,
+                    "total": entry.bytes,
+                }),
+            );
+            last_emit = Instant::now();
+        }
+    }
+    file.sync_all()
+        .map_err(|error| io_error("could not flush the model download", error))?;
+    drop(file);
+    if downloaded != entry.bytes {
+        return Err(invalid(format!(
+            "model download is {downloaded} bytes, expected {}",
+            entry.bytes
+        )));
+    }
+    let digest = hasher.finalize();
+    let actual = hex_digest(digest.as_slice());
+    if !actual.eq_ignore_ascii_case(entry.sha256) {
+        return Err(invalid("model download failed SHA-256 verification"));
+    }
+    let _ = app.emit(
+        "lekhok-model-download",
+        serde_json::json!({
+            "id": entry.id,
+            "phase": "verified",
+            "downloaded": downloaded,
+            "total": entry.bytes,
+        }),
+    );
+    Ok(())
+}
+
+fn write_catalog_pack(
+    entry: &CatalogModel,
+    model_path: &Path,
+    pack_path: &Path,
+) -> Result<(), ModelPackError> {
+    let manifest = serde_json::json!({
+        "schema": 1u32,
+        "id": entry.id,
+        "version": "1",
+        "sha256": entry.sha256,
+        "bytes": entry.bytes,
+        "minRamMb": entry.min_ram_mb,
+        "languages": entry.languages,
+        "capabilities": ["assist", "rewrite", "expand", "shorten", "grammar", "translate", "custom"],
+    });
+    let manifest_bytes = serde_json::to_vec(&manifest)
+        .map_err(|_| invalid("could not serialize the catalog manifest"))?;
+    let file = File::create(pack_path)
+        .map_err(|error| io_error("could not create the catalog pack", error))?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .unix_permissions(0o644);
+    zip.start_file(MANIFEST_ENTRY, options)
+        .map_err(|error| invalid(format!("could not start the pack manifest: {error}")))?;
+    zip.write_all(&manifest_bytes)
+        .map_err(|error| io_error("could not write the pack manifest", error))?;
+    zip.start_file(MODEL_ENTRY, options)
+        .map_err(|error| invalid(format!("could not start the pack model: {error}")))?;
+    let mut model = File::open(model_path)
+        .map_err(|error| io_error("could not open the downloaded model", error))?;
+    std::io::copy(&mut model, &mut zip)
+        .map_err(|error| io_error("could not add the model to the pack", error))?;
+    zip.finish()
+        .map_err(|error| invalid(format!("could not finish the pack: {error}")))?;
+    Ok(())
+}
+
 impl LocalModelRuntime {
     #[cfg(test)]
     pub fn new(app_data: PathBuf) -> Self {
@@ -1518,6 +1725,90 @@ impl LocalModelRuntime {
             return Err(ModelPackError::Busy);
         }
         self.store.install(path)
+    }
+
+    /// Download a curated model, verify its exact size and SHA-256, wrap it in
+    /// the existing verified-pack format, and install it. The runtime is marked
+    /// busy for the whole operation so inference cannot race the install.
+    pub fn install_catalog(
+        &self,
+        app: &AppHandle,
+        id: &str,
+    ) -> Result<ModelPackManifest, ModelPackError> {
+        if self.busy.swap(true, Ordering::SeqCst) {
+            return Err(ModelPackError::Busy);
+        }
+        let result = self.install_catalog_inner(app, id);
+        self.busy.store(false, Ordering::SeqCst);
+        result
+    }
+
+    fn install_catalog_inner(
+        &self,
+        app: &AppHandle,
+        id: &str,
+    ) -> Result<ModelPackManifest, ModelPackError> {
+        let entry = CATALOG
+            .iter()
+            .find(|model| model.id == id)
+            .ok_or_else(|| invalid("that model is not in the curated catalog"))?;
+        let total_ram = total_ram_mb()
+            .ok_or_else(|| invalid("could not determine total system RAM on this platform"))?;
+        if total_ram < entry.min_ram_mb {
+            return Err(ModelPackError::InsufficientRam {
+                required_mb: entry.min_ram_mb.min(u32::MAX as u64) as u32,
+                available_mb: total_ram,
+            });
+        }
+        // Peak disk: the downloaded GGUF, the generated pack, and the store's
+        // private copy/extraction. The download and pack are removed as soon as
+        // each stage finishes.
+        let required = entry
+            .bytes
+            .checked_mul(3)
+            .and_then(|value| value.checked_add(DISK_SLACK_BYTES))
+            .ok_or_else(|| invalid("model download size overflow"))?;
+        let available = available_disk_bytes(&self.store.root)?;
+        if available < required {
+            return Err(ModelPackError::InsufficientDisk {
+                required_bytes: required,
+                available_bytes: available,
+            });
+        }
+        fs::create_dir_all(&self.store.root)
+            .map_err(|error| io_error("could not create model store", error))?;
+        fs::create_dir_all(self.store.runtime_dir())
+            .map_err(|error| io_error("could not create model cache", error))?;
+        let nonce = format!("{}-{}", std::process::id(), unix_now_nanos());
+        let download = self.store.root.join(format!(".catalog-{nonce}.gguf"));
+        let pack = self
+            .store
+            .root
+            .join(format!(".catalog-{nonce}.lekhokmodel"));
+
+        if let Err(error) = download_catalog_entry(app, entry, &download) {
+            let _ = fs::remove_file(&download);
+            return Err(error);
+        }
+        let pack_result = write_catalog_pack(entry, &download, &pack);
+        let _ = fs::remove_file(&download);
+        if let Err(error) = pack_result {
+            let _ = fs::remove_file(&pack);
+            return Err(error);
+        }
+        let result = self.store.install(&pack);
+        let _ = fs::remove_file(&pack);
+        if let Ok(manifest) = &result {
+            let _ = app.emit(
+                "lekhok-model-download",
+                serde_json::json!({
+                    "id": entry.id,
+                    "phase": "installed",
+                    "model": manifest.key(),
+                }),
+            );
+        }
+        result
     }
 
     pub fn select(&self, id: &str, version: &str) -> Result<(), ModelPackError> {
@@ -1695,6 +1986,68 @@ pub async fn local_model_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_entries_are_well_formed_and_https() {
+        let mut ids = std::collections::HashSet::new();
+        for entry in CATALOG {
+            assert!(ids.insert(entry.id), "duplicate id {}", entry.id);
+            assert!(entry.url.starts_with("https://"));
+            assert!(entry.bytes > 0);
+            assert_eq!(entry.sha256.len(), 64);
+            assert!(entry.sha256.chars().all(|ch| ch.is_ascii_hexdigit()));
+            assert!(entry.min_ram_mb >= 1024);
+            assert!(entry.languages.contains(&"en"));
+            let exact = entry.bytes / (1024 * 1024);
+            assert!(
+                entry.quantized_mb.abs_diff(exact) <= 2,
+                "{} size label is off",
+                entry.id
+            );
+        }
+    }
+
+    #[test]
+    fn catalog_recommendation_follows_the_ram_tiers() {
+        assert_eq!(recommended_catalog_model(4096).id, "qwen3-0.6b-q8_0");
+        assert_eq!(recommended_catalog_model(8192).id, "qwen3-1.7b-q8_0");
+        assert_eq!(recommended_catalog_model(16384).id, "qwen3-4b-q4_k_m");
+        assert_eq!(recommended_catalog_model(32768).id, "qwen3-4b-q4_k_m");
+    }
+
+    #[test]
+    fn catalog_pack_is_a_verifiable_pack() {
+        let dir = std::env::temp_dir().join(format!(
+            "lekhok-catalog-test-{}-{}",
+            std::process::id(),
+            unix_now_nanos()
+        ));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let model = dir.join("model.gguf");
+        let pack = dir.join("test.lekhokmodel");
+        fs::write(&model, b"tiny model bytes").expect("write model");
+        let bytes = b"tiny model bytes".len() as u64;
+        let digest = Sha256::digest(b"tiny model bytes");
+        let entry = CatalogModel {
+            id: "test-catalog",
+            name: "Test",
+            license: "Apache-2.0",
+            parameters: "0",
+            quantized_mb: 0,
+            min_ram_mb: 1024,
+            languages: &["en"],
+            notes: "test",
+            url: "https://example.invalid/test.gguf",
+            bytes,
+            sha256: Box::leak(hex_digest(digest.as_slice()).into_boxed_str()),
+        };
+        write_catalog_pack(&entry, &model, &pack).expect("pack");
+        let out = dir.join("out.gguf");
+        let manifest = verify_archive(&pack, 8192, &out).expect("verify");
+        assert_eq!(manifest.id, "test-catalog");
+        assert_eq!(fs::read(&out).expect("read out"), b"tiny model bytes");
+        let _ = fs::remove_dir_all(&dir);
+    }
     use lekhok_core::ai::AiAction;
     use zip::write::{SimpleFileOptions, ZipWriter};
 

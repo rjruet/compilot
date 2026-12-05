@@ -90,7 +90,7 @@ These are the last recorded numbers, not a claim that the current working tree i
 | Suite | Last recorded result |
 |---|---|
 | `core` tests | 156 passed, 2 ignored (network tests) |
-| `desktop/src-tauri` tests | 44 passed, 1 ignored (2026-12-05; +7 from the ghost slices) |
+| `desktop/src-tauri` tests | 47 passed, 1 ignored (2026-12-06; +10 from the ghost slices and catalog) |
 | `windows-ime` tests | 23 passed; Bengali composition, artifact/profile behavior, English suggestion provider |
 | caret AI overlay tests | 21 passed; native window contract also passed |
 | `core-ffi` tests | 12 unit + 2 conformance passed; transliteration, gating, determinism, differential, panic isolation, full snapshot |
@@ -903,7 +903,7 @@ Manual workflow checks (record pass/fail, Windows/app/browser versions, and note
 9. **Replace synthetic data:** obtain licensed/consented EN/BN and 20-pack slices; keep the held-out split frozen.
 10. **Harden the release surface:** Authenticode + Android keystore secrets, `RELEASE_REPO_TOKEN`, auto-update, and rollback exercise.
 11. ~~**Run assurance gates:** `cargo-deny`, reviewed SBOM, WCAG/accessibility audit, and reproducible-build comparison.~~ **Done 2026-12-04 (automated parts):** `cargo deny check` PASS on five manifests after remediating three advisories (`url`, `cookie`, `zip`); SBOM review PASS (781 components, 0 unlicensed); automated contrast audit PASS (87 pairs); two release builds of `lekhok_ime.dll` byte-identical. Still open: the manual WCAG 2.2 AA audit with screen-reader scripts, and an asset-level reproducibility check against a published release.
-12. **Build the desktop model catalog and runtime (new P0):** curated Qwen3 0.6B/1.7B/4B and Qwen2.5 1.5B entries with SHA-256, RAM/GPU recommendation and one-click download; then streaming/cancellation, GPU offload and 4K context; then opt-in thread/window context. Ghost mechanics are unit-tested, but no named-app UI check has passed.
+12. **Finish the desktop model runtime (new P0):** the curated Qwen catalog and verified one-click download are implemented. Remaining: streaming/cancellation, GPU offload, KV-cache reuse and 4K context; then opt-in thread/window context. Ghost mechanics are unit-tested, but no named-app UI check has passed.
 
 ---
 
@@ -1054,6 +1054,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-24 | Windows local model | `.lekhokmodel` import/store/select/remove plus bundled llama.cpp v1.0.0 (`b1b770d`) x64; real English/Bengali smoke passed in 184.68 s. UI/RSS/battery/ARM64/signatures/quality corpus open |
 | 2026-11-24 | Caret AI icon | Native non-activating overlay; 21 tests + native window contract pass; live Notepad visibility/focus/click pass. Full app matrix and sensitive-field UI open |
 | 2026-12-04 | Ghost parity settings | Desktop: rebindable accept/next-word/dismiss keys, opacity/bold/7 color-blind palettes, short/medium/long length, instant/balanced/on-pause model timing, incognito, and local-pack vs remote ghost model source. Desktop 35 tests pass (+3), web build + 3 tests pass. No named-app UI verification; see `gaps.md` Appendix F |
+| 2026-12-06 | Desktop model catalog | Curated Qwen3 0.6B/1.7B/4B and Qwen2.5 1.5B entries with exact bytes/SHA-256, RAM recommendation, streamed download with 3× disk gate, verification and install through the existing `.lekhokmodel` verifier; UI shows recommended/install/use. Desktop 47 tests pass (+3), web build and fmt pass. Real download, UI click path and inference remain unrun |
 | 2026-12-05 | Docs reconciliation | Reconciled `gaps.md`, `docs/mvp-scope.md`, `docs/competitor-scorecard.md`, `docs/architecture.md`, `docs/assistant-pending-tasks.md`, `implementation-plan.md` and `docs/implementation-status.md` with PR #15/#16/#17. Recorded counts core 156/2 ignored, desktop 44/1 ignored, npm 3; no workflow Verified. Added competitor model claims with confidence labels (TypeSeer Gemma 4 E2B/E4B; Typeahead Gemma/Qwen families; Foretype tiers plus namesake Qwen3/Gemma; Lightkey non-generative engine). |
 | 2026-12-04 | Desktop assist learning | Opt-in (default off) learning of finished sentences from enabled Write-anywhere apps into the local profile; only new appended sentences of 4–60 words/≤300 chars; incognito, sensitive fields, disabled apps, links, emails, card runs and long tokens excluded; same sentence deduped; review/forget via the editor. Desktop 44 tests pass (+2), web build and 3 tests pass. Live learning check and encrypted profile remain open |
 | 2026-12-04 | Desktop app coverage | Desktop shell now enforces an explicit Write-anywhere allow-list (unknown apps silent; engine veto still wins), lists apps seen in focus by id/name only (capped 64) in Settings, and enables/disables any app without a code change. Caret icon keeps the veto-list policy. Desktop 42 tests pass (+1), web build and 3 tests pass; live discovery check open |
