@@ -96,6 +96,20 @@ Assurance only: no compatibility row becomes **Verified**.
 
 ---
 
+## 2026-12-07 — desktop GPU offload plumbing
+
+- [x] Desktop Rust tests: **51 passed / 1 ignored** (+1: GPU layers require both
+      the toggle and the Vulkan runtime).
+- [x] `npm run build` and `cargo fmt --check` passed.
+- [x] Toggle persists; default off; CPU remains the default.
+- [x] Runtime prefers a Vulkan directory only when the toggle is on and
+      `ggml-vulkan.dll` exists.
+- [x] Model load retries with 0 layers if GPU load fails.
+- [x] Status shows CPU / Vulkan GPU / fallback.
+- [ ] Bundle and sign the Vulkan llama.cpp runtime.
+- [ ] Measure GPU vs CPU prefill, first token and decode on real hardware.
+- [ ] Confirm a no-Vulkan machine falls back cleanly.
+
 ## 2026-12-07 — desktop window context
 
 - [x] Desktop Rust tests: **50 passed / 1 ignored** (+1: reference includes

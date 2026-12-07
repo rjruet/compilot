@@ -23,6 +23,22 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-07 desktop GPU offload plumbing (local)
+
+- **Runtime selection:** when the **Use GPU when available** toggle is on, the
+  runtime prefers a Vulkan llama.cpp directory next to the bundled CPU runtime
+  (`llama.cpp-v1.0.0-b1b770d-vulkan`), or `LEKHOK_LLAMA_VULKAN_DIR`; otherwise it
+  stays on CPU.
+- **Layers:** `n_gpu_layers = 999` only when the toggle is on **and**
+  `ggml-vulkan.dll` is present; otherwise 0.
+- **Fallback:** if the model cannot load with GPU layers, it retries with 0 and
+  continues on CPU.
+- **Status:** Settings shows CPU / Vulkan GPU / “GPU requested, CPU fallback”.
+- **Tests:** desktop **51 passed, 0 failed, 1 ignored** (+1: GPU layers require
+  both the toggle and the Vulkan runtime).
+- **Not done:** no Vulkan llama.cpp build is bundled, no GPU was measured, and
+  the installer does not yet ship `ggml-vulkan.dll`. No row is Verified.
+
 ## 2026-12-07 desktop window context (local)
 
 - **Opt-in only:** Settings → Write anywhere → **Use the window around the

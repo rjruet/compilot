@@ -105,6 +105,9 @@ struct DesktopSettings {
     /// Opt-in: send the visible text of the focused control as read-only context.
     /// Off by default; never read in incognito, sensitive fields or disabled apps.
     assist_window_context: bool,
+    /// Try the Vulkan llama.cpp runtime and offload layers. Falls back to CPU
+    /// when the runtime or device is unavailable.
+    gpu_offload: bool,
     /// `remote` (configured endpoint) or `local` (verified `.lekhokmodel` pack).
     assist_ai_source: String,
     /// Keyboard hook bindings while a ghost is visible.
@@ -146,6 +149,7 @@ impl Default for DesktopSettings {
             assist_incognito: false,
             assist_learning: false,
             assist_window_context: false,
+            gpu_offload: false,
             assist_ai_source: "remote".into(),
             accept_key: "tab".into(),
             word_key: "right".into(),
@@ -807,6 +811,7 @@ fn desktop_save_settings(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     desktop: State<'_, DesktopState>,
+    runtime: State<'_, Arc<local_model::LocalModelRuntime>>,
     settings: DesktopSettings,
 ) -> Result<DesktopSettings, String> {
     let mut settings = settings;
@@ -940,6 +945,14 @@ fn desktop_save_settings(
         engine.set_preferences(preferences);
     }
 
+    let previous_gpu = desktop
+        .settings
+        .lock()
+        .map(|current| current.gpu_offload)
+        .unwrap_or(false);
+    if settings.gpu_offload != previous_gpu {
+        runtime.set_gpu_enabled(settings.gpu_offload);
+    }
     if let Ok(mut current) = desktop.settings.lock() {
         *current = settings.clone();
     }
@@ -1686,6 +1699,9 @@ fn main() {
                 &settings.cycle_key,
             );
             assist::set_window_context(settings.assist_window_context);
+            if let Some(runtime) = app.try_state::<Arc<local_model::LocalModelRuntime>>() {
+                runtime.set_gpu_enabled(settings.gpu_offload);
+            }
 
             let mut engine = Engine::with_profile(profile_path);
             let mut preferences = engine.preferences().clone();
