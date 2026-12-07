@@ -131,7 +131,10 @@ The desktop shell also enforces an explicit app allow-list: an app is silent
 unless enabled in Settings, regardless of the engine's legacy blocklist. Opt-in
 learning from enabled external apps stores only finished sentences (4–60 words,
 ≤300 chars) into the same local profile, with incognito, sensitive-field, link,
-email, card and long-token exclusions. The profile remains plaintext JSON.
+email, card and long-token exclusions. A separate opt-in reads the focused text
+control's visible UIA ranges (1,200 chars, ~900 ms cache) as read-only context;
+the exact reference block is previewable and the read is skipped in incognito,
+sensitive fields and disabled apps. The profile remains plaintext JSON.
 
 ## Verified Windows model packs
 

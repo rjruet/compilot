@@ -61,6 +61,9 @@ const assistGhostColor = element("assistGhostColor");
 const assistBold = element("assistBold");
 const assistIncognito = element("assistIncognito");
 const assistLearning = element("assistLearning");
+const assistWindowContext = element("assistWindowContext");
+const assistContextPreviewButton = element("assistContextPreviewButton");
+const assistContextPreview = element("assistContextPreview");
 const acceptKey = element("acceptKey");
 const wordKey = element("wordKey");
 const dismissKey = element("dismissKey");
@@ -173,6 +176,7 @@ let desktopSettings = {
     assistBold: false,
     assistIncognito: false,
     assistLearning: false,
+    assistWindowContext: false,
     acceptKey: "tab",
     wordKey: "right",
     dismissKey: "esc",
@@ -236,6 +240,7 @@ function refreshAssistTuning() {
         assistBold,
         assistIncognito,
         assistLearning,
+        assistWindowContext,
         acceptKey,
         wordKey,
         dismissKey,
@@ -264,6 +269,7 @@ function renderDesktopSettings(settings) {
     assistBold.checked = Boolean(settings.assistBold);
     assistIncognito.checked = Boolean(settings.assistIncognito);
     assistLearning.checked = Boolean(settings.assistLearning);
+    assistWindowContext.checked = Boolean(settings.assistWindowContext);
     enabledApps = new Set((settings.enabledApps ?? []).map(normalizeAppId).filter(Boolean));
     renderApps();
     acceptKey.value = settings.acceptKey || "tab";
@@ -370,6 +376,7 @@ function collectDesktopSettings() {
         assistBold: assistBold.checked,
         assistIncognito: assistIncognito.checked,
         assistLearning: assistLearning.checked,
+        assistWindowContext: assistWindowContext.checked,
         acceptKey: acceptKey.value,
         wordKey: wordKey.value,
         dismissKey: dismissKey.value,
@@ -1205,6 +1212,21 @@ function wireDragHandles() {
     });
 }
 function wireEvents() {
+    assistContextPreviewButton.addEventListener("click", () => {
+        void (async () => {
+            try {
+                await saveDesktopSettings(false);
+                const context = await invoke("assist_preview_context");
+                assistContextPreview.textContent =
+                    context ?? "No window text is available for the focused field.";
+                assistContextPreview.hidden = false;
+            }
+            catch (error) {
+                assistContextPreview.textContent = String(error);
+                assistContextPreview.hidden = false;
+            }
+        })();
+    });
     editor.addEventListener("input", (event) => {
         if (applyingBijoy)
             return;

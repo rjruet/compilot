@@ -102,6 +102,9 @@ struct DesktopSettings {
     /// apps into the local profile. Off by default; never runs in incognito or
     /// sensitive fields, and never leaves this computer.
     assist_learning: bool,
+    /// Opt-in: send the visible text of the focused control as read-only context.
+    /// Off by default; never read in incognito, sensitive fields or disabled apps.
+    assist_window_context: bool,
     /// `remote` (configured endpoint) or `local` (verified `.lekhokmodel` pack).
     assist_ai_source: String,
     /// Keyboard hook bindings while a ghost is visible.
@@ -142,6 +145,7 @@ impl Default for DesktopSettings {
             assist_delay: "balanced".into(),
             assist_incognito: false,
             assist_learning: false,
+            assist_window_context: false,
             assist_ai_source: "remote".into(),
             accept_key: "tab".into(),
             word_key: "right".into(),
@@ -780,6 +784,11 @@ fn assist_current_context() -> Option<assist::AssistContext> {
 }
 
 #[tauri::command]
+fn assist_preview_context() -> Option<String> {
+    assist::preview_context()
+}
+
+#[tauri::command]
 fn desktop_get_settings(app: tauri::AppHandle, state: State<'_, DesktopState>) -> DesktopSettings {
     let mut settings = state
         .settings
@@ -941,6 +950,7 @@ fn desktop_save_settings(
         &settings.dismiss_key,
         &settings.cycle_key,
     );
+    assist::set_window_context(settings.assist_window_context);
     let _ = app.emit("lekhok-language", settings.suggestion_language.clone());
     assist::refresh(&app);
     Ok(settings)
@@ -1675,6 +1685,7 @@ fn main() {
                 &settings.dismiss_key,
                 &settings.cycle_key,
             );
+            assist::set_window_context(settings.assist_window_context);
 
             let mut engine = Engine::with_profile(profile_path);
             let mut preferences = engine.preferences().clone();
@@ -1792,6 +1803,7 @@ fn main() {
             set_app_enabled,
             assist_detected_apps,
             assist_current_context,
+            assist_preview_context,
             desktop_get_settings,
             desktop_save_settings,
             desktop_take_shortcut_warning,
