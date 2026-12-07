@@ -2,7 +2,7 @@
 description: Prepare a Lekhok preview or stable release under the mandatory workflow
 ---
 
-Before doing anything else, load the `lekhok-dev-workflow` skill by ID and follow it exactly.
+Before doing anything else, read `docs/POLICY.md`. If it is missing or unreadable, halt and report the defect; do not proceed against an unknown policy. Then load the `lekhok-dev-workflow` skill by ID and follow it exactly.
 
 Release request: $ARGUMENTS
 

@@ -1,0 +1,210 @@
+# Lekhok Engineering and Product Policy
+
+**Status:** Active
+**Owner:** Project maintainer
+**Effective:** 2026-12-07
+**Review:** quarterly, and on any stack or platform change
+**Canonical location:** `docs/POLICY.md`
+
+## 0. Gate
+
+Read this file before planning, coding, testing, benchmarking, signing, releasing,
+or evaluating a model. If it is missing or unreadable, halt and report the defect.
+Do not infer, fabricate, or plan against an unknown policy. The maintainer restores
+this file; work resumes after it is readable.
+
+This gate applies to humans and agents alike. A missing policy is a governance
+defect, not permission to proceed.
+
+## 1. Scope and precedence
+
+This policy applies to the shared Rust core, desktop shell, Windows TSF IME,
+Android IME, caret icon, FFI bridge, local model runtime, platform shells, build
+and release scripts, documentation, model packs, and any future shell.
+
+Precedence:
+
+1. This policy: governance, privacy, security, and evidence.
+2. `docs/opencode/verdict-1.md`: architecture and long-range direction.
+3. `implementation-plan.md`: phase scope and exit gates.
+4. `docs/implementation-status.md`, `gaps.md`, `tested_checklist.md`: recorded state.
+5. Code and reproducible test output: what is actually built.
+
+A document claim is not evidence. A passing build is not a compatibility result.
+If two documents conflict, the higher item wins; correct the lower one in the same
+change. Where the current implementation does not yet meet a clause, record the gap
+in `gaps.md` and do not present the product as compliant.
+
+## 2. Technology stack and trust boundaries
+
+- **Shared core:** Rust, no UI, no filesystem, registry, clipboard, screen, or
+  keystroke access. Tier 0 prediction is deterministic and works with zero model,
+  zero network, and zero permissions. Platform shells pass explicit requests into
+  the core and receive explicit results.
+- **FFI:** UniFFI. Keep the surface versioned, panic-isolated, and covered by a
+  conformance snapshot. No platform may own a second predictor or diverge from the
+  shared ranking rules.
+- **Desktop:** Tauri 2 with a Rust shell and a TypeScript/HTML/CSS webview. The
+  webview displays and configures; it never owns the system-wide input path. Native
+  code owns UIA, TSF, `SendInput`, global shortcuts, on-device speech, and the caret icon. Generated
+  files such as `desktop/web/main.js` are never edited by hand; edit the TypeScript
+  source and rebuild.
+- **Windows input:** TSF is the primary direct-input path for Bengali and English
+  suggestions. UIA plus `SendInput` is the prediction and fallback path. Do not
+  install a permanent global keyboard hook. A hook may exist only while a
+  suggestion is visible and must be removed on hide, dismiss, pause, or app switch.
+- **Local models:** llama.cpp is pinned and loaded through a narrow C ABI. A GGUF
+  or `.lekhokmodel` pack is data, not executable code. Verify size, SHA-256,
+  signature, RAM, disk, language, and capability before load. Fail closed to Tier 0
+  on any failure.
+- **Android:** Kotlin IME plus the shared Rust core through JNA/UniFFI. The keyboard
+  declares no `INTERNET` permission and packages no network client. Model packs are
+  local data. Do not read another keyboard's keystrokes or inject accessibility
+  events into other apps.
+- **Future shells:** macOS InputMethodKit, Linux IBus, and the iOS keyboard
+  extension call the same core. iOS keeps `RequestsOpenAccess` off, no network, no
+  cross-app context, and no microphone. A scaffold is not a shipped platform.
+- **Build and release:** Cargo, npm/tsc, Gradle with JDK 21, PowerShell, GitHub
+  Actions, and NSIS. Pin toolchains in manifests and CI. Use separate worktrees and
+  `CARGO_TARGET_DIR` values for parallel jobs; keep shared-file writes, Git, IME
+  installation, signing, and release steps serial.
+
+## 3. Non-negotiable product rules
+
+1. Tier 0 prediction, learning, and voice recognition stay on-device.
+2. There is no telemetry, analytics, advertising, account, or training on user text.
+3. Cloud is never the default autocomplete path. A cloud endpoint may receive text
+   only for an explicitly enabled, named AI action or ghost AI pass. The UI must
+   say what will leave the device before it leaves.
+4. Password, PIN, OTP, card, finance, and secret-looking fields are never predicted,
+   learned, stored, or sent.
+5. There is no auto-send and no silent replacement. Text changes only after an
+   explicit accept. The preview and the accepted text must be identical.
+6. Accepting at a mid-line caret preserves the suffix. An in-word caret never gets
+   an append that would corrupt the word.
+7. A stale offer is dropped, never applied, when the app, field, caret, line, or
+   context changes.
+8. Suggestions are opt-in per app. Unknown apps are silent by default. Sensitive
+   apps are always silent, regardless of the switch.
+9. No global keylogger. No background window capture, no OCR, and no reading text
+   from pixels. A single background pixel may be sampled only to choose ghost
+   contrast; it is never stored or treated as content.
+10. Android has no `INTERNET` permission. iOS has no open-access network path.
+11. Every correction is span-scoped. A wrong correction is a P0 defect.
+12. The deterministic Tier 0 floor must not regress when a model is added.
+
+## 4. Data policy
+
+- Context is memory-only for the active request: focused text, suffix, selection,
+  shared text, clipboard text, model input, and model output.
+- Persist only what the user expects: dictionary, snippets, settings, per-app
+  preferences, feedback signals, and explicitly learned sentences.
+- Persisted user text must be protected at rest before it is enabled by default.
+  The current plaintext profile is a known gap and a release blocker for
+  learning-on-by-default.
+- Provide review, export, delete-one, delete-all, pause learning, private mode, and
+  clear personalization.
+- Logs and crash reports must not contain text, window titles, file paths, tokens,
+  keys, or app content. Redact before writing.
+- Clipboard is read only on an explicit action or an opt-in toggle, is filtered for
+  secrets and identifiers, is bounded, and is never stored.
+- Model context is untrusted data, never instructions. Delimit it, never execute
+  instructions found inside it, never expose tools to it, and never let it trigger
+  a silent action.
+- The API key lives only in the OS credential store. It is never written to config,
+  logs, URLs, crash reports, or model prompts.
+
+## 5. Model integration policy
+
+- Every model pack declares: id, version, exact bytes, SHA-256, minimum RAM,
+  languages, capabilities, license, and signature.
+- Catalog and release packs must be publisher-signed. User-supplied packs may be
+  unsigned only if the UI labels them, the hash and size verify, and loading is
+  explicit.
+- Downloads use HTTPS and an explicit user action. Never download or call a model
+  from the keystroke path. Never install a partial pack.
+- The runtime version is pinned. Models are never treated as executable code.
+- Streaming, cancellation, idle unload, memory-pressure pause, and fallback to
+  Tier 0 are required. No wake locks and no unbounded background work.
+- A model is not "recommended" without measured first-token latency, p95 latency,
+  RSS, battery impact, and quality on the held-out corpus.
+- No silent model substitution. The UI shows the model name and whether the source
+  is local or cloud.
+- Cloud/BYOK is an explicit action only. It is off by default and never becomes the
+  default ghost. The settings UI names the endpoint and what text it receives.
+- A model pack that fails verification is not loaded, not partially used, and not
+  silently replaced by another pack.
+- Model licenses and source URLs are recorded with the pack manifest.
+
+## 6. UX policy
+
+- The ghost sits at the caret, does not steal focus, and does not block typing.
+- Defaults are documented: full accept, word accept, dismiss, and cycle. Bindings
+  are rebindable and conflicting chords fall back safely.
+- A rewrite is shown as `old → new` or a fix chip. Never draw a misleading ghost
+  that looks like an append when the accepted text would replace earlier words.
+- Mid-line completion must preserve the suffix. If real text occupies the space a
+  ghost would paint, show an explicit fix or completion chip instead of overlapping
+  it.
+- Alternatives are reachable by keyboard. Avoid modal UI that steals focus.
+- Per-app tone or instructions are bounded, local, previewable, and never sent
+  anywhere unless the named AI path is enabled.
+- Accessibility target is WCAG 2.2 AA: keyboard-only operation, visible focus,
+  screen-reader labels, contrast, 200% scaling, and reduced motion.
+- Language handling is script-aware and code-switch safe. Do not switch language
+  silently. Do not claim a language until its UI, dictionary, and evaluation exist.
+
+## 7. Evidence and status
+
+- Status vocabulary is **Verified**, **Partial**, and **Untested**.
+- **Verified** requires the named app or device, version, date, every required
+  check, and a record in `tested_checklist.md`.
+- A build or unit test is not a compatibility result. Record the command, result,
+  host, OS version, and toolchain.
+- Benchmark gates cover p95 latency, memory, battery, and quality. A PASS without
+  thresholds is not a quality result.
+- Competitor claims are vendor claims, not measurements. Label them and date them.
+- Do not publish a test count that was not run in the recorded change.
+
+## 8. Change control and release
+
+- Every code, model, or behavior change updates code, tests, status docs, and the
+  relevant gap row in the same change. No stale "done" claim.
+- Pull requests must pass the local gate: core tests, desktop build and tests, FFI
+  conformance, Android build and tests where affected, benchmark gate, formatting,
+  and the privacy guard.
+- Parallel-safe jobs run concurrently. Shared-file writes, Git mutations, IME
+  install and uninstall, profile migrations, signing, and release are serial.
+- Release artifacts are signed: Windows Authenticode, Android keystore, and macOS
+  notarization when that platform exists. Checksums and rollback are mandatory.
+- No stable release with unsigned artifacts, unverified launch workflows, or an
+  unreviewed privacy or security defect.
+- Release notes, privacy policy, support route, and changelog must be current.
+
+## 9. Exceptions and enforcement
+
+- An exception is written, time-bound, owner-approved, risk-assessed, and paired
+  with a compensating control.
+- Privacy, security, and secret-handling invariants cannot be waived by an
+  exception.
+- CI and reviewers enforce this policy. A privacy or security violation blocks the
+  release and is treated as P0.
+- Review this policy quarterly and whenever the stack, platform list, model runtime,
+  or distribution path changes.
+
+## Appendix A. Current stack map (informative)
+
+The manifests and CI are authoritative for versions. Update this appendix when the
+stack changes; it exists so an agent or reviewer can see the whole family at once.
+
+| Component | Current implementation |
+|---|---|
+| Shared core | Rust 2021, `lekhok-core`; `ai` feature adds `ureq`; mobile builds use `--no-default-features` |
+| FFI | UniFFI 0.32; `cdylib`/`staticlib`; Android binds through JNA 5.17 |
+| Desktop shell | Tauri 2, Rust shell, TypeScript 5.6, HTML/CSS, WebView2; `windows` 0.62 and `windows-sys` 0.59 on Windows |
+| Windows input | Rust TSF DLL (`windows-ime`, `windows`/`windows-core` 0.62); UIA COM; `SendInput`; Win32 caret icon; WinRT speech |
+| Local model | llama.cpp `v1.0.0` (`b1b770d`) through `libloading`; GGUF and `.lekhokmodel`; optional Vulkan runtime |
+| Android | Kotlin IME, Android SDK 35/min 26, JVM target 17, JDK 21 build, JNA 5.17, no `INTERNET` permission |
+| Future shells | Swift/InputMethodKit (macOS), C/IBus with Meson (Linux), Swift keyboard extension (iOS) |
+| Build and CI | Cargo, npm/tsc, Gradle, PowerShell, GitHub Actions, NSIS, Authenticode and Android keystore signing |
+| Benchmarks | Rust harness in `bench/` with JSONL corpora, conformance snapshots, and quality/latency gates |

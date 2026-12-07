@@ -4,11 +4,12 @@
 
 Before running **any** build, test, benchmark, commit, push, tag, or release command:
 
-1. Load the `lekhok-dev-workflow` skill.
-2. Read `implementation-plan.md` for the current phase and exit gate.
-3. Read `docs/implementation-status.md` and `gaps.md` for the recorded state.
-4. Classify the work into parallel-safe jobs and serial-only jobs.
-5. Follow the skill’s test → docs → commit → push → CI → release path.
+1. Read `docs/POLICY.md`. If it is missing or unreadable, halt and report the defect; do not plan or build against an unknown policy.
+2. Load the `lekhok-dev-workflow` skill.
+3. Read `implementation-plan.md` for the current phase and exit gate.
+4. Read `docs/implementation-status.md` and `gaps.md` for the recorded state.
+5. Classify the work into parallel-safe jobs and serial-only jobs.
+6. Follow the skill’s test → docs → commit → push → CI → release path.
 
 This applies to commands such as:
 
@@ -53,4 +54,4 @@ Record why any independent job ran serially.
 
 ## Source of truth
 
-`implementation-plan.md` owns phase scope and gates. `docs/opencode/verdict-1.md` owns architecture and long-range direction. `docs/implementation-status.md` owns recorded status. `gaps.md` owns the detailed gap audit.
+`docs/POLICY.md` owns governance, privacy, security, and evidence rules. `implementation-plan.md` owns phase scope and gates. `docs/opencode/verdict-1.md` owns architecture and long-range direction. `docs/implementation-status.md` owns recorded status. `gaps.md` owns the detailed gap audit.

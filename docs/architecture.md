@@ -183,8 +183,12 @@ the compose body and blocks Search/To/Cc/Bcc/Subject before a field is read. App
 are silent until enabled in Settings; discovery is local and stores only id and
 display name (cap 64). A
 separate native, non-activating caret icon (`desktop/caret-icon/`) uses only
-focused-surface metadata and opens the explicit AI Assist panel on click; it
-never reads text while deciding whether to appear. The desktop CSP is restrictive
+focused-surface metadata while deciding whether to appear. Clicking it opens the
+caret action menu, which reads the focused field without requiring a selection,
+offers eight rewrite or continuation modes, runs the configured local/cloud
+source, and paints the result through the same ghost/fix path. The menu window is
+`WS_EX_NOACTIVATE`, anchored below the caret, and does not take focus; clipboard
+fallback and panel Enter/Esc are not implemented yet. The desktop CSP is restrictive
 rather than `null`. It is not a TSF/IME service:
 direct Bengali keystrokes in other apps still come from `windows-ime/`, and
 browser-host scoping beyond Gmail plus text-change events instead of polling

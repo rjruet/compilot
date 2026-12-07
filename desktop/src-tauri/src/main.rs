@@ -808,6 +808,22 @@ fn assist_metrics_reset() -> assist::GhostMetricsView {
 }
 
 #[tauri::command]
+fn caret_run(app: tauri::AppHandle, mode: String) -> Result<(), String> {
+    assist::caret_run(app, mode);
+    Ok(())
+}
+
+#[tauri::command]
+fn caret_menu_context(app: tauri::AppHandle) -> serde_json::Value {
+    assist::caret_menu_context(&app)
+}
+
+#[tauri::command]
+fn caret_close(app: tauri::AppHandle) {
+    assist::close_caret_menu(&app);
+}
+
+#[tauri::command]
 fn desktop_get_settings(app: tauri::AppHandle, state: State<'_, DesktopState>) -> DesktopSettings {
     let mut settings = state
         .settings
@@ -1764,6 +1780,9 @@ fn main() {
             if let Err(error) = assist::create_window(app.handle()) {
                 eprintln!("assist window unavailable: {error}");
             }
+            if let Err(error) = assist::create_caret_menu(app.handle()) {
+                eprintln!("caret menu unavailable: {error}");
+            }
             assist::start(app.handle());
             assist::start_caret_icon(app.handle());
 
@@ -1856,6 +1875,9 @@ fn main() {
             assist_preview_context,
             assist_metrics,
             assist_metrics_reset,
+            caret_run,
+            caret_menu_context,
+            caret_close,
             desktop_get_settings,
             desktop_save_settings,
             desktop_take_shortcut_warning,

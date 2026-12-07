@@ -23,6 +23,26 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-07 desktop caret action menu (local)
+
+- **No selection required:** clicking the caret icon reads the focused field and
+  opens the menu; the old “select text first” MessageBox is gone.
+- **Non-activating panel:** a `caret-menu` webview window is created at startup
+  with `WS_EX_NOACTIVATE`, anchored below the caret, and never takes keyboard
+  focus from the target field.
+- **Modes:** Neutral, Friendly, Professional, Extend, Concise, Warm, Direct,
+  Rephrase. The selected mode builds a strict “return only the rewritten or
+  continuation text” instruction.
+- **Run/progress:** Run invokes the configured local pack or cloud endpoint,
+  shows a shimmer while the request is in flight, then paints the normal ghost
+  or fix chip at the caret. Local/cloud choice follows the ghost model source.
+- **Privacy:** disabled apps, sensitive fields, password boxes and the privacy
+  gate are checked before the menu opens and again before the model call.
+- **Tests:** desktop **54 passed, 0 failed, 1 ignored** (+1: caret mode
+  instructions).
+- **Not done:** clipboard fallback, Enter/Esc inside the non-activating panel,
+  and a live focus/caret test in a named app. No row is Verified.
+
 ## 2026-12-07 desktop ghost activity metrics (local)
 
 - **Session counters:** ghosts shown, accepted, word-accepted, dismissed,

@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lekhok actions</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        overflow: hidden;
+        user-select: none;
+        cursor: default;
+        font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+      }
+      .panel {
+        margin: 6px;
+        padding: 10px;
+        border: 1px solid rgba(140, 160, 190, 0.28);
+        border-radius: 12px;
+        background: #151b24;
+        color: #e7edf5;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .head strong {
+        font-size: 12px;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .head small {
+        display: block;
+        margin-top: 1px;
+        color: #8d9aa9;
+        font-size: 10px;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      .close {
+        border: 0;
+        background: transparent;
+        color: #8d9aa9;
+        font-size: 15px;
+        line-height: 1;
+        padding: 2px 4px;
+      }
+      .close:hover {
+        color: #e7edf5;
+      }
+      .modes {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 5px;
+      }
+      .mode {
+        border: 1px solid rgba(140, 160, 190, 0.22);
+        border-radius: 7px;
+        background: #1d2530;
+        color: #c6d0dc;
+        padding: 6px 2px;
+        font-size: 10.5px;
+      }
+      .mode:hover {
+        border-color: #4c7fb3;
+      }
+      .mode[aria-pressed="true"] {
+        border-color: #5f9bd4;
+        background: #233a52;
+        color: #f2f7fd;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 9px;
+      }
+      .run {
+        border: 1px solid #5f9bd4;
+        border-radius: 7px;
+        background: #2b5f8f;
+        padding: 6px 16px;
+        font-size: 11.5px;
+        font-weight: 600;
+      }
+      .run:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .status {
+        min-width: 0;
+        color: #8d9aa9;
+        font-size: 10px;
+        line-height: 1.35;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .progress {
+        height: 3px;
+        margin-top: 8px;
+        border-radius: 3px;
+        overflow: hidden;
+        background: #223040;
+      }
+      .progress span {
+        display: block;
+        width: 36%;
+        height: 100%;
+        border-radius: 3px;
+        background: #6fa8d8;
+        animation: slide 1.05s ease-in-out infinite;
+      }
+      @keyframes slide {
+        0% {
+          transform: translateX(-110%);
+        }
+        100% {
+          transform: translateX(390%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .progress span {
+          animation: none;
+          width: 100%;
+          opacity: 0.55;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="panel">
+      <div class="head">
+        <div>
+          <strong id="appName">Lekhok actions</strong>
+          <small id="source">Choose a mode, then Run</small>
+        </div>
+        <button class="close" id="close" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modes" id="modes">
+        <button class="mode" type="button" data-mode="neutral" aria-pressed="true">Neutral</button>
+        <button class="mode" type="button" data-mode="friendly" aria-pressed="false">Friendly</button>
+        <button class="mode" type="button" data-mode="professional" aria-pressed="false">Professional</button>
+        <button class="mode" type="button" data-mode="extend" aria-pressed="false">Extend</button>
+        <button class="mode" type="button" data-mode="concise" aria-pressed="false">Concise</button>
+        <button class="mode" type="button" data-mode="warm" aria-pressed="false">Warm</button>
+        <button class="mode" type="button" data-mode="direct" aria-pressed="false">Direct</button>
+        <button class="mode" type="button" data-mode="rephrase" aria-pressed="false">Rephrase</button>
+      </div>
+      <div class="row">
+        <button class="run" id="run" type="button">Run</button>
+        <span class="status" id="status" role="status" aria-live="polite">Ready</span>
+      </div>
+      <div class="progress" id="progress" hidden><span></span></div>
+    </div>
+    <script>
+      (function () {
+        var bridge = window.__TAURI__;
+        var modes = document.getElementById("modes");
+        var run = document.getElementById("run");
+        var close = document.getElementById("close");
+        var status = document.getElementById("status");
+        var progress = document.getElementById("progress");
+        var appName = document.getElementById("appName");
+        var source = document.getElementById("source");
+        var selected = "neutral";
+        var running = false;
+
+        function select(mode) {
+          selected = mode;
+          Array.prototype.forEach.call(modes.querySelectorAll(".mode"), function (button) {
+            button.setAttribute(
+              "aria-pressed",
+              button.dataset.mode === mode ? "true" : "false"
+            );
+          });
+          if (!running) status.textContent = "Ready";
+        }
+
+        modes.addEventListener("click", function (event) {
+          var button = event.target.closest(".mode");
+          if (button) select(button.dataset.mode);
+        });
+
+        function setRunning(value) {
+          running = value;
+          run.disabled = value;
+          progress.hidden = !value;
+        }
+
+        run.addEventListener("click", function () {
+          if (running) return;
+          setRunning(true);
+          status.textContent = "Writing…";
+          if (bridge && bridge.core) {
+            bridge.core
+              .invoke("caret_run", { mode: selected })
+              .catch(function (error) {
+                setRunning(false);
+                status.textContent = String(error);
+              });
+          }
+        });
+
+        close.addEventListener("click", function () {
+          if (bridge && bridge.core) bridge.core.invoke("caret_close").catch(function () {});
+        });
+
+        if (bridge && bridge.event) {
+          bridge.event.listen("lekhok-caret-menu-show", function (event) {
+            var payload = event.payload || {};
+            appName.textContent = payload.appName || "Lekhok actions";
+            source.textContent = payload.source || "Choose a mode, then Run";
+            select("neutral");
+            setRunning(false);
+            status.textContent = "Ready";
+          });
+          bridge.event.listen("lekhok-caret-menu-state", function (event) {
+            var payload = event.payload || {};
+            if (payload.state === "running") {
+              setRunning(true);
+              status.textContent = "Writing…";
+            } else if (payload.state === "done") {
+              setRunning(false);
+              status.textContent = "Suggestion ready";
+            } else if (payload.state === "error") {
+              setRunning(false);
+              status.textContent = payload.message || "Could not run.";
+            }
+          });
+        }
+        if (bridge && bridge.core) {
+          bridge.core
+            .invoke("caret_menu_context")
+            .then(function (payload) {
+              if (payload && payload.appName) appName.textContent = payload.appName;
+              if (payload && payload.source) source.textContent = payload.source;
+            })
+            .catch(function () {});
+        }
+      })();
+    </script>
+  </body>
+</html>

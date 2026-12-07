@@ -96,6 +96,19 @@ Assurance only: no compatibility row becomes **Verified**.
 
 ---
 
+## 2026-12-07 — desktop caret action menu
+
+- [x] Desktop Rust tests: **54 passed / 1 ignored** (+1: caret mode instructions).
+- [x] `npm run build` and `cargo fmt --check` passed.
+- [x] Clicking the caret icon no longer requires a text selection.
+- [x] `caret-menu` is non-activating and anchored below the caret.
+- [x] Eight modes build strict rewrite/continuation instructions.
+- [x] Run uses the configured local or cloud source, shows progress and paints
+      the normal ghost/fix chip.
+- [x] Disabled apps and sensitive fields are refused before and during the call.
+- [ ] Live focus/caret test in Notepad, Chrome/Gmail and Word.
+- [ ] Clipboard fallback and Enter/Esc in the non-activating panel.
+
 ## 2026-12-07 — desktop ghost activity metrics
 
 - [x] Desktop Rust tests: **53 passed / 1 ignored** (+1: counters/percentiles).
