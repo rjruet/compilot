@@ -96,6 +96,7 @@ interface DesktopSettings {
   assistLearning: boolean;
   assistWindowContext: boolean;
   gpuOffload: boolean;
+  assistStyles: Record<string, string>;
   acceptKey: "tab" | "enter" | "shift+tab" | "ctrl+enter" | "backtick";
   wordKey: "right" | "ctrl+right" | "backtick" | "none";
   dismissKey: "esc" | "shift+esc" | "backtick" | "none";
@@ -459,6 +460,7 @@ let desktopSettings: DesktopSettings = {
   assistLearning: false,
   assistWindowContext: false,
   gpuOffload: false,
+  assistStyles: {},
   acceptKey: "tab",
   wordKey: "right",
   dismissKey: "esc",
@@ -561,6 +563,7 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   assistLearning.checked = Boolean(settings.assistLearning);
   assistWindowContext.checked = Boolean(settings.assistWindowContext);
   gpuOffload.checked = Boolean(settings.gpuOffload);
+  assistStyles = { ...(settings.assistStyles ?? {}) };
   enabledApps = new Set(
     (settings.enabledApps ?? []).map(normalizeAppId).filter(Boolean),
   );
@@ -694,6 +697,7 @@ function collectDesktopSettings(): DesktopSettings {
     assistLearning: assistLearning.checked,
     assistWindowContext: assistWindowContext.checked,
     gpuOffload: gpuOffload.checked,
+    assistStyles: { ...assistStyles },
     acceptKey: acceptKey.value as DesktopSettings["acceptKey"],
     wordKey: wordKey.value as DesktopSettings["wordKey"],
     dismissKey: dismissKey.value as DesktopSettings["dismissKey"],
@@ -732,6 +736,16 @@ const KNOWN_APP_NOTES: Record<string, string> = {
 let detectedApps: DetectedApp[] = [];
 let enabledApps = new Set<string>();
 let disabledApps = new Set<string>();
+let assistStyles: Record<string, string> = {};
+
+const APP_STYLE_OPTIONS: Array<[string, string]> = [
+  ["neutral", "Neutral"],
+  ["professional", "Professional"],
+  ["friendly", "Friendly"],
+  ["concise", "Concise"],
+  ["warm", "Warm"],
+  ["direct", "Direct"],
+];
 
 function normalizeAppId(appId: string): string {
   return appId.trim().toLowerCase();
@@ -765,11 +779,12 @@ function renderApps(): void {
   );
   appsList.replaceChildren();
   for (const [appId, name] of sorted) {
-    const label = document.createElement("label");
-    label.className = "app-toggle";
+    const row = document.createElement("div");
+    row.className = "app-toggle";
     const input = document.createElement("input");
     input.type = "checkbox";
     input.dataset.appId = appId;
+    input.setAttribute("aria-label", `${name} suggestions`);
     // An app is on only when explicitly enabled and not vetoed by the engine.
     input.checked = enabledApps.has(appId) && !disabledApps.has(appId);
     const text = document.createElement("span");
@@ -779,8 +794,26 @@ function renderApps(): void {
     const small = document.createElement("small");
     small.textContent = appNote(appId);
     text.append(strong, small);
-    label.append(input, text);
-    appsList.append(label);
+    const style = document.createElement("select");
+    style.className = "app-style-select";
+    style.setAttribute("aria-label", `${name} ghost tone`);
+    for (const [value, label] of APP_STYLE_OPTIONS) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      style.append(option);
+    }
+    style.value = assistStyles[appId] ?? "neutral";
+    style.addEventListener("change", () => {
+      if (style.value === "neutral") {
+        delete assistStyles[appId];
+      } else {
+        assistStyles[appId] = style.value;
+      }
+      void saveDesktopSettings(false);
+    });
+    row.append(input, text, style);
+    appsList.append(row);
   }
 }
 

@@ -16,6 +16,7 @@
 //! the machine; the settings sheet says plainly when a remote endpoint will
 //! receive text.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -1938,6 +1939,7 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
     let dark = field.dark;
     let allow_replace = field.exact;
     let length = assist.length.clone();
+    let style = app_style(&app, &field.app_id);
     let window_context = field.window_context.clone();
     state().ai_cancel.store(false, Ordering::SeqCst);
     std::thread::spawn(move || {
@@ -1958,6 +1960,7 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
             &reference,
             local,
             &length,
+            &style,
             &mut stream,
             &state().ai_cancel,
         );
@@ -1996,8 +1999,8 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
     });
 }
 
-fn assist_instruction(length: &str) -> &'static str {
-    match length {
+fn assist_instruction(length: &str, style: &str) -> String {
+    let base = match length {
         "short" => {
             "Correct spelling, grammar and punctuation in Text, preserve naturally mixed English and Bengali, \
 then continue with at most five words in the language of the final segment. Context is reference only: \
@@ -2013,7 +2016,35 @@ do not repeat or rewrite it. Text after the caret is read-only. Return only the 
 then continue with at most one short sentence in the language of the final segment. Context is reference only: \
 do not repeat or rewrite it. Text after the caret is read-only. Return only the corrected and continued Text."
         }
-    }
+    };
+    let tone = match style {
+        "professional" => " Use a professional, polished tone.",
+        "friendly" => " Use a warm, friendly tone.",
+        "concise" => " Be concise and direct.",
+        "warm" => " Use a warm, considerate tone.",
+        "direct" => " Be direct and plain.",
+        _ => "",
+    };
+    format!("{base}{tone}")
+}
+
+fn style_for_app(styles: &BTreeMap<String, String>, app_id: &str) -> String {
+    styles
+        .get(&app_id.trim().to_ascii_lowercase())
+        .cloned()
+        .unwrap_or_else(|| "neutral".to_string())
+}
+
+fn app_style(app: &AppHandle, app_id: &str) -> String {
+    app.try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| style_for_app(&settings.assist_styles, app_id))
+        })
+        .unwrap_or_else(|| "neutral".to_string())
 }
 
 fn run_ai(
@@ -2022,6 +2053,7 @@ fn run_ai(
     reference: &str,
     local: bool,
     length: &str,
+    style: &str,
     on_piece: &mut dyn FnMut(&str),
     cancel: &AtomicBool,
 ) -> Option<String> {
@@ -2029,7 +2061,7 @@ fn run_ai(
         action: AiAction::Assist,
         text: base.to_string(),
         context: (!reference.trim().is_empty()).then(|| reference.to_string()),
-        instruction: Some(assist_instruction(length).to_string()),
+        instruction: Some(assist_instruction(length, style)),
     };
     if local {
         // The downloaded pack runs on this machine and never touches a socket.
@@ -3684,10 +3716,11 @@ mod tests {
         font_px_from_points, ghost_char_limit, ghost_text, language_from_name,
         last_finished_sentence, learning_candidate, merge_ai, normalize_key_choice,
         preceding_value_context, prose_has_sensitive_data, replacement_plan, sanitize_font_family,
-        sanitize_font_weight, FocusedField, FontStyle, KeyBinding, Offer, ACCEPT_KEY_CHOICES,
-        CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, WORD_KEY_CHOICES,
+        sanitize_font_weight, style_for_app, FocusedField, FontStyle, KeyBinding, Offer,
+        ACCEPT_KEY_CHOICES, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
+    use std::collections::BTreeMap;
 
     fn offer(base: &str, replacement: &str) -> Offer {
         Offer {
@@ -4050,10 +4083,25 @@ mod tests {
 
     #[test]
     fn length_setting_changes_the_model_instruction() {
-        assert!(assist_instruction("short").contains("five words"));
-        assert!(assist_instruction("medium").contains("one short sentence"));
-        assert!(assist_instruction("long").contains("two sentences"));
-        assert_eq!(assist_instruction("unknown"), assist_instruction("medium"));
+        assert!(assist_instruction("short", "neutral").contains("five words"));
+        assert!(assist_instruction("medium", "neutral").contains("one short sentence"));
+        assert!(assist_instruction("long", "neutral").contains("two sentences"));
+        assert_eq!(
+            assist_instruction("unknown", "neutral"),
+            assist_instruction("medium", "neutral")
+        );
+        assert!(assist_instruction("medium", "professional").contains("professional"));
+        assert!(assist_instruction("medium", "friendly").contains("friendly"));
+        assert!(!assist_instruction("medium", "neutral").contains("tone"));
+    }
+
+    #[test]
+    fn per_app_style_lookup_is_case_insensitive_and_defaults_neutral() {
+        let mut styles = BTreeMap::new();
+        styles.insert("chrome".to_string(), "concise".to_string());
+        assert_eq!(style_for_app(&styles, " CHROME "), "concise");
+        assert_eq!(style_for_app(&styles, "notepad"), "neutral");
+        assert_eq!(style_for_app(&styles, ""), "neutral");
     }
 
     #[test]

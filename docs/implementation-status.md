@@ -23,6 +23,19 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-07 desktop per-app tone (local)
+
+- **Presets:** Neutral, Professional, Friendly, Concise, Warm, Direct, chosen per
+  app in Settings → Apps.
+- **Prompt:** only non-neutral entries are stored (cap 64, normalised app id
+  and whitelisted style); the ghost instruction appends one tone line.
+- **Scope:** this is a preset tone, not a free-form per-app instruction or a
+  classifier; the same model and length rules apply.
+- **Tests:** desktop **52 passed, 0 failed, 1 ignored** (+1: case-insensitive
+  style lookup/default neutral; length test now checks tone lines).
+- **Not run:** a real model producing a different tone in Notepad/Chrome/Word.
+  No row is Verified.
+
 ## 2026-12-07 desktop GPU offload plumbing (local)
 
 - **Runtime selection:** when the **Use GPU when available** toggle is on, the

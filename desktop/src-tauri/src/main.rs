@@ -6,6 +6,7 @@ mod local_model;
 mod site_rules;
 mod voice;
 
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -108,6 +109,8 @@ struct DesktopSettings {
     /// Try the Vulkan llama.cpp runtime and offload layers. Falls back to CPU
     /// when the runtime or device is unavailable.
     gpu_offload: bool,
+    /// Per-app ghost tone. Only non-neutral entries are stored.
+    assist_styles: BTreeMap<String, String>,
     /// `remote` (configured endpoint) or `local` (verified `.lekhokmodel` pack).
     assist_ai_source: String,
     /// Keyboard hook bindings while a ghost is visible.
@@ -150,6 +153,7 @@ impl Default for DesktopSettings {
             assist_learning: false,
             assist_window_context: false,
             gpu_offload: false,
+            assist_styles: BTreeMap::new(),
             assist_ai_source: "remote".into(),
             accept_key: "tab".into(),
             word_key: "right".into(),
@@ -899,6 +903,25 @@ fn desktop_save_settings(
         }
     }
     settings.enabled_apps = enabled_apps;
+    // Per-app tone: keep only known styles for a valid app id. Neutral is the
+    // default and is not stored.
+    let mut styles: BTreeMap<String, String> = BTreeMap::new();
+    for (app, style) in settings.assist_styles {
+        let app = app.trim().to_ascii_lowercase();
+        let style = match style.as_str() {
+            "professional" | "friendly" | "concise" | "warm" | "direct" => style,
+            _ => "neutral".to_string(),
+        };
+        let valid = !app.is_empty()
+            && app.len() <= 64
+            && app
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '.' | '_' | ' '));
+        if valid && style != "neutral" && styles.len() < 64 {
+            styles.insert(app, style);
+        }
+    }
+    settings.assist_styles = styles;
     // A taken accelerator must not throw away the other settings the writer
     // just changed. Keep whichever shortcut is actually live, finish the save,
     // and let Settings explain what happened.

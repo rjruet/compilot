@@ -573,12 +573,12 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | Floating bar | Control Center | Menu bar | ✅ solid bar with live app/mode header and per-app switches; ◐ native caret AI icon passes Notepad checks; no selection actions or bar-level undo |
 | Context/styles | App-aware, team tone | Window/clipboard context, per-app styles | ◐ same-field earlier text only; no window/thread read, clipboard, or per-app styles |
 | Learning | Import, backup, team lexicon | Search/filter/per-app | ◐ editor list + one-word Forget, plus opt-in finished-sentence learning from enabled external apps; profile is plaintext, no per-sentence export/source |
-| AI/local model | Cloud/local options | Local Gemma/Qwen/GGUF | ◐ `.lekhokmodel` runtime plus Ollama/BYOK; curated Qwen catalog, streaming/cancellation, 4K KV cache, opt-in window context, GPU toggle with CPU fallback. No bundled Vulkan runtime/GPU measurement or publisher signatures; live BYOK and quality/resources open |
+| AI/local model | Cloud/local options | Local Gemma/Qwen/GGUF | ◐ `.lekhokmodel` runtime plus Ollama/BYOK; curated Qwen catalog, streaming/cancellation, 4K KV cache, opt-in window context, GPU toggle with CPU fallback, per-app tone presets. No bundled Vulkan runtime/GPU measurement, free-form per-app instructions, or publisher signatures; live BYOK and quality/resources open |
 | Accessibility | AT edition | Color-blind palette | ◐ reduced-motion/ARIA basics and seven color-blind ghost palettes; no WCAG or screen-reader audit |
 | Price | Paid | Paid | ✅ free to use |
 | Distribution | Installer, extensions, updates | Signed app, updates | ◐ unsigned preview NSIS + debug APK; no signed stable, auto-update, or rollback proof |
 
-**2026-12-07 delta:** GPU-offload plumbing (Vulkan directory selection, `n_gpu_layers`, CPU retry) is implemented behind a default-off toggle (desktop 51 tests). Remaining P0: bundle/measure the Vulkan runtime and pass named-app proof. No workflow is Verified.
+**2026-12-07 delta:** GPU-offload plumbing and per-app tone presets are implemented behind default-off/neutral settings (desktop 52 tests). Remaining P0: bundle/measure the Vulkan runtime and pass named-app proof. No workflow is Verified.
 
 ---
 
@@ -620,7 +620,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 12. Context: paragraph/thread read, opt-in clipboard, secret/URL filtering. No window/thread context exists yet.
 13. Learning management: search/filter/forget-all, import/export, backup/restore, per-app learning controls; external sentence learning is opt-in and still uses a plaintext profile.
 14. Insights: weekly, per-app, per-language, time saved from OS ghost accepts (not just the editor), local export.
-15. Styles: per-app tone/instruction profiles; one fixed ghost prompt today.
+15. Styles: per-app tone presets exist; free-form per-app instructions and a classifier remain.
 16. Accessibility baseline: screen-reader labels, keyboard-only operation, contrast, read-aloud; the seven color-blind ghost palettes exist.
 17. Third language pack + UI localization proof; the core has 20 synthetic packs, the desktop surfaces EN/BN.
 18. Android: emoji row and word-level learning controls; the Rust link, full corpus and both Avro/Bijoy layouts exist.
