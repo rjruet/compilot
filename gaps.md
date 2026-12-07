@@ -573,12 +573,12 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | Floating bar | Control Center | Menu bar | ✅ solid bar with live app/mode header and per-app switches; ◐ native caret AI icon passes Notepad checks; no selection actions or bar-level undo |
 | Context/styles | App-aware, team tone | Window/clipboard context, per-app styles | ◐ same-field earlier text only; no window/thread read, clipboard, or per-app styles |
 | Learning | Import, backup, team lexicon | Search/filter/per-app | ◐ editor list + one-word Forget, plus opt-in finished-sentence learning from enabled external apps; profile is plaintext, no per-sentence export/source |
-| AI/local model | Cloud/local options | Local Gemma/Qwen/GGUF | ◐ `.lekhokmodel` runtime on Windows x64/Android plus Ollama/BYOK; curated Qwen catalog with one-click SHA-256 download; streaming with cancellation for the local ghost. No GPU offload, KV-cache reuse, thread context, or publisher signatures; live BYOK and quality/resources open |
+| AI/local model | Cloud/local options | Local Gemma/Qwen/GGUF | ◐ `.lekhokmodel` runtime on Windows x64/Android plus Ollama/BYOK; curated Qwen catalog with one-click SHA-256 download; streaming with cancellation; 4K context with KV prefix reuse. No GPU offload, thread context, or publisher signatures; live BYOK and quality/resources open |
 | Accessibility | AT edition | Color-blind palette | ◐ reduced-motion/ARIA basics and seven color-blind ghost palettes; no WCAG or screen-reader audit |
 | Price | Paid | Paid | ✅ free to use |
 | Distribution | Installer, extensions, updates | Signed app, updates | ◐ unsigned preview NSIS + debug APK; no signed stable, auto-update, or rollback proof |
 
-**2026-12-07 delta:** local streaming with cancellation is implemented (desktop 48 tests); the ghost repaints partials at ≤70 ms and typing cancels prefill/decode. Remaining P0: GPU offload, KV-cache reuse/4K context, thread context. No workflow is Verified.
+**2026-12-07 delta:** local streaming/cancellation and 4K context with KV prefix reuse are implemented (desktop 49 tests). Remaining P0: GPU offload and thread/window context. No workflow is Verified.
 
 ---
 
@@ -601,7 +601,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 
 ### P0 — required for the niche-first release
 
-**New P0 (2026-12-05, updated 2026-12-07):** the curated catalog, verified download, streaming and cancellation are implemented. Still missing: GPU offload, KV-cache reuse, 4K context, and thread/window context. Ghost mechanics are close to parity; those runtime items are the top blocker.
+**New P0 (2026-12-05, updated 2026-12-07):** the curated catalog, verified download, streaming, cancellation, 4K context and KV prefix reuse are implemented. Still missing: GPU offload and thread/window context. Ghost mechanics are close to parity; those two items are the top blocker.
 
 1. **Bengali direct-input coverage.** ◐ TSF path implemented; Bijoy Classic Unicode and Avro pass focused Notepad checks. 64-bit Word, Gmail, 32-bit hosts, elevated windows, secure desktop, and clean-profile install remain open.
 2. **Preview/accept integrity.** ✅ Implemented for local and AI offers (exact `base`/`replacement`, `old → new` label, same plan typed, suffix preserved mid-line).
@@ -652,7 +652,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 11. **Bengali wording in the UI.** ✅ The README's *Write anywhere* section now describes the current ghost/TSF behaviour and the cycle/learning controls.
 12. **Locale honesty.** ◐ Still to document: Android BN-BD versus the Windows voice path's BN-IN.
 13. **Ghost UI parity slice (2026-12-04/05).** ✅ Ranked alternatives + cycle key, rebindable Shift/Ctrl chords, language lock, caret-unknown suppression, prompt-length control, explicit app allow-list with discovery, and opt-in external sentence learning. Unit-tested; named-app UI checks remain open.
-14. **Next build priority.** ◐ Curated Qwen catalog, verified download, streaming and cancellation are in; GPU offload, KV-cache reuse and thread/window context remain the P0 parity gap.
+14. **Next build priority.** ◐ Curated Qwen catalog, verified download, streaming/cancellation, 4K context and KV prefix reuse are in; GPU offload and thread/window context remain the P0 parity gap.
 
 ---
 
