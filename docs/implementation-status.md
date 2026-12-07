@@ -23,6 +23,22 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-07 desktop ghost activity metrics (local)
+
+- **Session counters:** ghosts shown, accepted, word-accepted, dismissed,
+  acceptance rate, and per-app shown/accepted (cap 64 apps).
+- **Model counters:** started, completed, cancelled, failed.
+- **Latency:** the first streamed token is timed for each local model call; the
+  last 128 samples give p50/p95.
+- **Surface:** Settings → Ghost activity shows the counts, acceptance rate,
+  model outcomes and latency, with Refresh and Reset.
+- **Privacy:** counters live in memory for the session only; no text, app titles
+  or identifiers beyond the app id are stored, and nothing is sent.
+- **Tests:** desktop **53 passed, 0 failed, 1 ignored** (+1: counters and
+  percentile calculation).
+- **Not run:** a real ghost session with a local model in a named app. No row is
+  Verified.
+
 ## 2026-12-07 desktop per-app tone (local)
 
 - **Presets:** Neutral, Professional, Friendly, Concise, Warm, Direct, chosen per

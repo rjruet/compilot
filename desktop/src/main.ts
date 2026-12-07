@@ -356,6 +356,15 @@ const catalogProgressBar = element<HTMLSpanElement>("catalogProgressBar");
 const catalogProgressText = element<HTMLSpanElement>("catalogProgressText");
 const catalogStatus = element<HTMLParagraphElement>("catalogStatus");
 const gpuOffload = element<HTMLInputElement>("gpuOffload");
+const ghostShown = element<HTMLElement>("ghostShown");
+const ghostAccepted = element<HTMLElement>("ghostAccepted");
+const ghostDismissed = element<HTMLElement>("ghostDismissed");
+const ghostAcceptRate = element<HTMLElement>("ghostAcceptRate");
+const ghostLatency = element<HTMLElement>("ghostLatency");
+const ghostModelCounts = element<HTMLElement>("ghostModelCounts");
+const ghostStatsRefresh = element<HTMLButtonElement>("ghostStatsRefresh");
+const ghostStatsReset = element<HTMLButtonElement>("ghostStatsReset");
+const ghostStatsStatus = element<HTMLElement>("ghostStatsStatus");
 const appsStatus = element<HTMLParagraphElement>("appsStatus");
 const appsList = element<HTMLDivElement>("appsList");
 const appsRefresh = element<HTMLButtonElement>("appsRefresh");
@@ -1628,6 +1637,12 @@ function wireDragHandles(): void {
 }
 
 function wireEvents(): void {
+  ghostStatsRefresh.addEventListener("click", () => {
+    void loadGhostMetrics(true);
+  });
+  ghostStatsReset.addEventListener("click", () => {
+    void resetGhostMetrics();
+  });
   assistContextPreviewButton.addEventListener("click", () => {
     void (async () => {
       try {
@@ -2398,6 +2413,65 @@ async function removeLocalPack(id: string, version: string): Promise<void> {
     localPackStatus.textContent = `${id} ${version} removed.`;
   } catch (error) {
     localPackStatus.textContent = String(error);
+  }
+}
+
+// --- Ghost activity (session metrics) --------------------------------------
+
+interface GhostAppMetrics {
+  appId: string;
+  shown: number;
+  accepted: number;
+}
+
+interface GhostMetricsView {
+  shown: number;
+  accepted: number;
+  wordAccepted: number;
+  dismissed: number;
+  modelStarted: number;
+  modelCompleted: number;
+  modelCancelled: number;
+  modelFailed: number;
+  acceptanceRate: number;
+  firstTokenSamples: number;
+  firstTokenP50Ms: number;
+  firstTokenP95Ms: number;
+  apps: GhostAppMetrics[];
+}
+
+function renderGhostMetrics(view: GhostMetricsView): void {
+  ghostShown.textContent = String(view.shown);
+  ghostAccepted.textContent = String(view.accepted);
+  ghostDismissed.textContent = String(view.dismissed);
+  ghostAcceptRate.textContent = `${Math.round(view.acceptanceRate * 100)}%`;
+  ghostLatency.textContent =
+    view.firstTokenSamples > 0
+      ? `${view.firstTokenSamples} local first-token samples · p50 ${view.firstTokenP50Ms} ms · p95 ${view.firstTokenP95Ms} ms`
+      : "No local model first-token samples yet.";
+  ghostModelCounts.textContent =
+    view.modelStarted > 0
+      ? `Model requests: ${view.modelStarted} started · ${view.modelCompleted} completed · ${view.modelCancelled} cancelled · ${view.modelFailed} failed`
+      : "No model requests yet.";
+}
+
+async function loadGhostMetrics(announce = false): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    renderGhostMetrics(await invoke<GhostMetricsView>("assist_metrics"));
+    if (announce) ghostStatsStatus.textContent = "Ghost activity refreshed.";
+  } catch (error) {
+    ghostStatsStatus.textContent = String(error);
+  }
+}
+
+async function resetGhostMetrics(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    renderGhostMetrics(await invoke<GhostMetricsView>("assist_metrics_reset"));
+    ghostStatsStatus.textContent = "Session counters reset.";
+  } catch (error) {
+    ghostStatsStatus.textContent = String(error);
   }
 }
 
@@ -3187,6 +3261,7 @@ async function init(): Promise<void> {
   await loadAiConfig();
   await loadLocalPacks(false);
   await loadCatalog();
+  await loadGhostMetrics(false);
   await loadLocalModels(false);
   await wireTauriEvents();
   editor.focus();

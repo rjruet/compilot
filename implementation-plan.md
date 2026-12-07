@@ -90,7 +90,7 @@ These are the last recorded numbers, not a claim that the current working tree i
 | Suite | Last recorded result |
 |---|---|
 | `core` tests | 156 passed, 2 ignored (network tests) |
-| `desktop/src-tauri` tests | 52 passed, 1 ignored (2026-12-07; +15 from the ghost, catalog, streaming, cache, context, GPU and tone slices) |
+| `desktop/src-tauri` tests | 53 passed, 1 ignored (2026-12-07; +16 from the ghost, catalog, streaming, cache, context, GPU, tone and metrics slices) |
 | `windows-ime` tests | 23 passed; Bengali composition, artifact/profile behavior, English suggestion provider |
 | caret AI overlay tests | 21 passed; native window contract also passed |
 | `core-ffi` tests | 12 unit + 2 conformance passed; transliteration, gating, determinism, differential, panic isolation, full snapshot |
@@ -1054,6 +1054,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-11-24 | Windows local model | `.lekhokmodel` import/store/select/remove plus bundled llama.cpp v1.0.0 (`b1b770d`) x64; real English/Bengali smoke passed in 184.68 s. UI/RSS/battery/ARM64/signatures/quality corpus open |
 | 2026-11-24 | Caret AI icon | Native non-activating overlay; 21 tests + native window contract pass; live Notepad visibility/focus/click pass. Full app matrix and sensitive-field UI open |
 | 2026-12-04 | Ghost parity settings | Desktop: rebindable accept/next-word/dismiss keys, opacity/bold/7 color-blind palettes, short/medium/long length, instant/balanced/on-pause model timing, incognito, and local-pack vs remote ghost model source. Desktop 35 tests pass (+3), web build + 3 tests pass. No named-app UI verification; see `gaps.md` Appendix F |
+| 2026-12-07 | Desktop ghost metrics | Session counters for ghosts shown/accepted/word-accepted/dismissed, per-app shown/accepted, model started/completed/cancelled/failed and first-token p50/p95 over the last 128 local samples; Settings shows Refresh/Reset. Desktop 53 tests pass (+1), web build and fmt pass. Real ghost session and persisted daily stats remain open |
 | 2026-12-07 | Desktop per-app tone | Settings → Apps adds a Neutral/Professional/Friendly/Concise/Warm/Direct tone per app; only non-neutral entries are stored (normalised id, whitelist, cap 64) and one tone line is appended to the ghost instruction. Desktop 52 tests pass (+1), web build and fmt pass. Real model tone check remains unrun |
 | 2026-12-07 | Desktop GPU plumbing | Default-off “Use GPU when available”; prefers a Vulkan llama.cpp directory only when `ggml-vulkan.dll` exists, passes `n_gpu_layers=999`, retries 0 layers on load failure, and reports CPU/Vulkan/fallback. Desktop 51 tests pass (+1), web build and fmt pass. Vulkan runtime packaging, GPU measurement and no-Vulkan fallback remain unverified |
 | 2026-12-07 | Desktop window context | Opt-in visible UIA range text (focused control only), cap 1,200 chars, ~900 ms cache, read-only prompt reference, exact Settings preview, incognito/sensitive/disabled exclusions, included in the AI key and stale check. Desktop 50 tests pass (+1), web build and fmt pass. Live reply-thread, preview and exclusion checks remain unrun |

@@ -103,6 +103,9 @@ published from GitHub Actions to the public
 - **A tone for each app.** Settings → Apps has a per-app tone menu
   (Neutral, Professional, Friendly, Concise, Warm, Direct). Only non-neutral
   choices are stored; the ghost instruction gets one tone line.
+- **Ghost activity, not telemetry.** Settings shows this session’s ghosts shown,
+  accepted, dismissed, acceptance rate, model outcomes, and first-token p50/p95
+  for local calls. Counters stay in memory and never leave the PC.
 - **Verified local model packs.** Install an Android-style `.lekhokmodel` ZIP;
   Lekhok verifies its exact size, SHA-256, schema, RAM, languages and
   capabilities, stores multiple packs, and runs the selected GGUF through the

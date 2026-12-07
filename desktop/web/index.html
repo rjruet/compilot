@@ -648,6 +648,26 @@
             </p>
           </section>
 
+          <section class="sheet-section" id="ghostStatsSection">
+            <div class="sheet-section-head">
+              <h3>Ghost activity</h3>
+              <span class="muted">This session · local only</span>
+            </div>
+            <div class="stat-grid">
+              <div class="stat"><strong id="ghostShown">0</strong><span>ghosts shown</span></div>
+              <div class="stat"><strong id="ghostAccepted">0</strong><span>accepted</span></div>
+              <div class="stat"><strong id="ghostDismissed">0</strong><span>dismissed</span></div>
+              <div class="stat"><strong id="ghostAcceptRate">0%</strong><span>accept rate</span></div>
+            </div>
+            <p class="ai-note" id="ghostLatency">No local model first-token samples yet.</p>
+            <p class="ai-note" id="ghostModelCounts">No model requests yet.</p>
+            <div class="row">
+              <button class="ghost" id="ghostStatsRefresh" type="button">Refresh</button>
+              <button class="ghost" id="ghostStatsReset" type="button">Reset</button>
+            </div>
+            <p class="ai-note" id="ghostStatsStatus" role="status" aria-live="polite"></p>
+          </section>
+
           <section class="sheet-section" id="catalogSection">
             <div class="sheet-section-head">
               <h3>Recommended on-device model</h3>

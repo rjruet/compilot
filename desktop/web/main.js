@@ -89,6 +89,15 @@ const catalogProgressBar = element("catalogProgressBar");
 const catalogProgressText = element("catalogProgressText");
 const catalogStatus = element("catalogStatus");
 const gpuOffload = element("gpuOffload");
+const ghostShown = element("ghostShown");
+const ghostAccepted = element("ghostAccepted");
+const ghostDismissed = element("ghostDismissed");
+const ghostAcceptRate = element("ghostAcceptRate");
+const ghostLatency = element("ghostLatency");
+const ghostModelCounts = element("ghostModelCounts");
+const ghostStatsRefresh = element("ghostStatsRefresh");
+const ghostStatsReset = element("ghostStatsReset");
+const ghostStatsStatus = element("ghostStatsStatus");
 const appsStatus = element("appsStatus");
 const appsList = element("appsList");
 const appsRefresh = element("appsRefresh");
@@ -1248,6 +1257,12 @@ function wireDragHandles() {
     });
 }
 function wireEvents() {
+    ghostStatsRefresh.addEventListener("click", () => {
+        void loadGhostMetrics(true);
+    });
+    ghostStatsReset.addEventListener("click", () => {
+        void resetGhostMetrics();
+    });
     assistContextPreviewButton.addEventListener("click", () => {
         void (async () => {
             try {
@@ -1963,6 +1978,43 @@ async function removeLocalPack(id, version) {
     }
     catch (error) {
         localPackStatus.textContent = String(error);
+    }
+}
+function renderGhostMetrics(view) {
+    ghostShown.textContent = String(view.shown);
+    ghostAccepted.textContent = String(view.accepted);
+    ghostDismissed.textContent = String(view.dismissed);
+    ghostAcceptRate.textContent = `${Math.round(view.acceptanceRate * 100)}%`;
+    ghostLatency.textContent =
+        view.firstTokenSamples > 0
+            ? `${view.firstTokenSamples} local first-token samples · p50 ${view.firstTokenP50Ms} ms · p95 ${view.firstTokenP95Ms} ms`
+            : "No local model first-token samples yet.";
+    ghostModelCounts.textContent =
+        view.modelStarted > 0
+            ? `Model requests: ${view.modelStarted} started · ${view.modelCompleted} completed · ${view.modelCancelled} cancelled · ${view.modelFailed} failed`
+            : "No model requests yet.";
+}
+async function loadGhostMetrics(announce = false) {
+    if (!window.__TAURI__)
+        return;
+    try {
+        renderGhostMetrics(await invoke("assist_metrics"));
+        if (announce)
+            ghostStatsStatus.textContent = "Ghost activity refreshed.";
+    }
+    catch (error) {
+        ghostStatsStatus.textContent = String(error);
+    }
+}
+async function resetGhostMetrics() {
+    if (!window.__TAURI__)
+        return;
+    try {
+        renderGhostMetrics(await invoke("assist_metrics_reset"));
+        ghostStatsStatus.textContent = "Session counters reset.";
+    }
+    catch (error) {
+        ghostStatsStatus.textContent = String(error);
     }
 }
 let catalogModels = [];
@@ -2692,6 +2744,7 @@ async function init() {
     await loadAiConfig();
     await loadLocalPacks(false);
     await loadCatalog();
+    await loadGhostMetrics(false);
     await loadLocalModels(false);
     await wireTauriEvents();
     editor.focus();
