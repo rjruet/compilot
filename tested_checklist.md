@@ -96,6 +96,16 @@ Assurance only: no compatibility row becomes **Verified**.
 
 ---
 
+## 2026-12-07 — desktop per-app tone
+
+- [x] Desktop Rust tests: **52 passed / 1 ignored** (+1: style lookup).
+- [x] `npm run build` and `cargo fmt --check` passed.
+- [x] Per-app tone select persists; neutral is the default and is not stored.
+- [x] Rust normalises app ids and whitelists styles, cap 64.
+- [x] The ghost instruction appends the selected tone.
+- [ ] Real model tone check in Notepad, Chrome/Gmail and Word.
+- [ ] Free-form per-app instructions (not included).
+
 ## 2026-12-07 — desktop GPU offload plumbing
 
 - [x] Desktop Rust tests: **51 passed / 1 ignored** (+1: GPU layers require both

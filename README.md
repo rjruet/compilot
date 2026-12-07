@@ -100,6 +100,9 @@ published from GitHub Actions to the public
   prefers a Vulkan llama.cpp runtime when `ggml-vulkan.dll` is present, offloads
   layers, and retries on CPU if the model cannot load on the GPU. The Vulkan
   runtime is not bundled yet.
+- **A tone for each app.** Settings → Apps has a per-app tone menu
+  (Neutral, Professional, Friendly, Concise, Warm, Direct). Only non-neutral
+  choices are stored; the ghost instruction gets one tone line.
 - **Verified local model packs.** Install an Android-style `.lekhokmodel` ZIP;
   Lekhok verifies its exact size, SHA-256, schema, RAM, languages and
   capabilities, stores multiple packs, and runs the selected GGUF through the
