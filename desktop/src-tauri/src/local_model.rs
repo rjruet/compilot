@@ -1345,6 +1345,19 @@ impl LoadedModel {
     }
 
     fn generate(&mut self, prompt: &str, max_tokens: usize) -> Result<String, ModelPackError> {
+        self.generate_streaming(prompt, max_tokens, &mut |_| {}, &AtomicBool::new(false))
+    }
+
+    fn generate_streaming(
+        &mut self,
+        prompt: &str,
+        max_tokens: usize,
+        on_piece: &mut dyn FnMut(&str),
+        cancel: &AtomicBool,
+    ) -> Result<String, ModelPackError> {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(invalid("local generation cancelled"));
+        }
         unsafe {
             let memory = (self.api.get_memory)(self.context);
             if !memory.is_null() {
@@ -1397,6 +1410,9 @@ impl LoadedModel {
         tokens.truncate(count as usize);
 
         for chunk in tokens.chunks(512) {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(invalid("local generation cancelled"));
+            }
             let batch =
                 unsafe { (self.api.batch_get_one)(chunk.as_ptr() as *mut i32, chunk.len() as i32) };
             if unsafe { (self.api.decode)(self.context, batch) } != 0 {
@@ -1423,6 +1439,10 @@ impl LoadedModel {
         let mut output = Vec::new();
         let mut next_token = unsafe { (self.api.sampler_sample)(sampler, self.context, -1) };
         for _ in 0..max_tokens {
+            if cancel.load(Ordering::SeqCst) {
+                unsafe { (self.api.sampler_free)(sampler) };
+                return Err(invalid("local generation cancelled"));
+            }
             if next_token == eot || output.len() >= 20_000 {
                 break;
             }
@@ -1449,6 +1469,10 @@ impl LoadedModel {
                 break;
             }
             output.extend_from_slice(&piece[..piece_len as usize]);
+            let piece_text = String::from_utf8_lossy(&piece[..piece_len as usize]);
+            if !piece_text.is_empty() {
+                on_piece(&piece_text);
+            }
             let batch = unsafe { (self.api.batch_get_one)(&mut next_token, 1) };
             if unsafe { (self.api.decode)(self.context, batch) } != 0 {
                 break;
@@ -1872,16 +1896,32 @@ impl LocalModelRuntime {
     }
 
     pub fn run(&self, request: &AiActionRequest) -> Result<LocalModelResult, ModelPackError> {
+        self.run_streaming(request, &mut |_| {}, &AtomicBool::new(false))
+    }
+
+    /// Stream each decoded token piece through `on_piece` and stop as soon as
+    /// `cancel` is set. The runtime stays busy for the whole generation.
+    pub fn run_streaming(
+        &self,
+        request: &AiActionRequest,
+        on_piece: &mut dyn FnMut(&str),
+        cancel: &AtomicBool,
+    ) -> Result<LocalModelResult, ModelPackError> {
         self.unload_if_idle();
         if self.busy.swap(true, Ordering::SeqCst) {
             return Err(ModelPackError::Busy);
         }
-        let result = self.run_inner(request);
+        let result = self.run_inner_streaming(request, on_piece, cancel);
         self.busy.store(false, Ordering::SeqCst);
         result
     }
 
-    fn run_inner(&self, request: &AiActionRequest) -> Result<LocalModelResult, ModelPackError> {
+    fn run_inner_streaming(
+        &self,
+        request: &AiActionRequest,
+        on_piece: &mut dyn FnMut(&str),
+        cancel: &AtomicBool,
+    ) -> Result<LocalModelResult, ModelPackError> {
         let text = request.text.trim();
         if text.is_empty() {
             return Err(ModelPackError::EmptyInput);
@@ -1937,7 +1977,7 @@ impl LocalModelRuntime {
             .loaded
             .as_mut()
             .ok_or_else(|| ModelPackError::RuntimeUnavailable("local model is not loaded.".into()))?
-            .generate(&prompt, 128)?;
+            .generate_streaming(&prompt, 128, on_piece, cancel)?;
         state.last_used = Some(Instant::now());
         Ok(LocalModelResult {
             text: output,
@@ -2013,6 +2053,29 @@ mod tests {
         assert_eq!(recommended_catalog_model(8192).id, "qwen3-1.7b-q8_0");
         assert_eq!(recommended_catalog_model(16384).id, "qwen3-4b-q4_k_m");
         assert_eq!(recommended_catalog_model(32768).id, "qwen3-4b-q4_k_m");
+    }
+
+    #[test]
+    fn streaming_refuses_a_busy_runtime_without_blocking() {
+        let dir = std::env::temp_dir().join(format!(
+            "lekhok-stream-busy-{}-{}",
+            std::process::id(),
+            unix_now_nanos()
+        ));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let runtime = LocalModelRuntime::new(dir.clone());
+        runtime.busy.store(true, Ordering::SeqCst);
+        let request = AiActionRequest {
+            action: AiAction::Assist,
+            text: "hello".to_string(),
+            context: None,
+            instruction: None,
+        };
+        let error = runtime
+            .run_streaming(&request, &mut |_| {}, &AtomicBool::new(false))
+            .expect_err("busy runtime must refuse");
+        assert!(matches!(error, ModelPackError::Busy));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

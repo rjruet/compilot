@@ -23,6 +23,22 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-07 desktop streaming ghost (local)
+
+- **Streaming:** the local llama.cpp path now emits each decoded token piece
+  through a callback; the ghost repaints the merged partial at most every
+  70 ms, then replaces it with the final answer.
+- **Cancellation:** a shared cancel flag is set on every field change, hide,
+  pause, accept and app switch. Prefill and decode check it, so typing stops
+  the model instead of waiting for the old answer.
+- **Safety:** partials use the same base/suffix/app/privacy gate as the final
+  offer; a stale partial cannot be accepted after the line or caret changes.
+  Cloud endpoints remain non-streaming.
+- **Tests:** desktop **48 passed, 0 failed, 1 ignored** (+1: busy runtime refuses
+  streaming without blocking).
+- **Not run:** a real local model streaming through the ghost, cancellation in a
+  named app, first-token latency, or a partial accept. No row is Verified.
+
 ## 2026-12-06 desktop curated model catalog (local)
 
 - **Catalog:** Qwen3 0.6B (Q8_0), Qwen3 1.7B (Q8_0), Qwen3 4B (Q4_K_M) and

@@ -96,6 +96,20 @@ Assurance only: no compatibility row becomes **Verified**.
 
 ---
 
+## 2026-12-07 — desktop streaming ghost
+
+- [x] Desktop Rust tests: **48 passed / 1 ignored** (+1: busy runtime refuses
+      streaming without blocking).
+- [x] `cargo fmt --check` passed; web build unchanged and still passes.
+- [x] Local generation streams token pieces through a callback; the ghost
+      repaints merged partials at ≤70 ms intervals.
+- [x] A shared cancel flag is set on field change, hide, pause, accept and app
+      switch; prefill/decode check it.
+- [x] Partials go through the same base/suffix/privacy gate.
+- [ ] Real local-model streaming through the ghost.
+- [ ] Cancellation by typing in a named app.
+- [ ] First-token latency measurement and partial accept.
+
 ## 2026-12-06 — desktop curated model catalog
 
 - [x] Desktop Rust tests: **47 passed / 1 ignored** (+3: catalog shape,
