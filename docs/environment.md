@@ -92,6 +92,9 @@ present, no `uses-permission` entries (in particular no `INTERNET`).
   ic_launcher_background.xml` must be copied into the app's `res/values`.
 - **Cargo on PATH.** The desktop release bundle is the only step that needs it
   from `npx`; `cargo build` in a shell with the export works everywhere.
+- **CI PowerShell module autoload.** GitHub's `powershell -NoProfile` step has
+  been observed without `Get-FileHash`; `scripts/stage-windows-ime.ps1` and
+  `scripts/verify-tsf-bundle.ps1` hash with .NET SHA-256 instead.
 - **Android emulator/device.** The debug APK was installed on `emulator-5554`;
   `MainActivity` showed the enabled/current state correctly and the Android IME
   picker selected `com.lekhok.keyboard/.LekhokImeService`. Physical-device typing
