@@ -443,6 +443,13 @@ pub fn verify_archive(
     Ok(manifest)
 }
 
+fn common_prefix_len(left: &[i32], right: &[i32]) -> usize {
+    left.iter()
+        .zip(right)
+        .take_while(|(left, right)| left == right)
+        .count()
+}
+
 fn hex_digest(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -1167,6 +1174,7 @@ type SamplerAddFn = unsafe extern "C" fn(*mut LlamaSampler, *mut LlamaSampler);
 type SampleFn = unsafe extern "C" fn(*mut LlamaSampler, *mut LlamaContext, i32) -> i32;
 type MemoryFn = unsafe extern "C" fn(*const LlamaContext) -> *mut LlamaMemory;
 type MemoryClearFn = unsafe extern "C" fn(*mut LlamaMemory, bool);
+type MemorySeqRmFn = unsafe extern "C" fn(*mut LlamaMemory, i32, i32, i32) -> bool;
 type LogSetFn = unsafe extern "C" fn(
     unsafe extern "C" fn(i32, *const std::ffi::c_char, *mut std::ffi::c_void),
     *mut std::ffi::c_void,
@@ -1204,6 +1212,7 @@ struct LlamaApi {
     sampler_free: unsafe extern "C" fn(*mut LlamaSampler),
     get_memory: MemoryFn,
     memory_clear: MemoryClearFn,
+    memory_seq_rm: Option<MemorySeqRmFn>,
     log_set: LogSetFn,
     version: unsafe extern "C" fn() -> *const std::ffi::c_char,
 }
@@ -1212,6 +1221,10 @@ struct LoadedModel {
     api: LlamaApi,
     model: *mut LlamaModel,
     context: *mut LlamaContext,
+    /// Token ids currently represented in the KV cache, in order. Includes the
+    /// prompt and every decoded generated token, so the next call can keep the
+    /// common prefix instead of re-prefilling the whole line.
+    cached_tokens: Vec<i32>,
     _libraries: Vec<libloading::Library>,
 }
 
@@ -1285,6 +1298,7 @@ impl LoadedModel {
                 sampler_free: symbol!(b"llama_sampler_free"),
                 get_memory: symbol!(b"llama_get_memory"),
                 memory_clear: symbol!(b"llama_memory_clear"),
+                memory_seq_rm: llama.get(b"llama_memory_seq_rm").ok().map(|symbol| *symbol),
                 log_set: symbol!(b"llama_log_set"),
                 version: symbol!(b"llama_version"),
             }
@@ -1302,6 +1316,7 @@ impl LoadedModel {
             api,
             model: std::ptr::null_mut(),
             context: std::ptr::null_mut(),
+            cached_tokens: Vec::new(),
             _libraries: libraries,
         })
     }
@@ -1321,7 +1336,7 @@ impl LoadedModel {
                 ));
             }
             let mut params = (self.api.context_default_params)();
-            params.n_ctx = 2048;
+            params.n_ctx = 4096;
             params.n_batch = 512;
             params.n_ubatch = 512;
             params.n_threads = std::thread::available_parallelism()
@@ -1358,12 +1373,6 @@ impl LoadedModel {
         if cancel.load(Ordering::SeqCst) {
             return Err(invalid("local generation cancelled"));
         }
-        unsafe {
-            let memory = (self.api.get_memory)(self.context);
-            if !memory.is_null() {
-                (self.api.memory_clear)(memory, true);
-            }
-        }
         let prompt = CString::new(prompt).map_err(|_| invalid("prompt contains a NUL byte"))?;
         let vocab = unsafe { (self.api.get_vocab)(self.model) };
         if vocab.is_null() {
@@ -1385,7 +1394,7 @@ impl LoadedModel {
             )
         }
         .unsigned_abs() as usize;
-        if needed == 0 || needed > 1800 {
+        if needed == 0 || needed > 3800 {
             return Err(invalid(
                 "local prompt is empty or too long for the model context",
             ));
@@ -1409,17 +1418,47 @@ impl LoadedModel {
         }
         tokens.truncate(count as usize);
 
-        for chunk in tokens.chunks(512) {
+        let memory = unsafe { (self.api.get_memory)(self.context) };
+        if memory.is_null() {
+            return Err(ModelPackError::RuntimeUnavailable(
+                "llama.cpp did not expose the KV cache.".to_string(),
+            ));
+        }
+        let mut keep = common_prefix_len(&self.cached_tokens, &tokens);
+        if keep == 0 {
+            unsafe { (self.api.memory_clear)(memory, true) };
+            self.cached_tokens.clear();
+        } else {
+            // Keep the shared prefix but re-decode its last token so the logits
+            // belong to the new prompt, not the previously generated token.
+            keep = keep.saturating_sub(1);
+            let removed = self
+                .api
+                .memory_seq_rm
+                .map(|seq_rm| unsafe { seq_rm(memory, 0, keep as i32, -1) })
+                .unwrap_or(false);
+            if !removed {
+                unsafe { (self.api.memory_clear)(memory, true) };
+                self.cached_tokens.clear();
+                keep = 0;
+            } else {
+                self.cached_tokens.truncate(keep);
+            }
+        }
+
+        for chunk in tokens[keep..].chunks(512) {
             if cancel.load(Ordering::SeqCst) {
                 return Err(invalid("local generation cancelled"));
             }
             let batch =
                 unsafe { (self.api.batch_get_one)(chunk.as_ptr() as *mut i32, chunk.len() as i32) };
             if unsafe { (self.api.decode)(self.context, batch) } != 0 {
+                self.cached_tokens.clear();
                 return Err(ModelPackError::RuntimeUnavailable(
                     "llama.cpp failed while reading the local prompt.".to_string(),
                 ));
             }
+            self.cached_tokens.extend_from_slice(chunk);
         }
 
         let chain_params = LlamaSamplerChainParams { no_perf: true };
@@ -1477,6 +1516,7 @@ impl LoadedModel {
             if unsafe { (self.api.decode)(self.context, batch) } != 0 {
                 break;
             }
+            self.cached_tokens.push(next_token);
             if vocab_size <= 0 {
                 break;
             }
@@ -2053,6 +2093,14 @@ mod tests {
         assert_eq!(recommended_catalog_model(8192).id, "qwen3-1.7b-q8_0");
         assert_eq!(recommended_catalog_model(16384).id, "qwen3-4b-q4_k_m");
         assert_eq!(recommended_catalog_model(32768).id, "qwen3-4b-q4_k_m");
+    }
+
+    #[test]
+    fn prefix_cache_finds_the_shared_token_run() {
+        assert_eq!(common_prefix_len(&[], &[1, 2]), 0);
+        assert_eq!(common_prefix_len(&[1, 2, 3], &[1, 2, 4]), 2);
+        assert_eq!(common_prefix_len(&[1, 2], &[1, 2]), 2);
+        assert_eq!(common_prefix_len(&[9], &[1]), 0);
     }
 
     #[test]

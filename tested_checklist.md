@@ -96,6 +96,18 @@ Assurance only: no compatibility row becomes **Verified**.
 
 ---
 
+## 2026-12-07 — desktop model cache and 4K context
+
+- [x] Desktop Rust tests: **49 passed / 1 ignored** (+1: common-prefix run).
+- [x] `cargo fmt --check` passed.
+- [x] KV cache keeps the shared prompt prefix; stale suffix removed and last
+      shared token re-decoded for correct logits.
+- [x] Missing `llama_memory_seq_rm` falls back to a full clear/decode.
+- [x] Context raised to 4 096; prompt limit 3 800.
+- [ ] Real model with changing prompts and a cache hit.
+- [ ] Prefill and first-token latency before/after.
+- [ ] Cancel during prompt prefill and next-call cache validity.
+
 ## 2026-12-07 — desktop streaming ghost
 
 - [x] Desktop Rust tests: **48 passed / 1 ignored** (+1: busy runtime refuses

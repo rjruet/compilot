@@ -23,6 +23,21 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-07 desktop model cache and 4K context (local)
+
+- **Prefix reuse:** the runtime now keeps the KV cache across ghost calls and
+  finds the shared prompt token prefix. It removes the stale suffix, re-decodes
+  the last shared token for correct logits, and decodes only the new text.
+- **Safety fallback:** if the pinned runtime does not export
+  `llama_memory_seq_rm`, the cache clears and the full prompt is decoded as
+  before; inference never depends on the optimisation.
+- **Context:** raised from 2 048 to 4 096 tokens; the prompt limit is 3 800 and
+  generation remains capped at 128 tokens.
+- **Tests:** desktop **49 passed, 0 failed, 1 ignored** (+1: common-prefix token
+  run).
+- **Not run:** a real model with a changing prompt, prefill/first-token timing
+  before vs after, or a cache-miss/cancel sequence. No row is Verified.
+
 ## 2026-12-07 desktop streaming ghost (local)
 
 - **Streaming:** the local llama.cpp path now emits each decoded token piece

@@ -90,7 +90,8 @@ published from GitHub Actions to the public
   and SHA-256, and installed through the same verifier.
 - **Streams while it thinks.** The local model paints token pieces into the ghost
   as they decode, and typing cancels generation instead of waiting for an old
-  answer. Partials use the same base/suffix/privacy gate as the final offer.
+  answer. Partials use the same base/suffix/privacy gate as the final offer. The
+  runtime keeps a 4K context and reuses the shared prompt prefix across calls.
 - **Verified local model packs.** Install an Android-style `.lekhokmodel` ZIP;
   Lekhok verifies its exact size, SHA-256, schema, RAM, languages and
   capabilities, stores multiple packs, and runs the selected GGUF through the
