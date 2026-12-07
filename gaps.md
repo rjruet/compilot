@@ -578,7 +578,10 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | Price | Paid | Paid | ✅ free to use |
 | Distribution | Installer, extensions, updates | Signed app, updates | ◐ unsigned preview NSIS + debug APK; no signed stable, auto-update, or rollback proof |
 
-**2026-12-07 delta:** GPU-offload plumbing, per-app tone presets and session ghost metrics are implemented behind default-off/neutral settings (desktop 53 tests). Remaining P0: bundle/measure the Vulkan runtime and pass named-app proof. No workflow is Verified.
+**2026-12-07 delta:** the non-activating caret action menu (eight modes, Run,
+progress, ghost/fix result), per-app tone presets and session ghost metrics are
+implemented (desktop 54 tests). Remaining P0: bundle/measure the Vulkan runtime,
+clipboard fallback, and named-app proof. No workflow is Verified.
 
 ---
 
@@ -652,7 +655,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 11. **Bengali wording in the UI.** ✅ The README's *Write anywhere* section now describes the current ghost/TSF behaviour and the cycle/learning controls.
 12. **Locale honesty.** ◐ Still to document: Android BN-BD versus the Windows voice path's BN-IN.
 13. **Ghost UI parity slice (2026-12-04/05).** ✅ Ranked alternatives + cycle key, rebindable Shift/Ctrl chords, language lock, caret-unknown suppression, prompt-length control, explicit app allow-list with discovery, and opt-in external sentence learning. Unit-tested; named-app UI checks remain open.
-14. **Next build priority.** ◐ Catalog, download, streaming, 4K KV cache, window context and GPU plumbing are in; bundle/measure the Vulkan runtime and pass named-app proof.
+14. **Next build priority.** ◐ Catalog, download, streaming, 4K KV cache, window context, GPU plumbing, per-app tone, ghost metrics and the caret action menu are in; bundle/measure the Vulkan runtime, add clipboard fallback and pass named-app proof.
 
 ---
 
@@ -734,6 +737,10 @@ This appendix adds only gaps that were not already explicit in the audit above. 
   seen in focus are listed in Settings (id and display name only) and can be
   enabled or disabled without a code change. Unit-tested; live discovery check
   open.
+- **New A.1.14** — a non-activating caret action menu opens from the floating
+  icon without a text selection and offers Neutral/Friendly/Professional/Extend/
+  Concise/Warm/Direct/Rephrase with a Run action and progress state. Unit-tested;
+  the live focus/caret check, clipboard fallback and panel Enter/Esc remain open.
 - **New A.2.6** — opt-in learning from enabled Write-anywhere apps now feeds the
   same local profile as the editor, with incognito, sensitive-field and PII
   exclusions and review/forget in the editor. Encrypted-at-rest (A.2.1) and a

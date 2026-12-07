@@ -7,9 +7,11 @@ description: Step-by-step development, documentation, commit, push, and release 
 
 This is the standard path for every Lekhok change. Follow it after any development step: implement, test, update docs, commit, push, wait for CI, then release only when the gate allows it.
 
+**Policy gate:** before any build, test, benchmark, commit, push, or release, read `docs/POLICY.md`. If it is missing or unreadable, halt and report the defect; do not proceed against an unknown policy.
+
 **Every build rule:** before any build, test, benchmark, commit, push, or release, read `implementation-plan.md` and follow the current phase and exit gate. No build command is valid unless it maps to that plan.
 
-**Source of truth:** `implementation-plan.md` owns phase scope and gates. `docs/opencode/verdict-1.md` owns architecture and long-range direction. `docs/implementation-status.md` owns current recorded status. `gaps.md` owns the detailed gap audit.
+**Source of truth:** `docs/POLICY.md` owns governance, privacy, security, and evidence rules. `implementation-plan.md` owns phase scope and gates. `docs/opencode/verdict-1.md` owns architecture and long-range direction. `docs/implementation-status.md` owns current recorded status. `gaps.md` owns the detailed gap audit.
 
 **Repository enforcement:** `AGENTS.md` is loaded automatically in every OpenCode session. `/build` and `/release` are the enforced entry points and explicitly load this skill. Direct shell commands are still possible for a human, so CI is the final backstop.
 
@@ -44,10 +46,11 @@ git log -1 --oneline
 
 Then read:
 
-1. `implementation-plan.md` — the phase and exit gate you are working on.
-2. `docs/implementation-status.md` — what is actually recorded.
-3. `gaps.md` — the specific gap or P0 item.
-4. `tested_checklist.md` — what has actually been tested.
+1. `docs/POLICY.md` — the governance, privacy, security, and evidence gate.
+2. `implementation-plan.md` — the phase and exit gate you are working on.
+3. `docs/implementation-status.md` — what is actually recorded.
+4. `gaps.md` — the specific gap or P0 item.
+5. `tested_checklist.md` — what has actually been tested.
 
 Check for unrelated user changes. If the working tree is dirty, do not overwrite or revert them. Either include them deliberately or use a separate worktree.
 

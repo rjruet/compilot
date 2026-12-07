@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default permissions for the Lekhok window and the suggestion overlay",
-  "windows": ["main", "assist"],
+  "windows": ["main", "assist", "caret-menu"],
   "permissions": ["core:default", "dialog:default"]
 }

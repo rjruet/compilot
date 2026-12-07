@@ -55,6 +55,9 @@ const AI_MIN_INTERVAL: Duration = Duration::from_millis(1_100);
 const AI_MIN_CHARS: usize = 12;
 const ASSIST_WIDTH: f64 = 450.0;
 const ASSIST_HEIGHT: f64 = 72.0;
+/// Compact caret menu: eight mode buttons, a Run row and a status line.
+const CARET_MENU_WIDTH: f64 = 332.0;
+const CARET_MENU_HEIGHT: f64 = 238.0;
 
 /// How much continuation a ghost may draw, chosen in Settings. `short` stays
 /// at phrase length, `medium` is the previous 480-character ceiling, and
@@ -554,9 +557,50 @@ pub struct AssistContext {
 }
 
 static CONTEXT: Mutex<Option<AssistContext>> = Mutex::new(None);
+static CARET_MENU_APP: Mutex<String> = Mutex::new(String::new());
 
 pub fn current_context() -> Option<AssistContext> {
     CONTEXT.lock().ok().and_then(|slot| slot.clone())
+}
+
+fn ai_source_label(app: &AppHandle) -> String {
+    let local = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| settings.assist_ai_source == "local")
+        })
+        .unwrap_or(false);
+    if local {
+        return "Local model pack".to_string();
+    }
+    let config = crate::load_ai_config(app);
+    if !config.enabled || config.model.trim().is_empty() {
+        return "Cloud not configured".to_string();
+    }
+    let host = config
+        .base_url
+        .split("://")
+        .nth(1)
+        .unwrap_or(&config.base_url)
+        .split('/')
+        .next()
+        .unwrap_or(&config.base_url);
+    format!("Cloud · {host}")
+}
+
+pub fn caret_menu_context(app: &AppHandle) -> serde_json::Value {
+    serde_json::json!({
+        "appName": CARET_MENU_APP
+            .lock()
+            .ok()
+            .map(|slot| slot.clone())
+            .unwrap_or_default(),
+        "source": ai_source_label(app),
+    })
 }
 
 pub fn metrics_snapshot() -> GhostMetricsView {
@@ -814,6 +858,99 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Create the clickable caret menu. It is always-on-top and non-activating so
+/// the target field keeps the caret while the writer picks a mode.
+pub fn create_caret_menu(app: &AppHandle) -> tauri::Result<()> {
+    if app.get_webview_window("caret-menu").is_some() {
+        return Ok(());
+    }
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        "caret-menu",
+        tauri::WebviewUrl::App("caret-menu.html".into()),
+    )
+    .title("Lekhok actions")
+    .inner_size(CARET_MENU_WIDTH, CARET_MENU_HEIGHT)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(false)
+    .visible(false)
+    .build()?;
+
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        };
+        let hwnd = window.hwnd()?;
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(
+            hwnd,
+            GWL_EXSTYLE,
+            style | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize,
+        );
+    }
+    Ok(())
+}
+
+fn place_caret_menu(window: &tauri::WebviewWindow, caret: RECT) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let width = (CARET_MENU_WIDTH * scale).round() as i32;
+    let height = (CARET_MENU_HEIGHT * scale).round() as i32;
+    let mut x = caret.left;
+    let mut y = caret.bottom + 8;
+    if let Ok(Some(monitor)) = window.monitor_from_point(caret.left as f64, caret.bottom as f64) {
+        let work = monitor.work_area();
+        let left = work.position.x;
+        let top = work.position.y;
+        let right = left + work.size.width as i32;
+        let bottom = top + work.size.height as i32;
+        x = x.clamp(left, (right - width).max(left));
+        if y + height > bottom {
+            y = caret.top - height - 8;
+        }
+        y = y.clamp(top, (bottom - height).max(top));
+    }
+    let _ = window.set_size(tauri::PhysicalSize::new(width as u32, height as u32));
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+fn hide_caret_menu(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("caret-menu") {
+        let _ = window.hide();
+    }
+}
+
+pub fn close_caret_menu(app: &AppHandle) {
+    hide_caret_menu(app);
+}
+
+fn show_caret_menu(app: &AppHandle, field: &FocusedField) {
+    if create_caret_menu(app).is_err() {
+        return;
+    }
+    let Some(window) = app.get_webview_window("caret-menu") else {
+        return;
+    };
+    let payload = serde_json::json!({
+        "appName": app_name(&field.app_id),
+        "source": ai_source_label(app),
+    });
+    if let Ok(mut slot) = CARET_MENU_APP.lock() {
+        *slot = app_name(&field.app_id);
+    }
+    let _ = window.emit("lekhok-caret-menu-show", payload);
+    if let Some(caret) = field.caret {
+        place_caret_menu(&window, caret);
+    }
+    let _ = window.show();
+}
+
 /// Start the read-only assist loop. It does nothing until the user enables the
 /// feature in Settings.
 pub fn start(app: &AppHandle) {
@@ -973,29 +1110,21 @@ pub fn start_caret_icon(app: &AppHandle) {
     std::thread::spawn(move || {
         for event in events {
             if event == IconEvent::Clicked {
-                let selection = current_selection();
-                if selection.as_deref().unwrap_or("").trim().is_empty() {
-                    unsafe {
-                        windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
-                            std::ptr::null_mut(),
-                            "Select text first to extend, shorten, or summarize."
-                                .encode_utf16()
-                                .chain(std::iter::once(0))
-                                .collect::<Vec<u16>>()
-                                .as_ptr(),
-                            "Lekhok"
-                                .encode_utf16()
-                                .chain(std::iter::once(0))
-                                .collect::<Vec<u16>>()
-                                .as_ptr(),
-                            0x00000040, // MB_ICONINFORMATION
-                        );
-                    }
-                } else {
-                    // Do not open the full panel; emit the selection for the
-                    // compact action menu (implemented in the next step).
-                    let _ = event_app.emit("lekhok-caret-selection", selection.unwrap_or_default());
+                // No selection is required: read the focused field and open the
+                // mode menu. Password fields and disabled apps never reach it.
+                let Some(field) = read_focused_field() else {
+                    hide_caret_icon();
+                    return;
+                };
+                let allowed = !app_disabled(&event_app, &field.app_id)
+                    && !field.field_kind.is_sensitive()
+                    && !PrivacyPolicy::default().app_blocked(Some(&field.app_id));
+                if !allowed {
+                    trace(format!("caret menu refused for {}", field.app_id));
+                    hide_caret_icon();
+                    return;
                 }
+                show_caret_menu(&event_app, &field);
             }
         }
     });
@@ -2231,6 +2360,177 @@ fn app_style(app: &AppHandle, app_id: &str) -> String {
         .unwrap_or_else(|| "neutral".to_string())
 }
 
+fn caret_instruction(mode: &str) -> &'static str {
+    match mode {
+        "extend" => {
+            "Continue the text with one short sentence. Return only the continuation, with no quotes, label, markdown or explanation. Context is reference only; do not repeat it."
+        }
+        "friendly" => {
+            "Rewrite Text in a warm, friendly tone. Preserve the meaning and language. Return only the rewritten Text, with no quotes, label, markdown or explanation."
+        }
+        "professional" => {
+            "Rewrite Text in a professional, polished tone. Preserve the meaning and language. Return only the rewritten Text, with no quotes, label, markdown or explanation."
+        }
+        "concise" => {
+            "Make Text shorter and clearer without losing meaning. Preserve the language. Return only the rewritten Text, with no quotes, label, markdown or explanation."
+        }
+        "warm" => {
+            "Rewrite Text in a warm, considerate tone. Preserve the meaning and language. Return only the rewritten Text, with no quotes, label, markdown or explanation."
+        }
+        "direct" => {
+            "Rewrite Text in a direct, plain tone. Preserve the meaning and language. Return only the rewritten Text, with no quotes, label, markdown or explanation."
+        }
+        "rephrase" => {
+            "Rephrase Text without changing its meaning. Preserve the language. Return only the rewritten Text, with no quotes, label, markdown or explanation."
+        }
+        _ => {
+            "Rewrite Text in a neutral tone. Preserve the meaning and language. Return only the rewritten Text, with no quotes, label, markdown or explanation."
+        }
+    }
+}
+
+fn caret_is_continuation(mode: &str) -> bool {
+    mode == "extend"
+}
+
+/// Explicit caret-menu action. Reads the focused field on the worker thread,
+/// runs the configured local/cloud model and paints the result as the normal
+/// ghost or fix chip. The panel never steals focus.
+pub fn caret_run(app: AppHandle, mode: String) {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let _ = handle.emit(
+            "lekhok-caret-menu-state",
+            serde_json::json!({ "state": "running" }),
+        );
+        let Some(field) = read_focused_field() else {
+            let _ = handle.emit(
+                "lekhok-caret-menu-state",
+                serde_json::json!({ "state": "error", "message": "No editable field is focused." }),
+            );
+            return;
+        };
+        if app_disabled(&handle, &field.app_id)
+            || field.field_kind.is_sensitive()
+            || PrivacyPolicy::default().app_blocked(Some(&field.app_id))
+        {
+            let _ = handle.emit(
+                "lekhok-caret-menu-state",
+                serde_json::json!({ "state": "error", "message": "This field is not available." }),
+            );
+            return;
+        }
+        let base = field.line.trim_end().to_string();
+        if base.is_empty() {
+            let _ = handle.emit(
+                "lekhok-caret-menu-state",
+                serde_json::json!({ "state": "error", "message": "Type something before using the caret menu." }),
+            );
+            return;
+        }
+        let reference = ai_reference(&field);
+        let privacy_text = if reference.is_empty() {
+            base.clone()
+        } else {
+            format!("{reference}\n{base}")
+        };
+        if PrivacyPolicy::default()
+            .check(field.field_kind, Some(&field.app_id), &privacy_text, true)
+            .is_some()
+            || prose_has_sensitive_data(&privacy_text)
+        {
+            let _ = handle.emit(
+                "lekhok-caret-menu-state",
+                serde_json::json!({ "state": "error", "message": "Sensitive content is never sent." }),
+            );
+            return;
+        }
+        let request = AiActionRequest {
+            action: AiAction::Assist,
+            text: base.clone(),
+            context: (!reference.trim().is_empty()).then_some(reference),
+            instruction: Some(caret_instruction(&mode).to_string()),
+        };
+        let Some(output) = run_caret_ai(&handle, &request) else {
+            let _ = handle.emit(
+                "lekhok-caret-menu-state",
+                serde_json::json!({ "state": "error", "message": "The model returned no text." }),
+            );
+            return;
+        };
+        let replacement = if caret_is_continuation(&mode) {
+            merge_ai(&base, &output).or_else(|| Some(output.trim().to_string()))
+        } else {
+            let text = output.trim().trim_matches('"').trim().to_string();
+            (!text.is_empty() && text != base).then_some(text)
+        };
+        let Some(replacement) = replacement else {
+            let _ = handle.emit(
+                "lekhok-caret-menu-state",
+                serde_json::json!({ "state": "error", "message": "The model returned no usable change." }),
+            );
+            return;
+        };
+        let offer = Offer {
+            base,
+            replacement,
+            suffix: field.suffix.clone(),
+            allow_replace: field.exact,
+            app_id: field.app_id.clone(),
+            target: field.target,
+        };
+        let shown = show_offer(
+            &handle,
+            offer,
+            field.caret,
+            field.font_px,
+            field.font_style.clone(),
+            field.dark,
+        );
+        if shown {
+            hide_caret_menu(&handle);
+            let _ = handle.emit(
+                "lekhok-caret-menu-state",
+                serde_json::json!({ "state": "done" }),
+            );
+        } else {
+            let _ = handle.emit(
+                "lekhok-caret-menu-state",
+                serde_json::json!({ "state": "error", "message": "The suggestion could not be placed safely." }),
+            );
+        }
+    });
+}
+
+fn run_caret_ai(app: &AppHandle, request: &AiActionRequest) -> Option<String> {
+    let local = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| settings.assist_ai_source == "local")
+        })
+        .unwrap_or(false);
+    if local {
+        let runtime = app.try_state::<std::sync::Arc<crate::local_model::LocalModelRuntime>>()?;
+        let result = runtime.run(request).ok()?;
+        return Some(crate::local_model::clean_local_output(&result.text));
+    }
+    let mut config = crate::load_ai_config(app);
+    if !config.enabled || config.model.trim().is_empty() {
+        return None;
+    }
+    let key = read_ai_key().unwrap_or_default();
+    ai::prepare(&config, &key, request).ok()?;
+    config.begin_request(unix_now()).ok()?;
+    let config_for_call = config.clone();
+    let result = ai::execute(&config_for_call, &key, request).ok()?;
+    let _ = save_ai_config(app, &config);
+    Some(result.text)
+}
+
 fn run_ai(
     app: &AppHandle,
     base: &str,
@@ -2764,6 +3064,7 @@ fn visible_text(
 }
 
 #[cfg(windows)]
+#[allow(dead_code)] // kept for future selection-only actions; the caret menu no longer requires a selection
 fn current_selection() -> Option<String> {
     use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, UIA_TextPatternId};
     let automation = automation()?;
@@ -3906,13 +4207,14 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ai_reference, app_enabled_in, assist_instruction, binding_id, change_label,
-        clamp_continuation, classify_field_text, finished_word_offer_with, first_word_offer,
-        font_px_from_points, ghost_char_limit, ghost_text, language_from_name,
-        last_finished_sentence, learning_candidate, merge_ai, normalize_key_choice,
-        preceding_value_context, prose_has_sensitive_data, replacement_plan, sanitize_font_family,
-        sanitize_font_weight, style_for_app, FocusedField, FontStyle, GhostMetrics, KeyBinding,
-        Offer, ACCEPT_KEY_CHOICES, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, WORD_KEY_CHOICES,
+        ai_reference, app_enabled_in, assist_instruction, binding_id, caret_instruction,
+        caret_is_continuation, change_label, clamp_continuation, classify_field_text,
+        finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
+        ghost_text, language_from_name, last_finished_sentence, learning_candidate, merge_ai,
+        normalize_key_choice, preceding_value_context, prose_has_sensitive_data, replacement_plan,
+        sanitize_font_family, sanitize_font_weight, style_for_app, FocusedField, FontStyle,
+        GhostMetrics, KeyBinding, Offer, ACCEPT_KEY_CHOICES, CYCLE_KEY_CHOICES,
+        DISMISS_KEY_CHOICES, WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
     use std::collections::BTreeMap;
@@ -4198,6 +4500,19 @@ mod tests {
         assert!(reference.contains("Earlier paragraph"));
         assert!(reference.contains("Quoted thread text"));
         assert!(!reference.contains("Please review"));
+    }
+
+    #[test]
+    fn caret_modes_have_distinct_instructions() {
+        assert!(caret_instruction("extend").contains("Continue the text"));
+        assert!(caret_instruction("friendly").contains("friendly"));
+        assert!(caret_instruction("professional").contains("professional"));
+        assert!(caret_instruction("concise").contains("shorter"));
+        assert!(caret_instruction("rephrase").contains("Rephrase"));
+        assert!(caret_instruction("neutral").contains("neutral"));
+        assert!(caret_is_continuation("extend"));
+        assert!(!caret_is_continuation("neutral"));
+        assert!(!caret_is_continuation("rephrase"));
     }
 
     #[test]

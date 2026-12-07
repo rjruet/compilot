@@ -103,6 +103,10 @@ published from GitHub Actions to the public
 - **A tone for each app.** Settings → Apps has a per-app tone menu
   (Neutral, Professional, Friendly, Concise, Warm, Direct). Only non-neutral
   choices are stored; the ghost instruction gets one tone line.
+- **Caret action menu.** Click the caret icon in any enabled app: no selection
+  required. It opens a non-activating menu with Neutral/Friendly/Professional/
+  Extend/Concise/Warm/Direct/Rephrase, a Run action and a progress shimmer; the
+  result is painted as the normal ghost or fix chip.
 - **Ghost activity, not telemetry.** Settings shows this session’s ghosts shown,
   accepted, dismissed, acceptance rate, model outcomes, and first-token p50/p95
   for local calls. Counters stay in memory and never leave the PC.
@@ -252,7 +256,7 @@ compilot/
 ├─ windows-ime/           Windows TSF Avro, Bijoy Classic Unicode, English suggestions
 ├─ android/               Native Android IME (Kotlin, no runtime deps)
 ├─ web/                   Original prototype assets
-├─ docs/                  Architecture, scope, environment, key handling
+├─ docs/                  Policy, architecture, scope, environment, key handling
 └─ lightkey-typeahead-feature-plan-bn.md
 ```
 
