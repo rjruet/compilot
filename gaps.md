@@ -578,7 +578,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | Price | Paid | Paid | ✅ free to use |
 | Distribution | Installer, extensions, updates | Signed app, updates | ◐ unsigned preview NSIS + debug APK; no signed stable, auto-update, or rollback proof |
 
-**2026-12-07 delta:** GPU-offload plumbing and per-app tone presets are implemented behind default-off/neutral settings (desktop 52 tests). Remaining P0: bundle/measure the Vulkan runtime and pass named-app proof. No workflow is Verified.
+**2026-12-07 delta:** GPU-offload plumbing, per-app tone presets and session ghost metrics are implemented behind default-off/neutral settings (desktop 53 tests). Remaining P0: bundle/measure the Vulkan runtime and pass named-app proof. No workflow is Verified.
 
 ---
 
@@ -619,7 +619,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 11. Prediction quality: evaluation corpus, larger EN/BN dictionaries, Bengali spellfix, and local-model quality/resource evaluation. The Windows/Android runtime exists; signatures, UI, RSS/battery, ARM64, and a quality corpus remain open.
 12. Context: paragraph/thread read, opt-in clipboard, secret/URL filtering. No window/thread context exists yet.
 13. Learning management: search/filter/forget-all, import/export, backup/restore, per-app learning controls; external sentence learning is opt-in and still uses a plaintext profile.
-14. Insights: weekly, per-app, per-language, time saved from OS ghost accepts (not just the editor), local export.
+14. Insights: session ghost counters (shown/accepted/dismissed, model outcomes, first-token p50/p95) and per-app shown/accepted exist; weekly/persisted, per-language, time-saved and local export remain.
 15. Styles: per-app tone presets exist; free-form per-app instructions and a classifier remain.
 16. Accessibility baseline: screen-reader labels, keyboard-only operation, contrast, read-aloud; the seven color-blind ghost palettes exist.
 17. Third language pack + UI localization proof; the core has 20 synthetic packs, the desktop surfaces EN/BN.

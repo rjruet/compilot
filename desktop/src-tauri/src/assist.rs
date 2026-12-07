@@ -301,11 +301,133 @@ struct Shown {
     dark: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhostAppMetrics {
+    pub app_id: String,
+    pub shown: u64,
+    pub accepted: u64,
+}
+
+#[derive(Debug, Clone, Default)]
+struct GhostMetrics {
+    shown: u64,
+    accepted: u64,
+    word_accepted: u64,
+    dismissed: u64,
+    model_started: u64,
+    model_completed: u64,
+    model_cancelled: u64,
+    model_failed: u64,
+    first_token_ms: Vec<u64>,
+    apps: Vec<GhostAppMetrics>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhostMetricsView {
+    pub shown: u64,
+    pub accepted: u64,
+    pub word_accepted: u64,
+    pub dismissed: u64,
+    pub model_started: u64,
+    pub model_completed: u64,
+    pub model_cancelled: u64,
+    pub model_failed: u64,
+    pub acceptance_rate: f64,
+    pub first_token_samples: usize,
+    pub first_token_p50_ms: u64,
+    pub first_token_p95_ms: u64,
+    pub apps: Vec<GhostAppMetrics>,
+}
+
+impl GhostMetrics {
+    fn app(&mut self, app_id: &str) -> Option<&mut GhostAppMetrics> {
+        let id = app_id.trim().to_ascii_lowercase();
+        if id.is_empty() {
+            return None;
+        }
+        if let Some(index) = self.apps.iter().position(|app| app.app_id == id) {
+            return self.apps.get_mut(index);
+        }
+        if self.apps.len() >= 64 {
+            return None;
+        }
+        self.apps.push(GhostAppMetrics {
+            app_id: id,
+            shown: 0,
+            accepted: 0,
+        });
+        self.apps.last_mut()
+    }
+
+    fn record_shown(&mut self, app_id: &str) {
+        self.shown = self.shown.saturating_add(1);
+        if let Some(app) = self.app(app_id) {
+            app.shown = app.shown.saturating_add(1);
+        }
+    }
+
+    fn record_accepted(&mut self, app_id: &str) {
+        self.accepted = self.accepted.saturating_add(1);
+        if let Some(app) = self.app(app_id) {
+            app.accepted = app.accepted.saturating_add(1);
+        }
+    }
+
+    fn record_word_accepted(&mut self) {
+        self.word_accepted = self.word_accepted.saturating_add(1);
+    }
+
+    fn record_dismissed(&mut self) {
+        self.dismissed = self.dismissed.saturating_add(1);
+    }
+
+    fn record_first_token(&mut self, ms: u64) {
+        if self.first_token_ms.len() >= 128 {
+            self.first_token_ms.remove(0);
+        }
+        self.first_token_ms.push(ms);
+    }
+
+    fn snapshot(&self) -> GhostMetricsView {
+        let mut samples = self.first_token_ms.clone();
+        samples.sort_unstable();
+        let percentile = |fraction: f64| -> u64 {
+            if samples.is_empty() {
+                return 0;
+            }
+            let index = ((samples.len() as f64 - 1.0) * fraction).round() as usize;
+            samples[index.min(samples.len() - 1)]
+        };
+        GhostMetricsView {
+            shown: self.shown,
+            accepted: self.accepted,
+            word_accepted: self.word_accepted,
+            dismissed: self.dismissed,
+            model_started: self.model_started,
+            model_completed: self.model_completed,
+            model_cancelled: self.model_cancelled,
+            model_failed: self.model_failed,
+            acceptance_rate: if self.shown == 0 {
+                0.0
+            } else {
+                self.accepted as f64 / self.shown as f64
+            },
+            first_token_samples: samples.len(),
+            first_token_p50_ms: percentile(0.50),
+            first_token_p95_ms: percentile(0.95),
+            apps: self.apps.clone(),
+        }
+    }
+}
+
 struct AssistState {
     shown: Mutex<Option<Shown>>,
     last_ai: Mutex<Option<AiMemo>>,
     ai_busy: AtomicBool,
     ai_cancel: AtomicBool,
+    metrics: Mutex<GhostMetrics>,
     generation: AtomicU64,
 }
 
@@ -379,6 +501,7 @@ fn state() -> &'static AssistState {
         last_ai: Mutex::new(None),
         ai_busy: AtomicBool::new(false),
         ai_cancel: AtomicBool::new(false),
+        metrics: Mutex::new(GhostMetrics::default()),
         generation: AtomicU64::new(0),
     })
 }
@@ -434,6 +557,20 @@ static CONTEXT: Mutex<Option<AssistContext>> = Mutex::new(None);
 
 pub fn current_context() -> Option<AssistContext> {
     CONTEXT.lock().ok().and_then(|slot| slot.clone())
+}
+
+pub fn metrics_snapshot() -> GhostMetricsView {
+    state()
+        .metrics
+        .lock()
+        .map(|metrics| metrics.snapshot())
+        .unwrap_or_else(|_| GhostMetrics::default().snapshot())
+}
+
+pub fn reset_metrics() {
+    if let Ok(mut metrics) = state().metrics.lock() {
+        *metrics = GhostMetrics::default();
+    }
 }
 
 /// Exact reference block the next model call would receive, for the Settings
@@ -955,6 +1092,13 @@ fn hide(app: &AppHandle) {
     uninstall_hook();
 }
 
+fn dismiss(app: &AppHandle) {
+    if let Ok(mut metrics) = state().metrics.lock() {
+        metrics.record_dismissed();
+    }
+    hide(app);
+}
+
 /// The inline ghost line: the text that would be added after the caret.
 /// It only exists when the suggestion keeps everything already typed, so the
 /// grey text can sit exactly where the next character would go. A suggestion
@@ -1145,6 +1289,26 @@ fn show_offers(
         payload.label,
         payload.fix
     ));
+    let app_id = shown.offers[shown.index].app_id.clone();
+    let fresh = state()
+        .shown
+        .lock()
+        .ok()
+        .and_then(|slot| {
+            slot.as_ref().map(|previous| {
+                previous
+                    .offers
+                    .get(previous.index)
+                    .map(|offer| offer.base != shown.offers[0].base)
+                    .unwrap_or(true)
+            })
+        })
+        .unwrap_or(true);
+    if fresh {
+        if let Ok(mut metrics) = state().metrics.lock() {
+            metrics.record_shown(&app_id);
+        }
+    }
     if let Ok(mut slot) = state().shown.lock() {
         *slot = Some(shown);
     }
@@ -1942,9 +2106,17 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
     let style = app_style(&app, &field.app_id);
     let window_context = field.window_context.clone();
     state().ai_cancel.store(false, Ordering::SeqCst);
+    if let Ok(mut metrics) = state().metrics.lock() {
+        metrics.model_started = metrics.model_started.saturating_add(1);
+    }
     std::thread::spawn(move || {
+        let started = Instant::now();
+        let mut first_token_ms: Option<u64> = None;
         let mut last_paint = Instant::now();
         let mut stream = |partial: &str| {
+            if first_token_ms.is_none() {
+                first_token_ms = Some(started.elapsed().as_millis() as u64);
+            }
             if state().ai_cancel.load(Ordering::SeqCst) {
                 return;
             }
@@ -1964,6 +2136,18 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
             &mut stream,
             &state().ai_cancel,
         );
+        if let Ok(mut metrics) = state().metrics.lock() {
+            if let Some(ms) = first_token_ms {
+                metrics.record_first_token(ms);
+            }
+            if result.is_some() {
+                metrics.model_completed = metrics.model_completed.saturating_add(1);
+            } else if state().ai_cancel.load(Ordering::SeqCst) {
+                metrics.model_cancelled = metrics.model_cancelled.saturating_add(1);
+            } else {
+                metrics.model_failed = metrics.model_failed.saturating_add(1);
+            }
+        }
         state().ai_busy.store(false, Ordering::SeqCst);
         let Some(replacement) = result else {
             return;
@@ -3500,7 +3684,7 @@ unsafe extern "system" fn keyboard_hook(
         }
         if dismiss_key.matches(info.vkCode, ctrl, alt, shift) {
             if let Some(app) = APP.get().cloned() {
-                std::thread::spawn(move || hide(&app));
+                std::thread::spawn(move || dismiss(&app));
             }
             return windows::Win32::Foundation::LRESULT(1);
         }
@@ -3525,7 +3709,11 @@ fn accept(app: &AppHandle) {
         return;
     };
     hide(app);
-    apply_offer(app, &offer);
+    if apply_offer(app, &offer) {
+        if let Ok(mut metrics) = state().metrics.lock() {
+            metrics.record_accepted(&offer.app_id);
+        }
+    }
 }
 
 /// Accept only the next word of the ghost line (right arrow). A fix has no
@@ -3537,7 +3725,12 @@ fn accept_word(app: &AppHandle) {
     };
     let offer = first_word_offer(&offer).unwrap_or(offer);
     hide(app);
-    apply_offer(app, &offer);
+    if apply_offer(app, &offer) {
+        if let Ok(mut metrics) = state().metrics.lock() {
+            metrics.record_accepted(&offer.app_id);
+            metrics.record_word_accepted();
+        }
+    }
 }
 
 /// The offer cut down to the first word of its ghost tail, so `I will ` becomes
@@ -3587,24 +3780,24 @@ fn first_word_offer(offer: &Offer) -> Option<Offer> {
     })
 }
 
-fn apply_offer(app: &AppHandle, offer: &Offer) {
+fn apply_offer(app: &AppHandle, offer: &Offer) -> bool {
     let Some(field) = read_focused_field() else {
-        return;
+        return false;
     };
     if !offer.app_id.is_empty() && field.app_id != offer.app_id {
-        return; // focus moved to another application
+        return false; // focus moved to another application
     }
     if offer.target != 0 && field.target != offer.target {
-        return; // focus moved to another field
+        return false; // focus moved to another field
     }
     if field.line.trim_end() != offer.base.trim_end() {
-        return; // the user typed more; a stale suggestion must not delete it
+        return false; // the user typed more; a stale suggestion must not delete it
     }
     if field.suffix.trim_end_matches(['\r', '\n']) != offer.suffix {
-        return; // the text after the caret moved; keep what the writer has
+        return false; // the text after the caret moved; keep what the writer has
     }
     if !offer.allow_replace && !offer.replacement.starts_with(&offer.base) {
-        return;
+        return false;
     }
     // Re-run the app/privacy gate at accept time. Disabling an app or typing
     // secret-looking content between preview and Tab must cancel the insert.
@@ -3619,7 +3812,7 @@ fn apply_offer(app: &AppHandle, offer: &Offer) {
         })
         .unwrap_or(false);
     if !allowed {
-        return;
+        return false;
     }
     let (backspaces, insert) = replacement_plan(&offer.base, &offer.replacement);
     trace(format!(
@@ -3631,14 +3824,16 @@ fn apply_offer(app: &AppHandle, offer: &Offer) {
             // Inserting now would leave the old and the new spelling side by
             // side. Keep the line as it was; the next Tab can try again.
             trace(format!("backspaces failed: {error}"));
-            return;
+            return false;
         }
     }
     if !insert.is_empty() {
         if let Err(error) = crate::send_unicode(&insert) {
             trace(format!("insert failed: {error}"));
+            return false;
         }
     }
+    true
 }
 
 fn replacement_plan(base: &str, replacement: &str) -> (usize, String) {
@@ -3716,8 +3911,8 @@ mod tests {
         font_px_from_points, ghost_char_limit, ghost_text, language_from_name,
         last_finished_sentence, learning_candidate, merge_ai, normalize_key_choice,
         preceding_value_context, prose_has_sensitive_data, replacement_plan, sanitize_font_family,
-        sanitize_font_weight, style_for_app, FocusedField, FontStyle, KeyBinding, Offer,
-        ACCEPT_KEY_CHOICES, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, WORD_KEY_CHOICES,
+        sanitize_font_weight, style_for_app, FocusedField, FontStyle, GhostMetrics, KeyBinding,
+        Offer, ACCEPT_KEY_CHOICES, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
     use std::collections::BTreeMap;
@@ -4003,6 +4198,32 @@ mod tests {
         assert!(reference.contains("Earlier paragraph"));
         assert!(reference.contains("Quoted thread text"));
         assert!(!reference.contains("Please review"));
+    }
+
+    #[test]
+    fn ghost_metrics_count_and_compute_percentiles() {
+        let mut metrics = GhostMetrics::default();
+        metrics.record_shown("notepad");
+        metrics.record_shown("notepad");
+        metrics.record_accepted("notepad");
+        metrics.record_word_accepted();
+        metrics.record_dismissed();
+        for ms in [10, 20, 30, 40, 50, 60] {
+            metrics.record_first_token(ms);
+        }
+        let snapshot = metrics.snapshot();
+        assert_eq!(snapshot.shown, 2);
+        assert_eq!(snapshot.accepted, 1);
+        assert_eq!(snapshot.word_accepted, 1);
+        assert_eq!(snapshot.dismissed, 1);
+        assert!((snapshot.acceptance_rate - 0.5).abs() < f64::EPSILON);
+        assert_eq!(snapshot.first_token_samples, 6);
+        assert_eq!(snapshot.first_token_p50_ms, 40);
+        assert_eq!(snapshot.first_token_p95_ms, 60);
+        assert_eq!(snapshot.apps.len(), 1);
+        assert_eq!(snapshot.apps[0].app_id, "notepad");
+        assert_eq!(snapshot.apps[0].shown, 2);
+        assert_eq!(snapshot.apps[0].accepted, 1);
     }
 
     #[test]

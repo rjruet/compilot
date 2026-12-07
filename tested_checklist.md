@@ -96,6 +96,17 @@ Assurance only: no compatibility row becomes **Verified**.
 
 ---
 
+## 2026-12-07 — desktop ghost activity metrics
+
+- [x] Desktop Rust tests: **53 passed / 1 ignored** (+1: counters/percentiles).
+- [x] `npm run build` and `cargo fmt --check` passed.
+- [x] Shown/accepted/word-accepted/dismissed and per-app counters.
+- [x] Model started/completed/cancelled/failed counters.
+- [x] First-token p50/p95 over the last 128 local samples.
+- [x] Settings shows Refresh/Reset; counters are session-only.
+- [ ] Real ghost session with a local model.
+- [ ] Persist daily/weekly stats (not included).
+
 ## 2026-12-07 — desktop per-app tone
 
 - [x] Desktop Rust tests: **52 passed / 1 ignored** (+1: style lookup).

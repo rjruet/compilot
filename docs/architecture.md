@@ -164,6 +164,10 @@ GPU offload is plumbing only: with the default-off toggle, the runtime prefers a
 passes `n_gpu_layers = 999`, and retries with 0 if the model fails to load. No
 Vulkan build is bundled or measured yet.
 
+Ghost activity is session-only: shown/accepted/word-accepted/dismissed, per-app
+shown/accepted, model started/completed/cancelled/failed, and first-token p50/p95
+over the last 128 local samples. No text or titles are stored.
+
 ## Shells
 
 ### Desktop

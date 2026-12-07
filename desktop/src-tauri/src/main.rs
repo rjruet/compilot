@@ -797,6 +797,17 @@ fn assist_preview_context() -> Option<String> {
 }
 
 #[tauri::command]
+fn assist_metrics() -> assist::GhostMetricsView {
+    assist::metrics_snapshot()
+}
+
+#[tauri::command]
+fn assist_metrics_reset() -> assist::GhostMetricsView {
+    assist::reset_metrics();
+    assist::metrics_snapshot()
+}
+
+#[tauri::command]
 fn desktop_get_settings(app: tauri::AppHandle, state: State<'_, DesktopState>) -> DesktopSettings {
     let mut settings = state
         .settings
@@ -1843,6 +1854,8 @@ fn main() {
             assist_detected_apps,
             assist_current_context,
             assist_preview_context,
+            assist_metrics,
+            assist_metrics_reset,
             desktop_get_settings,
             desktop_save_settings,
             desktop_take_shortcut_warning,
