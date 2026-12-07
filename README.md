@@ -96,6 +96,10 @@ published from GitHub Actions to the public
   default. When on, the visible text of the focused control (up to 1,200
   characters) is sent as read-only context, never read in incognito/sensitive
   fields/disabled apps, and the exact reference block is previewable in Settings.
+- **Optional GPU offload.** **Use GPU when available** is off by default. It
+  prefers a Vulkan llama.cpp runtime when `ggml-vulkan.dll` is present, offloads
+  layers, and retries on CPU if the model cannot load on the GPU. The Vulkan
+  runtime is not bundled yet.
 - **Verified local model packs.** Install an Android-style `.lekhokmodel` ZIP;
   Lekhok verifies its exact size, SHA-256, schema, RAM, languages and
   capabilities, stores multiple packs, and runs the selected GGUF through the

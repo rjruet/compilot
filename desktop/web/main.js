@@ -88,6 +88,7 @@ const catalogProgressWrap = element("catalogProgressWrap");
 const catalogProgressBar = element("catalogProgressBar");
 const catalogProgressText = element("catalogProgressText");
 const catalogStatus = element("catalogStatus");
+const gpuOffload = element("gpuOffload");
 const appsStatus = element("appsStatus");
 const appsList = element("appsList");
 const appsRefresh = element("appsRefresh");
@@ -177,6 +178,7 @@ let desktopSettings = {
     assistIncognito: false,
     assistLearning: false,
     assistWindowContext: false,
+    gpuOffload: false,
     acceptKey: "tab",
     wordKey: "right",
     dismissKey: "esc",
@@ -270,6 +272,7 @@ function renderDesktopSettings(settings) {
     assistIncognito.checked = Boolean(settings.assistIncognito);
     assistLearning.checked = Boolean(settings.assistLearning);
     assistWindowContext.checked = Boolean(settings.assistWindowContext);
+    gpuOffload.checked = Boolean(settings.gpuOffload);
     enabledApps = new Set((settings.enabledApps ?? []).map(normalizeAppId).filter(Boolean));
     renderApps();
     acceptKey.value = settings.acceptKey || "tab";
@@ -377,6 +380,7 @@ function collectDesktopSettings() {
         assistIncognito: assistIncognito.checked,
         assistLearning: assistLearning.checked,
         assistWindowContext: assistWindowContext.checked,
+        gpuOffload: gpuOffload.checked,
         acceptKey: acceptKey.value,
         wordKey: wordKey.value,
         dismissKey: dismissKey.value,
@@ -1816,7 +1820,11 @@ function formatBytes(value) {
 }
 function renderLocalPacks(status) {
     localPackRuntimeState.textContent = status.runtimeAvailable
-        ? `${status.runtimeVersion} · ${status.loaded ? `loaded ${status.loadedModel ?? ""}` : "not loaded"}`
+        ? `${status.runtimeVersion} — ${status.loaded ? `loaded ${status.loadedModel ?? ""}` : "not loaded"}${status.gpuEnabled
+            ? status.gpuRuntimeAvailable
+                ? " · Vulkan GPU"
+                : " · GPU requested, CPU fallback"
+            : " · CPU"}`
         : "Pinned llama.cpp runtime unavailable";
     localPackRuntimeState.title = status.runtimeMessage;
     localPackUnload.disabled = !status.loaded;

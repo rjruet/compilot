@@ -664,6 +664,17 @@
             <p class="ai-note" id="catalogStatus" role="status" aria-live="polite">
               Checking this PC…
             </p>
+            <label class="toggle-row">
+              <input id="gpuOffload" type="checkbox" />
+              <span>
+                <strong>Use GPU when available</strong>
+                <small>
+                  Off by default. Requires the Vulkan llama.cpp runtime next to
+                  the bundled CPU runtime; if it is missing or the model cannot
+                  load on the GPU, Lekhok retries on the CPU.
+                </small>
+              </span>
+            </label>
           </section>
 
           <section class="sheet-section" id="localPackSection">

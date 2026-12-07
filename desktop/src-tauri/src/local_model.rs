@@ -29,6 +29,8 @@ pub const DISK_SLACK_BYTES: u64 = 64 * 1024 * 1024;
 pub const LLAMA_CPP_VERSION: &str = "v1.0.0";
 pub const LLAMA_CPP_COMMIT: &str = "b1b770d";
 pub const LLAMA_RUNTIME_DIR: &str = "llama.cpp-v1.0.0-b1b770d";
+pub const LLAMA_VULKAN_RUNTIME_DIR: &str = "llama.cpp-v1.0.0-b1b770d-vulkan";
+pub const LLAMA_VULKAN_BACKEND: &str = "ggml-vulkan.dll";
 pub const LLAMA_RUNTIME_FILES: &[&str] =
     &["ggml-base.dll", "ggml-cpu.dll", "ggml.dll", "llama.dll"];
 pub const IDLE_UNLOAD: Duration = Duration::from_secs(120);
@@ -1245,7 +1247,7 @@ impl Drop for LoadedModel {
 impl LoadedModel {
     fn load(directory: &Path) -> Result<Self, ModelPackError> {
         let mut libraries = Vec::new();
-        for name in LLAMA_RUNTIME_FILES {
+        for name in runtime_files(directory) {
             let path = directory.join(name);
             if !path.is_file() {
                 return Err(ModelPackError::RuntimeUnavailable(runtime_message(
@@ -1321,15 +1323,22 @@ impl LoadedModel {
         })
     }
 
-    fn open_model(&mut self, path: &Path) -> Result<(), ModelPackError> {
+    fn open_model(&mut self, path: &Path, gpu_layers: i32) -> Result<(), ModelPackError> {
         let path = CString::new(path.as_os_str().to_string_lossy().as_bytes())
             .map_err(|_| invalid("model path contains a NUL byte"))?;
         unsafe {
             (self.api.backend_init)();
             let mut params = (self.api.model_default_params)();
-            params.n_gpu_layers = 0;
+            params.n_gpu_layers = gpu_layers;
             params.check_tensors = true;
             self.model = (self.api.load_model)(path.as_ptr(), params);
+            if self.model.is_null() && gpu_layers != 0 {
+                // A machine without a usable Vulkan device must still run on CPU.
+                let mut cpu_params = (self.api.model_default_params)();
+                cpu_params.n_gpu_layers = 0;
+                cpu_params.check_tensors = true;
+                self.model = (self.api.load_model)(path.as_ptr(), cpu_params);
+            }
             if self.model.is_null() {
                 return Err(ModelPackError::RuntimeUnavailable(
                     "llama.cpp could not load the verified GGUF model.".to_string(),
@@ -1344,8 +1353,8 @@ impl LoadedModel {
                 .unwrap_or(4)
                 .min(8) as i32;
             params.n_threads_batch = params.n_threads;
-            params.offload_kqv = false;
-            params.op_offload = false;
+            params.offload_kqv = gpu_layers != 0;
+            params.op_offload = gpu_layers != 0;
             params.no_perf = true;
             self.context = (self.api.new_context)(self.model, params);
             if self.context.is_null() {
@@ -1542,6 +1551,26 @@ impl LoadedModel {
     }
 }
 
+fn runtime_files(directory: &Path) -> Vec<&'static str> {
+    let mut files = Vec::with_capacity(5);
+    files.push("ggml-base.dll");
+    files.push("ggml-cpu.dll");
+    if directory.join(LLAMA_VULKAN_BACKEND).is_file() {
+        files.push(LLAMA_VULKAN_BACKEND);
+    }
+    files.push("ggml.dll");
+    files.push("llama.dll");
+    files
+}
+
+fn gpu_layers_for(enabled: bool, has_vulkan: bool) -> i32 {
+    if enabled && has_vulkan {
+        999
+    } else {
+        0
+    }
+}
+
 fn runtime_message(directory: &Path) -> String {
     format!(
         "local inference is unavailable: pinned llama.cpp {} ({}) DLLs are missing from {}",
@@ -1551,9 +1580,39 @@ fn runtime_message(directory: &Path) -> String {
     )
 }
 
-fn runtime_directory(app_data: &Path, bundled: Option<&Path>) -> PathBuf {
+fn gpu_runtime_directory(app_data: &Path, bundled: Option<&Path>) -> Option<PathBuf> {
+    if let Some(explicit) = std::env::var_os("LEKHOK_LLAMA_VULKAN_DIR") {
+        let path = PathBuf::from(explicit);
+        return runtime_available_gpu(&path).then_some(path);
+    }
+    if let Some(bundled) = bundled {
+        if let Some(parent) = bundled.parent() {
+            let path = parent.join(LLAMA_VULKAN_RUNTIME_DIR);
+            if runtime_available_gpu(&path) {
+                return Some(path);
+            }
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let path = parent.join("runtime").join(LLAMA_VULKAN_RUNTIME_DIR);
+            if runtime_available_gpu(&path) {
+                return Some(path);
+            }
+        }
+    }
+    let path = app_data.join("runtime").join(LLAMA_VULKAN_RUNTIME_DIR);
+    runtime_available_gpu(&path).then_some(path)
+}
+
+fn runtime_directory(app_data: &Path, bundled: Option<&Path>, gpu: bool) -> PathBuf {
     if let Some(explicit) = std::env::var_os("LEKHOK_LLAMA_DIR") {
         return PathBuf::from(explicit);
+    }
+    if gpu {
+        if let Some(directory) = gpu_runtime_directory(app_data, bundled) {
+            return directory;
+        }
     }
     // Tauri resource location, when the main session adds the four DLLs under
     // resources/runtime/llama.cpp-v1.0.0-b1b770d/.
@@ -1580,6 +1639,10 @@ fn runtime_available(directory: &Path) -> bool {
         .all(|name| directory.join(name).is_file())
 }
 
+fn runtime_available_gpu(directory: &Path) -> bool {
+    runtime_available(directory) && directory.join(LLAMA_VULKAN_BACKEND).is_file()
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalModelStatus {
@@ -1587,6 +1650,8 @@ pub struct LocalModelStatus {
     pub runtime_path: String,
     pub runtime_version: String,
     pub runtime_message: String,
+    pub gpu_enabled: bool,
+    pub gpu_runtime_available: bool,
     pub loaded: bool,
     pub loaded_model: Option<String>,
     pub idle_unload_secs: u64,
@@ -1616,6 +1681,7 @@ pub struct LocalModelRuntime {
     store: ModelPackStore,
     state: Mutex<RuntimeState>,
     busy: AtomicBool,
+    gpu_enabled: AtomicBool,
 }
 
 fn download_catalog_entry(
@@ -1753,13 +1819,24 @@ impl LocalModelRuntime {
                 last_used: None,
             }),
             busy: AtomicBool::new(false),
+            gpu_enabled: AtomicBool::new(false),
+        }
+    }
+
+    pub fn set_gpu_enabled(&self, enabled: bool) {
+        if self.gpu_enabled.swap(enabled, Ordering::SeqCst) != enabled {
+            self.unload();
         }
     }
 
     pub fn status(&self) -> Result<LocalModelStatus, ModelPackError> {
         self.unload_if_idle();
-        let directory = runtime_directory(&self.app_data, self.bundled_runtime.as_deref());
+        let gpu_enabled = self.gpu_enabled.load(Ordering::SeqCst);
+        let directory =
+            runtime_directory(&self.app_data, self.bundled_runtime.as_deref(), gpu_enabled);
         let available = runtime_available(&directory);
+        let gpu_runtime_available =
+            gpu_runtime_directory(&self.app_data, self.bundled_runtime.as_deref()).is_some();
         let state = self
             .state
             .lock()
@@ -1774,6 +1851,8 @@ impl LocalModelRuntime {
             } else {
                 runtime_message(&directory)
             },
+            gpu_enabled,
+            gpu_runtime_available,
             loaded: state.loaded.is_some(),
             loaded_model: state.loaded_key.clone(),
             idle_unload_secs: IDLE_UNLOAD.as_secs(),
@@ -1986,7 +2065,11 @@ impl LocalModelRuntime {
                 capability.to_string(),
             ));
         }
-        let directory = runtime_directory(&self.app_data, self.bundled_runtime.as_deref());
+        let directory = runtime_directory(
+            &self.app_data,
+            self.bundled_runtime.as_deref(),
+            self.gpu_enabled.load(Ordering::SeqCst),
+        );
         if !runtime_available(&directory) {
             return Err(ModelPackError::RuntimeUnavailable(runtime_message(
                 &directory,
@@ -2008,8 +2091,12 @@ impl LocalModelRuntime {
             .lock()
             .map_err(|_| invalid("local runtime lock failed"))?;
         if state.loaded_key.as_deref() != Some(pack.key().as_str()) || state.loaded.is_none() {
+            let gpu_layers = gpu_layers_for(
+                self.gpu_enabled.load(Ordering::SeqCst),
+                directory.join(LLAMA_VULKAN_BACKEND).is_file(),
+            );
             let mut loaded = LoadedModel::load(&directory)?;
-            loaded.open_model(&model_path)?;
+            loaded.open_model(&model_path, gpu_layers)?;
             state.loaded = Some(loaded);
             state.loaded_key = Some(pack.key());
         }
@@ -2093,6 +2180,14 @@ mod tests {
         assert_eq!(recommended_catalog_model(8192).id, "qwen3-1.7b-q8_0");
         assert_eq!(recommended_catalog_model(16384).id, "qwen3-4b-q4_k_m");
         assert_eq!(recommended_catalog_model(32768).id, "qwen3-4b-q4_k_m");
+    }
+
+    #[test]
+    fn gpu_layers_need_both_the_toggle_and_the_vulkan_runtime() {
+        assert_eq!(gpu_layers_for(false, false), 0);
+        assert_eq!(gpu_layers_for(false, true), 0);
+        assert_eq!(gpu_layers_for(true, false), 0);
+        assert_eq!(gpu_layers_for(true, true), 999);
     }
 
     #[test]

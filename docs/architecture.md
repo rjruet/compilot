@@ -157,6 +157,11 @@ clear when the pinned runtime lacks the sequence-remove symbol). Downloads are
 integrity-checked but not publisher-signed. Ollama remains a separate localhost
 option. The IME process still has no network client.
 
+GPU offload is plumbing only: with the default-off toggle, the runtime prefers a
+`llama.cpp-v1.0.0-b1b770d-vulkan` directory when it contains `ggml-vulkan.dll`,
+passes `n_gpu_layers = 999`, and retries with 0 if the model fails to load. No
+Vulkan build is bundled or measured yet.
+
 ## Shells
 
 ### Desktop

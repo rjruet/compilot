@@ -95,6 +95,7 @@ interface DesktopSettings {
   assistIncognito: boolean;
   assistLearning: boolean;
   assistWindowContext: boolean;
+  gpuOffload: boolean;
   acceptKey: "tab" | "enter" | "shift+tab" | "ctrl+enter" | "backtick";
   wordKey: "right" | "ctrl+right" | "backtick" | "none";
   dismissKey: "esc" | "shift+esc" | "backtick" | "none";
@@ -187,6 +188,8 @@ interface LocalModelStatus {
   runtimePath: string;
   runtimeVersion: string;
   runtimeMessage: string;
+  gpuEnabled: boolean;
+  gpuRuntimeAvailable: boolean;
   loaded: boolean;
   loadedModel: string | null;
   idleUnloadSecs: number;
@@ -351,6 +354,7 @@ const catalogProgressWrap = element<HTMLDivElement>("catalogProgressWrap");
 const catalogProgressBar = element<HTMLSpanElement>("catalogProgressBar");
 const catalogProgressText = element<HTMLSpanElement>("catalogProgressText");
 const catalogStatus = element<HTMLParagraphElement>("catalogStatus");
+const gpuOffload = element<HTMLInputElement>("gpuOffload");
 const appsStatus = element<HTMLParagraphElement>("appsStatus");
 const appsList = element<HTMLDivElement>("appsList");
 const appsRefresh = element<HTMLButtonElement>("appsRefresh");
@@ -454,6 +458,7 @@ let desktopSettings: DesktopSettings = {
   assistIncognito: false,
   assistLearning: false,
   assistWindowContext: false,
+  gpuOffload: false,
   acceptKey: "tab",
   wordKey: "right",
   dismissKey: "esc",
@@ -555,6 +560,7 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   assistIncognito.checked = Boolean(settings.assistIncognito);
   assistLearning.checked = Boolean(settings.assistLearning);
   assistWindowContext.checked = Boolean(settings.assistWindowContext);
+  gpuOffload.checked = Boolean(settings.gpuOffload);
   enabledApps = new Set(
     (settings.enabledApps ?? []).map(normalizeAppId).filter(Boolean),
   );
@@ -687,6 +693,7 @@ function collectDesktopSettings(): DesktopSettings {
     assistIncognito: assistIncognito.checked,
     assistLearning: assistLearning.checked,
     assistWindowContext: assistWindowContext.checked,
+    gpuOffload: gpuOffload.checked,
     acceptKey: acceptKey.value as DesktopSettings["acceptKey"],
     wordKey: wordKey.value as DesktopSettings["wordKey"],
     dismissKey: dismissKey.value as DesktopSettings["dismissKey"],
@@ -2250,7 +2257,13 @@ function formatBytes(value: number): string {
 
 function renderLocalPacks(status: LocalModelStatus): void {
   localPackRuntimeState.textContent = status.runtimeAvailable
-    ? `${status.runtimeVersion} · ${status.loaded ? `loaded ${status.loadedModel ?? ""}` : "not loaded"}`
+    ? `${status.runtimeVersion} — ${status.loaded ? `loaded ${status.loadedModel ?? ""}` : "not loaded"}${
+        status.gpuEnabled
+          ? status.gpuRuntimeAvailable
+            ? " · Vulkan GPU"
+            : " · GPU requested, CPU fallback"
+          : " · CPU"
+      }`
     : "Pinned llama.cpp runtime unavailable";
   localPackRuntimeState.title = status.runtimeMessage;
   localPackUnload.disabled = !status.loaded;
