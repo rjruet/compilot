@@ -96,6 +96,20 @@ Assurance only: no compatibility row becomes **Verified**.
 
 ---
 
+## 2026-12-07 — desktop window context
+
+- [x] Desktop Rust tests: **50 passed / 1 ignored** (+1: reference includes
+      window context and excludes the focused line).
+- [x] `npm run build` and `cargo fmt --check` passed.
+- [x] Opt-in toggle persists; default off.
+- [x] Reads the focused control's visible UIA ranges, cap 1 200 chars, cached
+      ~900 ms.
+- [x] Window text is in the AI key and the final stale check.
+- [x] Exact reference preview in Settings.
+- [ ] Live reply-thread check (name from quoted message).
+- [ ] Incognito/sensitive-field/disabled-app exclusion in a named app.
+- [ ] Preview text matches the payload byte-for-byte in a live field.
+
 ## 2026-12-07 — desktop model cache and 4K context
 
 - [x] Desktop Rust tests: **49 passed / 1 ignored** (+1: common-prefix run).

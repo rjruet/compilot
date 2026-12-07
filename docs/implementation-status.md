@@ -23,6 +23,25 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-07 desktop window context (local)
+
+- **Opt-in only:** Settings → Write anywhere → **Use the window around the
+  caret**, default off. It reads the focused text control's **visible UIA text
+  ranges**, not screen pixels and not arbitrary window children.
+- **Bound:** 1 200 characters, cached for ~900 ms so the 80 ms assist tick does
+  not re-read the control, and included only as read-only model reference.
+- **Privacy:** never read in incognito, sensitive fields, disabled apps or when
+  the toggle is off; the existing link/email/card/token guard runs over the
+  combined reference before any model call. Nothing is stored.
+- **Preview:** Settings shows the exact reference block the next model call
+  would receive; the preview saves pending settings first.
+- **Staleness:** the window text is part of the AI key and the final stale check,
+  so a changed thread cannot receive an old suggestion.
+- **Tests:** desktop **50 passed, 0 failed, 1 ignored** (+1: reference includes
+  window context and excludes the focused line).
+- **Not run:** a real reply thread, the preview against a live field, or the
+  incognito/sensitive-field exclusions in a named app. No row is Verified.
+
 ## 2026-12-07 desktop model cache and 4K context (local)
 
 - **Prefix reuse:** the runtime now keeps the KV cache across ghost calls and

@@ -531,6 +531,30 @@
                 </small>
               </span>
             </label>
+            <label class="toggle-row">
+              <input id="assistWindowContext" type="checkbox" />
+              <span>
+                <strong>Use the window around the caret</strong>
+                <small>
+                  Off by default. When on, the visible text of the focused control
+                  (up to 1,200 characters) is sent as read-only context to the
+                  model. It is never read in incognito, sensitive fields or apps
+                  that are off, and never stored. Preview the exact block below.
+                </small>
+              </span>
+            </label>
+            <div class="shortcut-row">
+              <div class="shortcut-label">
+                <strong>Preview context</strong>
+                <small>The exact reference block the next model call would receive.</small>
+              </div>
+              <div class="shortcut-input">
+                <button class="ghost" id="assistContextPreviewButton" type="button">
+                  Preview
+                </button>
+              </div>
+            </div>
+            <pre class="ai-note context-preview" id="assistContextPreview" hidden></pre>
             <div class="shortcut-row">
               <div class="shortcut-label">
                 <strong>Ghost keys</strong>

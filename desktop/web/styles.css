@@ -644,6 +644,16 @@ button.ghost:active { transform: translateY(1px); }
 }
 
 .ai-note { font-size: 11px; color: var(--faint); line-height: 1.55; margin: 8px 0 0; }
+.context-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
 .ai-grid .ai-note { margin: 0; }
 .ai-intro { margin: 0 0 4px; }
 

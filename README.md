@@ -92,6 +92,10 @@ published from GitHub Actions to the public
   as they decode, and typing cancels generation instead of waiting for an old
   answer. Partials use the same base/suffix/privacy gate as the final offer. The
   runtime keeps a 4K context and reuses the shared prompt prefix across calls.
+- **Optional thread context.** **Use the window around the caret** is off by
+  default. When on, the visible text of the focused control (up to 1,200
+  characters) is sent as read-only context, never read in incognito/sensitive
+  fields/disabled apps, and the exact reference block is previewable in Settings.
 - **Verified local model packs.** Install an Android-style `.lekhokmodel` ZIP;
   Lekhok verifies its exact size, SHA-256, schema, RAM, languages and
   capabilities, stores multiple packs, and runs the selected GGUF through the

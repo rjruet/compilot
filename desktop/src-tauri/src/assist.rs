@@ -319,6 +319,40 @@ static CARET_ICON: OnceLock<Mutex<Option<CaretIcon>>> = OnceLock::new();
 /// The last sentence learned from an external app. Prevents the same UIA
 /// snapshot from being counted again when focus or context changes.
 static LAST_LEARNED: Mutex<String> = Mutex::new(String::new());
+/// Opt-in window context. Read only from the focused text control's visible
+/// ranges, never from screen pixels or arbitrary window children.
+static WINDOW_CONTEXT_ENABLED: AtomicBool = AtomicBool::new(false);
+/// UIA visible-range reads are comparatively expensive. Keep the last result
+/// for ~900 ms so the 80 ms assist tick does not re-read the whole control.
+static WINDOW_LAST: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+
+pub fn set_window_context(enabled: bool) {
+    WINDOW_CONTEXT_ENABLED.store(enabled, Ordering::SeqCst);
+    if !enabled {
+        if let Ok(mut slot) = WINDOW_LAST.lock() {
+            *slot = None;
+        }
+    }
+}
+
+#[cfg(windows)]
+fn window_context_text(
+    pattern: &windows::Win32::UI::Accessibility::IUIAutomationTextPattern,
+) -> String {
+    let now = Instant::now();
+    if let Ok(slot) = WINDOW_LAST.lock() {
+        if let Some((at, text)) = slot.as_ref() {
+            if now.duration_since(*at) < Duration::from_millis(900) {
+                return text.clone();
+            }
+        }
+    }
+    let text = visible_text(pattern, MAX_CONTEXT_CHARS);
+    if let Ok(mut slot) = WINDOW_LAST.lock() {
+        *slot = Some((now, text.clone()));
+    }
+    text
+}
 
 /// Debug-build diagnostics only; release builds compile this to nothing.
 fn trace(message: impl AsRef<str>) {
@@ -399,6 +433,26 @@ static CONTEXT: Mutex<Option<AssistContext>> = Mutex::new(None);
 
 pub fn current_context() -> Option<AssistContext> {
     CONTEXT.lock().ok().and_then(|slot| slot.clone())
+}
+
+/// Exact reference block the next model call would receive, for the Settings
+/// preview. Reads the focused field on demand only; nothing is stored.
+pub fn preview_context() -> Option<String> {
+    let field = read_focused_field()?;
+    if field.field_kind.is_sensitive() {
+        return None;
+    }
+    let reference = ai_reference(&field);
+    if reference.trim().is_empty() {
+        return None;
+    }
+    if PrivacyPolicy::default()
+        .check(field.field_kind, Some(&field.app_id), &reference, true)
+        .is_some()
+    {
+        return None;
+    }
+    Some(reference)
 }
 
 /// One application Write anywhere has seen, for the Settings allow-list.
@@ -637,6 +691,7 @@ pub fn start(app: &AppHandle) {
         let mut last_line = String::new();
         let mut last_suffix = String::new();
         let mut last_context = String::new();
+        let mut last_window = String::new();
         let mut last_change = Instant::now();
         let mut stable: u32 = 0;
         loop {
@@ -650,6 +705,7 @@ pub fn start(app: &AppHandle) {
                 last_line.clear();
                 last_suffix.clear();
                 last_context.clear();
+                last_window.clear();
                 stable = 0;
                 continue;
             }
@@ -662,6 +718,7 @@ pub fn start(app: &AppHandle) {
                 last_line.clear();
                 last_suffix.clear();
                 last_context.clear();
+                last_window.clear();
                 stable = 0;
                 continue;
             };
@@ -692,6 +749,7 @@ pub fn start(app: &AppHandle) {
                 || line != last_line
                 || suffix != last_suffix
                 || field.context != last_context
+                || field.window_context != last_window
             {
                 let previous_line = last_line.clone();
                 trace(format!(
@@ -707,6 +765,7 @@ pub fn start(app: &AppHandle) {
                 last_line = line.clone();
                 last_suffix = suffix.clone();
                 last_context = field.context.clone();
+                last_window = field.window_context.clone();
                 last_change = Instant::now();
                 stable = 0;
                 state().ai_cancel.store(true, Ordering::SeqCst);
@@ -1739,6 +1798,13 @@ fn ai_reference(field: &FocusedField) -> String {
         out.push_str("Earlier field text:\n");
         out.push_str(field.context.trim_end());
     }
+    if !field.window_context.trim().is_empty() {
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str("Visible window text (read-only; do not repeat):\n");
+        out.push_str(field.window_context.trim());
+    }
     if !field.suffix.trim().is_empty() {
         if !out.is_empty() {
             out.push_str("\n\n");
@@ -1872,6 +1938,7 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
     let dark = field.dark;
     let allow_replace = field.exact;
     let length = assist.length.clone();
+    let window_context = field.window_context.clone();
     state().ai_cancel.store(false, Ordering::SeqCst);
     std::thread::spawn(move || {
         let mut last_paint = Instant::now();
@@ -1913,6 +1980,7 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
             || fresh.target != target
             || fresh.line.trim_end() != base.trim_end()
             || fresh.suffix != suffix
+            || fresh.window_context != window_context
         {
             return;
         }
@@ -2237,6 +2305,9 @@ struct FocusedField {
     /// Earlier text in the same field (previous lines / paragraphs), bounded
     /// by `MAX_CONTEXT_CHARS`. Used only to rank suggestions and spelling.
     context: String,
+    /// Visible text of the focused text control when the writer opted in. Read
+    /// only through UIA text ranges; never stored, never sent in incognito.
+    window_context: String,
     /// Text after the caret to the end of the line. Empty when the caret is at
     /// the end, or when the surface exposes only a value.
     suffix: String,
@@ -2442,6 +2513,41 @@ fn classify_field_text(
 }
 
 #[cfg(windows)]
+fn visible_text(
+    pattern: &windows::Win32::UI::Accessibility::IUIAutomationTextPattern,
+    max_chars: usize,
+) -> String {
+    let Ok(ranges) = (unsafe { pattern.GetVisibleRanges() }) else {
+        return String::new();
+    };
+    let Ok(count) = (unsafe { ranges.Length() }) else {
+        return String::new();
+    };
+    let mut out = String::new();
+    for index in 0..count {
+        let Ok(range) = (unsafe { ranges.GetElement(index) }) else {
+            continue;
+        };
+        let Ok(text) = (unsafe { range.GetText(max_chars as i32) }) else {
+            continue;
+        };
+        let text = text.to_string();
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(text);
+        if out.chars().count() >= max_chars {
+            break;
+        }
+    }
+    out.chars().take(max_chars).collect()
+}
+
+#[cfg(windows)]
 fn current_selection() -> Option<String> {
     use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, UIA_TextPatternId};
     let automation = automation()?;
@@ -2564,53 +2670,62 @@ fn read_focused_field() -> Option<FocusedField> {
         return None;
     }
 
-    let (line, suffix, context, exact, text_caret, font_style, font_px_hint) = if let Ok(pattern) =
-        unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
-    {
-        match line_from_text_pattern(&pattern) {
-            Some((line, suffix, context, rect, style, px)) => {
-                (line, suffix, context, true, rect, style, px)
+    let (line, suffix, context, exact, text_caret, font_style, font_px_hint, window_context) =
+        if let Ok(pattern) =
+            unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
+        {
+            match line_from_text_pattern(&pattern) {
+                Some((line, suffix, context, rect, style, px)) => {
+                    let window_context = if WINDOW_CONTEXT_ENABLED.load(Ordering::SeqCst)
+                        && !field_kind.is_sensitive()
+                    {
+                        window_context_text(&pattern)
+                    } else {
+                        String::new()
+                    };
+                    (line, suffix, context, true, rect, style, px, window_context)
+                }
+                None => {
+                    trace("text pattern gave no line");
+                    return None;
+                }
             }
-            None => {
-                trace("text pattern gave no line");
+        } else if let Ok(pattern) =
+            unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
+        {
+            if unsafe { pattern.CurrentIsReadOnly().ok()?.as_bool() } {
                 return None;
             }
-        }
-    } else if let Ok(pattern) =
-        unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
-    {
-        if unsafe { pattern.CurrentIsReadOnly().ok()?.as_bool() } {
+            let value = unsafe { pattern.CurrentValue().ok()?.to_string() };
+            match last_line(&value) {
+                // A value pattern exposes no caret, so only append-only offers are
+                // safe, but it can still yield useful earlier context.
+                Some(line) => {
+                    let context = preceding_value_context(&value, &line);
+                    (
+                        line,
+                        String::new(),
+                        context,
+                        false,
+                        None,
+                        FontStyle::default(),
+                        None,
+                        String::new(),
+                    )
+                }
+                None => {
+                    trace("value pattern gave no line");
+                    return None;
+                }
+            }
+        } else if let Some(field) =
+            native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id))
+        {
+            return Some(field);
+        } else {
+            trace("no text or value pattern");
             return None;
-        }
-        let value = unsafe { pattern.CurrentValue().ok()?.to_string() };
-        match last_line(&value) {
-            // A value pattern exposes no caret, so only append-only offers are
-            // safe, but it can still yield useful earlier context.
-            Some(line) => {
-                let context = preceding_value_context(&value, &line);
-                (
-                    line,
-                    String::new(),
-                    context,
-                    false,
-                    None,
-                    FontStyle::default(),
-                    None,
-                )
-            }
-            None => {
-                trace("value pattern gave no line");
-                return None;
-            }
-        }
-    } else if let Some(field) =
-        native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id))
-    {
-        return Some(field);
-    } else {
-        trace("no text or value pattern");
-        return None;
-    };
+        };
     if line.trim().is_empty() {
         trace("empty line");
         return None;
@@ -2622,6 +2737,7 @@ fn read_focused_field() -> Option<FocusedField> {
         line,
         selection: None,
         context,
+        window_context,
         suffix,
         caret,
         target,
@@ -3060,6 +3176,7 @@ fn read_scintilla_field(
             line,
             selection: None,
             context,
+            window_context: String::new(),
             suffix: String::new(),
             caret: Some(caret),
             target,
@@ -3562,13 +3679,13 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        app_enabled_in, assist_instruction, binding_id, change_label, clamp_continuation,
-        classify_field_text, finished_word_offer_with, first_word_offer, font_px_from_points,
-        ghost_char_limit, ghost_text, language_from_name, last_finished_sentence,
-        learning_candidate, merge_ai, normalize_key_choice, preceding_value_context,
-        prose_has_sensitive_data, replacement_plan, sanitize_font_family, sanitize_font_weight,
-        KeyBinding, Offer, ACCEPT_KEY_CHOICES, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES,
-        WORD_KEY_CHOICES,
+        ai_reference, app_enabled_in, assist_instruction, binding_id, change_label,
+        clamp_continuation, classify_field_text, finished_word_offer_with, first_word_offer,
+        font_px_from_points, ghost_char_limit, ghost_text, language_from_name,
+        last_finished_sentence, learning_candidate, merge_ai, normalize_key_choice,
+        preceding_value_context, prose_has_sensitive_data, replacement_plan, sanitize_font_family,
+        sanitize_font_weight, FocusedField, FontStyle, KeyBinding, Offer, ACCEPT_KEY_CHOICES,
+        CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
 
@@ -3829,6 +3946,30 @@ mod tests {
             normalize_key_choice("shift+esc", DISMISS_KEY_CHOICES, "esc"),
             "shift+esc"
         );
+    }
+
+    #[test]
+    fn window_context_joins_the_model_reference() {
+        let field = FocusedField {
+            line: "Please review".into(),
+            selection: None,
+            context: "Earlier paragraph".into(),
+            window_context: "Quoted thread text".into(),
+            suffix: String::new(),
+            caret: None,
+            target: 1,
+            app_id: "notepad".into(),
+            window_title: String::new(),
+            field_kind: FieldKind::Normal,
+            font_px: 15.0,
+            font_style: FontStyle::default(),
+            dark: false,
+            exact: true,
+        };
+        let reference = ai_reference(&field);
+        assert!(reference.contains("Earlier paragraph"));
+        assert!(reference.contains("Quoted thread text"));
+        assert!(!reference.contains("Please review"));
     }
 
     #[test]

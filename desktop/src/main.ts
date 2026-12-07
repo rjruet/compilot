@@ -94,6 +94,7 @@ interface DesktopSettings {
   assistBold: boolean;
   assistIncognito: boolean;
   assistLearning: boolean;
+  assistWindowContext: boolean;
   acceptKey: "tab" | "enter" | "shift+tab" | "ctrl+enter" | "backtick";
   wordKey: "right" | "ctrl+right" | "backtick" | "none";
   dismissKey: "esc" | "shift+esc" | "backtick" | "none";
@@ -323,6 +324,9 @@ const assistGhostColor = element<HTMLSelectElement>("assistGhostColor");
 const assistBold = element<HTMLInputElement>("assistBold");
 const assistIncognito = element<HTMLInputElement>("assistIncognito");
 const assistLearning = element<HTMLInputElement>("assistLearning");
+const assistWindowContext = element<HTMLInputElement>("assistWindowContext");
+const assistContextPreviewButton = element<HTMLButtonElement>("assistContextPreviewButton");
+const assistContextPreview = element<HTMLPreElement>("assistContextPreview");
 const acceptKey = element<HTMLSelectElement>("acceptKey");
 const wordKey = element<HTMLSelectElement>("wordKey");
 const dismissKey = element<HTMLSelectElement>("dismissKey");
@@ -449,6 +453,7 @@ let desktopSettings: DesktopSettings = {
   assistBold: false,
   assistIncognito: false,
   assistLearning: false,
+  assistWindowContext: false,
   acceptKey: "tab",
   wordKey: "right",
   dismissKey: "esc",
@@ -519,6 +524,7 @@ function refreshAssistTuning(): void {
     assistBold,
     assistIncognito,
     assistLearning,
+    assistWindowContext,
     acceptKey,
     wordKey,
     dismissKey,
@@ -548,6 +554,7 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   assistBold.checked = Boolean(settings.assistBold);
   assistIncognito.checked = Boolean(settings.assistIncognito);
   assistLearning.checked = Boolean(settings.assistLearning);
+  assistWindowContext.checked = Boolean(settings.assistWindowContext);
   enabledApps = new Set(
     (settings.enabledApps ?? []).map(normalizeAppId).filter(Boolean),
   );
@@ -679,6 +686,7 @@ function collectDesktopSettings(): DesktopSettings {
     assistBold: assistBold.checked,
     assistIncognito: assistIncognito.checked,
     assistLearning: assistLearning.checked,
+    assistWindowContext: assistWindowContext.checked,
     acceptKey: acceptKey.value as DesktopSettings["acceptKey"],
     wordKey: wordKey.value as DesktopSettings["wordKey"],
     dismissKey: dismissKey.value as DesktopSettings["dismissKey"],
@@ -1580,6 +1588,20 @@ function wireDragHandles(): void {
 }
 
 function wireEvents(): void {
+  assistContextPreviewButton.addEventListener("click", () => {
+    void (async () => {
+      try {
+        await saveDesktopSettings(false);
+        const context = await invoke<string | null>("assist_preview_context");
+        assistContextPreview.textContent =
+          context ?? "No window text is available for the focused field.";
+        assistContextPreview.hidden = false;
+      } catch (error) {
+        assistContextPreview.textContent = String(error);
+        assistContextPreview.hidden = false;
+      }
+    })();
+  });
   editor.addEventListener("input", (event) => {
     if (applyingBijoy) return;
     if (keystrokeAt === null) beginPaintMeasurement();
