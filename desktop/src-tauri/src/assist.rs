@@ -304,6 +304,7 @@ struct AssistState {
     shown: Mutex<Option<Shown>>,
     last_ai: Mutex<Option<AiMemo>>,
     ai_busy: AtomicBool,
+    ai_cancel: AtomicBool,
     generation: AtomicU64,
 }
 
@@ -342,6 +343,7 @@ fn state() -> &'static AssistState {
         shown: Mutex::new(None),
         last_ai: Mutex::new(None),
         ai_busy: AtomicBool::new(false),
+        ai_cancel: AtomicBool::new(false),
         generation: AtomicU64::new(0),
     })
 }
@@ -707,6 +709,7 @@ pub fn start(app: &AppHandle) {
                 last_context = field.context.clone();
                 last_change = Instant::now();
                 stable = 0;
+                state().ai_cancel.store(true, Ordering::SeqCst);
                 learn_from_line(&handle, &previous_line, &line, &field);
                 let stale = current_offer()
                     .map(|offer| offer.base.trim_end() != line || offer.suffix != suffix)
@@ -880,6 +883,7 @@ fn take_offer() -> Option<Offer> {
 }
 
 fn hide(app: &AppHandle) {
+    state().ai_cancel.store(true, Ordering::SeqCst);
     if let Ok(mut slot) = state().shown.lock() {
         *slot = None;
     }
@@ -1091,6 +1095,40 @@ fn show_offers(
         install_hook(app.clone());
     }
     true
+}
+
+/// Replace the painted ghost with the streamed partial answer, keeping the
+/// original base, suffix, app and caret identity. The partial is merged through
+/// the same heuristics as the final answer so a model that returns only the tail
+/// does not delete the typed line.
+fn paint_partial(app: &AppHandle, base: &str, partial: &str) {
+    let Some(replacement) = merge_ai(base, partial) else {
+        return;
+    };
+    let snapshot = state().shown.lock().ok().and_then(|slot| {
+        slot.as_ref().and_then(|shown| {
+            shown.offers.get(shown.index).cloned().map(|offer| {
+                (
+                    offer,
+                    shown.caret,
+                    shown.font_px,
+                    shown.font_style.clone(),
+                    shown.dark,
+                )
+            })
+        })
+    });
+    let Some((offer, caret, font_px, font_style, dark)) = snapshot else {
+        return;
+    };
+    if offer.base.trim_end() != base.trim_end() {
+        return;
+    }
+    let offer = Offer {
+        replacement,
+        ..offer
+    };
+    let _ = show_offers(app, vec![offer], Some(caret), font_px, font_style, dark);
 }
 
 /// One-offer convenience wrapper used by AI and force-review paths.
@@ -1834,8 +1872,28 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
     let dark = field.dark;
     let allow_replace = field.exact;
     let length = assist.length.clone();
+    state().ai_cancel.store(false, Ordering::SeqCst);
     std::thread::spawn(move || {
-        let result = run_ai(&app, &base, &reference, local, &length);
+        let mut last_paint = Instant::now();
+        let mut stream = |partial: &str| {
+            if state().ai_cancel.load(Ordering::SeqCst) {
+                return;
+            }
+            if last_paint.elapsed() < Duration::from_millis(70) {
+                return;
+            }
+            last_paint = Instant::now();
+            paint_partial(&app, &base, partial);
+        };
+        let result = run_ai(
+            &app,
+            &base,
+            &reference,
+            local,
+            &length,
+            &mut stream,
+            &state().ai_cancel,
+        );
         state().ai_busy.store(false, Ordering::SeqCst);
         let Some(replacement) = result else {
             return;
@@ -1896,6 +1954,8 @@ fn run_ai(
     reference: &str,
     local: bool,
     length: &str,
+    on_piece: &mut dyn FnMut(&str),
+    cancel: &AtomicBool,
 ) -> Option<String> {
     let request = AiActionRequest {
         action: AiAction::Assist,
@@ -1905,18 +1965,26 @@ fn run_ai(
     };
     if local {
         // The downloaded pack runs on this machine and never touches a socket.
-        // Its runtime is single-flight, so a busy model used to drop the ghost
-        // silently. Retry once after a short beat, which covers the common
-        // collision with an explicit editor AI action.
+        // Stream token pieces while it generates so the ghost can update before
+        // the final answer; a busy model retries once after a short beat.
         let runtime = app.try_state::<std::sync::Arc<crate::local_model::LocalModelRuntime>>()?;
-        let result = match runtime.run(&request) {
-            Ok(result) => Some(result),
-            Err(crate::local_model::ModelPackError::Busy) => {
-                std::thread::sleep(Duration::from_millis(120));
-                runtime.run(&request).ok()
-            }
-            Err(_) => None,
-        }?;
+        let mut streamed = String::new();
+        let mut stream = |piece: &str| {
+            streamed.push_str(piece);
+            on_piece(&streamed);
+        };
+        let mut result = runtime.run_streaming(&request, &mut stream, cancel);
+        drop(stream);
+        if matches!(result, Err(crate::local_model::ModelPackError::Busy)) {
+            std::thread::sleep(Duration::from_millis(120));
+            streamed.clear();
+            let mut retry = |piece: &str| {
+                streamed.push_str(piece);
+                on_piece(&streamed);
+            };
+            result = runtime.run_streaming(&request, &mut retry, cancel);
+        }
+        let result = result.ok()?;
         let text = crate::local_model::clean_local_output(&result.text);
         return merge_ai(base, &text);
     }

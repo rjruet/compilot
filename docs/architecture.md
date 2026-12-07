@@ -147,9 +147,10 @@ explicit action or the opt-in ghost when the local source is chosen, clears KV
 state between actions, and unloads after 120 seconds idle. A curated Qwen3/
 Qwen2.5 catalog streams a one-click download, verifies exact size and SHA-256,
 wraps it into the same pack format, and installs it through the existing
-verifier. There is no GPU offload, streaming or cancellation yet; downloads are
-integrity-checked but not publisher-signed. Ollama remains a separate localhost
-option. The IME process still has no network client.
+verifier. There is no GPU offload or KV/prefix cache yet; local ghost generation
+now streams token pieces into the overlay and cancellation stops prefill/decode.
+Downloads are integrity-checked but not publisher-signed. Ollama remains a
+separate localhost option. The IME process still has no network client.
 
 ## Shells
 
