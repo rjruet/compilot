@@ -5,6 +5,27 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# GitHub's `powershell -NoProfile` step has been observed without the
+# Microsoft.PowerShell.Utility module, which makes Get-FileHash unavailable.
+# Use .NET directly so the installer build does not depend on cmdlet autoload.
+function Get-Sha256Hex([string]$Path) {
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $bytes = $sha.ComputeHash($stream)
+            return ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
+        }
+        finally {
+            $sha.Dispose()
+        }
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($Destination)) {
     $Destination = Join-Path $root "desktop\src-tauri\tsf-payload"
@@ -47,6 +68,6 @@ Copy-Item -LiteralPath (Join-Path $root "windows-ime\scripts\install.ps1") -Dest
 Copy-Item -LiteralPath (Join-Path $root "windows-ime\scripts\uninstall.ps1") -Destination $Destination -Force
 Copy-Item -LiteralPath (Join-Path $root "windows-ime\scripts\status.ps1") -Destination $Destination -Force
 
-$hash = (Get-FileHash -LiteralPath (Join-Path $Destination "lekhok_ime.dll") -Algorithm SHA256).Hash
+$hash = Get-Sha256Hex (Join-Path $Destination "lekhok_ime.dll")
 Write-Host "TSF payload staged: $Destination"
 Write-Host "  lekhok_ime.dll SHA256: $hash"

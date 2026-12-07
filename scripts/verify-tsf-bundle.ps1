@@ -6,6 +6,25 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# See scripts/stage-windows-ime.ps1: do not rely on Get-FileHash autoload.
+function Get-Sha256Hex([string]$Path) {
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $bytes = $sha.ComputeHash($stream)
+            return ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
+        }
+        finally {
+            $sha.Dispose()
+        }
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($Installer)) {
     $config = Get-Content (Join-Path $root "desktop/src-tauri/tauri.conf.json") -Raw | ConvertFrom-Json
@@ -41,16 +60,16 @@ try {
     if (-not (Test-Path -LiteralPath $payload -PathType Leaf)) {
         throw "staged payload not found: $payload"
     }
-    $dllHash = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash
+    $dllHash = Get-Sha256Hex $payload
     $releaseDll = "windows-ime/target/release/lekhok_ime.dll"
     if (-not (Test-Path -LiteralPath $releaseDll -PathType Leaf)) {
         throw "release DLL not found: $releaseDll"
     }
-    $releaseHash = (Get-FileHash -LiteralPath $releaseDll -Algorithm SHA256).Hash
+    $releaseHash = Get-Sha256Hex $releaseDll
     if ($dllHash -ne $releaseHash) {
         throw "staged TSF payload is stale: staged $dllHash, release $releaseHash"
     }
-    $installerHash = (Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash
+    $installerHash = Get-Sha256Hex $Installer
     Write-Host "TSF BUNDLE: PASS"
     Write-Host "  installer: $Installer"
     Write-Host "  installer SHA256: $installerHash"
