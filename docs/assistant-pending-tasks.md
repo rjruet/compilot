@@ -1,6 +1,6 @@
 # Assistant pending tasks
 
-**Status:** open items after the 2026-12-04/05 desktop ghost slices. Checkboxes below still reflect recorded evidence; the Windows/Android gates remain unverified.
+**Status:** open items after the 2026-12-07 desktop model-runtime and caret-menu slices. Checkboxes below still reflect recorded evidence; the Windows/Android gates remain unverified.
 **Base worktree:** `C:\My_Java_Home\keyboard\compilot` (main).
 **Rule:** each item is complete only with recorded evidence in `docs/implementation-status.md` and `tested_checklist.md`.
 
@@ -33,8 +33,8 @@
 
 ## A4 — Windows assistant
 
-- [ ] Add a TSF English profile or candidate/display-attribute path. (Provider code exists; live profile/candidate UI remains open.)
-- [ ] Implement the accept path for TSF English suggestions.
+- [x] Add the TSF English profile and candidate/display-attribute path (live Notepad/Chrome candidate UI remains open).
+- [x] Implement the accept path for TSF English suggestions (`ReplaceSession`, Tab/Esc/Backspace); live named-app UI remains open.
 - [x] Add the caret-adjacent AI chip; default off, opt-in.
 - [ ] Decide whether mouse-follow mode is needed; keep it opt-in.
 - [x] Test `Ctrl+Alt+A` on the host.
@@ -56,10 +56,13 @@
 - [x] Wire model-pack verification to the import and status UI.
 - [ ] Add publisher signature verification (ECDSA P-256) and require a signed
       pack before enabling actions.
-- [ ] Add a curated Windows model catalog with one-click download, resume and a
-      RAM/GPU recommendation (P0; see `docs/competitor-scorecard.md`).
-- [ ] Add GPU offload, streaming/cancellation and KV-cache reuse to the desktop
-      runtime (P0).
+- [x] Add a curated Windows model catalog with one-click download and a RAM
+      recommendation (P0; see `docs/competitor-scorecard.md`).
+- [ ] Add download resume across app restarts.
+- [x] Add GPU-offload plumbing, streaming/cancellation and KV-cache reuse to the
+      desktop runtime (P0).
+- [ ] Bundle and measure the Vulkan runtime on real hardware; prove the
+      no-Vulkan CPU fallback.
 - [ ] Add a richer model pack for actions on capable devices.
 - [ ] Add shadow mode, ablation, latency/memory/battery gates, and automatic fallback to Tier 0.
 
@@ -107,7 +110,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-android-privacy.ps1
 ## Known release blockers
 
 - No verified Notepad/Gmail/Word workflow yet.
-- No curated Windows model catalog, GPU offload or streaming; Qwen2.5-0.5B remains a smoke-tested floor.
+- No bundled/measured Vulkan runtime and no named-app model proof; Qwen2.5-0.5B remains a smoke-tested floor.
 - No quality corpus, peak-RSS/battery measurement, publisher signature, or arm64 device run for the model.
 - No device test for the Android overlay or selection/share paths.
-- TSF English suggestions have a pure provider but no live profile/candidate UI.
+- TSF English suggestions have a profile, candidate list and accept path; no live Notepad/Chrome UI check yet.

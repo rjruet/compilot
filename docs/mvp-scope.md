@@ -57,8 +57,9 @@ Legend: ✅ done, ◐ partial, ✗ not started.
 ## v2 — later
 
 - macOS system-wide support.
-- Custom GGUF models beyond the current side-loaded pack: a curated model catalog,
-  recommended-model download, model sleep/memory management, and GPU offload.
+- Custom GGUF models beyond the current side-loaded pack: a bundled/measured
+  Vulkan runtime, a richer action model, and fully managed model sleep/memory UI.
+  The curated catalog, recommended-model download and GPU-offload plumbing exist.
 - Profile backup/restore, 16-language UI.
 - Team dictionary, team analytics, silent enterprise deployment.
 - Auto-update (signed, with a privacy-preserving update check). Lekhok is free;

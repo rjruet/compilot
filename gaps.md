@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-11-24
+**Last revised:** 2026-12-10
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -536,7 +536,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.8.11 | **CSP disabled** | ✅ Fixed: `tauri.conf.json` has a restrictive `default-src 'self'` policy; runtime screen check pending | P1 |
 | 3.8.12 | **Android release hardening** | ◐ `build.gradle.kts` has a keystore-driven signing config and minify/shrink enabled; a real signed release is untested | P1 |
 | 3.8.13 | **Engine duplication** | ✅ Kotlin predictor deleted; Android uses the Rust core through UniFFI. A 10k CI differential, a 100k nightly run, and 23-case + full-corpus conformance snapshots guard the boundary | P2 |
-| 3.8.14 | **Test-count inconsistency** | ✅ Updated: core 156 (2 ignored) + mobile 132 + desktop 44 (1 ignored) + 23 IME + 21 caret + 12 FFI unit + 2 conformance + npm 3; bench PASS p95 0.005 ms (2026-12-04). These are engine/unit counts, not compatibility proof | P1 |
+| 3.8.14 | **Test-count inconsistency** | ✅ Updated: core 156 (2 ignored) + mobile 132 + desktop 54 (1 ignored) + 23 IME + 21 caret + 12 FFI unit + 2 conformance + npm 3; bench PASS p95 0.005 ms (2026-12-04). These are engine/unit counts, not compatibility proof | P1 |
 | 3.8.16 | **No reproducibility or conformance snapshot** | ✅ `bench` compares two evaluations with a quality-only fingerprint; `bench/conformance/snapshot.json` is replayed through UniFFI and mirrored into the Android instrumented asset; `sync-conformance.ps1` regenerates both and checks their hash | P1 |
 | 3.8.17 | **No LID, domain, or competitor dashboard** | ✅ LID 40 cases / 117 tokens at 99.1% (mixed 14/14); 20 synthetic domain slices / 60 cases; dated `docs/competitor-scorecard.md` with 27 sources | P1 |
 | 3.8.18 | **No licensed corpora** | ✗ Current corpora are hand-authored synthetic seeds; production licensed/consented corpora are blocked on data rights. See `bench/corpora/LICENSE-NOTES.md` | P0 |
@@ -565,13 +565,13 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 |---|---|---|---|
 | Platforms | Windows desktop + Chrome/Edge extensions | macOS 14+ native app | Windows x64 desktop (Tauri v2) + Android 8+ IME |
 | System-wide | Virtually every Windows app | Standard macOS text fields | ◐ TSF direct input + UIA prediction overlay with ranked alternatives, rebindable chords and an explicit app allow-list; focused Notepad checks pass, but Word/Gmail/32-bit/elevated/secure desktop are unverified |
-| Prediction | Proprietary, 18 words, 80+ languages | Local LLM, sentence/multi-sentence, 16 languages | N-gram, 18-word phrases, EN/BN proven, 20 language packs; empty-profile next-word is 0.0% after seed removal; no curated local model |
+| Prediction | Proprietary, 18 words, 80+ languages | Local LLM, sentence/multi-sentence, 16 languages | N-gram, 18-word phrases, EN/BN proven, 20 language packs; empty-profile next-word is 0.0% after seed removal; curated Qwen catalog, but no bundled default model |
 | Bengali input | None | None | ✅ Android IME; ◐ Bijoy Classic Unicode TSF (persisted `unibijoy`, GUID unchanged) passes focused Notepad codepoints and Avro passes; broader Windows host matrix open |
 | Latency | Instant | Instant/balanced | ◐ Latest engine p95 0.005 ms (2026-12-04, 175 samples); editor paint p95 33.7 ms; external UIA/native paint and local-model first-token latency still unmeasured |
 | Preview/accept | Predictable | Predictable | ✅ Local offers: exact `old → new` label, suffix preserved, stale suffix rejected |
 | Typo/grammar | Strong spelling | Strong completion | ◐ caret-scoped fixes; small rule set, no Bengali dictionary or learning from accept/reject |
 | Floating bar | Control Center | Menu bar | ✅ solid bar with live app/mode header and per-app switches; ◐ native caret AI icon passes Notepad checks; no selection actions or bar-level undo |
-| Context/styles | App-aware, team tone | Window/clipboard context, per-app styles | ◐ same-field earlier text only; no window/thread read, clipboard, or per-app styles |
+| Context/styles | App-aware, team tone | Window/clipboard context, per-app styles | ◐ opt-in visible-window context (1,200 chars) and per-app tone presets exist; opt-in clipboard and live named-app proof open |
 | Learning | Import, backup, team lexicon | Search/filter/per-app | ◐ editor list + one-word Forget, plus opt-in finished-sentence learning from enabled external apps; profile is plaintext, no per-sentence export/source |
 | AI/local model | Cloud/local options | Local Gemma/Qwen/GGUF | ◐ `.lekhokmodel` runtime plus Ollama/BYOK; curated Qwen catalog, streaming/cancellation, 4K KV cache, opt-in window context, GPU toggle with CPU fallback, per-app tone presets. No bundled Vulkan runtime/GPU measurement, free-form per-app instructions, or publisher signatures; live BYOK and quality/resources open |
 | Accessibility | AT edition | Color-blind palette | ◐ reduced-motion/ARIA basics and seven color-blind ghost palettes; no WCAG or screen-reader audit |
@@ -595,7 +595,7 @@ clipboard fallback, and named-app proof. No workflow is Verified.
 6. **Privacy architecture.** No telemetry, no account, no network on Android, credential-manager key storage, secret scanning, and password/finance app patterns.
 7. **Free.** Lightkey and Typeahead are paid. Free + local + Bengali is a clear position.
 8. **Core interaction.** `Tab` accepts, `→` takes one word, `Esc` dismisses, 18-word phrases are configurable.
-9. **Small, understandable build.** An NSIS installer with the TSF payload and bundled x64 local-model runtime, a Rust core with 156 passing tests, 44 passing desktop tests plus the caret suite, and a dependency-free Kotlin IME.
+9. **Small, understandable build.** An NSIS installer with the TSF payload and bundled x64 local-model runtime, a Rust core with 156 passing tests, 54 passing desktop tests plus the caret suite, and a dependency-free Kotlin IME.
 10. **Ghost parity slice (2026-12-04/05).** Ranked alternatives with `Alt+→`, rebindable Shift/Ctrl chords, host-font matching, caret-unknown suppression, an explicit app allow-list with discovery, and opt-in external sentence learning — all local, unit-tested, not yet Verified in a named app.
 
 ---
@@ -620,7 +620,7 @@ clipboard fallback, and named-app proof. No workflow is Verified.
 ### P1 — parity after the niche release
 
 11. Prediction quality: evaluation corpus, larger EN/BN dictionaries, Bengali spellfix, and local-model quality/resource evaluation. The Windows/Android runtime exists; signatures, UI, RSS/battery, ARM64, and a quality corpus remain open.
-12. Context: paragraph/thread read, opt-in clipboard, secret/URL filtering. No window/thread context exists yet.
+12. Context: opt-in visible-window context (1,200 chars, ~900 ms cache) and secret/URL filtering exist; opt-in clipboard and live named-app proof remain open.
 13. Learning management: search/filter/forget-all, import/export, backup/restore, per-app learning controls; external sentence learning is opt-in and still uses a plaintext profile.
 14. Insights: session ghost counters (shown/accepted/dismissed, model outcomes, first-token p50/p95) and per-app shown/accepted exist; weekly/persisted, per-language, time-saved and local export remain.
 15. Styles: per-app tone presets exist; free-form per-app instructions and a classifier remain.
@@ -642,8 +642,8 @@ clipboard fallback, and named-app proof. No workflow is Verified.
 
 ## 7. Fix now: small, high-leverage corrections
 
-1. **Docs truth pass.** ✅ This pass reconciled `gaps.md`, `mvp-scope.md`, `competitor-scorecard.md`, `architecture.md`, `assistant-pending-tasks.md`, `implementation-plan.md` and `implementation-status.md` with the three merged desktop slices.
-2. **Test count.** ✅ Latest recorded gates: core 156 passed/2 ignored; mobile 132; desktop 44 passed/1 ignored; IME 23; caret 21; FFI 12+2; npm build + 3 tests; Android debug build; bench PASS p95 0.005 ms; fmt/parse checks pass. These are engine/unit counts, not compatibility proof.
+1. **Docs truth pass.** ✅ This pass reconciled `gaps.md`, `mvp-scope.md`, `competitor-scorecard.md`, `architecture.md`, `assistant-pending-tasks.md`, `implementation-plan.md` and `implementation-status.md` with the merged desktop slices through #27.
+2. **Test count.** ✅ Latest recorded gates: core 156 passed/2 ignored; mobile 132; desktop 54 passed/1 ignored; IME 23; caret 21; FFI 12+2; npm build + 3 tests; Android debug build; bench PASS p95 0.005 ms; fmt/parse checks pass. These are engine/unit counts, not compatibility proof.
 3. **App block list in the assist path.** ✅ PID → process name, `app_id` passed to the engine and `Privacy::check`; disabled-app test added.
 4. **Mid-line refusal.** ✅ Removed; before-caret text and suffix are read separately and the suffix is compared on accept.
 5. **Whole-line grammar offers.** ✅ `grammar::local_edits` returns spans; the engine emits caret-scoped suggestions; the overlay shows the exact change.
