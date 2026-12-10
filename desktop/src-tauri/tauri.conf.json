@@ -30,7 +30,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "resources": ["tsf-payload/*", "resources/runtime/llama.cpp-v1.0.0-b1b770d/*"],
+    "resources": ["tsf-payload/*", "resources/runtime/llama.cpp-v1.0.0-b1b770d/*", "resources/runtime/llama.cpp-v1.0.0-b1b770d-vulkan/*"],
     "windows": {
       "nsis": {
         "installerHooks": "windows/ime-hooks.nsh"

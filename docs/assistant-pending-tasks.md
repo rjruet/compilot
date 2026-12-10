@@ -61,8 +61,8 @@
 - [ ] Add download resume across app restarts.
 - [x] Add GPU-offload plumbing, streaming/cancellation and KV-cache reuse to the
       desktop runtime (P0).
-- [ ] Bundle and measure the Vulkan runtime on real hardware; prove the
-      no-Vulkan CPU fallback.
+- [x] Bundle and measure the Vulkan runtime (Intel UHD 630: slower than CPU;
+      no discrete-GPU result) and prove the no-Vulkan CPU fallback.
 - [ ] Add a richer model pack for actions on capable devices.
 - [ ] Add shadow mode, ablation, latency/memory/battery gates, and automatic fallback to Tier 0.
 
@@ -110,7 +110,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-android-privacy.ps1
 ## Known release blockers
 
 - No verified Notepad/Gmail/Word workflow yet.
-- No bundled/measured Vulkan runtime and no named-app model proof; Qwen2.5-0.5B remains a smoke-tested floor.
+- No discrete-GPU measurement and no named-app model proof; Qwen2.5-0.5B remains a smoke-tested floor.
 - No quality corpus, peak-RSS/battery measurement, publisher signature, or arm64 device run for the model.
 - No device test for the Android overlay or selection/share paths.
 - TSF English suggestions have a profile, candidate list and accept path; no live Notepad/Chrome UI check yet.

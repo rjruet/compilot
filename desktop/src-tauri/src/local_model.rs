@@ -33,6 +33,11 @@ pub const LLAMA_VULKAN_RUNTIME_DIR: &str = "llama.cpp-v1.0.0-b1b770d-vulkan";
 pub const LLAMA_VULKAN_BACKEND: &str = "ggml-vulkan.dll";
 pub const LLAMA_RUNTIME_FILES: &[&str] =
     &["ggml-base.dll", "ggml-cpu.dll", "ggml.dll", "llama.dll"];
+/// Upstream release bundles load the CPU backend as a `ggml-cpu-*.dll` plugin
+/// and require the OpenMP runtime; the source build links `ggml-cpu.dll`.
+pub const LLAMA_UPSTREAM_BASE_FILES: &[&str] = &["ggml-base.dll", "ggml.dll", "llama.dll"];
+pub const LLAMA_UPSTREAM_CPU_PREFIX: &str = "ggml-cpu-";
+pub const LLAMA_UPSTREAM_OMP: &str = "libomp.dll";
 pub const IDLE_UNLOAD: Duration = Duration::from_secs(120);
 
 /// One downloadable model in the curated catalog. The hashes and sizes come
@@ -514,11 +519,18 @@ impl InstalledModelPack {
 #[derive(Debug, Clone)]
 pub struct ModelPackStore {
     root: PathBuf,
+    /// Cache marker (`id:version:sha256`) verified in this process. The cached
+    /// GGUF is hashed once per session; later calls reuse it instead of
+    /// re-extracting the whole archive on every inference request.
+    verified_cache: Arc<Mutex<Option<String>>>,
 }
 
 impl ModelPackStore {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            verified_cache: Arc::new(Mutex::new(None)),
+        }
     }
 
     fn catalog_path(&self) -> PathBuf {
@@ -776,6 +788,9 @@ impl ModelPackStore {
         let cache = self
             .runtime_dir()
             .join(format!("{}.gguf", pack.manifest.key().replace(':', "-")));
+        if self.cache_is_verified(pack, &cache) {
+            return Ok(cache);
+        }
         let temp = self.runtime_dir().join(format!(
             ".verify-{}-{}.gguf",
             std::process::id(),
@@ -790,7 +805,53 @@ impl ModelPackStore {
             let _ = fs::remove_file(&temp);
             return Err(error);
         }
+        self.mark_cache_verified(pack);
         Ok(cache)
+    }
+
+    fn cache_marker(pack: &InstalledModelPack) -> String {
+        format!("{}:{}", pack.manifest.key(), pack.manifest.sha256)
+    }
+
+    fn mark_cache_verified(&self, pack: &InstalledModelPack) {
+        if let Ok(mut marker) = self.verified_cache.lock() {
+            *marker = Some(Self::cache_marker(pack));
+        }
+    }
+
+    fn cache_is_verified(&self, pack: &InstalledModelPack, cache: &Path) -> bool {
+        let marker = Self::cache_marker(pack);
+        if let Ok(guard) = self.verified_cache.lock() {
+            if guard.as_deref() == Some(marker.as_str()) {
+                return true;
+            }
+        }
+        let metadata = match fs::metadata(cache) {
+            Ok(metadata) => metadata,
+            Err(_) => return false,
+        };
+        if metadata.len() != pack.manifest.bytes {
+            return false;
+        }
+        let mut file = match File::open(cache) {
+            Ok(file) => file,
+            Err(_) => return false,
+        };
+        let mut hasher = Sha256::new();
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            match file.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(count) => hasher.update(&buffer[..count]),
+                Err(_) => return false,
+            }
+        }
+        let digest = hex_digest(hasher.finalize().as_slice());
+        if !digest.eq_ignore_ascii_case(&pack.manifest.sha256) {
+            return false;
+        }
+        self.mark_cache_verified(pack);
+        true
     }
 }
 
@@ -1223,6 +1284,8 @@ struct LoadedModel {
     api: LlamaApi,
     model: *mut LlamaModel,
     context: *mut LlamaContext,
+    /// GPU layers actually used after a load retry (0 means CPU).
+    gpu_layers: i32,
     /// Token ids currently represented in the KV cache, in order. Includes the
     /// prompt and every decoded generated token, so the next call can keep the
     /// common prefix instead of re-prefilling the whole line.
@@ -1314,10 +1377,28 @@ impl LoadedModel {
                 "pinned llama.cpp ABI mismatch: expected {LLAMA_CPP_VERSION}, found {version}"
             )));
         }
+        // Release bundles ship the CPU and Vulkan backends as plugins. The
+        // registry otherwise scans only the executable directory, so register
+        // the runtime directory explicitly.
+        let load_all = libraries.iter().find_map(|library| unsafe {
+            library
+                .get::<unsafe extern "C" fn(*const std::ffi::c_char)>(
+                    b"ggml_backend_load_all_from_path",
+                )
+                .ok()
+                .map(|symbol| *symbol)
+        });
+        if let Some(load_all) = load_all {
+            if let Ok(directory) = CString::new(directory.as_os_str().to_string_lossy().as_bytes())
+            {
+                unsafe { load_all(directory.as_ptr()) };
+            }
+        }
         Ok(Self {
             api,
             model: std::ptr::null_mut(),
             context: std::ptr::null_mut(),
+            gpu_layers: 0,
             cached_tokens: Vec::new(),
             _libraries: libraries,
         })
@@ -1332,12 +1413,14 @@ impl LoadedModel {
             params.n_gpu_layers = gpu_layers;
             params.check_tensors = true;
             self.model = (self.api.load_model)(path.as_ptr(), params);
+            let mut active_gpu_layers = if self.model.is_null() { 0 } else { gpu_layers };
             if self.model.is_null() && gpu_layers != 0 {
                 // A machine without a usable Vulkan device must still run on CPU.
                 let mut cpu_params = (self.api.model_default_params)();
                 cpu_params.n_gpu_layers = 0;
                 cpu_params.check_tensors = true;
                 self.model = (self.api.load_model)(path.as_ptr(), cpu_params);
+                active_gpu_layers = 0;
             }
             if self.model.is_null() {
                 return Err(ModelPackError::RuntimeUnavailable(
@@ -1353,8 +1436,8 @@ impl LoadedModel {
                 .unwrap_or(4)
                 .min(8) as i32;
             params.n_threads_batch = params.n_threads;
-            params.offload_kqv = gpu_layers != 0;
-            params.op_offload = gpu_layers != 0;
+            params.offload_kqv = active_gpu_layers != 0;
+            params.op_offload = active_gpu_layers != 0;
             params.no_perf = true;
             self.context = (self.api.new_context)(self.model, params);
             if self.context.is_null() {
@@ -1364,6 +1447,7 @@ impl LoadedModel {
                     "llama.cpp could not create an inference context.".to_string(),
                 ));
             }
+            self.gpu_layers = active_gpu_layers;
         }
         Ok(())
     }
@@ -1551,15 +1635,24 @@ impl LoadedModel {
     }
 }
 
-fn runtime_files(directory: &Path) -> Vec<&'static str> {
-    let mut files = Vec::with_capacity(5);
-    files.push("ggml-base.dll");
-    files.push("ggml-cpu.dll");
-    if directory.join(LLAMA_VULKAN_BACKEND).is_file() {
-        files.push(LLAMA_VULKAN_BACKEND);
+fn runtime_files(directory: &Path) -> Vec<String> {
+    let mut files = Vec::with_capacity(6);
+    // The upstream layout loads libomp.dll as an explicit dependency of
+    // ggml-base.dll, so it must be resident first.
+    let upstream = !directory.join("ggml-cpu.dll").is_file()
+        && upstream_cpu_plugin(directory).is_some()
+        && directory.join(LLAMA_UPSTREAM_OMP).is_file();
+    if upstream {
+        files.push(LLAMA_UPSTREAM_OMP.to_string());
     }
-    files.push("ggml.dll");
-    files.push("llama.dll");
+    files.push("ggml-base.dll".to_string());
+    if directory.join("ggml-cpu.dll").is_file() {
+        files.push("ggml-cpu.dll".to_string());
+    }
+    // The CPU plugin and ggml-vulkan.dll are backend plugins. They are loaded
+    // and registered by ggml_backend_load_all_from_path, never by libloading.
+    files.push("ggml.dll".to_string());
+    files.push("llama.dll".to_string());
     files
 }
 
@@ -1634,9 +1727,34 @@ fn runtime_directory(app_data: &Path, bundled: Option<&Path>, gpu: bool) -> Path
 }
 
 fn runtime_available(directory: &Path) -> bool {
-    LLAMA_RUNTIME_FILES
+    if !LLAMA_UPSTREAM_BASE_FILES
         .iter()
         .all(|name| directory.join(name).is_file())
+    {
+        return false;
+    }
+    if directory.join("ggml-cpu.dll").is_file() {
+        return true;
+    }
+    upstream_cpu_plugin(directory).is_some() && directory.join(LLAMA_UPSTREAM_OMP).is_file()
+}
+
+fn upstream_cpu_plugin(directory: &Path) -> Option<String> {
+    let mut variants: Vec<String> = fs::read_dir(directory)
+        .ok()?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| {
+            name.starts_with(LLAMA_UPSTREAM_CPU_PREFIX)
+                && name.ends_with(".dll")
+                && !name.eq_ignore_ascii_case(LLAMA_VULKAN_BACKEND)
+        })
+        .collect();
+    variants.sort();
+    if variants.iter().any(|name| name == "ggml-cpu-x64.dll") {
+        return Some("ggml-cpu-x64.dll".to_string());
+    }
+    variants.into_iter().next()
 }
 
 fn runtime_available_gpu(directory: &Path) -> bool {
@@ -1652,6 +1770,7 @@ pub struct LocalModelStatus {
     pub runtime_message: String,
     pub gpu_enabled: bool,
     pub gpu_runtime_available: bool,
+    pub gpu_active: bool,
     pub loaded: bool,
     pub loaded_model: Option<String>,
     pub idle_unload_secs: u64,
@@ -1853,6 +1972,11 @@ impl LocalModelRuntime {
             },
             gpu_enabled,
             gpu_runtime_available,
+            gpu_active: state
+                .loaded
+                .as_ref()
+                .map(|loaded| loaded.gpu_layers != 0)
+                .unwrap_or(false),
             loaded: state.loaded.is_some(),
             loaded_model: state.loaded_key.clone(),
             idle_unload_secs: IDLE_UNLOAD.as_secs(),
@@ -2191,6 +2315,81 @@ mod tests {
     }
 
     #[test]
+    fn source_cpu_runtime_layout_is_available() {
+        let dir = test_root("runtime-cpu-source");
+        fs::create_dir_all(&dir).unwrap();
+        for name in LLAMA_RUNTIME_FILES {
+            fs::write(dir.join(name), b"").unwrap();
+        }
+        assert!(runtime_available(&dir));
+        assert!(!runtime_available_gpu(&dir));
+        let files = runtime_files(&dir);
+        assert_eq!(files.len(), 4);
+        assert!(files.contains(&"ggml-cpu.dll".to_string()));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn upstream_vulkan_runtime_layout_is_available() {
+        let dir = test_root("runtime-vulkan-upstream");
+        fs::create_dir_all(&dir).unwrap();
+        for name in [
+            "ggml-base.dll",
+            "ggml.dll",
+            "llama.dll",
+            LLAMA_UPSTREAM_OMP,
+            "ggml-cpu-x64.dll",
+            LLAMA_VULKAN_BACKEND,
+        ] {
+            fs::write(dir.join(name), b"").unwrap();
+        }
+        assert!(runtime_available(&dir));
+        assert!(runtime_available_gpu(&dir));
+        let files = runtime_files(&dir);
+        assert!(files.contains(&LLAMA_UPSTREAM_OMP.to_string()));
+        // Backend plugins are registered by ggml, not loaded by libloading.
+        assert!(!files.contains(&LLAMA_VULKAN_BACKEND.to_string()));
+        assert!(!files.contains(&"ggml-cpu-x64.dll".to_string()));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn upstream_layout_requires_the_openmp_runtime() {
+        let dir = test_root("runtime-vulkan-no-omp");
+        fs::create_dir_all(&dir).unwrap();
+        for name in [
+            "ggml-base.dll",
+            "ggml.dll",
+            "llama.dll",
+            "ggml-cpu-x64.dll",
+            LLAMA_VULKAN_BACKEND,
+        ] {
+            fs::write(dir.join(name), b"").unwrap();
+        }
+        assert!(!runtime_available(&dir));
+        assert!(!runtime_available_gpu(&dir));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn vulkan_layout_requires_a_cpu_plugin() {
+        let dir = test_root("runtime-vulkan-no-cpu");
+        fs::create_dir_all(&dir).unwrap();
+        for name in [
+            "ggml-base.dll",
+            "ggml.dll",
+            "llama.dll",
+            LLAMA_UPSTREAM_OMP,
+            LLAMA_VULKAN_BACKEND,
+        ] {
+            fs::write(dir.join(name), b"").unwrap();
+        }
+        assert!(!runtime_available(&dir));
+        assert!(!runtime_available_gpu(&dir));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn prefix_cache_finds_the_shared_token_run() {
         assert_eq!(common_prefix_len(&[], &[1, 2]), 0);
         assert_eq!(common_prefix_len(&[1, 2, 3], &[1, 2, 4]), 2);
@@ -2436,6 +2635,58 @@ mod tests {
     }
 
     #[test]
+    fn cached_model_file_is_reused_without_re_extracting() {
+        let root = test_root("cache-reuse");
+        let store = ModelPackStore::new(root.clone());
+        let pack = root.join("pack.lekhokmodel");
+        make_pack(&pack, "cache-test", b"GGUF-cache", 512);
+        store.install_with_limits(&pack, 1024, u64::MAX).unwrap();
+        let installed = store.active().unwrap().unwrap();
+        let path = store
+            .ensure_model_file_with_limits(&installed, Some(1024), u64::MAX)
+            .unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"GGUF-cache");
+
+        // A fresh process must hash the cache, not re-extract the archive. A
+        // corrupt archive proves the cache path was used.
+        fs::write(&installed.archive_path, b"not a zip").unwrap();
+        let fresh = ModelPackStore::new(root.clone());
+        let reused = fresh
+            .ensure_model_file_with_limits(&installed, Some(1024), u64::MAX)
+            .unwrap();
+        assert_eq!(fs::read(&reused).unwrap(), b"GGUF-cache");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn tampered_or_partial_cache_is_re_extracted() {
+        let root = test_root("cache-tamper");
+        let store = ModelPackStore::new(root.clone());
+        let pack = root.join("pack.lekhokmodel");
+        make_pack(&pack, "cache-tamper", b"GGUF-cache", 512);
+        store.install_with_limits(&pack, 1024, u64::MAX).unwrap();
+        let installed = store.active().unwrap().unwrap();
+        let path = store
+            .ensure_model_file_with_limits(&installed, Some(1024), u64::MAX)
+            .unwrap();
+
+        fs::write(&path, b"wrong-bytes").unwrap();
+        let fresh = ModelPackStore::new(root.clone());
+        let repaired = fresh
+            .ensure_model_file_with_limits(&installed, Some(1024), u64::MAX)
+            .unwrap();
+        assert_eq!(fs::read(&repaired).unwrap(), b"GGUF-cache");
+
+        fs::write(&repaired, b"short").unwrap();
+        let again = ModelPackStore::new(root.clone());
+        let repaired_again = again
+            .ensure_model_file_with_limits(&installed, Some(1024), u64::MAX)
+            .unwrap();
+        assert_eq!(fs::read(&repaired_again).unwrap(), b"GGUF-cache");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn disk_gate_and_fail_closed_runtime_never_fake_output() {
         let root = test_root("gates");
         let store = ModelPackStore::new(root.join("store"));
@@ -2524,6 +2775,144 @@ mod tests {
             }
             println!("LOCAL {} => {}", text, result.text);
         }
+        runtime.unload();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "loads a real local GGUF pack; set LEKHOK_TEST_MODEL_PACK and LEKHOK_LLAMA_DIR"]
+    fn native_runtime_gpu_toggle_falls_back_without_vulkan() {
+        let pack = std::env::var_os("LEKHOK_TEST_MODEL_PACK")
+            .map(PathBuf::from)
+            .expect("LEKHOK_TEST_MODEL_PACK");
+        let cpu_dir = std::env::var_os("LEKHOK_LLAMA_DIR")
+            .map(PathBuf::from)
+            .expect("LEKHOK_LLAMA_DIR");
+        std::env::remove_var("LEKHOK_LLAMA_VULKAN_DIR");
+        std::env::set_var("LEKHOK_LLAMA_DIR", &cpu_dir);
+        let root = test_root("native-fallback");
+        let runtime = LocalModelRuntime::new(root.clone());
+        runtime.install(&pack).expect("install real pack");
+        runtime.set_gpu_enabled(true);
+        let status = runtime.status().expect("runtime status");
+        assert!(!status.gpu_runtime_available, "Vulkan must be unavailable");
+        let request = AiActionRequest {
+            action: AiAction::Rewrite,
+            text: "I am very happy to meet you today.".into(),
+            context: None,
+            instruction: None,
+        };
+        let result = runtime.run(&request).expect("CPU fallback inference");
+        assert!(!result.text.trim().is_empty());
+        let after = runtime.status().expect("runtime status");
+        assert!(!after.gpu_active, "fallback must not report an active GPU");
+        println!("FALLBACK {} => {}", request.text, result.text);
+        runtime.unload();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "loads a real local GGUF pack; set LEKHOK_TEST_MODEL_PACK plus LEKHOK_LLAMA_DIR or LEKHOK_LLAMA_VULKAN_DIR"]
+    fn native_runtime_perf_probe() {
+        let pack = std::env::var_os("LEKHOK_TEST_MODEL_PACK")
+            .map(PathBuf::from)
+            .expect("LEKHOK_TEST_MODEL_PACK");
+        let backend = std::env::var("LEKHOK_MEASURE_BACKEND").unwrap_or_else(|_| "cpu".into());
+        let gpu = backend.eq_ignore_ascii_case("vulkan");
+        if gpu {
+            let dir = std::env::var_os("LEKHOK_LLAMA_VULKAN_DIR")
+                .map(PathBuf::from)
+                .expect("LEKHOK_LLAMA_VULKAN_DIR");
+            std::env::remove_var("LEKHOK_LLAMA_DIR");
+            std::env::set_var("LEKHOK_LLAMA_VULKAN_DIR", &dir);
+        } else {
+            let dir = std::env::var_os("LEKHOK_LLAMA_DIR")
+                .map(PathBuf::from)
+                .expect("LEKHOK_LLAMA_DIR");
+            std::env::set_var("LEKHOK_LLAMA_DIR", &dir);
+        }
+        let root = test_root("native-perf");
+        let runtime = LocalModelRuntime::new(root.clone());
+        let manifest = runtime.install(&pack).expect("install real pack");
+        runtime.set_gpu_enabled(gpu);
+        let status = runtime.status().expect("runtime status");
+        assert_eq!(
+            status.gpu_runtime_available, gpu,
+            "GPU runtime detection mismatch: {status:?}"
+        );
+        let request = AiActionRequest {
+            action: AiAction::Rewrite,
+            text: "I am very happy to meet you today.".into(),
+            context: None,
+            instruction: None,
+        };
+        let mut first_run = None;
+        let mut warm = Vec::new();
+        let runs: usize = std::env::var("LEKHOK_PROBE_RUNS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(4)
+            .max(2);
+        for run in 0..runs {
+            let started = Instant::now();
+            let mut first_token = None;
+            let mut pieces = 0usize;
+            let result = runtime
+                .run_streaming(
+                    &request,
+                    &mut |_| {
+                        if first_token.is_none() {
+                            first_token = Some(started.elapsed());
+                        }
+                        pieces += 1;
+                    },
+                    &AtomicBool::new(false),
+                )
+                .expect("real local inference");
+            let total = started.elapsed();
+            assert!(!result.text.trim().is_empty());
+            if run == 0 {
+                first_run = Some((first_token, total));
+            } else {
+                warm.push((first_token.unwrap_or_default(), total, pieces));
+            }
+        }
+        let (load_first, load_total) = first_run.expect("first run");
+        let loaded_status = runtime.status().expect("loaded runtime status");
+        assert_eq!(
+            loaded_status.gpu_active, gpu,
+            "requested backend was not active after load: {loaded_status:?}"
+        );
+        let mut firsts: Vec<u128> = warm.iter().map(|(f, _, _)| f.as_millis()).collect();
+        let mut totals: Vec<u128> = warm.iter().map(|(_, t, _)| t.as_millis()).collect();
+        let mut pieces: Vec<usize> = warm.iter().map(|(_, _, p)| *p).collect();
+        firsts.sort_unstable();
+        totals.sort_unstable();
+        pieces.sort_unstable();
+        let warm_first = firsts[firsts.len() / 2];
+        let warm_total = totals[totals.len() / 2];
+        let tokens = pieces[pieces.len() / 2];
+        let decode_ms = warm_total.saturating_sub(warm_first);
+        let tok_per_s = if decode_ms == 0 {
+            0.0
+        } else {
+            tokens as f64 * 1000.0 / decode_ms as f64
+        };
+        let json = serde_json::json!({
+            "backend": backend,
+            "model": manifest.key(),
+            "gpu_active": loaded_status.gpu_active,
+            "load_first_token_ms": load_first.map(|value| value.as_millis()),
+            "load_total_ms": load_total.as_millis(),
+            "warm_first_token_ms": warm_first,
+            "warm_total_ms": warm_total,
+            "tokens": tokens,
+            "decode_tok_per_s": (tok_per_s * 100.0).round() / 100.0,
+        });
+        println!(
+            "PROBE {}",
+            serde_json::to_string(&json).expect("probe json")
+        );
         runtime.unload();
         fs::remove_dir_all(root).unwrap();
     }

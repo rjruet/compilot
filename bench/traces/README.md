@@ -59,3 +59,38 @@ node scripts/paint-trace.mjs "type a realistic sentence here"
 
 The script reloads the app page, types through CDP key events, waits for the
 debounce and one animation frame, then reads `paint_metrics`.
+
+## Local model trace (JSON)
+
+One file per host/date, produced by `scripts/measure-local-model.ps1`:
+
+```json
+{
+  "date": "2026-12-10",
+  "host": {"os": "Windows 11", "cpu": "Intel i7-8700K", "gpu": "Intel UHD 630", "gpu_driver": "31.0.101.2140"},
+  "runtime": {"version": "v1.0.0", "commit": "b1b770d", "source": "llama.cpp b12359 pre-release", "asset_sha256": "..."},
+  "model": {"file": "qwen3-0.6b-q8_0-1.0.0.lekhokmodel", "bytes": 0, "sha256": "..."},
+  "runs": [
+    {"backend": "cpu", "gpu_active": false, "load_first_token_ms": 0, "load_total_ms": 0, "warm_first_token_ms": 0, "warm_total_ms": 0, "tokens": 0, "decode_tok_per_s": 0},
+    {"backend": "vulkan", "gpu_active": true, "load_first_token_ms": 0, "load_total_ms": 0, "warm_first_token_ms": 0, "warm_total_ms": 0, "tokens": 0, "decode_tok_per_s": 0}
+  ]
+}
+```
+
+Rules:
+
+- Both a CPU and a Vulkan row are required; a single-backend file is not a
+  comparison.
+- `gpu_active` must be `true` for the Vulkan row. A silent CPU fallback
+  invalidates the trace, even if the timings look better.
+- First-token timing includes prompt prefill; warm timing excludes the first
+  call and the model load.
+- Record the host GPU, driver, runtime asset hash and model hash. Numbers
+  without those fields are not evidence.
+- An integrated GPU result is labelled as such; it is not a discrete-GPU claim.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-local-model.ps1 `
+  -ModelPack C:\path\to\qwen3-0.6b-q8_0-1.0.0.lekhokmodel
+```
+

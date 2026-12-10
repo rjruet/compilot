@@ -1,8 +1,8 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-12-07 (desktop model runtime slices #19–#27); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
+**Snapshot date:** 2026-12-10 (desktop Vulkan runtime and cache reuse); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-07):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, and opt-in finished-sentence learning. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, GPU-offload plumbing, per-app tone, session ghost metrics, and a non-activating caret action menu. The Vulkan runtime is not bundled or measured yet, and no named-app UI workflow has passed, so none of these rows is Verified.
+**Current desktop state (2026-12-10):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, and opt-in finished-sentence learning. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu. A repeated cache-extraction defect is fixed. No named-app UI workflow has passed, so none of these rows is Verified.
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
 **Build:** desktop v0.1.3 (Tauri v2, Windows), Android IME v0.1.3, Windows TSF text service v0.1.3 (as staged in current installer payload).
 
@@ -22,6 +22,56 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-10 desktop Vulkan runtime and cache reuse (local)
+
+- **Bundled runtime:** the upstream llama.cpp `b12359` pre-release is built
+  from the pinned `v1.0.0` commit `b1b770d`; its Windows x64 Vulkan asset
+  (SHA-256 `e8d18c6e4210cca87e7307c2ea78363ac8d158e4e1397358ec96ab70b53a0d5e`)
+  is reduced to the six DLLs Lekhok loads and committed under
+  `desktop/src-tauri/resources/runtime/llama.cpp-v1.0.0-b1b770d-vulkan/`.
+  `SOURCE.txt` records every file hash; `scripts/fetch-windows-llama-vulkan.ps1`
+  reproduces the folder.
+- **Loader:** supports both the source CPU layout (`ggml-cpu.dll`) and the
+  upstream plugin layout (`libomp.dll`, `ggml-cpu-x64.dll`,
+  `ggml-vulkan.dll`). `libomp.dll` loads first; the plugins are registered by
+  `ggml_backend_load_all_from_path`, never raw-loaded.
+- **GPU state:** `LocalModelStatus` now reports `gpuActive` (the actual load),
+  so Settings distinguishes “Vulkan GPU” from “CPU fallback (GPU load failed)”.
+- **Cache reuse (defect fixed):** `ensure_model_file` re-extracted and hashed
+  the whole pack on every inference call, costing ~70 s per call on this host.
+  The cached GGUF is now hashed once per session (length and SHA-256 against
+  the manifest) and reused; a tampered or partial cache is re-extracted. Tests
+  cover reuse, tamper and truncation.
+- **Measurement:** `bench/traces/local-model-2026-12-10.json`; i7-8700K,
+  16 GB, Intel UHD 630 (driver 31.0.101.2140), Windows 11 26200, Qwen3 0.6B
+  Q8_0.
+  - CPU: warm first token **62 ms**, **16.02 tok/s** decode, 128 tokens in
+    8.05 s.
+  - Vulkan: warm first token **88 ms**, **11.62 tok/s** decode, 128 tokens in
+    11.10 s; `gpu_active` true.
+  - First call (cache hash + model load + prefill): CPU 49.9 s, Vulkan 52.6 s.
+    The host had only ~2.7 GB free, so this is a load/contention number, not a
+    quiet-host latency claim.
+  - The Intel iGPU is slower than the CPU for this 0.6B Q8 model; GPU stays
+    default-off. No discrete-GPU result.
+- **Fallback:** a live run with the GPU toggle on and no Vulkan directory
+  completed on CPU, reported `gpu_active=false`, and returned non-empty output.
+- **Tests:** desktop **60 passed, 0 failed, 3 ignored** (+6 passed: two cache
+  tests and four runtime-layout tests; +2 ignored: the perf probe and the
+  fallback probe); web build + 3 tests; core 156/2 ignored; mobile 132; IME 23;
+  FFI 12 unit + 2 conformance/1 ignored; bench PASS; Android debug build;
+  privacy guard PASS; fmt PASS.
+- **Installer bundle:** `scripts/verify-tsf-bundle.ps1` **PASS**; the generated
+  NSIS script contains the TSF payload plus the Vulkan runtime DLLs, `LICENSE`
+  and `SOURCE.txt`, and every runtime hash matches `SOURCE.txt`. Installer
+  `Lekhok_0.1.3_x64-setup.exe`, 11,091,012 bytes, SHA-256
+  `1F1A97082AF48A6D1B247ADAB658D01B9217814A8F351B261479D6151C6DEA7D`;
+  staged/release TSF DLL SHA-256
+  `AABCB9D6C97DD5EA231743C073B257BE9D1BE52A9522B8E24ADE700EEF3342A9`.
+  Unsigned preview: `WINDOWS_CERTIFICATE_PFX_BASE64` is not set.
+- **Not verified:** a named-app UI run, a publisher signature, a discrete GPU,
+  RSS/battery, or model quality. No compatibility row is Verified.
 
 ## 2026-12-07 desktop caret action menu (local)
 

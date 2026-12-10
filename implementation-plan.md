@@ -90,7 +90,7 @@ These are the last recorded numbers, not a claim that the current working tree i
 | Suite | Last recorded result |
 |---|---|
 | `core` tests | 156 passed, 2 ignored (network tests) |
-| `desktop/src-tauri` tests | 54 passed, 1 ignored (2026-12-07; +17 from the ghost, catalog, streaming, cache, context, GPU, tone, metrics and caret-menu slices) |
+| `desktop/src-tauri` tests | 60 passed, 3 ignored (2026-12-10; +6 from the Vulkan-layout and cache-reuse tests; the ignored real-model smoke, perf probe and fallback probe require a local pack) |
 | `windows-ime` tests | 23 passed; Bengali composition, artifact/profile behavior, English suggestion provider |
 | caret AI overlay tests | 21 passed; native window contract also passed |
 | `core-ffi` tests | 12 unit + 2 conformance passed; transliteration, gating, determinism, differential, panic isolation, full snapshot |
@@ -141,7 +141,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 |---|---|---|
 | 0 — Measurement lab | **Partial** | Harness, CI gate, baseline, corpus-rights manifest, cold start/memory, editor paint trace, and paint/battery report primitives exist; licensed corpora and native/external paint/battery traces are missing |
 | 1 - One core | **Complete (code and device parity)** | FFI bridge, Android native core, profile v3, panic isolation, 10k/100k differential, five-class matrix, and a full 137/38/50 snapshot asset exist; the full 175+50 corpus passes 5/5 on LDPlayer Android 9 and 1/1 on all five emulator classes (2026-12-04) |
-| 2 - Neural tier | **Partial (runtime)** | Model lifecycle and shadow linear Tier 1 exist; Windows x64 and Android `.lekhokmodel`/llama.cpp runtimes pass real inference smoke (Windows 184.68 s). Curated catalog, verified download, streaming, cancellation, 4K context, KV prefix reuse, opt-in window context, GPU-offload plumbing, per-app tone, session metrics and a non-activating caret action menu exist. No bundled/measured Vulkan runtime, clipboard fallback, trained prediction lift, publisher signature, quality corpus, UI/resource proof, or ARM64 device result. |
+| 2 - Neural tier | **Partial (runtime)** | Model lifecycle and shadow linear Tier 1 exist; Windows x64 and Android `.lekhokmodel`/llama.cpp runtimes pass real inference smoke (Windows 184.68 s). Curated catalog, verified download, streaming, cancellation, 4K context, KV prefix reuse, opt-in window context, bundled/measured Vulkan runtime, cache reuse, per-app tone, session metrics and a non-activating caret action menu exist. The Intel UHD 630 Vulkan path is slower than CPU (warm first token 88 vs 62 ms; 11.6 vs 16.0 tok/s); no discrete-GPU result, clipboard fallback, trained prediction lift, publisher signature, quality corpus, UI/resource proof, or ARM64 device result. |
 | 3 — Multilingual | **Partial** | 20 language packs, sentence-level LID, romanized-Bengali floor, synthetic per-language slices, and focused Bijoy Classic Unicode TSF composition exist; no licensed per-language corpora, neural LID, full code-switch ranking, or broad direct-input host proof. |
 | 4 — Grammar/style | **Partial** | Rule grammar/spellfix plus style profiles, snippets, and undo groups exist; no GEC model or acceptance A/B |
 | 5 — Windows excellence | **Partial** | TSF payload mismatch repaired; Bijoy Classic Unicode Notepad checks and caret AI icon checks pass; English profile code is present. No Verified workflow, live English candidate UI, clean-profile install, publisher signature, or complete Word/Gmail/32-bit/elevated/secure-desktop proof. |
@@ -365,24 +365,25 @@ Already present:
 - `bench --bin ablation`: Tier 0 vs Tier 0+Tier 1 on the frozen corpora; the recorded run is 0.0 top-1 delta and the gate passes because no UI change is made.
 - Android model-pack delivery: a `.lekhokmodel` ZIP is verified (size, SHA-256, schema, languages, RAM), imported through SAF into app-private storage, and shown as installed. Several packs can be installed and one is active; `ModelCatalog` lists open-source Bengali/English candidates and `scripts/build-model-pack.ps1` builds a pack from a GGUF.
 - Android llama.cpp runtime: a pinned `v1.0.0` JNI build for x86_64 and arm64; the selected pack is extracted and loaded per explicit action. Qwen2.5-0.5B English and Bengali rewrite smoke pass on LDPlayer (1.06 s load; 9.7 s / 17.8 s generation).
-- Windows local-model parity: verified `.lekhokmodel` import/store/select/remove, a bundled llama.cpp `v1.0.0` (`b1b770d`) x64 runtime, and real English/Bengali inference smoke passed in 184.68 s. Execution is proven; product quality and resource gates are not.
+- Windows local-model parity: verified `.lekhokmodel` import/store/select/remove, a bundled llama.cpp `v1.0.0` (`b1b770d`) x64 runtime, and real English/Bengali inference smoke passed in 184.68 s. The Vulkan runtime is bundled from the same commit and measured on an Intel UHD 630 (warm first token 88 ms, 11.6 tok/s vs CPU 62 ms, 16.0 tok/s). The cached GGUF is hashed once per session and reused instead of being re-extracted on every call. Execution is proven; product quality and resource gates are not.
 - OpenCode BYOK: one provider with separate Zen/Go URLs/models, a shared key, schema-2 migration, official endpoints, `x-opencode-session`, and User-Agent. Public catalog discovery passed (Zen 108, Go 37 models); no user key was supplied, so live authenticated inference remains unverified.
 
 Still missing:
 
 - Apple backends and Windows ARM64; the Windows x64 llama.cpp path is implemented.
-- Windows model-manager UI, peak-RSS and battery measurements, an ARM64 device run, publisher signature verification, and a Bengali/English quality corpus. Android resource/arm64/signature gates also remain open.
-- A trained Tier 1 reranker/generator that actually beats the n-gram floor, prefix cache, cancellation, token healing, and Tier 2.
-- A production model download/update path and hardware-gated model manager UI.
+- Peak-RSS and battery measurements, an ARM64 device run, publisher signature verification, and a Bengali/English quality corpus. Android resource/arm64/signature gates also remain open.
+- A trained Tier 1 reranker/generator that actually beats the n-gram floor, token healing, and Tier 2.
+- A production model update path and hardware-gated model manager UI.
 - Publisher signature verification (ECDSA P-256) and a signed production model artifact. Real smoke models exist, but they are not publisher-signed release assets.
 - An accuracy jump: the held-out top-1 is 0.0% on a fresh profile after the 2026-11-25 seed removal (7.5% before it), and the linear tier does not change it.
+- A discrete-GPU measurement; the only recorded Vulkan result is an Intel UHD 630, which is slower than the CPU.
 - Live authenticated OpenCode inference with a user-supplied key; catalog discovery alone does not verify the request path.
 
 Build:
 
 - Remaining runtimes: Windows ARM64 and Apple ORT/Core ML; Android ORT/NNAPI evaluation alongside the existing llama.cpp JNI path.
 - Tier 1: a 0.3–1B quantized model used as reranker and phrase generator on top of Tier 0.
-- Prefix caching, speculative start on debounce, cancellation on keystroke, token healing.
+- Speculative start on debounce, token healing, and a discrete-GPU measurement.
 - Tier 2: 1.7–4B optional model on 16 GB+ desktops.
 - Model manager: hardware gating, checksummed download, idle unload, automatic fallback to Tier 0.
 - Optional BYOK AI remains a separate explicit action, never the keystroke path.
@@ -643,7 +644,7 @@ This workstream adds the private writing assistant on top of the existing Tier 0
 
 **Original immediate slice (historical):** A0 + A1 + the Android entry points (A2). The initial caution against starting with model download or a mouse-following overlay is retained as history; the native caret overlay and model runtime have since been implemented.
 
-**Current immediate slice (2026-12-10):** bundle and measure the Vulkan llama.cpp runtime (source build at the pinned `v1.0.0`/`b1b770d`, GPU-vs-CPU first-token/decode, no-Vulkan fallback), then add the caret-menu clipboard fallback and panel Enter/Esc. The catalog, verified download, streaming/cancellation, 4K KV prefix, window context and GPU-offload plumbing are implemented. The A4/A5 manual evidence gaps (live TSF English UI, full caret-icon/sensitive-field matrix, authenticated BYOK with a user key, RSS/battery/ARM64/signatures/quality corpus) remain open without claiming Verified workflows.
+**Current immediate slice (2026-12-10):** the Vulkan runtime is bundled and measured (Intel UHD 630: warm first token 88 ms, 11.6 tok/s vs CPU 62 ms, 16.0 tok/s), the no-Vulkan fallback passes, the installer bundle verifies, and the per-call model re-extraction defect is fixed. Remaining in this slice: add the caret-menu clipboard fallback and panel Enter/Esc. The A4/A5 manual evidence gaps (live TSF English UI, full caret-icon/sensitive-field matrix, authenticated BYOK with a user key, RSS/battery/ARM64/signatures/quality corpus) remain open without claiming Verified workflows.
 
 **Pending tasklist:** [docs/assistant-pending-tasks.md](docs/assistant-pending-tasks.md) — the actionable A1–A7 checklist for the main worktree.
 
@@ -903,7 +904,7 @@ Manual workflow checks (record pass/fail, Windows/app/browser versions, and note
 9. **Replace synthetic data:** obtain licensed/consented EN/BN and 20-pack slices; keep the held-out split frozen.
 10. **Harden the release surface:** Authenticode + Android keystore secrets, `RELEASE_REPO_TOKEN`, auto-update, and rollback exercise.
 11. ~~**Run assurance gates:** `cargo-deny`, reviewed SBOM, WCAG/accessibility audit, and reproducible-build comparison.~~ **Done 2026-12-04 (automated parts):** `cargo deny check` PASS on five manifests after remediating three advisories (`url`, `cookie`, `zip`); SBOM review PASS (781 components, 0 unlicensed); automated contrast audit PASS (87 pairs); two release builds of `lekhok_ime.dll` byte-identical. Still open: the manual WCAG 2.2 AA audit with screen-reader scripts, and an asset-level reproducibility check against a published release.
-12. **Finish the desktop model runtime (new P0):** the curated Qwen catalog, verified download, streaming, cancellation, 4K context, KV prefix reuse, opt-in visible-window context and GPU-offload plumbing are implemented. Remaining: bundle and measure the Vulkan runtime, add the caret-menu clipboard fallback and panel Enter/Esc, then named-app proof. Authenticode signing stays blocked on the certificate. No named-app UI check has passed.
+12. **Finish the desktop model runtime (new P0):** the curated Qwen catalog, verified download, streaming, cancellation, 4K context, KV prefix reuse, opt-in visible-window context, bundled/measured Vulkan runtime, one-time cache verification and installer payload are implemented. Remaining: add the caret-menu clipboard fallback and panel Enter/Esc, then named-app proof and a discrete-GPU result. Authenticode signing stays blocked on the certificate. No named-app UI check has passed.
 
 ---
 
@@ -1056,6 +1057,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-12-04 | Ghost parity settings | Desktop: rebindable accept/next-word/dismiss keys, opacity/bold/7 color-blind palettes, short/medium/long length, instant/balanced/on-pause model timing, incognito, and local-pack vs remote ghost model source. Desktop 35 tests pass (+3), web build + 3 tests pass. No named-app UI verification; see `gaps.md` Appendix F |
 | 2026-12-07 | Desktop caret menu | Non-activating caret menu opens from the icon without a selection; eight rewrite/continuation modes, Run, shimmer, local/cloud routing and normal ghost/fix result; disabled apps and sensitive fields refused. Desktop 54 tests pass (+1), web build and fmt pass. Live focus/caret, clipboard fallback and panel Enter/Esc remain open |
 | 2026-12-10 | Docs truth pass | Reconciled `implementation-status.md`, `architecture.md`, `competitor-scorecard.md`, `mvp-scope.md`, `assistant-pending-tasks.md`, `gaps.md` and this plan with the merged model-runtime slices through #27. Removed the stale "no catalog/GPU/streaming/window context" claims; recorded the Vulkan bundle/measurement and caret-menu clipboard items as the current slice. Docs-only: no test count or compatibility row changed |
+| 2026-12-10 | Desktop Vulkan runtime | Bundled the pinned `b1b770d` Windows Vulkan asset (upstream `b12359`), added `scripts/fetch-windows-llama-vulkan.ps1`, accepted both runtime layouts, registered plugins through ggml, and surfaced `gpuActive`. Measured CPU vs Intel UHD 630: warm first token 62 vs 88 ms, 16.0 vs 11.6 tok/s; live no-Vulkan fallback passed. Fixed per-call model re-extraction (cache hashed once per session). Installer verifier PASS (11,091,012 bytes, SHA-256 `1F1A9708…6DEA7D`). Desktop 60 passed/3 ignored; core 156/2; mobile 132; IME 23; FFI 12+2/1; bench PASS; Android debug + privacy PASS. No workflow Verified |
 | 2026-12-07 | Desktop ghost metrics | Session counters for ghosts shown/accepted/word-accepted/dismissed, per-app shown/accepted, model started/completed/cancelled/failed and first-token p50/p95 over the last 128 local samples; Settings shows Refresh/Reset. Desktop 53 tests pass (+1), web build and fmt pass. Real ghost session and persisted daily stats remain open |
 | 2026-12-07 | Desktop per-app tone | Settings → Apps adds a Neutral/Professional/Friendly/Concise/Warm/Direct tone per app; only non-neutral entries are stored (normalised id, whitelist, cap 64) and one tone line is appended to the ghost instruction. Desktop 52 tests pass (+1), web build and fmt pass. Real model tone check remains unrun |
 | 2026-12-07 | Desktop GPU plumbing | Default-off “Use GPU when available”; prefers a Vulkan llama.cpp directory only when `ggml-vulkan.dll` exists, passes `n_gpu_layers=999`, retries 0 layers on load failure, and reports CPU/Vulkan/fallback. Desktop 51 tests pass (+1), web build and fmt pass. Vulkan runtime packaging, GPU measurement and no-Vulkan fallback remain unverified |
