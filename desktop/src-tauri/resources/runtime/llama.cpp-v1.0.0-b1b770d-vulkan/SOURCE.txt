@@ -1,0 +1,21 @@
+llama.cpp v1.0.0 (commit b1b770d) Windows x64 Vulkan runtime
+
+Source: upstream GitHub pre-release b12359, built from commit b1b770d:
+https://github.com/ggml-org/llama.cpp/releases/tag/b12359
+Asset: llama-b12359-bin-win-vulkan-x64.zip
+Asset SHA-256: e8d18c6e4210cca87e7307c2ea78363ac8d158e4e1397358ec96ab70b53a0d5e
+Downloaded: 2026-12-10
+
+Only the files required by the Lekhok runtime are bundled:
+llama.dll, ggml.dll, ggml-base.dll, ggml-vulkan.dll,
+ggml-cpu-x64.dll (generic x64 CPU fallback plugin), libomp.dll.
+
+SHA-256 of the bundled files:
+  llama.dll 17b0063b06c4561f46929a809a60bf60c857783bb22f593528145cc1e1108d7d
+  ggml.dll 92b081cfb031e2efe5cd2a8c71c872e8a92cb1d4a43619ad6614dc30ad357b80
+  ggml-base.dll 20e4986ec6fd88eb61630433ff172e08885f8fecfbd0c1960a5d55c8854019e3
+  ggml-vulkan.dll 9cc0d9416bf032caa58af66fc7fe700e35a476b74cab94fcb45e08f4eca8213c
+  ggml-cpu-x64.dll 375434294cb7d22de0bf5da68fe67569fb5f8ca2c11e925850c8be3f52d052fe
+  libomp.dll a12116ba72d1d6820407cf30be23da04ce79d6bb8a71a5ee71759c5a1faa6f1c
+
+License: MIT (see LICENSE). The Vulkan backend loads vulkan-1.dll from the installed GPU driver.

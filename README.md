@@ -97,9 +97,14 @@ published from GitHub Actions to the public
   characters) is sent as read-only context, never read in incognito/sensitive
   fields/disabled apps, and the exact reference block is previewable in Settings.
 - **Optional GPU offload.** **Use GPU when available** is off by default. It
-  prefers a Vulkan llama.cpp runtime when `ggml-vulkan.dll` is present, offloads
-  layers, and retries on CPU if the model cannot load on the GPU. The Vulkan
-  runtime is not bundled yet.
+  prefers the bundled Vulkan llama.cpp runtime when `ggml-vulkan.dll` is
+  available, offloads layers, and retries on CPU if the model cannot load on the
+  GPU. Measured on an Intel UHD 630, the iGPU was slower than the CPU for Qwen3
+  0.6B Q8_0 (11.6 vs 16.0 tok/s), so the toggle stays off unless a discrete GPU
+  is measured.
+- **Verified, then cached.** The selected pack is fully verified at install.
+  The extracted GGUF is hashed once per session and reused; it is not
+  re-extracted on every action.
 - **A tone for each app.** Settings → Apps has a per-app tone menu
   (Neutral, Professional, Friendly, Concise, Warm, Direct). Only non-neutral
   choices are stored; the ghost instruction gets one tone line.

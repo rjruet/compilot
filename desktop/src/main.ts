@@ -191,6 +191,7 @@ interface LocalModelStatus {
   runtimeMessage: string;
   gpuEnabled: boolean;
   gpuRuntimeAvailable: boolean;
+  gpuActive: boolean;
   loaded: boolean;
   loadedModel: string | null;
   idleUnloadSecs: number;
@@ -2307,9 +2308,13 @@ function renderLocalPacks(status: LocalModelStatus): void {
   localPackRuntimeState.textContent = status.runtimeAvailable
     ? `${status.runtimeVersion} — ${status.loaded ? `loaded ${status.loadedModel ?? ""}` : "not loaded"}${
         status.gpuEnabled
-          ? status.gpuRuntimeAvailable
+          ? status.gpuActive
             ? " · Vulkan GPU"
-            : " · GPU requested, CPU fallback"
+            : status.loaded
+              ? " · CPU fallback (GPU load failed)"
+              : status.gpuRuntimeAvailable
+                ? " · Vulkan GPU available"
+                : " · GPU requested, CPU fallback"
           : " · CPU"
       }`
     : "Pinned llama.cpp runtime unavailable";

@@ -1,5 +1,9 @@
 # Build the pinned Windows x64 llama.cpp DLLs bundled with Lekhok.
 #
+# For the Vulkan runtime, the upstream b12359 pre-release is built from the
+# same commit; fetch it with scripts/fetch-windows-llama-vulkan.ps1 instead of
+# rebuilding it locally.
+#
 # The model file is not bundled. Build a .lekhokmodel pack from a GGUF with
 # scripts/build-model-pack.ps1, import it in Settings, and select it.
 #

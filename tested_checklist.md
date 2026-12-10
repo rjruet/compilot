@@ -6,6 +6,46 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ---
 
+## 2026-12-10 — desktop Vulkan runtime and cache reuse (local)
+
+Run on Windows 11 Pro 10.0.26200, i7-8700K, 16 GB, Intel UHD 630 (driver
+31.0.101.2140), Rust 1.100.0, Node 26.13.0. This is a local code/build and
+measurement record; no compatibility row becomes **Verified**.
+
+- [x] Desktop Rust tests: **60 passed / 3 ignored** (+6 passed: two cache-reuse
+      tests and four runtime-layout tests; +2 ignored: perf and fallback probes).
+- [x] `npm run build` and `npm test`: **build PASS; 3 tests passed**.
+- [x] `cargo fmt --check` passed.
+- [x] Core **156 passed / 2 ignored**; mobile core **132 passed**; FFI **12 unit
+      + 2 conformance / 1 ignored**; Windows IME **23 passed**.
+- [x] Bench `--check`: **PASS**; next-word top-1 0.0% (post-seed-removal floor,
+      not an accuracy result); typo/grammar 100%; LID 99.1%; p95 0.005 ms.
+- [x] Android `:app:assembleDebug` (JDK 21): **BUILD SUCCESSFUL**.
+- [x] `scripts/check-android-privacy.ps1`: **PASS**.
+- [x] Vulkan runtime committed: six DLLs plus `LICENSE`/`SOURCE.txt`; every
+      hash recorded; `scripts/fetch-windows-llama-vulkan.ps1` reproduces the
+      folder from the pinned `b12359` asset.
+- [x] Both runtime layouts are accepted; `libomp.dll` loads before
+      `ggml-base.dll`; plugin DLLs are registered by ggml, not raw-loaded.
+- [x] `gpuActive` reports the actual backend after load/fallback.
+- [x] Cache reuse: a verified GGUF is hashed once per session and reused; a
+      tampered or truncated cache is re-extracted.
+- [x] CPU measured: warm first token **62 ms**, **16.02 tok/s** decode.
+- [x] Vulkan measured: warm first token **88 ms**, **11.62 tok/s** decode,
+      `gpu_active=true`. The Intel iGPU is slower than the CPU for this model.
+- [x] Live GPU-toggle fallback without a Vulkan directory: **PASS**,
+      `gpu_active=false`, non-empty output.
+- [x] Installer bundle verification: **PASS**; `Lekhok_0.1.3_x64-setup.exe`,
+      11,091,012 bytes, SHA-256
+      `1F1A97082AF48A6D1B247ADAB658D01B9217814A8F351B261479D6151C6DEA7D`;
+      Vulkan files, `LICENSE` and `SOURCE.txt` are in the generated NSIS script.
+      Unsigned preview (no `WINDOWS_CERTIFICATE_PFX_BASE64`).
+- [ ] Named-app UI run for the local model.
+- [ ] Publisher signature (blocked on the certificate).
+- [ ] Discrete-GPU measurement; RSS/battery; model quality corpus.
+
+---
+
 ## 2026-12-04 — Gate 1 automatable gate (branch feat/remove-seed-dictionary)
 
 Run on Windows 11 Pro 10.0.26200, branch `feat/remove-seed-dictionary`

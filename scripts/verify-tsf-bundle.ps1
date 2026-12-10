@@ -1,5 +1,6 @@
-# Verify that the last Tauri build bundled the TSF payload and hooks.
-# Read-only: does not install, register, or modify the profile.
+# Verify that the last Tauri build bundled the TSF payload, hooks, and the
+# pinned local runtimes. Read-only: does not install, register, or modify the
+# profile.
 param(
     [string]$Installer = "",
     [string]$Nsi = "desktop/src-tauri/target/release/nsis/x64/installer.nsi"
@@ -48,12 +49,39 @@ try {
         'NSIS_HOOK_PREUNINSTALL',
         'ime-hooks.nsh'
     )
+    $runtimeFiles = @(
+        'llama.dll',
+        'ggml.dll',
+        'ggml-base.dll',
+        'ggml-vulkan.dll',
+        'ggml-cpu-x64.dll',
+        'libomp.dll',
+        'SOURCE.txt',
+        'LICENSE'
+    )
+    foreach ($name in $runtimeFiles) {
+        $required += "llama.cpp-v1.0.0-b1b770d-vulkan\$name"
+    }
     $missing = @()
     foreach ($needle in $required) {
         if (-not $script.Contains($needle)) { $missing += $needle }
     }
     if ($missing.Count -gt 0) {
         throw ("generated installer is missing: " + ($missing -join ", "))
+    }
+
+    $vulkanRuntime = "desktop/src-tauri/resources/runtime/llama.cpp-v1.0.0-b1b770d-vulkan"
+    $source = Get-Content (Join-Path $vulkanRuntime "SOURCE.txt") -Raw
+    foreach ($name in $runtimeFiles) {
+        $path = Join-Path $vulkanRuntime $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "committed Vulkan runtime file missing: $path"
+        }
+        if ($name -in @('SOURCE.txt', 'LICENSE')) { continue }
+        $hash = Get-Sha256Hex $path
+        if (-not $source.Contains($hash)) {
+            throw "Vulkan runtime hash is not recorded in SOURCE.txt: $name $hash"
+        }
     }
 
     $payload = "desktop/src-tauri/tsf-payload/lekhok_ime.dll"

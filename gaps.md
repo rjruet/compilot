@@ -567,21 +567,22 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | System-wide | Virtually every Windows app | Standard macOS text fields | ◐ TSF direct input + UIA prediction overlay with ranked alternatives, rebindable chords and an explicit app allow-list; focused Notepad checks pass, but Word/Gmail/32-bit/elevated/secure desktop are unverified |
 | Prediction | Proprietary, 18 words, 80+ languages | Local LLM, sentence/multi-sentence, 16 languages | N-gram, 18-word phrases, EN/BN proven, 20 language packs; empty-profile next-word is 0.0% after seed removal; curated Qwen catalog, but no bundled default model |
 | Bengali input | None | None | ✅ Android IME; ◐ Bijoy Classic Unicode TSF (persisted `unibijoy`, GUID unchanged) passes focused Notepad codepoints and Avro passes; broader Windows host matrix open |
-| Latency | Instant | Instant/balanced | ◐ Latest engine p95 0.005 ms (2026-12-04, 175 samples); editor paint p95 33.7 ms; external UIA/native paint and local-model first-token latency still unmeasured |
+| Latency | Instant | Instant/balanced | ◐ Latest engine p95 0.005 ms (2026-12-04, 175 samples); editor paint p95 33.7 ms; local-model warm first token 62 ms CPU / 88 ms Vulkan (Intel UHD 630, 2026-12-10); external UIA/native paint still unmeasured |
 | Preview/accept | Predictable | Predictable | ✅ Local offers: exact `old → new` label, suffix preserved, stale suffix rejected |
 | Typo/grammar | Strong spelling | Strong completion | ◐ caret-scoped fixes; small rule set, no Bengali dictionary or learning from accept/reject |
 | Floating bar | Control Center | Menu bar | ✅ solid bar with live app/mode header and per-app switches; ◐ native caret AI icon passes Notepad checks; no selection actions or bar-level undo |
 | Context/styles | App-aware, team tone | Window/clipboard context, per-app styles | ◐ opt-in visible-window context (1,200 chars) and per-app tone presets exist; opt-in clipboard and live named-app proof open |
 | Learning | Import, backup, team lexicon | Search/filter/per-app | ◐ editor list + one-word Forget, plus opt-in finished-sentence learning from enabled external apps; profile is plaintext, no per-sentence export/source |
-| AI/local model | Cloud/local options | Local Gemma/Qwen/GGUF | ◐ `.lekhokmodel` runtime plus Ollama/BYOK; curated Qwen catalog, streaming/cancellation, 4K KV cache, opt-in window context, GPU toggle with CPU fallback, per-app tone presets. No bundled Vulkan runtime/GPU measurement, free-form per-app instructions, or publisher signatures; live BYOK and quality/resources open |
+| AI/local model | Cloud/local options | Local Gemma/Qwen/GGUF | ◐ `.lekhokmodel` runtime plus Ollama/BYOK; curated Qwen catalog, streaming/cancellation, 4K KV cache, opt-in window context, bundled/measured Vulkan runtime, per-app tone presets. The Intel UHD 630 Vulkan path is slower than CPU; no discrete GPU, free-form per-app instructions, or publisher signatures; live BYOK and quality/resources open |
 | Accessibility | AT edition | Color-blind palette | ◐ reduced-motion/ARIA basics and seven color-blind ghost palettes; no WCAG or screen-reader audit |
 | Price | Paid | Paid | ✅ free to use |
 | Distribution | Installer, extensions, updates | Signed app, updates | ◐ unsigned preview NSIS + debug APK; no signed stable, auto-update, or rollback proof |
 
-**2026-12-07 delta:** the non-activating caret action menu (eight modes, Run,
-progress, ghost/fix result), per-app tone presets and session ghost metrics are
-implemented (desktop 54 tests). Remaining P0: bundle/measure the Vulkan runtime,
-clipboard fallback, and named-app proof. No workflow is Verified.
+**2026-12-10 delta:** the Vulkan runtime is bundled and measured on an Intel
+UHD 630 (warm first token 88 ms, 11.6 tok/s vs CPU 62 ms, 16.0 tok/s), and the
+per-call model re-extraction defect is fixed (desktop 60 tests). Remaining P0:
+clipboard fallback, named-app proof, and a discrete-GPU result. No workflow is
+Verified.
 
 ---
 
@@ -595,7 +596,7 @@ clipboard fallback, and named-app proof. No workflow is Verified.
 6. **Privacy architecture.** No telemetry, no account, no network on Android, credential-manager key storage, secret scanning, and password/finance app patterns.
 7. **Free.** Lightkey and Typeahead are paid. Free + local + Bengali is a clear position.
 8. **Core interaction.** `Tab` accepts, `→` takes one word, `Esc` dismisses, 18-word phrases are configurable.
-9. **Small, understandable build.** An NSIS installer with the TSF payload and bundled x64 local-model runtime, a Rust core with 156 passing tests, 54 passing desktop tests plus the caret suite, and a dependency-free Kotlin IME.
+9. **Small, understandable build.** An NSIS installer with the TSF payload and bundled x64 local-model runtime, a Rust core with 156 passing tests, 60 passing desktop tests plus the caret suite, and a dependency-free Kotlin IME.
 10. **Ghost parity slice (2026-12-04/05).** Ranked alternatives with `Alt+→`, rebindable Shift/Ctrl chords, host-font matching, caret-unknown suppression, an explicit app allow-list with discovery, and opt-in external sentence learning — all local, unit-tested, not yet Verified in a named app.
 
 ---
@@ -604,13 +605,13 @@ clipboard fallback, and named-app proof. No workflow is Verified.
 
 ### P0 — required for the niche-first release
 
-**New P0 (2026-12-05, updated 2026-12-07):** the catalog, verified download, streaming, cancellation, 4K KV cache, opt-in window context and GPU-offload plumbing are implemented. Remaining: bundle/measure the Vulkan runtime and pass named-app proof. No row is Verified.
+**New P0 (2026-12-05, updated 2026-12-10):** the catalog, verified download, streaming, cancellation, 4K KV cache, opt-in window context, bundled Vulkan runtime and iGPU measurement are implemented. Remaining: a discrete-GPU result, clipboard fallback, and named-app proof. No row is Verified.
 
 1. **Bengali direct-input coverage.** ◐ TSF path implemented; Bijoy Classic Unicode and Avro pass focused Notepad checks. 64-bit Word, Gmail, 32-bit hosts, elevated windows, secure desktop, and clean-profile install remain open.
 2. **Preview/accept integrity.** ✅ Implemented for local and AI offers (exact `base`/`replacement`, `old → new` label, same plan typed, suffix preserved mid-line).
 3. **Mid-sentence acceptance.** ✅ Implemented (before/suffix read, suffix compared on accept, suffix never touched).
 4. **Focused typo/grammar correction.** ◐ Grammar is caret-scoped; typo quality (adjacency, Bengali dictionary, accept/reject learning) is still open.
-5. **Latency work.** ◐ Latest engine benchmark PASS at p95 0.005 ms (175 samples, 2026-12-04); editor paint p95 33.7 ms. External UIA/native paint and local-model first-token latency remain missing.
+5. **Latency work.** ◐ Engine p95 0.005 ms (2026-12-04); editor paint p95 33.7 ms; local-model warm first token 62 ms CPU / 88 ms Vulkan (2026-12-10). External UIA/native paint remains missing.
 6. **Niche-first workflows.** ◐ Explicit app allow-list with discovery, process/app enforcement, password exclusion and Gmail site rules are implemented; focused Notepad component checks pass, but no §2.5 workflow is Verified.
 7. **Floating bar redesign.** ◐ Solid palette, context header, and per-app switches shipped; selection-aware actions, preview/accept/undo in the bar, and a command palette remain.
 8. **Free-release trust surface.** ◐ CSP is restrictive, Android release signing config exists, and changelog/privacy/support files exist; Windows Authenticode, a real Android keystore build, auto-update and rollback proof are open.
@@ -655,7 +656,8 @@ clipboard fallback, and named-app proof. No workflow is Verified.
 11. **Bengali wording in the UI.** ✅ The README's *Write anywhere* section now describes the current ghost/TSF behaviour and the cycle/learning controls.
 12. **Locale honesty.** ◐ Still to document: Android BN-BD versus the Windows voice path's BN-IN.
 13. **Ghost UI parity slice (2026-12-04/05).** ✅ Ranked alternatives + cycle key, rebindable Shift/Ctrl chords, language lock, caret-unknown suppression, prompt-length control, explicit app allow-list with discovery, and opt-in external sentence learning. Unit-tested; named-app UI checks remain open.
-14. **Next build priority.** ◐ Catalog, download, streaming, 4K KV cache, window context, GPU plumbing, per-app tone, ghost metrics and the caret action menu are in; bundle/measure the Vulkan runtime, add clipboard fallback and pass named-app proof.
+14. **Next build priority.** ◐ Catalog, download, streaming, 4K KV cache, window context, bundled/measured Vulkan runtime, cache reuse, per-app tone, ghost metrics and the caret action menu are in; add clipboard fallback and pass named-app proof.
+15. **Repeated model-pack extraction.** ✅ Fixed 2026-12-10: the cached GGUF is hashed once per session and reused; tampered or partial caches are re-extracted. This removed ~70 s per model call on the measured host.
 
 ---
 
