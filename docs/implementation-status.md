@@ -1,8 +1,8 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-12-05 (desktop ghost parity slices #15/#16/#17); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
+**Snapshot date:** 2026-12-07 (desktop model runtime slices #19–#27); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-05):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, and opt-in finished-sentence learning. It still has no curated model catalog, GPU offload, streaming/cancellation, or thread/window context; no named-app UI workflow has passed, so none of these rows is Verified.
+**Current desktop state (2026-12-07):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, and opt-in finished-sentence learning. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, GPU-offload plumbing, per-app tone, session ghost metrics, and a non-activating caret action menu. The Vulkan runtime is not bundled or measured yet, and no named-app UI workflow has passed, so none of these rows is Verified.
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
 **Build:** desktop v0.1.3 (Tauri v2, Windows), Android IME v0.1.3, Windows TSF text service v0.1.3 (as staged in current installer payload).
 

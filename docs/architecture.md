@@ -152,7 +152,7 @@ explicit action or the opt-in ghost when the local source is chosen, clears KV
 state between actions, and unloads after 120 seconds idle. A curated Qwen3/
 Qwen2.5 catalog streams a one-click download, verifies exact size and SHA-256,
 wraps it into the same pack format, and installs it through the existing
-verifier. There is no GPU offload yet; local ghost generation streams token
+verifier. Local ghost generation streams token
 pieces into the overlay, cancellation stops prefill/decode, and the runtime
 reuses the shared prompt token prefix in a 4K KV cache (falling back to a full
 clear when the pinned runtime lacks the sequence-remove symbol). Downloads are
