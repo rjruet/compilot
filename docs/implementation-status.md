@@ -32,8 +32,12 @@ setup.
   offers first, and falls back to the model only when local offers are empty and
   AI is enabled. App, privacy, sensitive-field and incognito gates are unchanged.
   It also works after Esc has dismissed the line.
-- **Live Notepad 11.2609.11.0:** automatic ghost appeared at 138 ms; Esc hid it;
-  Ctrl+Alt+G repainted it on the first poll; Tab accepted `I will get back`.
+- **Live Notepad 11.2609.11.0:** automatic ghost appeared at 138 ms and the
+  normal Tab accept passed; Esc hid it and Ctrl+Alt+G repainted it on the first
+  poll. **Tab after the forced offer did not accept in the installed release**
+  (text unchanged), while the normal auto ghost still accepts. The hook
+  lifecycle race is under investigation; the live trace was blocked by a locked
+  session.
 - **Tests:** desktop **64 passed / 3 ignored** (+2: force/language shortcut
   parsing and reserved-chord rejection); web build + **3 tests**; fmt PASS.
 - No workflow is **Verified**.
