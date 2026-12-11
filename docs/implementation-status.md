@@ -1,8 +1,8 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-12-11 (desktop caret-menu clipboard and keys); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
+**Snapshot date:** 2026-12-11 (Windows live app matrix); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-11):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, and opt-in finished-sentence learning. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. No named-app UI workflow has passed, so none of these rows is Verified.
+**Current desktop state (2026-12-11):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, and opt-in finished-sentence learning. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++, Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo and new-build TSF Bengali still block a Verified workflow, so no compatibility row is Verified.
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
 **Build:** desktop v0.1.3 (Tauri v2, Windows), Android IME v0.1.3, Windows TSF text service v0.1.3 (as staged in current installer payload).
 
@@ -22,6 +22,50 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-11 - Windows live app matrix (local)
+
+- **Build:** local debug `lekhok-desktop.exe` from `33a1600` plus the Pane/Group
+  fallback and Esc-suppression fixes, SHA-256
+  `72BF98B545E3CE24E034D019B431C623995E2CE14B2E670DAB6C12053116F477`.
+  Unsigned. The installer's desktop app is 33a1600; its TSF payload is
+  `6D6A463AE3D878083E172825BED3094520F19894ACA13DE1D909E69BC5735A7E` and is now
+  installed.
+- **Notepad 11.2609.11.0:** ghost, Tab accept (`I will get back`), Esc dismissal,
+  stale withdrawal, mid-line suffix acceptance (`I will get back to you.`), and
+  suffix-case `Ctrl+Z` restore passed. The editor is a `Document` under a
+  `NotepadTextBox` Pane; the reader now resolves the editable descendant.
+- **Notepad++ 8.6.2:** ghost, Tab accept, and Esc dismissal passed through the
+  Scintilla reader.
+- **Chrome 158.0.8127.108 / Edge 158.0.4370.61:** textarea ghost, Tab accept,
+  Esc dismissal, and stale withdrawal passed.
+- **Gmail compose body in Chrome:** ghost, Tab accept, and `Ctrl+Z` restore
+  passed; the draft was discarded and nothing was sent.
+- **TSF Bengali (new payload):** Avro `ami bhalo achhi ` produced `আমি ভালো আছি `
+  (U+0986 U+09AE U+09BF U+0020 U+09AD U+09BE U+09B2 U+09CB U+0020 U+0986 U+099B
+  U+09BF U+0020), and Bijoy `jd`/`cjf`/`gf`/`jgk` produced `কি`/`কো`/`আ`/`ক্ত`;
+  the US keyboard was restored.
+- **TSF Avro in Chrome:** a Chrome textarea accepted `ami ` as U+0986 U+09AE
+  U+09BF U+0020; the US keyboard was restored. Gmail-compose TSF was not run.
+- **TSF English:** the `Lekhok English (suggestions)` profile activated and
+  `abc ` passed through, but `ba` + Tab inserted a literal tab. No candidate
+  appeared because `EnglishSuggester` starts empty and the service does not seed
+  it.
+- **Caret icon/menu:** icon and `Lekhok actions` menu visible in a Chrome normal
+  field; Esc closed the menu. A Chrome password input (`IsPassword=true`)
+  produced no icon and no ghost and logged `password field`.
+- **Unsupported on this host:** WPS Office 12.1.0.29681 focuses a `KxWpsView`
+  Group with an empty `ValuePattern` and no `TextPattern`; VS Code 1.146.0 is
+  readable but `FieldKind::Code` is classified sensitive by `PrivacyPolicy`;
+  Word 2007 12.0.4518.1014 (32-bit) exposes `_WwG` without `TextPattern`, and
+  64-bit Word is unavailable.
+- **Still open:** line-end `Ctrl+Z` after synthetic input (host undo grouping;
+  the suffix case restored), TSF English candidate (unseeded), signing
+  PFX, WhatsApp Desktop, and Slack.
+- **Gates:** core **156 passed / 2 ignored**; desktop **62 passed / 3 ignored**;
+  `cargo fmt --check` PASS.
+- No workflow is **Verified**. W1 and W2 remain **Partial** until line-end undo,
+  the TSF English candidate, and the Word workflow are proven.
 
 ## 2026-12-11 local-model memory (local)
 

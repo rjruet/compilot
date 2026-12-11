@@ -1,12 +1,38 @@
 # Lekhok — all-platform tested checklist
 
-**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-04.
+**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-04; **latest live matrix:** 2026-12-11.
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-11 - Windows live app matrix (local)
+
+Run on Windows 11 Pro 10.0.26200.0, i7-8700K, 16 GB, Intel UHD 630.
+Build: local debug `lekhok-desktop.exe` from `33a1600` plus the two fixes
+below, SHA-256 `72BF98B545E3CE24E034D019B431C623995E2CE14B2E670DAB6C12053116F477`.
+Unsigned. The installed TSF remains the 2026-12-07 payload (596,992 bytes),
+not this build. No compatibility row is **Verified**.
+
+- [x] Gates: core **156 passed / 2 ignored**; desktop **62 passed / 3 ignored**; cargo fmt --check PASS.
+- [x] Windows 11 Notepad 11.2609.11.0 (`RichEditD2DPT`): ghost `I will get ba` -> `ck`; Tab accepted `I will get back`; Esc hid the ghost and it stayed hidden; typing `x` withdrew the stale offer; a mid-line caret preserved ` to you.` and accepted `I will get back to you.`; `Ctrl+Z` restored the suffix case.
+- [x] Notepad++ 8.6.2 (Scintilla): ghost, Tab accept `I will get back`, and Esc dismissal passed.
+- [x] Chrome 158.0.8127.108 textarea: ghost, Tab accept, Esc dismissal, stale withdrawal passed.
+- [x] Gmail compose body in Chrome (signed in `rjruetop@gmail.com`): ghost, Tab accept `I will get back`, and `Ctrl+Z` restored `I will get ba`; the draft was discarded and nothing was sent.
+- [x] Edge 158.0.4370.61 textarea: ghost, Tab accept, Esc dismissal, stale withdrawal passed.
+- [x] Caret icon/menu in a Chrome normal field: icon visible; `Lekhok actions` menu visible with Close/Neutral/Friendly/Professional/Extend/Concise/Warm/Direct/Rephrase/Run; Esc closed the menu.
+- [x] Chrome password input (`IsPassword=true`): no caret icon, no ghost, log `password field` and `sensitive field`; the normal field on the same page showed the ghost.
+- [ ] WPS Office 12.1.0.29681 x64: typing works, but focus is a `KxWpsView` Group with an empty `ValuePattern` and no `TextPattern`; the ghost cannot read it. Unsupported.
+- [ ] VS Code 1.146.0: readable as `native-edit-context` Edit, but `FieldKind::Code` is classified sensitive by `PrivacyPolicy`, so the ghost is suppressed by policy. Policy-blocked, not a pass.
+- [ ] Word 2007 12.0.4518.1014 (32-bit): focus is a `_WwG` Pane with no `TextPattern`; the ghost cannot read the document. 64-bit Word is unavailable on this host.
+- [ ] Line-end `Ctrl+Z` after accept: Notepad/Notepad++/Chrome/Edge undid the whole synthetic line under SendInput (host undo grouping). The suffix case restored the base. Re-check with real keystrokes before claiming the undo gate.
+- [x] New-build TSF payload `6D6A463AE3D878083E172825BED3094520F19894ACA13DE1D909E69BC5735A7E` installed: Avro `ami bhalo achhi ` produced `আমি ভালো আছি ` (U+0986 U+09AE U+09BF U+0020 U+09AD U+09BE U+09B2 U+09CB U+0020 U+0986 U+099B U+09BF U+0020), and Bijoy `jd`/`cjf`/`gf`/`jgk` produced `কি`/`কো`/`আ`/`ক্ত`; the US keyboard was restored.
+- [x] TSF Avro in a Chrome textarea: `ami ` produced `আমি ` (U+0986 U+09AE U+09BF U+0020); the US keyboard was restored. Gmail-compose TSF was not run.
+- [ ] TSF English candidate UI: the `Lekhok English (suggestions)` profile activated and `abc ` passed through, but `ba` + Tab inserted a literal tab; no candidate appeared because `EnglishSuggester` starts empty and the TSF service does not seed it.
+- [ ] Signed build: `WINDOWS_CERTIFICATE_PFX_BASE64` and `WINDOWS_CERTIFICATE_PASSWORD` are absent.
+- [ ] WhatsApp Desktop and Slack: not installed/skipped.
+
 ---
 
-## 2026-12-11 — local-model memory (local)
+## 2026-12-11 - local-model memory (local)
 
 Run on Windows 11 Pro 10.0.26200, i7-8700K, 16 GB, Intel UHD 630 (driver
 31.0.101.2140), Qwen3 0.6B Q8_0. Probe-only record; no compatibility row

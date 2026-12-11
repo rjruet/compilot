@@ -432,6 +432,10 @@ struct AssistState {
     ai_cancel: AtomicBool,
     metrics: Mutex<GhostMetrics>,
     generation: AtomicU64,
+    /// The base line the writer dismissed with Esc. Local offers stay hidden
+    /// for this line until the text or caret changes, so the next 80 ms tick
+    /// cannot immediately repaint what the writer just dismissed.
+    dismissed: Mutex<String>,
 }
 
 struct AiMemo {
@@ -506,6 +510,7 @@ fn state() -> &'static AssistState {
         ai_cancel: AtomicBool::new(false),
         metrics: Mutex::new(GhostMetrics::default()),
         generation: AtomicU64::new(0),
+        dismissed: Mutex::new(String::new()),
     })
 }
 
@@ -822,6 +827,7 @@ fn hide_caret_icon() {
 pub fn refresh(app: &AppHandle) {
     hide(app);
     hide_caret_icon();
+    clear_dismissed();
 }
 
 /// Create the always-on-top, never-focused overlay window.
@@ -1065,6 +1071,7 @@ pub fn start(app: &AppHandle) {
                 last_change = Instant::now();
                 stable = 0;
                 state().ai_cancel.store(true, Ordering::SeqCst);
+                clear_dismissed();
                 learn_from_line(&handle, &previous_line, &line, &field);
                 let stale = current_offer()
                     .map(|offer| offer.base.trim_end() != line || offer.suffix != suffix)
@@ -1082,6 +1089,9 @@ pub fn start(app: &AppHandle) {
                 .map(|offer| offer.base.trim_end() != line || offer.suffix != suffix)
                 .unwrap_or(true);
             if missing {
+                if dismissed_for(&line) {
+                    continue;
+                }
                 if !show_local(
                     &handle,
                     &line,
@@ -1257,7 +1267,29 @@ fn dismiss(app: &AppHandle) {
     if let Ok(mut metrics) = state().metrics.lock() {
         metrics.record_dismissed();
     }
+    if let Some(offer) = current_offer() {
+        if let Ok(mut slot) = state().dismissed.lock() {
+            *slot = offer.base.trim_end().to_string();
+        }
+    }
     hide(app);
+}
+
+/// True while the writer has dismissed the ghost for this exact line. The
+/// assist loop must not repaint it on the next tick; a text or caret change
+/// clears the marker first.
+fn dismissed_for(line: &str) -> bool {
+    state()
+        .dismissed
+        .lock()
+        .map(|slot| !slot.is_empty() && slot.as_str() == line.trim_end())
+        .unwrap_or(false)
+}
+
+fn clear_dismissed() {
+    if let Ok(mut slot) = state().dismissed.lock() {
+        slot.clear();
+    }
 }
 
 /// The inline ghost line: the text that would be added after the caret.
@@ -1478,6 +1510,8 @@ fn show_offers(
         let _ = window.emit("lekhok-assist-show", payload);
         let _ = window.show();
         install_hook(app.clone());
+    } else {
+        trace("assist window missing");
     }
     true
 }
@@ -2809,17 +2843,56 @@ fn monitor_geometry(_caret: RECT) -> Option<(IconRect, Dpi)> {
     None
 }
 
+#[cfg(windows)]
+fn editable_descendant(
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    element: &windows::Win32::UI::Accessibility::IUIAutomationElement,
+) -> Option<windows::Win32::UI::Accessibility::IUIAutomationElement> {
+    use windows::Win32::UI::Accessibility::{UIA_DocumentControlTypeId, UIA_EditControlTypeId};
+    // New Windows 11 Notepad exposes a Pane wrapper around the real RichEdit
+    // document; some Qt shells expose a Group. Walk only that surface's
+    // subtree, with a hard bound, instead of materialising a whole web page.
+    unsafe {
+        let walker = automation.ControlViewWalker().ok()?;
+        let mut pending = vec![element.clone()];
+        let mut visited = 0usize;
+        while let Some(parent) = pending.pop() {
+            let mut child = walker.GetFirstChildElement(&parent).ok();
+            while let Some(node) = child {
+                visited = visited.saturating_add(1);
+                if let Ok(control) = node.CurrentControlType() {
+                    if control.0 == UIA_EditControlTypeId.0
+                        || control.0 == UIA_DocumentControlTypeId.0
+                    {
+                        return Some(node);
+                    }
+                }
+                if visited < 128 {
+                    pending.push(node.clone());
+                } else {
+                    return None;
+                }
+                child = walker.GetNextSiblingElement(&node).ok();
+            }
+        }
+    }
+    None
+}
+
 /// Read only focused-surface metadata needed to place the AI icon. No text,
 /// value, selection content, or document range is read here.
 #[cfg(windows)]
 fn read_caret_surface() -> Option<CaretSurface> {
-    use windows::Win32::UI::Accessibility::{UIA_DocumentControlTypeId, UIA_EditControlTypeId};
+    use windows::Win32::UI::Accessibility::{
+        UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_GroupControlTypeId,
+        UIA_PaneControlTypeId,
+    };
 
     let automation = automation().or_else(|| {
         trace("caret surface: UIA unavailable");
         None
     })?;
-    let element = unsafe { automation.GetFocusedElement().ok() }.or_else(|| {
+    let mut element = unsafe { automation.GetFocusedElement().ok() }.or_else(|| {
         trace("caret surface: no focused element");
         None
     })?;
@@ -2860,8 +2933,17 @@ fn read_caret_surface() -> Option<CaretSurface> {
     }
     let control = unsafe { element.CurrentControlType().ok() }?.0;
     if control != UIA_EditControlTypeId.0 && control != UIA_DocumentControlTypeId.0 {
-        trace(format!("caret surface: control type {control} ignored"));
-        return None;
+        if control != UIA_PaneControlTypeId.0 && control != UIA_GroupControlTypeId.0 {
+            trace(format!("caret surface: control type {control} ignored"));
+            return None;
+        }
+        match editable_descendant(&automation, &element) {
+            Some(child) => element = child,
+            None => {
+                trace(format!("caret surface: control type {control} ignored"));
+                return None;
+            }
+        }
     }
     let caret = caret_rect(&element).or_else(|| {
         trace("caret surface: no caret rectangle");
@@ -3226,14 +3308,15 @@ fn current_selection() -> Option<String> {
 fn read_focused_field() -> Option<FocusedField> {
     use windows::Win32::UI::Accessibility::{
         IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_DocumentControlTypeId,
-        UIA_EditControlTypeId, UIA_TextPatternId, UIA_ValuePatternId,
+        UIA_EditControlTypeId, UIA_GroupControlTypeId, UIA_PaneControlTypeId, UIA_TextPatternId,
+        UIA_ValuePatternId,
     };
 
     let automation = automation().or_else(|| {
         trace("uia unavailable");
         None
     })?;
-    let element = unsafe { automation.GetFocusedElement().ok() }.or_else(|| {
+    let mut element = unsafe { automation.GetFocusedElement().ok() }.or_else(|| {
         trace("no focused element");
         None
     })?;
@@ -3297,8 +3380,17 @@ fn read_focused_field() -> Option<FocusedField> {
     };
     // Edits and documents only. Buttons, menus and password boxes are ignored.
     if control != UIA_EditControlTypeId.0 && control != UIA_DocumentControlTypeId.0 {
-        trace(format!("control type {control} ignored"));
-        return None;
+        if control != UIA_PaneControlTypeId.0 && control != UIA_GroupControlTypeId.0 {
+            trace(format!("control type {control} ignored"));
+            return None;
+        }
+        match editable_descendant(&automation, &element) {
+            Some(child) => element = child,
+            None => {
+                trace(format!("control type {control} ignored"));
+                return None;
+            }
+        }
     }
 
     let (line, suffix, context, exact, text_caret, font_style, font_px_hint, window_context) =
