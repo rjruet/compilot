@@ -808,8 +808,8 @@ fn assist_metrics_reset() -> assist::GhostMetricsView {
 }
 
 #[tauri::command]
-fn caret_run(app: tauri::AppHandle, mode: String) -> Result<(), String> {
-    assist::caret_run(app, mode);
+fn caret_run(app: tauri::AppHandle, mode: String, use_clipboard: bool) -> Result<(), String> {
+    assist::caret_run(app, mode, use_clipboard);
     Ok(())
 }
 

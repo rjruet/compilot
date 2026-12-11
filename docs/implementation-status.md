@@ -1,8 +1,8 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-12-10 (desktop Vulkan runtime and cache reuse); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
+**Snapshot date:** 2026-12-11 (desktop caret-menu clipboard and keys); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-10):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, and opt-in finished-sentence learning. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu. A repeated cache-extraction defect is fixed. No named-app UI workflow has passed, so none of these rows is Verified.
+**Current desktop state (2026-12-11):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, and opt-in finished-sentence learning. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. No named-app UI workflow has passed, so none of these rows is Verified.
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
 **Build:** desktop v0.1.3 (Tauri v2, Windows), Android IME v0.1.3, Windows TSF text service v0.1.3 (as staged in current installer payload).
 
@@ -22,6 +22,33 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-11 desktop caret menu clipboard and keys (local)
+
+- **Clipboard fallback:** opt-in checkbox in the caret menu, enabled only when
+  the focused line is empty. Run reads the clipboard only for that explicit
+  action, trims and bounds it to 4,000 characters, and runs it through the same
+  privacy and secret guards as field text. A non-empty field refuses the
+  fallback; the clipboard is never stored.
+- **Enter/Esc:** a temporary low-level hook exists only while the menu is
+  visible. Enter asks the panel to run the selected mode, Esc closes it, and any
+  other key closes the menu and continues into the app. Modifier-only keys are
+  ignored. The hook is removed on hide, run, app switch, disabled setting,
+  sensitive field, or no focused surface.
+- **Stale-result guard:** closing or re-showing the menu increments a
+  generation; a model result that returns afterwards is dropped.
+- **App switch:** the menu closes when the focused app or surface changes,
+  becomes sensitive, or is disabled.
+- **Tests:** desktop **62 passed, 0 failed, 3 ignored** (+2: clipboard
+  eligibility and char-bounded trimming); web build + 3 tests; fmt PASS.
+- **Installer:** `scripts/verify-tsf-bundle.ps1` **PASS**;
+  `Lekhok_0.1.3_x64-setup.exe`, 11,083,492 bytes, SHA-256
+  `2B4D3FC530DBAA3E9290F66757953B68610C6D0867D91B596F002EB4E5444E5E`;
+  staged/release TSF DLL
+  `30E05547FE820FB94F85B437AA39F6270E077810C982FECCFA60262BB2075581`.
+  Unsigned preview.
+- **Not run:** a live Notepad/Chrome/Word focus/caret check, a real clipboard
+  source, or Enter/Esc with the hook installed. No row is Verified.
 
 ## 2026-12-10 desktop Vulkan runtime and cache reuse (local)
 

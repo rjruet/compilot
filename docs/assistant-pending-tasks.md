@@ -36,6 +36,7 @@
 - [x] Add the TSF English profile and candidate/display-attribute path (live Notepad/Chrome candidate UI remains open).
 - [x] Implement the accept path for TSF English suggestions (`ReplaceSession`, Tab/Esc/Backspace); live named-app UI remains open.
 - [x] Add the caret-adjacent AI chip; default off, opt-in.
+- [x] Caret menu clipboard fallback (empty field only, bounded, privacy-filtered) and Enter/Esc through a temporary menu-only hook.
 - [ ] Decide whether mouse-follow mode is needed; keep it opt-in.
 - [x] Test `Ctrl+Alt+A` on the host.
 - [ ] Record the five-app matrix: Word, Notepad, Chrome, Edge, WhatsApp Desktop.

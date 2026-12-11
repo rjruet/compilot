@@ -596,7 +596,7 @@ Verified.
 6. **Privacy architecture.** No telemetry, no account, no network on Android, credential-manager key storage, secret scanning, and password/finance app patterns.
 7. **Free.** Lightkey and Typeahead are paid. Free + local + Bengali is a clear position.
 8. **Core interaction.** `Tab` accepts, `→` takes one word, `Esc` dismisses, 18-word phrases are configurable.
-9. **Small, understandable build.** An NSIS installer with the TSF payload and bundled x64 local-model runtime, a Rust core with 156 passing tests, 60 passing desktop tests plus the caret suite, and a dependency-free Kotlin IME.
+9. **Small, understandable build.** An NSIS installer with the TSF payload and bundled x64 local-model runtime, a Rust core with 156 passing tests, 62 passing desktop tests plus the caret suite, and a dependency-free Kotlin IME.
 10. **Ghost parity slice (2026-12-04/05).** Ranked alternatives with `Alt+→`, rebindable Shift/Ctrl chords, host-font matching, caret-unknown suppression, an explicit app allow-list with discovery, and opt-in external sentence learning — all local, unit-tested, not yet Verified in a named app.
 
 ---
@@ -656,8 +656,9 @@ Verified.
 11. **Bengali wording in the UI.** ✅ The README's *Write anywhere* section now describes the current ghost/TSF behaviour and the cycle/learning controls.
 12. **Locale honesty.** ◐ Still to document: Android BN-BD versus the Windows voice path's BN-IN.
 13. **Ghost UI parity slice (2026-12-04/05).** ✅ Ranked alternatives + cycle key, rebindable Shift/Ctrl chords, language lock, caret-unknown suppression, prompt-length control, explicit app allow-list with discovery, and opt-in external sentence learning. Unit-tested; named-app UI checks remain open.
-14. **Next build priority.** ◐ Catalog, download, streaming, 4K KV cache, window context, bundled/measured Vulkan runtime, cache reuse, per-app tone, ghost metrics and the caret action menu are in; add clipboard fallback and pass named-app proof.
+14. **Next build priority.** ◐ Catalog, download, streaming, 4K KV cache, window context, bundled/measured Vulkan runtime, cache reuse, caret-menu clipboard/keys, per-app tone, ghost metrics and the caret action menu are in; pass named-app proof and add a discrete-GPU result.
 15. **Repeated model-pack extraction.** ✅ Fixed 2026-12-10: the cached GGUF is hashed once per session and reused; tampered or partial caches are re-extracted. This removed ~70 s per model call on the measured host.
+16. **Caret menu clipboard and keys.** ✅ 2026-12-11: empty-field-only clipboard fallback (4,000-char bound, same privacy guards, never stored), Enter runs/Esc closes through a hook that exists only while the menu is visible, and an in-flight result is dropped if the menu closes or the app switches. Live named-app check remains open.
 
 ---
 
