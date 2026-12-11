@@ -4,13 +4,24 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-11 - Installed release smoke (main 1a53074)
+
+- [x] CI installer `Lekhok_0.1.3_x64-setup.exe` from `main` `1a53074`, **11,095,646 bytes**, SHA-256 `7B65A6837F5D9B333D85F7CCC5C553BCD9EA0D7A75C8CA00F5F3947ACCFD5E14`; portable ZIP SHA-256 `3F0D7210E3792BAB09C2982360FD83D69CAF152CFD3122A7E20565DFD5655EF1`.
+- [x] Installed desktop app `%LOCALAPPDATA%\Lekhok\lekhok-desktop.exe`, 14,486,528 bytes, SHA-256 `2D3F9BFDC0B768BEABC96F184CE569E9ABF98CBFEEFCC0C05ED0AC9AEE323640`.
+- [x] Installed TSF `%LOCALAPPDATA%\Lekhok\IME\lekhok_ime.dll`, 597,504 bytes, SHA-256 `94CC864204E285D989ED16E7435FCD6E824D87796817EFD70CF3C6269897DA0B`.
+- [x] Installed release Notepad 11.2609.11.0: ghost, Tab accept (`I will get back`), Esc dismissal, stale withdrawal, mid-line suffix accept, and suffix-case `Ctrl+Z` passed.
+- [x] Final TSF payload in a fresh Notepad++ process: Avro `ami ` -> U+0986 U+09AE U+09BF U+0020; Bijoy `jd ` -> U+0995 U+09BF U+0020; US keyboard restored.
+- [ ] Line-end `Ctrl+Z` under synthetic SendInput; TSF English candidate; 64-bit Word; signing; WhatsApp.
+
+
 ## 2026-12-11 - Windows live app matrix (local)
 
 Run on Windows 11 Pro 10.0.26200.0, i7-8700K, 16 GB, Intel UHD 630.
 Build: local debug `lekhok-desktop.exe` from `33a1600` plus the two fixes
 below, SHA-256 `72BF98B545E3CE24E034D019B431C623995E2CE14B2E670DAB6C12053116F477`.
-Unsigned. The installed TSF remains the 2026-12-07 payload (596,992 bytes),
-not this build. No compatibility row is **Verified**.
+Unsigned. The local debug test used the `6D6A463A...735A7E` TSF payload; the
+installed release uses `94CC8642...97DA0B` (see above). No compatibility row is
+**Verified**.
 
 - [x] Gates: core **156 passed / 2 ignored**; desktop **62 passed / 3 ignored**; cargo fmt --check PASS.
 - [x] Windows 11 Notepad 11.2609.11.0 (`RichEditD2DPT`): ghost `I will get ba` -> `ck`; Tab accepted `I will get back`; Esc hid the ghost and it stayed hidden; typing `x` withdrew the stale offer; a mid-line caret preserved ` to you.` and accepted `I will get back to you.`; `Ctrl+Z` restored the suffix case.

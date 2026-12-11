@@ -1004,6 +1004,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 
 | Date | Item | Status |
 |---|---|---|
+| 2026-12-11 | Installed release smoke | CI `main` `1a53074` installer 11,095,646 bytes (SHA-256 `7B65A683...`) installed; installed desktop 14,486,528 bytes (SHA-256 `2D3F9BFD...`) passed Notepad Tier 0; installed TSF 597,504 bytes (SHA-256 `94CC8642...`) passed Avro/Bijoy in a fresh process. No PFX; W1/W2 remain Partial |
 | 2026-12-11 | Windows live app matrix | Local debug build from `33a1600` plus Pane/Group fallback and Esc suppression. Notepad 11.2609.11.0, Notepad++ 8.6.2, Chrome 158, Gmail compose, Edge 158: ghost/Tab/Esc/stale pass; Notepad suffix accept and Ctrl+Z restore pass. WPS (Group, no TextPattern), VS Code (Code blocked by privacy), Word 2007 32-bit (`_WwG`, no TextPattern) unsupported. Installed TSF `6D6A463A...735A7E`; Avro/Bijoy pass in Notepad and Avro passes in a Chrome textarea; TSF English candidate unseeded; no PFX. No workflow Verified; W1/W2 remain Partial |
 | 2026-11-21 | Old plan baseline | 73 core + 11 desktop passing; no Git repository |
 | 2026-11-22 | Plan rebuild | Verdict-led v2; old Phase 1–5 numbering retired |
