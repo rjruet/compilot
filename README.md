@@ -111,7 +111,9 @@ published from GitHub Actions to the public
 - **Caret action menu.** Click the caret icon in any enabled app: no selection
   required. It opens a non-activating menu with Neutral/Friendly/Professional/
   Extend/Concise/Warm/Direct/Rephrase, a Run action and a progress shimmer; the
-  result is painted as the normal ghost or fix chip.
+  result is painted as the normal ghost or fix chip. Enter runs the selected
+  mode, Esc closes the menu, and an empty field can use the clipboard as the
+  source through an explicit checkbox (bounded and filtered, never stored).
 - **Ghost activity, not telemetry.** Settings shows this session’s ghosts shown,
   accepted, dismissed, acceptance rate, model outcomes, and first-token p50/p95
   for local calls. Counters stay in memory and never leave the PC.

@@ -558,6 +558,13 @@ pub struct AssistContext {
 
 static CONTEXT: Mutex<Option<AssistContext>> = Mutex::new(None);
 static CARET_MENU_APP: Mutex<String> = Mutex::new(String::new());
+static CARET_MENU_APP_ID: Mutex<String> = Mutex::new(String::new());
+static CARET_MENU_FIELD_EMPTY: AtomicBool = AtomicBool::new(false);
+static CARET_MENU_VISIBLE: AtomicBool = AtomicBool::new(false);
+static CARET_MENU_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Clipboard fallback is bounded and memory-only. The policy allows a read only
+/// on an explicit action (Run with the checkbox) and forbids storing the text.
+const CLIPBOARD_MAX_CHARS: usize = 4_000;
 
 pub fn current_context() -> Option<AssistContext> {
     CONTEXT.lock().ok().and_then(|slot| slot.clone())
@@ -600,6 +607,7 @@ pub fn caret_menu_context(app: &AppHandle) -> serde_json::Value {
             .map(|slot| slot.clone())
             .unwrap_or_default(),
         "source": ai_source_label(app),
+        "fieldEmpty": CARET_MENU_FIELD_EMPTY.load(Ordering::SeqCst),
     })
 }
 
@@ -921,12 +929,16 @@ fn place_caret_menu(window: &tauri::WebviewWindow, caret: RECT) {
 }
 
 fn hide_caret_menu(app: &AppHandle) {
+    CARET_MENU_VISIBLE.store(false, Ordering::SeqCst);
+    uninstall_menu_hook();
     if let Some(window) = app.get_webview_window("caret-menu") {
         let _ = window.hide();
     }
 }
 
 pub fn close_caret_menu(app: &AppHandle) {
+    // Invalidate an in-flight model result; Esc must not paint later.
+    CARET_MENU_GENERATION.fetch_add(1, Ordering::SeqCst);
     hide_caret_menu(app);
 }
 
@@ -937,9 +949,17 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField) {
     let Some(window) = app.get_webview_window("caret-menu") else {
         return;
     };
+    let empty = field.line.trim().is_empty();
+    CARET_MENU_FIELD_EMPTY.store(empty, Ordering::SeqCst);
+    if let Ok(mut slot) = CARET_MENU_APP_ID.lock() {
+        *slot = field.app_id.clone();
+    }
+    CARET_MENU_GENERATION.fetch_add(1, Ordering::SeqCst);
+    CARET_MENU_VISIBLE.store(true, Ordering::SeqCst);
     let payload = serde_json::json!({
         "appName": app_name(&field.app_id),
         "source": ai_source_label(app),
+        "fieldEmpty": empty,
     });
     if let Ok(mut slot) = CARET_MENU_APP.lock() {
         *slot = app_name(&field.app_id);
@@ -949,6 +969,7 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField) {
         place_caret_menu(&window, caret);
     }
     let _ = window.show();
+    install_menu_hook(app.clone());
 }
 
 /// Start the read-only assist loop. It does nothing until the user enables the
@@ -1135,15 +1156,26 @@ pub fn start_caret_icon(app: &AppHandle) {
         if !floating_ai_enabled(&handle) {
             trace("caret icon disabled by settings");
             hide_caret_icon();
+            close_caret_menu(&handle);
             continue;
         }
         let Some(surface) = read_caret_surface() else {
             trace("caret icon has no eligible focused surface");
             hide_caret_icon();
+            close_caret_menu(&handle);
             continue;
         };
         let app_allowed = !app_vetoed(&handle, &surface.app_id)
             && !PrivacyPolicy::default().app_blocked(Some(&surface.app_id));
+        if CARET_MENU_VISIBLE.load(Ordering::SeqCst) {
+            let menu_app = CARET_MENU_APP_ID
+                .lock()
+                .map(|value| value.clone())
+                .unwrap_or_default();
+            if menu_app != surface.app_id || !app_allowed || surface.field_kind.is_sensitive() {
+                close_caret_menu(&handle);
+            }
+        }
         let Some((work_area, dpi)) = monitor_geometry(surface.caret) else {
             hide_caret_icon();
             continue;
@@ -2393,11 +2425,62 @@ fn caret_is_continuation(mode: &str) -> bool {
     mode == "extend"
 }
 
+/// Clipboard fallback is safe only when the focused line has no text to replace.
+fn clipboard_fallback_allowed(field_line: &str) -> bool {
+    field_line.trim().is_empty()
+}
+
+/// Bounded, trimmed, memory-only. Code-point slicing, not UTF-16 units.
+fn bound_clipboard_text(text: &str) -> String {
+    text.trim().chars().take(CLIPBOARD_MAX_CHARS).collect()
+}
+
+#[cfg(windows)]
+fn read_clipboard_text() -> Option<String> {
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    use windows::Win32::System::Ole::CF_UNICODETEXT;
+
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            return None;
+        }
+        let result = (|| {
+            let handle = GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?;
+            if handle.is_invalid() {
+                return None;
+            }
+            let global = HGLOBAL(handle.0);
+            let pointer = GlobalLock(global) as *const u16;
+            if pointer.is_null() {
+                return None;
+            }
+            let units = (GlobalSize(global) / 2).min(CLIPBOARD_MAX_CHARS + 1);
+            let mut length = 0usize;
+            while length < units && *pointer.add(length) != 0 {
+                length += 1;
+            }
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(pointer, length));
+            let _ = GlobalUnlock(global);
+            Some(text)
+        })();
+        let _ = CloseClipboard();
+        result
+    }
+}
+
+#[cfg(not(windows))]
+fn read_clipboard_text() -> Option<String> {
+    None
+}
+
 /// Explicit caret-menu action. Reads the focused field on the worker thread,
 /// runs the configured local/cloud model and paints the result as the normal
 /// ghost or fix chip. The panel never steals focus.
-pub fn caret_run(app: AppHandle, mode: String) {
+pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
     let handle = app.clone();
+    let generation = CARET_MENU_GENERATION.load(Ordering::SeqCst);
     std::thread::spawn(move || {
         let _ = handle.emit(
             "lekhok-caret-menu-state",
@@ -2420,19 +2503,46 @@ pub fn caret_run(app: AppHandle, mode: String) {
             );
             return;
         }
-        let base = field.line.trim_end().to_string();
-        if base.is_empty() {
-            let _ = handle.emit(
-                "lekhok-caret-menu-state",
-                serde_json::json!({ "state": "error", "message": "Type something before using the caret menu." }),
-            );
-            return;
-        }
+        let field_base = field.line.trim_end().to_string();
+        let (input, base) = if use_clipboard {
+            if !clipboard_fallback_allowed(&field_base) {
+                let _ = handle.emit(
+                    "lekhok-caret-menu-state",
+                    serde_json::json!({ "state": "error", "message": "Clipboard fallback needs an empty field." }),
+                );
+                return;
+            }
+            let Some(clipboard) = read_clipboard_text() else {
+                let _ = handle.emit(
+                    "lekhok-caret-menu-state",
+                    serde_json::json!({ "state": "error", "message": "The clipboard has no text." }),
+                );
+                return;
+            };
+            let clipboard = bound_clipboard_text(&clipboard);
+            if clipboard.is_empty() {
+                let _ = handle.emit(
+                    "lekhok-caret-menu-state",
+                    serde_json::json!({ "state": "error", "message": "The clipboard has no text." }),
+                );
+                return;
+            }
+            (clipboard, String::new())
+        } else {
+            if field_base.trim().is_empty() {
+                let _ = handle.emit(
+                    "lekhok-caret-menu-state",
+                    serde_json::json!({ "state": "error", "message": "Type something before using the caret menu." }),
+                );
+                return;
+            }
+            (field_base.clone(), field_base)
+        };
         let reference = ai_reference(&field);
         let privacy_text = if reference.is_empty() {
-            base.clone()
+            input.clone()
         } else {
-            format!("{reference}\n{base}")
+            format!("{reference}\n{input}")
         };
         if PrivacyPolicy::default()
             .check(field.field_kind, Some(&field.app_id), &privacy_text, true)
@@ -2447,7 +2557,7 @@ pub fn caret_run(app: AppHandle, mode: String) {
         }
         let request = AiActionRequest {
             action: AiAction::Assist,
-            text: base.clone(),
+            text: input.clone(),
             context: (!reference.trim().is_empty()).then_some(reference),
             instruction: Some(caret_instruction(&mode).to_string()),
         };
@@ -2458,11 +2568,11 @@ pub fn caret_run(app: AppHandle, mode: String) {
             );
             return;
         };
-        let replacement = if caret_is_continuation(&mode) {
+        let replacement = if caret_is_continuation(&mode) && !use_clipboard {
             merge_ai(&base, &output).or_else(|| Some(output.trim().to_string()))
         } else {
             let text = output.trim().trim_matches('"').trim().to_string();
-            (!text.is_empty() && text != base).then_some(text)
+            (!text.is_empty() && text != input).then_some(text)
         };
         let Some(replacement) = replacement else {
             let _ = handle.emit(
@@ -2471,6 +2581,10 @@ pub fn caret_run(app: AppHandle, mode: String) {
             );
             return;
         };
+        if generation != CARET_MENU_GENERATION.load(Ordering::SeqCst) {
+            // The menu was closed or re-shown while the model was running.
+            return;
+        }
         let offer = Offer {
             base,
             replacement,
@@ -3944,6 +4058,124 @@ fn uninstall_hook() {
 #[cfg(not(windows))]
 fn uninstall_hook() {}
 
+// --- Caret menu keys: installed only while the menu is on screen ----------
+
+#[cfg(windows)]
+static MENU_HOOK: AtomicIsize = AtomicIsize::new(0);
+#[cfg(windows)]
+static MENU_HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+static MENU_HOOK_STARTING: AtomicBool = AtomicBool::new(false);
+
+#[cfg(windows)]
+fn install_menu_hook(app: AppHandle) {
+    if MENU_HOOK.load(Ordering::SeqCst) != 0 {
+        return;
+    }
+    if MENU_HOOK_STARTING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let _ = APP.set(app);
+    std::thread::spawn(|| {
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage, MSG, WH_KEYBOARD_LL,
+        };
+        unsafe {
+            let hook = match SetWindowsHookExW(WH_KEYBOARD_LL, Some(caret_menu_hook), None, 0) {
+                Ok(hook) => hook,
+                Err(_) => {
+                    MENU_HOOK_STARTING.store(false, Ordering::SeqCst);
+                    return;
+                }
+            };
+            MENU_HOOK.store(hook.0 as isize, Ordering::SeqCst);
+            MENU_HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+            MENU_HOOK_STARTING.store(false, Ordering::SeqCst);
+            if !CARET_MENU_VISIBLE.load(Ordering::SeqCst) {
+                uninstall_menu_hook();
+            }
+            let mut message = MSG::default();
+            while GetMessageW(&mut message, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            let _ = windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook);
+            MENU_HOOK.store(0, Ordering::SeqCst);
+            MENU_HOOK_THREAD.store(0, Ordering::SeqCst);
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn install_menu_hook(_app: AppHandle) {}
+
+#[cfg(windows)]
+fn uninstall_menu_hook() {
+    use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+    let hook = MENU_HOOK.swap(0, Ordering::SeqCst);
+    let thread = MENU_HOOK_THREAD.swap(0, Ordering::SeqCst);
+    if hook != 0 && thread != 0 {
+        unsafe {
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn uninstall_menu_hook() {}
+
+#[cfg(windows)]
+unsafe extern "system" fn caret_menu_hook(
+    code: i32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN,
+    };
+    if code < 0 || (wparam.0 as u32 != WM_KEYDOWN && wparam.0 as u32 != WM_SYSKEYDOWN) {
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+    if !CARET_MENU_VISIBLE.load(Ordering::SeqCst) {
+        uninstall_menu_hook();
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+    let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+    // Modifier-only key-downs must not close the menu.
+    if matches!(info.vkCode, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C) {
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+    let app = APP.get().cloned();
+    match info.vkCode {
+        0x0D => {
+            // Enter: let the panel run the selected mode.
+            if let Some(app) = app {
+                if let Some(window) = app.get_webview_window("caret-menu") {
+                    let _ =
+                        window.emit("lekhok-caret-menu-key", serde_json::json!({ "key": "run" }));
+                }
+            }
+            windows::Win32::Foundation::LRESULT(1)
+        }
+        0x1B => {
+            // Esc: close the menu without touching the document.
+            if let Some(app) = app {
+                close_caret_menu(&app);
+            }
+            windows::Win32::Foundation::LRESULT(1)
+        }
+        _ => {
+            // Any other key continues into the target app and dismisses the
+            // menu so an old mode cannot act on a caret that moved.
+            if let Some(app) = app {
+                close_caret_menu(&app);
+            }
+            CallNextHookEx(None, code, wparam, lparam)
+        }
+    }
+}
+
 #[cfg(windows)]
 unsafe extern "system" fn keyboard_hook(
     code: i32,
@@ -4207,14 +4439,15 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ai_reference, app_enabled_in, assist_instruction, binding_id, caret_instruction,
-        caret_is_continuation, change_label, clamp_continuation, classify_field_text,
-        finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
-        ghost_text, language_from_name, last_finished_sentence, learning_candidate, merge_ai,
-        normalize_key_choice, preceding_value_context, prose_has_sensitive_data, replacement_plan,
-        sanitize_font_family, sanitize_font_weight, style_for_app, FocusedField, FontStyle,
-        GhostMetrics, KeyBinding, Offer, ACCEPT_KEY_CHOICES, CYCLE_KEY_CHOICES,
-        DISMISS_KEY_CHOICES, WORD_KEY_CHOICES,
+        ai_reference, app_enabled_in, assist_instruction, binding_id, bound_clipboard_text,
+        caret_instruction, caret_is_continuation, change_label, clamp_continuation,
+        classify_field_text, clipboard_fallback_allowed, finished_word_offer_with,
+        first_word_offer, font_px_from_points, ghost_char_limit, ghost_text, language_from_name,
+        last_finished_sentence, learning_candidate, merge_ai, normalize_key_choice,
+        preceding_value_context, prose_has_sensitive_data, replacement_plan, sanitize_font_family,
+        sanitize_font_weight, style_for_app, FocusedField, FontStyle, GhostMetrics, KeyBinding,
+        Offer, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES,
+        WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
     use std::collections::BTreeMap;
@@ -4513,6 +4746,23 @@ mod tests {
         assert!(caret_is_continuation("extend"));
         assert!(!caret_is_continuation("neutral"));
         assert!(!caret_is_continuation("rephrase"));
+    }
+
+    #[test]
+    fn clipboard_fallback_requires_an_empty_line() {
+        assert!(clipboard_fallback_allowed(""));
+        assert!(clipboard_fallback_allowed("   \t"));
+        assert!(!clipboard_fallback_allowed("hello"));
+        assert!(!clipboard_fallback_allowed(" hello "));
+    }
+
+    #[test]
+    fn clipboard_text_is_trimmed_and_bounded_by_chars() {
+        let long = "ক".repeat(CLIPBOARD_MAX_CHARS + 25);
+        let bounded = bound_clipboard_text(&format!("  {long}  "));
+        assert_eq!(bounded.chars().count(), CLIPBOARD_MAX_CHARS);
+        assert!(bounded.chars().all(|character| character == 'ক'));
+        assert_eq!(bound_clipboard_text("  hello\nworld  "), "hello\nworld");
     }
 
     #[test]

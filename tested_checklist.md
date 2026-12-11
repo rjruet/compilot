@@ -6,6 +6,36 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ---
 
+## 2026-12-11 — desktop caret menu clipboard and keys (local)
+
+Run on Windows 11 Pro 10.0.26200, Rust 1.100.0, Node 26.13.0. Local code/build
+record only; no compatibility row becomes **Verified**.
+
+- [x] Desktop Rust tests: **62 passed / 3 ignored** (+2: clipboard eligibility
+      and char-bounded trimming).
+- [x] `npm run build` and `npm test`: **build PASS; 3 tests passed**.
+- [x] `cargo fmt --check` passed.
+- [x] Clipboard fallback is an explicit checkbox, enabled only for an empty
+      field, trimmed and bounded to 4,000 characters.
+- [x] Clipboard text uses the same privacy/secret guards as field text and is
+      never stored.
+- [x] Enter runs the selected mode; Esc closes the menu.
+- [x] The menu keyboard hook exists only while the menu is visible and is
+      removed on hide, run, app switch, disabled setting, sensitive field, or no
+      focused surface.
+- [x] Other keys close the menu and continue into the app; modifier-only keys
+      are ignored.
+- [x] Closing or re-showing the menu drops an in-flight model result.
+- [x] Installer bundle verification: **PASS**; `Lekhok_0.1.3_x64-setup.exe`,
+      11,083,492 bytes, SHA-256
+      `2B4D3FC530DBAA3E9290F66757953B68610C6D0867D91B596F002EB4E5444E5E`;
+      staged TSF DLL `30E05547…75581`. Unsigned preview.
+- [ ] Live Notepad/Chrome/Word focus/caret check with clipboard and Enter/Esc.
+- [ ] A real clipboard source containing links/emails/cards is refused in a
+      named app.
+
+---
+
 ## 2026-12-10 — desktop Vulkan runtime and cache reuse (local)
 
 Run on Windows 11 Pro 10.0.26200, i7-8700K, 16 GB, Intel UHD 630 (driver
