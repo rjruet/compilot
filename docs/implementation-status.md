@@ -23,6 +23,29 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-11 - Reliable accept, AI-only boundaries, Ctrl+Space
+
+- **Synthetic-key feedback fixed:** the low-level hook ignores injected keys;
+  tests can opt in for the accept/dismiss keys only with
+  `LEKHOK_ALLOW_INJECTED_ACCEPT`. The app's own injected text can no longer
+  re-enter the hook, so an accept cannot trigger itself.
+- **AI at line boundaries:** when AI is on, local phrase fragments are deferred
+  and the empty local slot is not hidden while the model runs. The AI ghost
+  paints; mid-word completions stay local and instant.
+- **Long accept:** accepted text is injected at 12 ms/char. Live debug runs:
+  `I will share my comments with you shortly.` and `It appears to be in order.`
+  appended exactly with 0 backspaces; the ghost was visible and the document was
+  unchanged without Tab.
+- **Ctrl+Space:** the default "Suggest now" key is now **Ctrl+Space**,
+  registered and live-traced after the chord; Settings can still rebind it.
+  Ctrl+Alt+G remains valid as a user binding.
+- **Tests:** desktop **64 passed / 3 ignored**; core **156 passed / 2 ignored**;
+  web build PASS; `cargo fmt --check` PASS.
+- **Install note:** the 28b164d CI installer reset
+  `%APPDATA%\app.lekhok.desktop` on upgrade (settings, AI config and profile);
+  restored from backup. The installer must preserve user data; recorded as a
+  release blocker. No workflow is **Verified**.
+
 ## 2026-12-11 - Inline ghost acceptance, full context and OpenCode Go
 
 - **Accept path:** the hook now ignores the configured force chord, installs

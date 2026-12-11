@@ -145,6 +145,18 @@ web build PASS; fmt PASS. The installed release has not been re-tested
 with this build; the synthetic harness occasionally leaves key-repeat garbage or
 a stuck Tab. A.1.9 remains **Partial** until the installed re-test.
 **No workflow becomes Verified.**
+**Revision 9 (2026-12-11, reliable accept and Ctrl+Space):** the hook ignores
+injected keys; tests can opt in for accept/dismiss only with
+`LEKHOK_ALLOW_INJECTED_ACCEPT`. AI-enabled line boundaries defer local fragments
+and the empty local slot is no longer hidden while the model runs, so the AI
+continuation paints. Long accepts inject at 12 ms/char; live debug runs appended
+`I will share my comments with you shortly.` and `It appears to be in order.`
+with 0 backspaces, and the document was unchanged before Tab. Ctrl+Space is the
+default "Suggest now" key and is registered. Desktop 64 passed/3 ignored; core
+156 passed/2 ignored; web build and fmt PASS. The 28b164d installer reset the
+app data once (restored); preserving the profile/settings on upgrade is a P0
+blocker. A.1.9 remains **Partial** until the installed release is re-tested.
+**No workflow becomes Verified.**
 
 Status key: **✅ parity · ◐ partial · ✗ missing**
 Priority key: **P0** = blocks the niche-first release · **P1** = required for competitive parity · **P2** = later / optional.
@@ -780,7 +792,8 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 | A.1.6 | **Guided first-run setup and self-diagnostics** | Typeahead, TypeSeer and Lightkey publish guided setup/compatibility paths; TypeSeer has a dedicated “If no suggestion appears” help flow. | ✗ Setup is documented in README/docs only. There is no desktop onboarding that checks UIA access, explains the opt-in Write-anywhere switch, tests a safe field, verifies Bengali fonts, or reports unsupported apps. | P1 |
 | A.1.7 | **Public Windows requirements and support matrix** | TypeSeer publishes Windows 10/11; Foretype publishes Windows 10 22H2/11, x64/ARM64, RAM and disk requirements. | ◐ Only Windows 11 Pro 10.0.26200 is recorded as verified in `docs/environment.md`. There is no public minimum Windows build, architecture, RAM, disk, GPU, display-scaling or supported-locale matrix. | P1 |
 | A.1.8 | **Chrome/Edge extension path for web apps** | Lightkey ships Chrome and Edge extensions that work alongside its desktop app. | ✗ No browser extension or content script exists; web support depends entirely on the source app exposing UIA text patterns. | P2 |
-| A.1.9 | **On-demand "suggest now" command** | Foretype provides a force-activation shortcut that bypasses the debounce. | ◐ **Ctrl+Alt+G** paints the inline ghost immediately, bypassing the pause; local-first with AI fallback. The forced accept now passes in the debug build after the chord/hook/freeze/typing fixes; installed-release re-test pending. | P2 |
+| A.1.9 | **On-demand "suggest now" command** | Foretype provides a force-activation shortcut that bypasses the debounce. | ◐ **Ctrl+Space** (default; Ctrl+Alt+G also valid) paints the inline ghost immediately, bypassing the pause; local word completions are instant, AI owns sentence/paragraph continuations. The forced accept, AI-only boundary and long-text append pass in the debug build; installed release re-test pending. | P2 |
+| A.1.10 | **Upgrade preserves user data** | Installers must keep the profile, settings and AI config across an upgrade. | ✗ The 28b164d installer reset `%APPDATA%\app.lekhok.desktop` once; restored from backup. Fix the installer before a stable release. | P0 |
 | A.1.10 | **Linux support** | Foretype lists Linux as in testing. | ✗ Windows desktop plus Android only; the public roadmap names macOS but not Linux. | P2 |
 
 **2026-12-04 ghost parity slice (partial closure):**

@@ -452,7 +452,7 @@ async function invoke<T>(
 
 const THEME_KEY = "lekhok-theme";
 const DEFAULT_LANGUAGE_SHORTCUT = "Ctrl+Alt+L";
-const DEFAULT_FORCE_SHORTCUT = "Ctrl+Alt+G";
+const DEFAULT_FORCE_SHORTCUT = "Ctrl+Space";
 const SHORTCUT_PROMPT = "Press keys…";
 
 let desktopSettings: DesktopSettings = {
@@ -988,7 +988,7 @@ function finishForceShortcutRecording(accept: boolean): void {
     setForceShortcutField(desktopSettings.forceKey);
   }
   forceKeyHint.textContent =
-    "Click the field, then press the keys you want - for example Ctrl+Alt+G.";
+    "Click the field, then press the keys you want - for example Ctrl+Space.";
 }
 
 async function loadDesktopSettings(): Promise<void> {
