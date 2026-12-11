@@ -2,7 +2,7 @@
 
 **Snapshot date:** 2026-12-11 (Windows live app matrix); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-11):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, and opt-in finished-sentence learning. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++, Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo and new-build TSF Bengali still block a Verified workflow, so no compatibility row is Verified.
+**Current desktop state (2026-12-11):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, opt-in finished-sentence learning, and a configurable "Suggest now" global shortcut (Ctrl+Alt+G default). The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++, Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
 **Build:** desktop v0.1.3 (Tauri v2, Windows), Android IME v0.1.3, Windows TSF text service v0.1.3 (as staged in current installer payload).
 
@@ -22,6 +22,21 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-11 - Configurable "Suggest now" shortcut (local)
+
+- **Binding:** new global `forceKey`, default **Ctrl+Alt+G**, configurable in
+  Settings (click-to-record). It is registered at startup and re-registered on
+  save; collisions with Ctrl+Alt+K/P/A/F/L fall back safely.
+- **Behavior:** bypasses the 80 ms assist loop and its pause, paints local
+  offers first, and falls back to the model only when local offers are empty and
+  AI is enabled. App, privacy, sensitive-field and incognito gates are unchanged.
+  It also works after Esc has dismissed the line.
+- **Live Notepad 11.2609.11.0:** automatic ghost appeared at 138 ms; Esc hid it;
+  Ctrl+Alt+G repainted it on the first poll; Tab accepted `I will get back`.
+- **Tests:** desktop **64 passed / 3 ignored** (+2: force/language shortcut
+  parsing and reserved-chord rejection); web build + **3 tests**; fmt PASS.
+- No workflow is **Verified**.
 
 ## 2026-12-11 - Installed release smoke (main 1a53074)
 

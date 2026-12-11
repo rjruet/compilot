@@ -34,6 +34,10 @@ static BAR_MODE: AtomicBool = AtomicBool::new(false);
 /// separately from Ctrl+Alt+K so the global handler can tell them apart.
 static LANGUAGE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
 const DEFAULT_LANGUAGE_SHORTCUT: &str = "Ctrl+Alt+L";
+/// Explicit "Suggest now" shortcut: paints the inline ghost immediately
+/// instead of waiting for the assist loop's pause. Configurable in Settings.
+const DEFAULT_FORCE_SHORTCUT: &str = "Ctrl+Alt+G";
+static FORCE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
 /// Why the last Save kept the shortcut that was already active. Settings reads
 /// it once and shows it beside the Save button; a shortcut owned by another
 /// application must never throw the rest of the settings away.
@@ -119,6 +123,8 @@ struct DesktopSettings {
     dismiss_key: String,
     /// Cycles through the ranked suggestions while a ghost is visible.
     cycle_key: String,
+    /// Global shortcut that forces the inline ghost/autocomplete immediately.
+    force_key: String,
     /// Apps the writer explicitly enabled for Write anywhere. Unknown apps stay
     /// silent until they appear here; the engine's own disabled list can still
     /// veto one. This is what makes the Settings promise "every app starts off"
@@ -159,6 +165,7 @@ impl Default for DesktopSettings {
             word_key: "right".into(),
             dismiss_key: "esc".into(),
             cycle_key: "alt+right".into(),
+            force_key: DEFAULT_FORCE_SHORTCUT.into(),
             enabled_apps: Vec::new(),
         }
     }
@@ -414,12 +421,12 @@ fn language_from(value: &str) -> Language {
     }
 }
 
-/// Parse the user's accelerator into a global-hotkey entry. At least one
-/// modifier is required, and the floating-bar shortcut is reserved.
-fn parse_language_shortcut(value: &str) -> Result<Shortcut, String> {
+/// Parse a user accelerator into a global-hotkey entry. At least one modifier
+/// is required so normal typing is never captured.
+fn parse_global_shortcut(value: &str, example: &str) -> Result<Shortcut, String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err("Choose a shortcut such as Ctrl+Alt+L.".into());
+        return Err(format!("Choose a shortcut such as {example}."));
     }
     let parsed: Shortcut = trimmed.parse().map_err(|_| {
         format!("“{trimmed}” is not a shortcut. Use a key plus Ctrl, Alt, Shift or Win.")
@@ -432,15 +439,67 @@ fn parse_language_shortcut(value: &str) -> Result<Shortcut, String> {
     if !has_modifier {
         return Err("Include Ctrl, Alt, Shift or Win so normal typing is not captured.".into());
     }
+    Ok(parsed)
+}
+
+fn parse_language_shortcut(value: &str) -> Result<Shortcut, String> {
+    let parsed = parse_global_shortcut(value, "Ctrl+Alt+L")?;
     let toggle = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK);
-    if parsed.mods == toggle.mods && parsed.key == toggle.key {
+    if parsed == toggle {
         return Err("Ctrl+Alt+K already opens the floating bar. Pick another combination.".into());
     }
-    if parsed.mods == toggle.mods && parsed.key == Code::KeyP {
+    if parsed == Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP) {
         return Err("Ctrl+Alt+P already pauses the ghost line. Pick another combination.".into());
     }
-    if parsed.mods == toggle.mods && parsed.key == Code::KeyA {
+    if parsed == Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA) {
         return Err("Ctrl+Alt+A already opens AI Assist. Pick another combination.".into());
+    }
+    if parsed == Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyF) {
+        return Err(
+            "Ctrl+Alt+F already reviews the focused line. Pick another combination.".into(),
+        );
+    }
+    if parsed == Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyG) {
+        return Err("Ctrl+Alt+G already suggests now. Pick another combination.".into());
+    }
+    Ok(parsed)
+}
+
+fn parse_force_shortcut(value: &str) -> Result<Shortcut, String> {
+    let parsed = parse_global_shortcut(value, "Ctrl+Alt+G")?;
+    let reserved = [
+        (
+            "Ctrl+Alt+K",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK),
+            "opens the floating bar",
+        ),
+        (
+            "Ctrl+Alt+P",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP),
+            "pauses the ghost line",
+        ),
+        (
+            "Ctrl+Alt+A",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA),
+            "opens AI Assist",
+        ),
+        (
+            "Ctrl+Alt+F",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyF),
+            "reviews the focused line",
+        ),
+        (
+            "Ctrl+Alt+L",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL),
+            "changes the suggestion language",
+        ),
+    ];
+    for (label, shortcut, purpose) in reserved {
+        if parsed == shortcut {
+            return Err(format!(
+                "{label} already {purpose}. Pick another combination."
+            ));
+        }
     }
     Ok(parsed)
 }
@@ -494,6 +553,31 @@ fn register_language_shortcut(app: &tauri::AppHandle, value: &str) -> Result<Str
         }
     }
     if let Ok(mut slot) = LANGUAGE_SHORTCUT.lock() {
+        *slot = Some(parsed);
+    }
+    Ok(label)
+}
+
+fn register_force_shortcut(app: &tauri::AppHandle, value: &str) -> Result<String, String> {
+    let parsed = parse_force_shortcut(value)?;
+    let label = accelerator_label(parsed);
+    let previous = FORCE_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None);
+    if previous == Some(parsed) {
+        return Ok(label);
+    }
+    if app.global_shortcut().register(parsed).is_err() {
+        if !app.global_shortcut().is_registered(parsed) {
+            return Err(format!(
+                "{label} is already in use by another application. Quit that app, or choose a different combination."
+            ));
+        }
+    }
+    if let Some(old) = previous {
+        if old != parsed {
+            let _ = app.global_shortcut().unregister(old);
+        }
+    }
+    if let Ok(mut slot) = FORCE_SHORTCUT.lock() {
         *slot = Some(parsed);
     }
     Ok(label)
@@ -965,7 +1049,26 @@ fn desktop_save_settings(
                     accelerator_label(shortcut)
                 ),
                 None => format!(
-                    "{error} No language shortcut is active — pick a free combination and save again."
+                    "{error} No language shortcut is active - pick a free combination and save again."
+                ),
+            });
+        }
+    }
+
+    match register_force_shortcut(&app, &settings.force_key) {
+        Ok(label) => settings.force_key = label,
+        Err(error) => {
+            let active = FORCE_SHORTCUT.lock().ok().and_then(|slot| *slot);
+            settings.force_key = active
+                .map(accelerator_label)
+                .unwrap_or_else(|| DEFAULT_FORCE_SHORTCUT.to_string());
+            remember_shortcut_warning(match active {
+                Some(shortcut) => format!(
+                    "{error} {} is still active.",
+                    accelerator_label(shortcut)
+                ),
+                None => format!(
+                    "{error} No suggest-now shortcut is active - pick a free combination and save again."
                 ),
             });
         }
@@ -1687,6 +1790,14 @@ fn main() {
                         cycle_language(app);
                         return;
                     }
+                    let is_force = FORCE_SHORTCUT
+                        .lock()
+                        .map(|slot| *slot == Some(*shortcut))
+                        .unwrap_or(false);
+                    if is_force {
+                        assist::force_suggest(app);
+                        return;
+                    }
                     let is_assist =
                         Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP);
                     if *shortcut == is_assist {
@@ -1820,6 +1931,15 @@ fn main() {
                 );
             }
 
+            if let Err(error) = register_force_shortcut(app.handle(), &settings.force_key) {
+                remember_shortcut_warning(
+                    match register_force_shortcut(app.handle(), DEFAULT_FORCE_SHORTCUT) {
+                        Ok(_) => format!("{error} {DEFAULT_FORCE_SHORTCUT} is active instead."),
+                        Err(fallback) => fallback,
+                    },
+                );
+            }
+
             let started_minimized = settings.start_minimized
                 || std::env::args().any(|argument| argument == "--minimized");
             if !started_minimized {
@@ -1895,4 +2015,26 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lekhok");
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::*;
+
+    #[test]
+    fn force_shortcut_accepts_default_and_rejects_reserved() {
+        assert!(parse_force_shortcut("Ctrl+Alt+G").is_ok());
+        assert!(parse_force_shortcut("Ctrl+Alt+H").is_ok());
+        assert!(parse_force_shortcut("Ctrl+Alt+F").is_err());
+        assert!(parse_force_shortcut("Ctrl+Alt+L").is_err());
+        assert!(parse_force_shortcut("Ctrl+Alt+K").is_err());
+        assert!(parse_force_shortcut("G").is_err());
+    }
+
+    #[test]
+    fn language_shortcut_rejects_review_and_force_keys() {
+        assert!(parse_language_shortcut("Ctrl+Alt+L").is_ok());
+        assert!(parse_language_shortcut("Ctrl+Alt+F").is_err());
+        assert!(parse_language_shortcut("Ctrl+Alt+G").is_err());
+    }
 }

@@ -116,6 +116,17 @@ The CI-built installer from `main` `1a53074` (11,095,646 bytes, SHA-256
 installed TSF payload (597,504 bytes, SHA-256 `94CC8642...`) passed the installed
 release Notepad Tier 0 suite and a final Avro/Bijoy check in a fresh process.
 **No workflow becomes Verified; W1 and W2 remain Partial.**
+**Revision 7 (2026-12-11, configurable "Suggest now" key):** added a global
+`Ctrl+Alt+G` shortcut, rebindable in Settings with collision fallback, that
+paints the inline ghost immediately instead of waiting for the pause. It tries
+local offers first and only asks an enabled model when local returns nothing;
+app, privacy, sensitive-field and incognito gates are unchanged. Live Notepad
+11.2609.11.0: auto ghost 138 ms, Esc hides, the shortcut repaints on the first
+poll, Tab accepts. Desktop 64 passed/3 ignored (+2), web build + 3 tests, fmt
+PASS. A.1.2's separate force-suggestion binding and A.1.9 are closed; arbitrary
+key capture and live Word/Gmail/WhatsApp coverage remain open. **No workflow
+becomes Verified.**
+
 Status key: **✅ parity · ◐ partial · ✗ missing**
 Priority key: **P0** = blocks the niche-first release · **P1** = required for competitive parity · **P2** = later / optional.
 
@@ -743,14 +754,14 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 | # | New gap | Competitor / evidence | Lekhok today | Priority |
 |---|---|---|---|---|
 | A.1.1 | **Semantic field and site identity beyond “password or not”** | Typeahead leaves email To/Subject lines alone and supports per-app behaviour; Lightkey uses Chrome/Edge integrations for web-app scope. | ◐ `read_focused_field` resolves PID → process image name and now classifies common password, email-header, URL, number/OTP and code-editor roles before prediction. It still does not resolve browser host or editor role, and the metadata classifier needs live UIA verification. Browser site scoping remains open. | P1 |
-| A.1.2 | **Configurable accept, word-accept, dismiss and force-suggestion keys** | Typeahead: “Your own keys”; TypeSeer/Foretype: rebindable shortcuts; Keystroke advertises a different accept-word chord. | ✗ Desktop behaviour is hard-coded to `Tab`, `→` and `Esc` (`desktop/web/main.js:773-792`); only the global language shortcut is configurable. | P1 |
+| A.1.2 | **Configurable accept, word-accept, dismiss, cycle and force-suggestion keys** | Typeahead: "Your own keys"; TypeSeer/Foretype: rebindable shortcuts; Keystroke advertises a different accept-word chord. | ✅ Accept, next-word, dismiss and cycle are rebindable; the separate **Suggest now** key is now configurable (Ctrl+Alt+G default) with collision fallback. Arbitrary key capture remains open. | P1 |
 | A.1.3 | **Pixel-perfect overlay typography and a bubble fallback for an unknown caret** | Typeahead claims font family, size, weight and zoom matching, and a floating bubble when inline position is unreliable. | ◐ The overlay receives only an approximate font size and a dark/light flag (`assist.rs:1196-1205`); family, weight and zoom are not matched. If `caret` is `None`, `show_offer` still shows the window without repositioning it (`assist.rs:309-336`) instead of using a deliberate bubble or suppressing the preview. | P1 |
 | A.1.4 | **Mixed-DPI, multi-monitor, zoom and RTL placement QA** | Lightkey publicly documents mixed-scaling misalignment; Typeahead explicitly claims zoom-aware placement. | ✗ No automated or documented UI test covers 100/125/150/200% scaling, mixed-DPI monitors, display changes while a preview is pending, browser zoom, or RTL fields. The implementation reads one caret rectangle and one monitor work area (`assist.rs:1234-1278`). | P1 |
 | A.1.5 | **Explicit state for elevated, protected, remote-desktop and UIA-invisible surfaces** | TypeSeer states that administrator windows are unreachable; Typeahead states that remote desktops expose pixels rather than text fields. | ✗ UIA failures are trace-only. The user gets no persistent “unavailable here because …” status and no explanation of why a field will never work. | P1 |
 | A.1.6 | **Guided first-run setup and self-diagnostics** | Typeahead, TypeSeer and Lightkey publish guided setup/compatibility paths; TypeSeer has a dedicated “If no suggestion appears” help flow. | ✗ Setup is documented in README/docs only. There is no desktop onboarding that checks UIA access, explains the opt-in Write-anywhere switch, tests a safe field, verifies Bengali fonts, or reports unsupported apps. | P1 |
 | A.1.7 | **Public Windows requirements and support matrix** | TypeSeer publishes Windows 10/11; Foretype publishes Windows 10 22H2/11, x64/ARM64, RAM and disk requirements. | ◐ Only Windows 11 Pro 10.0.26200 is recorded as verified in `docs/environment.md`. There is no public minimum Windows build, architecture, RAM, disk, GPU, display-scaling or supported-locale matrix. | P1 |
 | A.1.8 | **Chrome/Edge extension path for web apps** | Lightkey ships Chrome and Edge extensions that work alongside its desktop app. | ✗ No browser extension or content script exists; web support depends entirely on the source app exposing UIA text patterns. | P2 |
-| A.1.9 | **On-demand “suggest now” command** | Foretype provides a force-activation shortcut that bypasses the debounce. | ✅ `Ctrl+Alt+F` now forces a focused-text review for spelling/grammar and falls back to AI continuation when enabled. | P2 |
+| A.1.9 | **On-demand "suggest now" command** | Foretype provides a force-activation shortcut that bypasses the debounce. | ✅ **Ctrl+Alt+G** paints the inline ghost immediately, bypassing the pause; local-first with AI fallback; live Notepad pass. | P2 |
 | A.1.10 | **Linux support** | Foretype lists Linux as in testing. | ✗ Windows desktop plus Android only; the public roadmap names macOS but not Linux. | P2 |
 
 **2026-12-04 ghost parity slice (partial closure):**
@@ -758,7 +769,8 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 - **A.1.2** — accept, next-word, dismiss and cycle are now rebindable
   (Tab / Enter / Shift+Tab / Ctrl+Enter / `` ` ``, → / Ctrl+→,
   Esc / Shift+Esc, Alt+→) with a physical-chord collision fallback. Arbitrary
-  key capture and a separate force-suggestion binding remain open.
+  key capture remains open; the separate **Suggest now** binding is now
+  configurable as Ctrl+Alt+G.
 - **A.1.3** — host font family, weight, italic, underline and size are matched,
   and a missing caret rect now suppresses the ghost instead of painting at the
   window's previous position. Zoom/mixed-DPI proof and a bubble fallback remain
@@ -1113,8 +1125,8 @@ excluded). The table records what this change closes in code; none of it is a
    to the ghost path.
 4. **Snippets with `{date}`, `{time}`, `{clipboard}`, `{input:Name}`, `{cursor}`.**
    A core snippet table exists but is not exposed in desktop Settings.
-5. **Double-accept and a dedicated force-suggestion key.** `Ctrl+Alt+F` reviews
-   the current line, but there is no Tab-Tab sentence accept or force-offer key.
+5. **Double-accept.** `Ctrl+Alt+F` reviews the line and `Ctrl+Alt+G` forces the
+   inline ghost; Tab-Tab sentence accept remains open.
 6. **Streaming local ghost.** The local pack returns one completed line after
    inference; tokens are not painted as they arrive.
 7. **Multiple suggestions and cycling.** Only the first engine suggestion is offered.
