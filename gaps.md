@@ -111,6 +111,11 @@ expected base. The new-build TSF payload is installed; its English suggestion
 profile remains unseeded. The signing PFX is absent. **No compatibility row
 becomes Verified; W1 and W2 remain Partial.**
 
+The CI-built installer from `main` `1a53074` (11,095,646 bytes, SHA-256
+`7B65A683...`), the installed desktop app (SHA-256 `2D3F9BFD...`) and the
+installed TSF payload (597,504 bytes, SHA-256 `94CC8642...`) passed the installed
+release Notepad Tier 0 suite and a final Avro/Bijoy check in a fresh process.
+**No workflow becomes Verified; W1 and W2 remain Partial.**
 Status key: **✅ parity · ◐ partial · ✗ missing**
 Priority key: **P0** = blocks the niche-first release · **P1** = required for competitive parity · **P2** = later / optional.
 
@@ -243,7 +248,7 @@ unverified.
 
 | Workflow | Windows | App/browser version | Editor tested | Preview type | Status | Known limitation / next check |
 |---|---|---|---|---|---|---|
-| W1 - Notepad | Windows 11 Pro 10.0.26200 | Notepad 11.2609.11.0 | Notepad document body | Overlay at caret | **Partial** | Ghost, Tab accept, Esc, stale withdrawal, suffix accept and suffix-case Ctrl+Z pass on the local debug build; line-end Ctrl+Z under synthetic input remains open; TSF English candidate is a separate open gate |
+| W1 - Notepad | Windows 11 Pro 10.0.26200 | Notepad 11.2609.11.0 | Notepad document body | Overlay at caret | **Partial** | Ghost, Tab accept, Esc, stale withdrawal, suffix accept and suffix-case Ctrl+Z pass on the local debug build and the installed release; line-end Ctrl+Z under synthetic input remains open; TSF English candidate is a separate open gate |
 | W2 - Gmail in Chrome | Windows 11 Pro 10.0.26200 | Chrome 158.0.8127.108 | Gmail standard compose body | Overlay at caret | **Partial** | Ghost, Tab accept and Ctrl+Z pass; Chrome textarea TSF Avro passed; Gmail-compose TSF, Esc/suffix, TSF English candidate and a contenteditable font/size check remain open |
 | W3 - Word | Windows 11 Pro 10.0.26200 | Word 2007 12.0.4518.1014 (32-bit) | Word document body | Overlay at caret | **Blocked** | `_WwG` exposes no TextPattern; 64-bit Word is unavailable on this host |
 | Edge + Gmail | Windows 11 | Edge 158.0.4370.61 | Local textarea | Overlay | **Partial** | Ghost/Tab/Esc/stale pass; Gmail-in-Edge was not run; line-end undo grouping is open |

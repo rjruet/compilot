@@ -23,14 +23,31 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-11 - Installed release smoke (main 1a53074)
+
+- **CI installer:** `Lekhok_0.1.3_x64-setup.exe`, **11,095,646 bytes**,
+  SHA-256 `7B65A6837F5D9B333D85F7CCC5C553BCD9EA0D7A75C8CA00F5F3947ACCFD5E14`;
+  portable ZIP SHA-256
+  `3F0D7210E3792BAB09C2982360FD83D69CAF152CFD3122A7E20565DFD5655EF1`.
+- **Installed app:** `%LOCALAPPDATA%\Lekhok\lekhok-desktop.exe`, 14,486,528
+  bytes, SHA-256 `2D3F9BFDC0B768BEABC96F184CE569E9ABF98CBFEEFCC0C05ED0AC9AEE323640`.
+- **Installed TSF:** `%LOCALAPPDATA%\Lekhok\IME\lekhok_ime.dll`, 597,504 bytes,
+  SHA-256 `94CC864204E285D989ED16E7435FCD6E824D87796817EFD70CF3C6269897DA0B`.
+- **Installed release Notepad 11.2609.11.0:** ghost, Tab accept, Esc dismissal,
+  stale withdrawal, mid-line suffix accept, and suffix-case `Ctrl+Z` passed.
+- **Final TSF payload:** Avro `ami ` produced U+0986 U+09AE U+09BF U+0020;
+  Bijoy `jd ` produced U+0995 U+09BF U+0020; the US keyboard was restored.
+- **Still open:** line-end `Ctrl+Z` under synthetic SendInput, TSF English
+  candidate, 64-bit Word, signing PFX, and WhatsApp.
+- No workflow is **Verified**; W1 and W2 remain **Partial**.
+
 ## 2026-12-11 - Windows live app matrix (local)
 
 - **Build:** local debug `lekhok-desktop.exe` from `33a1600` plus the Pane/Group
   fallback and Esc-suppression fixes, SHA-256
   `72BF98B545E3CE24E034D019B431C623995E2CE14B2E670DAB6C12053116F477`.
-  Unsigned. The installer's desktop app is 33a1600; its TSF payload is
-  `6D6A463AE3D878083E172825BED3094520F19894ACA13DE1D909E69BC5735A7E` and is now
-  installed.
+  Unsigned. This local debug test used the `6D6A463A...735A7E` TSF payload; the
+  installed release uses `94CC8642...97DA0B` (see above).
 - **Notepad 11.2609.11.0:** ghost, Tab accept (`I will get back`), Esc dismissal,
   stale withdrawal, mid-line suffix acceptance (`I will get back to you.`), and
   suffix-case `Ctrl+Z` restore passed. The editor is a `Document` under a
