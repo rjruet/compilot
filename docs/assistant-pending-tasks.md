@@ -34,7 +34,7 @@
 ## A4 — Windows assistant
 
 - [x] Add the TSF English profile and candidate/display-attribute path (live Notepad/Chrome candidate UI remains open).
-- [x] Add a configurable global "Suggest now" shortcut (Ctrl+Alt+G default) that forces the inline ghost and bypasses the pause; live Notepad pass.
+- [ ] Add a configurable global "Suggest now" shortcut (Ctrl+Alt+G default) that forces the inline ghost and bypasses the pause. Implemented and setting live-tested for painting; Tab after a forced offer failed in the installed release and needs a hook-lifecycle fix.
 - [x] Implement the accept path for TSF English suggestions (`ReplaceSession`, Tab/Esc/Backspace); live named-app UI remains open.
 - [x] Add the caret-adjacent AI chip; default off, opt-in.
 - [x] Caret menu clipboard fallback (empty field only, bounded, privacy-filtered) and Enter/Esc through a temporary menu-only hook.

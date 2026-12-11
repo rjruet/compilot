@@ -122,10 +122,13 @@ paints the inline ghost immediately instead of waiting for the pause. It tries
 local offers first and only asks an enabled model when local returns nothing;
 app, privacy, sensitive-field and incognito gates are unchanged. Live Notepad
 11.2609.11.0: auto ghost 138 ms, Esc hides, the shortcut repaints on the first
-poll, Tab accepts. Desktop 64 passed/3 ignored (+2), web build + 3 tests, fmt
-PASS. A.1.2's separate force-suggestion binding and A.1.9 are closed; arbitrary
-key capture and live Word/Gmail/WhatsApp coverage remain open. **No workflow
-becomes Verified.**
+poll; Tab after the forced offer failed in the installed release while the
+normal auto ghost accepts. Desktop 64 passed/3 ignored (+2), web build + 3
+tests, fmt PASS. A.1.2's separate force-suggestion binding is configurable;
+A.1.9 is **Partial** because the forced offer's accept path is not reliable.
+The hook-lifecycle fix and live re-test remain open; arbitrary key capture and
+live Word/Gmail/WhatsApp coverage also remain open. **No workflow becomes
+Verified.**
 
 Status key: **✅ parity · ◐ partial · ✗ missing**
 Priority key: **P0** = blocks the niche-first release · **P1** = required for competitive parity · **P2** = later / optional.
@@ -761,7 +764,7 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 | A.1.6 | **Guided first-run setup and self-diagnostics** | Typeahead, TypeSeer and Lightkey publish guided setup/compatibility paths; TypeSeer has a dedicated “If no suggestion appears” help flow. | ✗ Setup is documented in README/docs only. There is no desktop onboarding that checks UIA access, explains the opt-in Write-anywhere switch, tests a safe field, verifies Bengali fonts, or reports unsupported apps. | P1 |
 | A.1.7 | **Public Windows requirements and support matrix** | TypeSeer publishes Windows 10/11; Foretype publishes Windows 10 22H2/11, x64/ARM64, RAM and disk requirements. | ◐ Only Windows 11 Pro 10.0.26200 is recorded as verified in `docs/environment.md`. There is no public minimum Windows build, architecture, RAM, disk, GPU, display-scaling or supported-locale matrix. | P1 |
 | A.1.8 | **Chrome/Edge extension path for web apps** | Lightkey ships Chrome and Edge extensions that work alongside its desktop app. | ✗ No browser extension or content script exists; web support depends entirely on the source app exposing UIA text patterns. | P2 |
-| A.1.9 | **On-demand "suggest now" command** | Foretype provides a force-activation shortcut that bypasses the debounce. | ✅ **Ctrl+Alt+G** paints the inline ghost immediately, bypassing the pause; local-first with AI fallback; live Notepad pass. | P2 |
+| A.1.9 | **On-demand "suggest now" command** | Foretype provides a force-activation shortcut that bypasses the debounce. | ◐ **Ctrl+Alt+G** paints the inline ghost immediately, bypassing the pause; local-first with AI fallback. The normal auto ghost accepts, but Tab after a forced offer failed in the installed release; hook-lifecycle fix/re-test open. | P2 |
 | A.1.10 | **Linux support** | Foretype lists Linux as in testing. | ✗ Windows desktop plus Android only; the public roadmap names macOS but not Linux. | P2 |
 
 **2026-12-04 ghost parity slice (partial closure):**

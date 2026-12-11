@@ -9,7 +9,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Default global **Ctrl+Alt+G** forces the inline ghost immediately, bypassing the assist-loop pause.
 - [x] Settings exposes a click-to-record "Suggest now" field with a Reset button.
 - [x] Collision handling rejects Ctrl+Alt+K/P/A/F/L and the reserved review/language keys (2 unit tests).
-- [x] Live Notepad 11.2609.11.0: auto ghost at 138 ms, Esc hid it, Ctrl+Alt+G repainted it on the first poll, Tab accepted `I will get back`.
+- [x] Live Notepad 11.2609.11.0: auto ghost at 138 ms, Esc hid it, Ctrl+Alt+G repainted it on the first poll.
+- [ ] Tab after the forced offer: failed in the installed release (`I will get ba` unchanged), while the normal auto ghost accepted. The hook-lifecycle trace was blocked by a locked session; fix and re-test open.
 - [x] Gates: desktop **64 passed / 3 ignored**; web build + **3 tests**; `cargo fmt --check` PASS.
 - [ ] Live test of a user-recorded custom key, and the force key in Word/Gmail/WhatsApp; install this build.
 
