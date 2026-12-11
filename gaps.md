@@ -93,6 +93,12 @@ Windows 11 Notepad `Pane` wrapper is now resolved to its `Document`, and `Esc`
 now suppresses the same line until the text or caret changes instead of being
 repainted on the next 80 ms tick.
 
+The new TSF payload `6D6A463A...735A7E` passed Avro and Bijoy exact codepoints
+(`আমি ভালো আছি ` and `কি`/`কো`/`আ`/`ক্ত`). The English suggestion profile
+activated and passed `abc ` through, but `ba` + Tab inserted a literal tab; no
+candidate appeared because `EnglishSuggester` starts empty and the TSF service
+does not seed it.
+
 The matrix also found real limits: WPS Writer 12.1.0.29681 focuses a `KxWpsView`
 Group with an empty `ValuePattern` and no `TextPattern`; VS Code 1.146.0 is
 readable but `FieldKind::Code` is classified sensitive, so the privacy policy
@@ -100,8 +106,9 @@ suppresses suggestions by design; Word 2007 12.0.4518.1014 (32-bit) exposes
 `_WwG` without `TextPattern`, and 64-bit Word is unavailable on this host.
 Line-end `Ctrl+Z` under synthetic SendInput undid the whole line in
 Notepad/Notepad++/Chrome/Edge (host undo grouping); the suffix case restored the
-expected base. The new-build TSF payload is not installed and the signing PFX is
-absent. **No compatibility row becomes Verified; W1 and W2 remain Partial.**
+expected base. The new-build TSF payload is installed; its English suggestion
+profile remains unseeded. The signing PFX is absent. **No compatibility row
+becomes Verified; W1 and W2 remain Partial.**
 
 Status key: **✅ parity · ◐ partial · ✗ missing**
 Priority key: **P0** = blocks the niche-first release · **P1** = required for competitive parity · **P2** = later / optional.
@@ -223,7 +230,7 @@ Statuses are defined exactly as required:
 - **Partial** — testing confirmed a specific limitation; describe the user-visible effect.
 - **Untested** — still requires verification.
 
-No workflow is Verified yet. This table is the release gate, not a claim. The local debug matrix on 2026-12-11 passed ghost/accept/Esc/stale in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, new-build TSF Bengali, Word, WPS and VS Code remain open or blocked.
+No workflow is Verified yet. This table is the release gate, not a claim. The local debug matrix on 2026-12-11 passed ghost/accept/Esc/stale in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, TSF English candidate, Word, WPS and VS Code remain open or blocked.
 
 **2026-11-24 focused evidence:** Notepad passed Bijoy Classic Unicode codepoint
 checks for কি, কো, আ, and ক্ত, exact Backspace, and no AltGr; Avro and English
@@ -235,15 +242,15 @@ unverified.
 
 | Workflow | Windows | App/browser version | Editor tested | Preview type | Status | Known limitation / next check |
 |---|---|---|---|---|---|---|
-| W1 - Notepad | Windows 11 Pro 10.0.26200 | Notepad 11.2609.11.0 | Notepad document body | Overlay at caret | **Partial** | Ghost, Tab accept, Esc, stale withdrawal, suffix accept and suffix-case Ctrl+Z pass on the local debug build; line-end Ctrl+Z under synthetic input and new-build TSF Bengali remain open |
-| W2 - Gmail in Chrome | Windows 11 Pro 10.0.26200 | Chrome 158.0.8127.108 | Gmail standard compose body | Overlay at caret | **Partial** | Ghost, Tab accept and Ctrl+Z pass; Esc/suffix, new-build TSF Bengali and a contenteditable font/size check remain open |
+| W1 - Notepad | Windows 11 Pro 10.0.26200 | Notepad 11.2609.11.0 | Notepad document body | Overlay at caret | **Partial** | Ghost, Tab accept, Esc, stale withdrawal, suffix accept and suffix-case Ctrl+Z pass on the local debug build; line-end Ctrl+Z under synthetic input remains open; TSF English candidate is a separate open gate |
+| W2 - Gmail in Chrome | Windows 11 Pro 10.0.26200 | Chrome 158.0.8127.108 | Gmail standard compose body | Overlay at caret | **Partial** | Ghost, Tab accept and Ctrl+Z pass; Esc/suffix, TSF English candidate and a contenteditable font/size check remain open |
 | W3 - Word | Windows 11 Pro 10.0.26200 | Word 2007 12.0.4518.1014 (32-bit) | Word document body | Overlay at caret | **Blocked** | `_WwG` exposes no TextPattern; 64-bit Word is unavailable on this host |
 | Edge + Gmail | Windows 11 | Edge 158.0.4370.61 | Local textarea | Overlay | **Partial** | Ghost/Tab/Esc/stale pass; Gmail-in-Edge was not run; line-end undo grouping is open |
 | WhatsApp Desktop | Windows 11 | Record version | Message composer | Overlay | **Untested** | Electron UIA exposure varies; verify caret and suffix preservation |
 | Slack | Windows 11 | Record version | Message composer | Overlay | **Untested** | Electron; verify line/paragraph exposure |
 | Teams | Windows 11 | Record version | Chat composer | Overlay | **Untested** | Electron; verify focus and caret |
 | VS Code | Windows 11 | 1.146.0 | Editor buffer | Overlay | **Blocked** | `FieldKind::Code` is sensitive by policy; no ghost by design |
-| Notepad++ | Windows 11 | 8.6.2 | Scintilla editor | Overlay | **Partial** | Ghost/Tab/Esc pass; line-end undo grouping and new-build TSF Bengali remain open |
+| Notepad++ | Windows 11 | 8.6.2 | Scintilla editor | Overlay | **Partial** | Ghost/Tab/Esc pass; line-end undo grouping and TSF English candidate remain open |
 | WPS Writer | Windows 11 | 12.1.0.29681 x64 | Document body | Overlay | **Blocked** | Focused `KxWpsView` Group has an empty `ValuePattern` and no `TextPattern` |
 | 1Password / Bitwarden | Windows 11 | Record version | Password field | None expected | **Untested** | Must produce no preview, no learning, no network |
 | Lekhok editor | Windows 11 | Build version | Internal textarea | Inline | **Untested** | Verify Tab/→/Esc, undo, and Bengali direct input |

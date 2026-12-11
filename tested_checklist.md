@@ -24,7 +24,8 @@ not this build. No compatibility row is **Verified**.
 - [ ] VS Code 1.146.0: readable as `native-edit-context` Edit, but `FieldKind::Code` is classified sensitive by `PrivacyPolicy`, so the ghost is suppressed by policy. Policy-blocked, not a pass.
 - [ ] Word 2007 12.0.4518.1014 (32-bit): focus is a `_WwG` Pane with no `TextPattern`; the ghost cannot read the document. 64-bit Word is unavailable on this host.
 - [ ] Line-end `Ctrl+Z` after accept: Notepad/Notepad++/Chrome/Edge undid the whole synthetic line under SendInput (host undo grouping). The suffix case restored the base. Re-check with real keystrokes before claiming the undo gate.
-- [ ] New-build TSF Bengali/English live check: installer not run; installed TSF is the 2026-12-07 payload.
+- [x] New-build TSF payload `6D6A463AE3D878083E172825BED3094520F19894ACA13DE1D909E69BC5735A7E` installed: Avro `ami bhalo achhi ` produced `আমি ভালো আছি ` (U+0986 U+09AE U+09BF U+0020 U+09AD U+09BE U+09B2 U+09CB U+0020 U+0986 U+099B U+09BF U+0020), and Bijoy `jd`/`cjf`/`gf`/`jgk` produced `কি`/`কো`/`আ`/`ক্ত`; the US keyboard was restored.
+- [ ] TSF English candidate UI: the `Lekhok English (suggestions)` profile activated and `abc ` passed through, but `ba` + Tab inserted a literal tab; no candidate appeared because `EnglishSuggester` starts empty and the TSF service does not seed it.
 - [ ] Signed build: `WINDOWS_CERTIFICATE_PFX_BASE64` and `WINDOWS_CERTIFICATE_PASSWORD` are absent.
 - [ ] WhatsApp Desktop and Slack: not installed/skipped.
 
