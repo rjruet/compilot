@@ -47,6 +47,31 @@
         color: #8d9aa9;
         font-size: 10px;
       }
+      .suggest {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 8px;
+        padding: 6px 8px;
+        border: 1px solid rgba(140, 160, 190, 0.22);
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.03);
+      }
+      .suggest span {
+        color: #9fb0c4;
+        font-size: 10px;
+        white-space: nowrap;
+      }
+      .suggest select {
+        flex: 1;
+        min-width: 0;
+        padding: 4px 6px;
+        border: 1px solid rgba(140, 160, 190, 0.3);
+        border-radius: 6px;
+        background: #1d2632;
+        color: #e7edf5;
+        font-size: 11px;
+      }
       button {
         font: inherit;
         color: inherit;
@@ -162,10 +187,20 @@
       <div class="head">
         <div>
           <strong id="appName">Lekhok actions</strong>
-          <small id="source">Choose a mode, then Run</small>
+          <small id="source">Pick a suggestion style or a rewrite mode</small>
         </div>
         <button class="close" id="close" type="button" aria-label="Close">×</button>
       </div>
+      <label class="suggest">
+        <span>Suggestion</span>
+        <select id="ghostMode">
+          <option value="neutral">Neutral</option>
+          <option value="formal">Formal</option>
+          <option value="friendly">Friendly</option>
+          <option value="extended">Extended (paragraph)</option>
+          <option value="concise">Concise</option>
+        </select>
+      </label>
       <div class="modes" id="modes">
         <button class="mode" type="button" data-mode="neutral" aria-pressed="true">Neutral</button>
         <button class="mode" type="button" data-mode="friendly" aria-pressed="false">Friendly</button>
@@ -197,6 +232,8 @@
         var appName = document.getElementById("appName");
         var source = document.getElementById("source");
         var clipboard = document.getElementById("clipboard");
+        var ghostMode = document.getElementById("ghostMode");
+        var menuAppId = "";
         var selected = "neutral";
         var running = false;
 
@@ -214,6 +251,21 @@
         modes.addEventListener("click", function (event) {
           var button = event.target.closest(".mode");
           if (button) select(button.dataset.mode);
+        });
+
+        ghostMode.addEventListener("change", function () {
+          if (!bridge || !bridge.core) return;
+          bridge.core
+            .invoke("set_ghost_mode", { appId: menuAppId, mode: ghostMode.value })
+            .then(function () {
+              status.textContent =
+                "Suggestion style: " +
+                ghostMode.options[ghostMode.selectedIndex].text;
+              close.click();
+            })
+            .catch(function (error) {
+              status.textContent = String(error);
+            });
         });
 
         function setRunning(value) {
@@ -247,6 +299,8 @@
         if (bridge && bridge.event) {
           bridge.event.listen("lekhok-caret-menu-show", function (event) {
             var payload = event.payload || {};
+            menuAppId = payload.appId || "";
+            ghostMode.value = payload.ghostMode || "neutral";
             appName.textContent = payload.appName || "Lekhok actions";
             source.textContent =
               payload.source ||

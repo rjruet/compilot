@@ -4,6 +4,18 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-11 - Allow-list sync, learning purity, clean data, icon lift and mode dropdown
+
+- [x] Startup sync applies the saved allow-list to the engine; live debug now reads `app=notepad` after a new profile.
+- [x] Live debug: AI ghost appeared, Tab appended `I will share my comments shortly.` with 0 backspaces, document unchanged before Tab.
+- [x] Learning purity: with learning on, accepting an AI sentence left the profile at 727 bytes; `share`, `reviewed` and the sentence were absent.
+- [x] `clean_learned_words` command + Settings button implemented; backs up the profile and keeps settings/apps/AI.
+- [x] Icon offset: 8 logical px above the caret; unit tests at 96/192 DPI.
+- [x] Suggestion dropdown: Neutral / Formal / Friendly / Extended / Concise maps to style/length; Extended prompt allows 2–4 sentences; ghost can grow to 5 lines.
+- [x] Tests: desktop **69 passed / 3 ignored**; web build PASS; fmt PASS.
+- [ ] Live click of the clean button and the dropdown; installed release rebuild/install.
+- [ ] Live icon position in Notepad/Chrome/Word; A.1.10 upgrade data-reset fix.
+
 ## 2026-12-11 - Reliable accept, AI-only boundaries, Ctrl+Space
 
 - [x] Hook ignores injected keys; accept/dismiss keys can be opted in for tests only (`LEKHOK_ALLOW_INJECTED_ACCEPT`), so the app cannot accept its own injected text.

@@ -58,7 +58,10 @@ const ASSIST_WIDTH: f64 = 450.0;
 const ASSIST_HEIGHT: f64 = 72.0;
 /// Compact caret menu: eight mode buttons, a Run row and a status line.
 const CARET_MENU_WIDTH: f64 = 332.0;
-const CARET_MENU_HEIGHT: f64 = 238.0;
+/// The native AI entry icon sits a little above the caret so it does not sit on
+/// the writing baseline or cover the ghost.
+const CARET_ICON_LIFT_PX: u32 = 8;
+const CARET_MENU_HEIGHT: f64 = 282.0;
 
 /// How much continuation a ghost may draw, chosen in Settings. `short` stays
 /// at phrase length, `medium` is the previous 480-character ceiling, and
@@ -469,6 +472,15 @@ static CARET_ICON: OnceLock<Mutex<Option<CaretIcon>>> = OnceLock::new();
 /// The last sentence learned from an external app. Prevents the same UIA
 /// snapshot from being counted again when focus or context changes.
 static LAST_LEARNED: Mutex<String> = Mutex::new(String::new());
+/// Set when a suggestion is accepted so the next poll does not learn the
+/// accepted text as if the writer had typed it. Cleared by the next matching
+/// line or after a short timeout.
+struct AcceptedText {
+    target: isize,
+    replacement: String,
+    at: Instant,
+}
+static LAST_ACCEPTED: Mutex<Option<AcceptedText>> = Mutex::new(None);
 /// Opt-in window context. Read only from the focused text control's visible
 /// ranges, never from screen pixels or arbitrary window children.
 static WINDOW_CONTEXT_ENABLED: AtomicBool = AtomicBool::new(false);
@@ -984,6 +996,8 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField) {
     CARET_MENU_VISIBLE.store(true, Ordering::SeqCst);
     let payload = serde_json::json!({
         "appName": app_name(&field.app_id),
+        "appId": field.app_id.clone(),
+        "ghostMode": ghost_mode_label(&app_style(app, &field.app_id), &prefs(app).length),
         "source": ai_source_label(app),
         "fieldEmpty": empty,
     });
@@ -1151,6 +1165,12 @@ pub fn start(app: &AppHandle) {
     });
 }
 
+/// Anchor the native icon slightly above the caret, DPI-scaled.
+fn caret_icon_anchor(caret: RECT, dpi: Dpi) -> Point {
+    let lift = dpi.scale(CARET_ICON_LIFT_PX).unwrap_or(CARET_ICON_LIFT_PX) as i32;
+    Point::new(caret.left, caret.top.saturating_sub(lift))
+}
+
 /// Start the metadata-only caret icon. It never reads field text; clicking it
 /// opens the same explicit AI Assist panel as Ctrl+Alt+A.
 pub fn start_caret_icon(app: &AppHandle) {
@@ -1223,7 +1243,7 @@ pub fn start_caret_icon(app: &AppHandle) {
             continue;
         };
         let placement = IconPlacement {
-            anchor: Point::new(surface.caret.left, surface.caret.top),
+            anchor: caret_icon_anchor(surface.caret, dpi),
             work_area,
             reserved: assist_reserved(&handle),
             dpi,
@@ -2275,6 +2295,9 @@ fn learn_from_line(app: &AppHandle, previous: &str, line: &str, field: &FocusedF
     if !assist.learning_on || assist.incognito || app_disabled(app, &field.app_id) {
         return;
     }
+    if accepted_learning_skip(field.target, line) {
+        return;
+    }
     let Some(sentence) = learning_candidate(previous, line) else {
         return;
     };
@@ -2300,6 +2323,35 @@ fn learn_from_line(app: &AppHandle, previous: &str, line: &str, field: &FocusedF
         field.app_id,
         sentence.chars().count()
     ));
+}
+
+/// Pure testable rule: the current line is the accepted suggestion (or starts
+/// with it), for the same field target. Never learn that transition.
+fn accepted_line_matches(target: isize, line: &str, mark_target: isize, replacement: &str) -> bool {
+    if target != mark_target || target == 0 {
+        return false;
+    }
+    let line = line.trim_end();
+    let replacement = replacement.trim_end();
+    !replacement.is_empty() && (line == replacement || line.starts_with(replacement))
+}
+
+fn accepted_learning_skip(target: isize, line: &str) -> bool {
+    let Ok(mut slot) = LAST_ACCEPTED.lock() else {
+        return false;
+    };
+    let Some(mark) = slot.as_ref() else {
+        return false;
+    };
+    if mark.at.elapsed() > Duration::from_secs(8) {
+        *slot = None;
+        return false;
+    }
+    if accepted_line_matches(target, line, mark.target, &mark.replacement) {
+        *slot = None;
+        return true;
+    }
+    false
 }
 
 fn ai_reference(field: &FocusedField) -> String {
@@ -2568,7 +2620,7 @@ Do not correct, rewrite, repeat, or explain anything already in Text. Context is
 do not repeat or rewrite it. Text after the caret is read-only. Return only the continuation."
         }
         "long" => {
-            "Continue Text naturally with up to two sentences in the language of the final segment. \
+            "Continue Text naturally with up to a short paragraph of two to four sentences in the language of the final segment. \
 Do not correct, rewrite, repeat, or explain anything already in Text. Context is reference only: \
 do not repeat or rewrite it. Text after the caret is read-only. Return only the continuation."
         }
@@ -2594,6 +2646,16 @@ fn style_for_app(styles: &BTreeMap<String, String>, app_id: &str) -> String {
         .get(&app_id.trim().to_ascii_lowercase())
         .cloned()
         .unwrap_or_else(|| "neutral".to_string())
+}
+
+fn ghost_mode_label(style: &str, length: &str) -> &'static str {
+    match style {
+        "professional" => "formal",
+        "friendly" => "friendly",
+        "concise" => "concise",
+        _ if length == "long" => "extended",
+        _ => "neutral",
+    }
 }
 
 fn app_style(app: &AppHandle, app_id: &str) -> String {
@@ -4276,7 +4338,7 @@ fn place_window(window: &tauri::WebviewWindow, caret: RECT, payload: &AssistPayl
     let lines = if payload.fix {
         1.0
     } else {
-        (desired / width_css).ceil().clamp(1.0, 3.0)
+        (desired / width_css).ceil().clamp(1.0, 5.0)
     };
     let height = ((line * lines) * scale).round().max(1.0) as i32;
     if let Some((left, top, right, bottom)) = area {
@@ -4748,17 +4810,33 @@ fn apply_offer(app: &AppHandle, offer: &Offer) -> bool {
         "accept rewrites {:?} -> {:?}: {backspaces} backspaces, insert {insert:?}",
         offer.base, offer.replacement
     ));
+    // Remember this transition before typing it. The assist poll can run while
+    // a long continuation is still being injected; it must not learn the model's
+    // words as the writer's own.
+    if let Ok(mut slot) = LAST_ACCEPTED.lock() {
+        *slot = Some(AcceptedText {
+            target: field.target,
+            replacement: offer.replacement.clone(),
+            at: Instant::now(),
+        });
+    }
     if backspaces > 0 {
         if let Err(error) = send_backspaces(backspaces) {
             // Inserting now would leave the old and the new spelling side by
             // side. Keep the line as it was; the next Tab can try again.
             trace(format!("backspaces failed: {error}"));
+            if let Ok(mut slot) = LAST_ACCEPTED.lock() {
+                *slot = None;
+            }
             return false;
         }
     }
     if !insert.is_empty() {
         if let Err(error) = crate::send_unicode(&insert) {
             trace(format!("insert failed: {error}"));
+            if let Ok(mut slot) = LAST_ACCEPTED.lock() {
+                *slot = None;
+            }
             return false;
         }
     }
@@ -4835,14 +4913,15 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ai_reference, app_enabled_in, assist_instruction, binding_id, bound_clipboard_text,
-        caret_instruction, caret_is_continuation, change_label, clamp_continuation,
-        classify_field_text, clipboard_fallback_allowed, finished_word_offer_with,
-        first_word_offer, font_px_from_points, ghost_char_limit, ghost_text, language_from_name,
-        last_finished_sentence, learning_candidate, merge_ai, normalize_key_choice,
-        preceding_value_context, prose_has_sensitive_data, replacement_plan, sanitize_font_family,
-        sanitize_font_weight, style_for_app, FocusedField, FontStyle, GhostMetrics, KeyBinding,
-        Offer, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES,
+        accepted_line_matches, ai_reference, app_enabled_in, assist_instruction, binding_id,
+        bound_clipboard_text, caret_icon_anchor, caret_instruction, caret_is_continuation,
+        change_label, clamp_continuation, classify_field_text, clipboard_fallback_allowed,
+        finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
+        ghost_mode_label, ghost_text, language_from_name, last_finished_sentence,
+        learning_candidate, merge_ai, normalize_key_choice, preceding_value_context,
+        prose_has_sensitive_data, replacement_plan, sanitize_font_family, sanitize_font_weight,
+        style_for_app, Dpi, FocusedField, FontStyle, GhostMetrics, KeyBinding, Offer, Point,
+        ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, RECT,
         WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
@@ -5268,6 +5347,50 @@ mod tests {
     }
 
     #[test]
+    fn accepted_suggestion_is_not_learned_as_typed_text() {
+        let replacement = "I have reviewed the document.";
+        assert!(accepted_line_matches(7, replacement, 7, replacement));
+        assert!(accepted_line_matches(
+            7,
+            "I have reviewed the document. Please",
+            7,
+            replacement
+        ));
+        assert!(!accepted_line_matches(8, replacement, 7, replacement));
+        assert!(!accepted_line_matches(
+            7,
+            "A different sentence.",
+            7,
+            replacement
+        ));
+    }
+
+    #[test]
+    fn ghost_mode_label_reflects_style_and_length() {
+        assert_eq!(ghost_mode_label("professional", "medium"), "formal");
+        assert_eq!(ghost_mode_label("friendly", "medium"), "friendly");
+        assert_eq!(ghost_mode_label("concise", "short"), "concise");
+        assert_eq!(ghost_mode_label("neutral", "long"), "extended");
+        assert_eq!(ghost_mode_label("neutral", "medium"), "neutral");
+    }
+
+    #[test]
+    fn caret_icon_sits_above_the_caret() {
+        let caret = RECT {
+            left: 100,
+            top: 200,
+            right: 100,
+            bottom: 220,
+        };
+        assert_eq!(
+            caret_icon_anchor(caret, Dpi::STANDARD),
+            Point::new(100, 192)
+        );
+        let scaled = Dpi::new(192).unwrap();
+        assert_eq!(caret_icon_anchor(caret, scaled), Point::new(100, 184));
+    }
+
+    #[test]
     fn language_choice_reaches_the_ghost_request() {
         assert_eq!(language_from_name("english"), Language::English);
         assert_eq!(language_from_name("bengali"), Language::Bengali);
@@ -5279,7 +5402,8 @@ mod tests {
     fn length_setting_changes_the_model_instruction() {
         assert!(assist_instruction("short", "neutral").contains("five words"));
         assert!(assist_instruction("medium", "neutral").contains("one short sentence"));
-        assert!(assist_instruction("long", "neutral").contains("two sentences"));
+        assert!(assist_instruction("long", "neutral").contains("short paragraph"));
+        assert!(assist_instruction("long", "neutral").contains("four sentences"));
         assert_eq!(
             assist_instruction("unknown", "neutral"),
             assist_instruction("medium", "neutral")

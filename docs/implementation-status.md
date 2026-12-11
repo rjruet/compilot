@@ -23,6 +23,38 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-11 - Allow-list sync, learning purity, clean data, icon lift and mode dropdown
+
+- **No-suggestion root cause fixed:** a new/cleaned engine disables the
+  verified apps, and the saved `enabledApps` list was never applied to it.
+  `sync_enabled_apps()` now enables the saved list at startup, so Notepad is
+  actually readable after a profile reset. Live debug: `app=notepad`, AI ghost
+  present, Tab appended `I will share my comments shortly.` with 0 backspaces.
+- **Learning purity:** accepting a suggestion now records the transition; the
+  learner skips it. Live debug with learning on: profile stayed **727 bytes**
+  after accepting an AI sentence; `share`, `reviewed` and the sentence were
+  absent. Accepted model text can no longer become the writer's style.
+- **Clean learned words:** new `clean_learned_words` command and Settings button.
+  It backs up the profile, clears words/bigrams/phrases, keeps apps/settings/
+  AI credential, re-syncs the allow-list, and refreshes the ghost. The button is
+  implemented; a live click is still untested.
+- **Icon lift:** the native AI icon anchors **8 logical px above** the caret,
+  DPI-scaled; unit tests cover 96 and 192 DPI.
+- **Suggestion dropdown:** the caret menu now opens with a **Neutral / Formal /
+  Friendly / Extended / Concise** dropdown. Selecting a mode maps to the existing
+  style/length (`professional`, `friendly`, `concise`, `long`), extended allows a
+  short paragraph, and the ghost window can grow to 5 lines. The mode changes
+  the next suggestion; it never rewrites the line.
+- **Tests:** desktop **69 passed / 3 ignored**; web build PASS; fmt PASS. Live
+  debug AI accept and learning-purity checks passed.
+- **Not yet live:** the clean button click, the dropdown click, the installed
+  release rebuild, and the 8 px icon position in a named app. The current
+  installed release is still `0.1.3` from `881e0c0`.
+- **A.1.10 remains P0:** the 881e0c0 install reset the profile/settings again;
+  data was restored from backup. The allow-list sync mitigates the silent
+  no-suggestion state, but the upgrade data reset is not fixed.
+- No workflow is **Verified**.
+
 ## 2026-12-11 - Reliable accept, AI-only boundaries, Ctrl+Space
 
 - **Synthetic-key feedback fixed:** the low-level hook ignores injected keys;

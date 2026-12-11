@@ -158,6 +158,19 @@ app data once (restored); preserving the profile/settings on upgrade is a P0
 blocker. A.1.9 remains **Partial** until the installed release is re-tested.
 **No workflow becomes Verified.**
 
+**Revision 10 (2026-12-11, allow-list sync, learning purity and modes):** a
+new/cleaned engine now receives the saved `enabledApps` list at startup; without
+it the allow-list was only in settings and every app stayed disabled. Accepting a
+suggestion records a transition and the learner skips it, so accepted AI text
+never becomes learned style (live: 727-byte profile unchanged after accepting).
+Added `clean_learned_words` with a backup and a Settings button. The native AI
+icon anchors 8 logical px above the caret (DPI-scaled). The caret menu has a
+Neutral/Formal/Friendly/Extended/Concise suggestion dropdown mapped to
+style/length; Extended allows a short paragraph and 5 ghost lines. Desktop 67
+passed/3 ignored; web build and fmt PASS. Live clicks of the clean button and
+dropdown, the installed release and the icon position are still untested.
+A.1.10 (upgrade data reset) remains P0. **No workflow becomes Verified.**
+
 Status key: **✅ parity · ◐ partial · ✗ missing**
 Priority key: **P0** = blocks the niche-first release · **P1** = required for competitive parity · **P2** = later / optional.
 
