@@ -407,6 +407,15 @@ fn load_desktop_settings(app: &tauri::AppHandle) -> DesktopSettings {
         .unwrap_or_default()
 }
 
+/// A saved allow-list must reach the engine, not only the desktop settings.
+/// A new or cleaned profile starts with the verified apps disabled; without
+/// this sync the writer sees no ghost even though Settings lists the app.
+fn sync_enabled_apps(engine: &mut lekhok_core::Engine, enabled: &[String]) {
+    for app_id in enabled {
+        engine.set_app_enabled(app_id, true);
+    }
+}
+
 fn save_desktop_settings(app: &tauri::AppHandle, settings: &DesktopSettings) -> Result<(), String> {
     let path = settings_path(app)?;
     let text = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())?;
@@ -863,6 +872,83 @@ fn set_app_enabled(
         .lock()
         .map(|engine| engine.disabled_apps())
         .unwrap_or_default()
+}
+
+/// Delete the learned word/phrase profile while keeping settings, apps and the
+/// AI credential. The old profile is backed up beside the new one first.
+#[tauri::command]
+fn clean_learned_words(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    desktop: State<'_, DesktopState>,
+) -> Result<(), String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    let path = dir.join("lekhok-profile.json");
+    if path.exists() {
+        let backup = dir.join(format!("lekhok-profile.backup-{}.json", unix_now()));
+        std::fs::copy(&path, &backup).map_err(|error| error.to_string())?;
+        std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+    }
+    let settings = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+    let mut engine = Engine::with_profile(Some(path));
+    let mut preferences = engine.preferences().clone();
+    preferences.language = language_from(&settings.suggestion_language);
+    engine.set_preferences(preferences);
+    sync_enabled_apps(&mut engine, &settings.enabled_apps);
+    *state
+        .engine
+        .lock()
+        .map_err(|_| "engine lock poisoned".to_string())? = engine;
+    assist::refresh(&app);
+    Ok(())
+}
+
+/// Map the dropdown label to the existing style and length settings.
+fn ghost_mode_target(mode: &str) -> (&'static str, &'static str) {
+    match mode {
+        "formal" => ("professional", "medium"),
+        "friendly" => ("friendly", "medium"),
+        "extended" => ("neutral", "long"),
+        "concise" => ("concise", "short"),
+        _ => ("neutral", "medium"),
+    }
+}
+
+/// Set how the next inline suggestions should read. This changes the style and
+/// length of the ghost, not the typed text; it never rewrites the line.
+#[tauri::command]
+fn set_ghost_mode(
+    app: tauri::AppHandle,
+    desktop: State<'_, DesktopState>,
+    app_id: String,
+    mode: String,
+) -> Result<String, String> {
+    let (style, length) = ghost_mode_target(&mode);
+    let mut settings = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?;
+    settings.assist_length = length.to_string();
+    let app_id = app_id.trim().to_ascii_lowercase();
+    if !app_id.is_empty() {
+        if style == "neutral" {
+            settings.assist_styles.remove(&app_id);
+        } else {
+            settings.assist_styles.insert(app_id, style.to_string());
+        }
+    }
+    let snapshot = settings.clone();
+    drop(settings);
+    save_desktop_settings(&app, &snapshot)?;
+    assist::refresh(&app);
+    Ok(mode)
 }
 
 /// Apps Write anywhere has seen while reading an editable field. IDs and
@@ -1869,6 +1955,7 @@ fn main() {
             let mut preferences = engine.preferences().clone();
             preferences.language = language_from(&settings.suggestion_language);
             engine.set_preferences(preferences);
+            sync_enabled_apps(&mut engine, &settings.enabled_apps);
             app.manage(AppState {
                 engine: Mutex::new(engine),
                 paint: PaintState::default(),
@@ -1991,6 +2078,8 @@ fn main() {
             disabled_apps,
             enabled_apps,
             set_app_enabled,
+            clean_learned_words,
+            set_ghost_mode,
             assist_detected_apps,
             assist_current_context,
             assist_preview_context,
@@ -2031,6 +2120,24 @@ mod shortcut_tests {
         assert!(parse_force_shortcut("Ctrl+Alt+L").is_err());
         assert!(parse_force_shortcut("Ctrl+Alt+K").is_err());
         assert!(parse_force_shortcut("G").is_err());
+    }
+
+    #[test]
+    fn ghost_mode_maps_to_style_and_length() {
+        assert_eq!(ghost_mode_target("formal"), ("professional", "medium"));
+        assert_eq!(ghost_mode_target("friendly"), ("friendly", "medium"));
+        assert_eq!(ghost_mode_target("extended"), ("neutral", "long"));
+        assert_eq!(ghost_mode_target("concise"), ("concise", "short"));
+        assert_eq!(ghost_mode_target("neutral"), ("neutral", "medium"));
+        assert_eq!(ghost_mode_target("unknown"), ("neutral", "medium"));
+    }
+
+    #[test]
+    fn startup_allow_list_enables_apps_in_the_engine() {
+        let mut engine = lekhok_core::Engine::new();
+        assert!(engine.is_app_disabled("notepad"));
+        sync_enabled_apps(&mut engine, &["notepad".to_string()]);
+        assert!(!engine.is_app_disabled("notepad"));
     }
 
     #[test]

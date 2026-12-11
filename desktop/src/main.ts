@@ -296,6 +296,7 @@ const acceptRate = element<HTMLElement>("acceptRate");
 const corrections = element<HTMLElement>("corrections");
 const learnedList = element<HTMLUListElement>("learnedList");
 const learnedCount = element<HTMLSpanElement>("learnedCount");
+const cleanLearned = element<HTMLButtonElement>("cleanLearned");
 const forgetInput = element<HTMLInputElement>("forgetInput");
 const profilePath = element<HTMLElement>("profilePath");
 
@@ -1609,6 +1610,25 @@ function applyStatus(status: Status): void {
   renderLearned(status.topLearned, status.learnedPhrases);
 }
 
+async function cleanLearnedProfile(): Promise<void> {
+  const confirmed = window.confirm(
+    "Delete all learned words and phrases? Your settings, enabled apps and AI key stay.",
+  );
+  if (!confirmed) return;
+  const label = cleanLearned.textContent ?? "Clean learned words";
+  try {
+    await invoke("clean_learned_words");
+    await updateStatus();
+    cleanLearned.textContent = "Cleaned";
+  } catch {
+    cleanLearned.textContent = "Could not clean";
+  } finally {
+    window.setTimeout(() => {
+      cleanLearned.textContent = label;
+    }, 1600);
+  }
+}
+
 function renderLearned(items: [string, number][], total: number): void {
   learnedList.replaceChildren();
   learnedCount.textContent = `${total} ${total === 1 ? "phrase" : "phrases"}`;
@@ -1867,6 +1887,10 @@ function wireEvents(): void {
     if (event.key === "Enter") {
       element<HTMLButtonElement>("forgetBtn").click();
     }
+  });
+
+  cleanLearned.addEventListener("click", () => {
+    void cleanLearnedProfile();
   });
 
   element<HTMLButtonElement>("openBar").addEventListener("click", () => {
