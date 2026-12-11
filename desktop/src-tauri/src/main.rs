@@ -36,7 +36,7 @@ static LANGUAGE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
 const DEFAULT_LANGUAGE_SHORTCUT: &str = "Ctrl+Alt+L";
 /// Explicit "Suggest now" shortcut: paints the inline ghost immediately
 /// instead of waiting for the assist loop's pause. Configurable in Settings.
-const DEFAULT_FORCE_SHORTCUT: &str = "Ctrl+Alt+G";
+const DEFAULT_FORCE_SHORTCUT: &str = "Ctrl+Space";
 static FORCE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
 /// Why the last Save kept the shortcut that was already active. Settings reads
 /// it once and shows it beside the Save button; a shortcut owned by another
@@ -462,11 +462,14 @@ fn parse_language_shortcut(value: &str) -> Result<Shortcut, String> {
     if parsed == Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyG) {
         return Err("Ctrl+Alt+G already suggests now. Pick another combination.".into());
     }
+    if parsed == Shortcut::new(Some(Modifiers::CONTROL), Code::Space) {
+        return Err("Ctrl+Space suggests now. Pick another combination.".into());
+    }
     Ok(parsed)
 }
 
 fn parse_force_shortcut(value: &str) -> Result<Shortcut, String> {
-    let parsed = parse_global_shortcut(value, "Ctrl+Alt+G")?;
+    let parsed = parse_global_shortcut(value, "Ctrl+Space")?;
     let reserved = [
         (
             "Ctrl+Alt+K",
@@ -1268,7 +1271,7 @@ pub(crate) fn send_unicode(text: &str) -> Result<(), String> {
             }
             sent += count;
         }
-        std::thread::sleep(Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(12));
     }
     Ok(())
 }
@@ -2022,6 +2025,7 @@ mod shortcut_tests {
     #[test]
     fn force_shortcut_accepts_default_and_rejects_reserved() {
         assert!(parse_force_shortcut("Ctrl+Alt+G").is_ok());
+        assert!(parse_force_shortcut("Ctrl+Space").is_ok());
         assert!(parse_force_shortcut("Ctrl+Alt+H").is_ok());
         assert!(parse_force_shortcut("Ctrl+Alt+F").is_err());
         assert!(parse_force_shortcut("Ctrl+Alt+L").is_err());
@@ -2034,5 +2038,6 @@ mod shortcut_tests {
         assert!(parse_language_shortcut("Ctrl+Alt+L").is_ok());
         assert!(parse_language_shortcut("Ctrl+Alt+F").is_err());
         assert!(parse_language_shortcut("Ctrl+Alt+G").is_err());
+        assert!(parse_language_shortcut("Ctrl+Space").is_err());
     }
 }

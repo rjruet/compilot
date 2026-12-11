@@ -1127,7 +1127,12 @@ pub fn start(app: &AppHandle) {
                     &field.context,
                     field.field_kind,
                 ) {
-                    hide(&handle);
+                    // Leaving the local slot empty is expected while the model
+                    // builds the continuation. Hiding here would bump the
+                    // generation and discard the result that is about to paint.
+                    if !prefs(&handle).ai_on {
+                        hide(&handle);
+                    }
                 }
             }
             // The hook is removed on every hide. If an offer is visible but
@@ -1282,6 +1287,7 @@ fn freeze_accept() {
         slot.as_ref()
             .and_then(|shown| shown.offers.get(shown.index).cloned())
     });
+    trace(format!("freeze accept offer={}", offer.is_some()));
     if let Ok(mut slot) = PENDING_ACCEPT.lock() {
         *slot = Some(FrozenAccept(offer));
     }
@@ -1691,19 +1697,12 @@ fn show_local(
     if offers.len() != before {
         trace("ghost dropped correction offers");
     }
-    // At a word boundary the local phrase table often offers a single word
-    // ("At") that reads like a stray fragment. When AI is enabled, let the
-    // model own sentence and paragraph continuations; keep multi-word local
-    // phrases and every mid-word completion.
+    // At a word boundary the local phrase table often offers a short fragment
+    // ("At", "Is attached") that reads like a stray correction. When AI is
+    // enabled, let the model own sentence and paragraph continuations; only
+    // mid-word completions stay local and instant.
     if prefs(app).ai_on && !line.chars().last().is_some_and(char::is_alphanumeric) {
-        let before = offers.len();
-        offers.retain(|offer| {
-            let (tail, fix) = ghost_text(offer);
-            fix || tail.split_whitespace().count() > 1
-        });
-        if offers.len() != before {
-            trace("ghost dropped single-word boundary phrase for AI");
-        }
+        return false;
     }
     if offers.is_empty() {
         return false;
@@ -2450,7 +2449,6 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         }
     }
     if state().ai_busy.swap(true, Ordering::SeqCst) {
-        trace("AI skipped: previous request still running");
         return;
     }
     let generation = state().generation.load(Ordering::SeqCst);
@@ -4527,7 +4525,26 @@ unsafe extern "system" fn keyboard_hook(
         let dismiss_key = KeyBinding::decode(DISMISS_KEY.load(Ordering::SeqCst));
         let cycle_key = KeyBinding::decode(CYCLE_KEY.load(Ordering::SeqCst));
         let force_key = KeyBinding::decode(FORCE_KEY.load(Ordering::SeqCst));
+        // Synthetic keys are not the writer. The app's own injected text must
+        // never re-enter the hook, and a stuck test key must not accept by
+        // itself. Tests may opt in for the accept/dismiss keys only via
+        // LEKHOK_ALLOW_INJECTED_ACCEPT; LEKHOK_ALLOW_INJECTED allows everything.
+        if info.flags.0 & 0x10 != 0 {
+            let allow_all = std::env::var_os("LEKHOK_ALLOW_INJECTED").is_some();
+            let allow_accept = std::env::var_os("LEKHOK_ALLOW_INJECTED_ACCEPT").is_some();
+            let action = accept_key.matches(info.vkCode, ctrl, alt, shift)
+                || word_key.matches(info.vkCode, ctrl, alt, shift)
+                || dismiss_key.matches(info.vkCode, ctrl, alt, shift)
+                || cycle_key.matches(info.vkCode, ctrl, alt, shift);
+            if !allow_all && !(allow_accept && action) {
+                return CallNextHookEx(None, code, wparam, lparam);
+            }
+        }
         if accept_key.matches(info.vkCode, ctrl, alt, shift) {
+            trace(format!(
+                "hook accept vk={} ctrl={} alt={} shift={} flags={:?}",
+                info.vkCode, ctrl, alt, shift, info.flags
+            ));
             freeze_accept();
             if let Some(app) = APP.get().cloned() {
                 std::thread::spawn(move || accept(&app));
@@ -4604,6 +4621,7 @@ fn wait_for_accept_release() {}
 /// Accept the visible suggestion. Runs on a worker thread: the overlay never
 /// takes focus, so the caret is still in the original application.
 fn accept(app: &AppHandle) {
+    trace("accept start");
     let offer = match take_frozen_accept() {
         Some(frozen) => frozen.0,
         None => take_offer(),
@@ -4624,6 +4642,7 @@ fn accept(app: &AppHandle) {
 /// Accept only the next word of the ghost line (right arrow). A fix has no
 /// ghost to split, so it is accepted whole.
 fn accept_word(app: &AppHandle) {
+    trace("accept word start");
     let offer = match take_frozen_accept() {
         Some(frozen) => frozen.0,
         None => take_offer(),

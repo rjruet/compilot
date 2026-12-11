@@ -4,6 +4,16 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-11 - Reliable accept, AI-only boundaries, Ctrl+Space
+
+- [x] Hook ignores injected keys; accept/dismiss keys can be opted in for tests only (`LEKHOK_ALLOW_INJECTED_ACCEPT`), so the app cannot accept its own injected text.
+- [x] AI-enabled line boundaries defer local fragments; the AI ghost paints and the document stays unchanged without Tab.
+- [x] Long AI continuations accepted exactly with 0 backspaces at 12 ms/char: `I will share my comments with you shortly.`, `It appears to be in order.`
+- [x] `Ctrl+Space` registered and force-fired; now the default, rebindable in Settings; Ctrl+Alt+G remains valid.
+- [x] Gates: desktop **64 passed / 3 ignored**; core **156 passed / 2 ignored**; web build PASS; fmt PASS.
+- [ ] Release-installer upgrade preserves the profile, settings and AI config. The 28b164d installer reset them once (restored from backup).
+- [ ] Installed **release** build (not the debug test copy) re-test of the accepted long continuation.
+
 ## 2026-12-11 - Inline ghost acceptance, full context and OpenCode Go
 
 - [x] Hook ignores the configured force chord, installs before the ghost paints, freezes the painted offer on accept keydown, waits for the chord release, and injects long text per character.
