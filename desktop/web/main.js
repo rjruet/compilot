@@ -1750,7 +1750,7 @@ function defaultAiConfig() {
     return {
         schemaVersion: 2,
         enabled: false,
-        provider: "opencode",
+        provider: "open_code",
         format: "openai_compatible",
         baseUrl: "https://opencode.ai/inference/openai/v1",
         model: "",
@@ -1771,7 +1771,7 @@ function defaultAiConfig() {
     };
 }
 function detectPreset(config) {
-    if (config.provider === "opencode")
+    if (config.provider === "open_code")
         return "opencode";
     const base = config.baseUrl.replace(/\/+$/, "");
     for (const [key, preset] of Object.entries(AI_PRESETS)) {
@@ -1782,7 +1782,7 @@ function detectPreset(config) {
     return "custom";
 }
 function updateAiSummary(config) {
-    const model = config.provider === "opencode"
+    const model = config.provider === "open_code"
         ? config.opencodeLane === "go"
             ? config.opencodeGoModel
             : config.opencodeZenModel
@@ -1799,10 +1799,10 @@ function updateAiSummary(config) {
         : local || config.keyPresent
             ? "ready"
             : "needs a key";
-    const lane = config.provider === "opencode" ? ` ${config.opencodeLane}` : "";
+    const lane = config.provider === "open_code" ? ` ${config.opencodeLane}` : "";
     aiSummary.textContent = `${label}${lane} · ${model.trim()} · ${state}`;
     aiOpenCodeSummary.textContent =
-        config.provider === "opencode"
+        config.provider === "open_code"
             ? `Active: ${config.opencodeLane === "go" ? "Go" : "Zen"} · shared key ${config.keyPresent ? "saved" : "not saved"} · session ${config.opencodeSessionId || "assigned on save"}`
             : "Both lanes use the shared key below.";
 }
@@ -1814,7 +1814,7 @@ function markPresetChips(preset) {
     });
 }
 function updateAiProviderUi() {
-    const opencode = aiConfig.provider === "opencode";
+    const opencode = aiConfig.provider === "open_code";
     aiOpenCodePanel.hidden = !opencode;
     aiFormatField.hidden = opencode;
     aiBaseUrlField.hidden = opencode;
@@ -1835,7 +1835,7 @@ function applyPreset(key) {
     aiConfig = collectAiConfig();
     aiPreset.value = key;
     if (key === "opencode") {
-        aiConfig.provider = "opencode";
+        aiConfig.provider = "open_code";
         aiConfig.format = "openai_compatible";
     }
     else {
@@ -1891,7 +1891,7 @@ function collectAiConfig() {
     return {
         ...aiConfig,
         enabled: aiEnabled.checked,
-        provider: aiPreset.value === "opencode" ? "opencode" : "other",
+        provider: aiPreset.value === "opencode" ? "open_code" : "other",
         format: aiFormat.value,
         baseUrl: aiBaseUrl.value.trim().replace(/\/+$/, ""),
         model: aiModel.value.trim(),
@@ -2553,7 +2553,7 @@ async function findOpenCodeModels(lane) {
     button.textContent = "Looking…";
     try {
         aiConfig = collectAiConfig();
-        aiConfig.provider = "opencode";
+        aiConfig.provider = "open_code";
         aiConfig.opencodeLane = lane;
         await saveAiConfig(false);
         const models = await invoke("ai_list_models");
@@ -2581,11 +2581,11 @@ async function findOpenCodeModels(lane) {
     }
 }
 async function selectAiLane(lane) {
-    if (aiConfig.provider !== "opencode") {
+    if (aiConfig.provider !== "open_code") {
         applyPreset("opencode");
     }
     const draft = collectAiConfig();
-    draft.provider = "opencode";
+    draft.provider = "open_code";
     draft.opencodeLane = lane;
     try {
         renderAiConfig(await invoke("ai_save_config", {

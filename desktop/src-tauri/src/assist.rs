@@ -39,13 +39,14 @@ const TICK: Duration = Duration::from_millis(80);
 const STABLE_TICKS: u32 = 1;
 const MIN_CHARS: usize = 6;
 const MAX_LINE_CHARS: usize = 600;
-/// Earlier text kept for statistical context. Long enough for every n-gram the
-/// predictor can match, short enough to stay cheap on every poll.
-const MAX_CONTEXT_CHARS: usize = 1200;
+/// Earlier text kept for statistical context. The whole preceding field text
+/// is passed in, up to this bound, so earlier paragraphs can shape the next
+/// word or sentence; the cap only guards memory on very long documents.
+const MAX_CONTEXT_CHARS: usize = 8000;
 /// Explicitly move the UIA reading window back by this many characters. A
 /// whole-line read alone can be shorter than the useful focus context; this
-/// guarantees at least 100 characters whenever the document has them.
-const FOCUS_CONTEXT_CHARS: i32 = 600;
+/// covers the entire document up to `MAX_CONTEXT_CHARS`.
+const FOCUS_CONTEXT_CHARS: i32 = 8000;
 /// Let local prediction paint immediately, then give the writer a short pause
 /// before asking a model. One second between distinct requests prevents a
 /// cloud endpoint from being called on every keystroke while still feeling
@@ -101,7 +102,22 @@ impl KeyBinding {
                 "left" => binding.vk = 0x25,
                 "space" => binding.vk = 0x20,
                 "backtick" => binding.vk = 0xC0,
-                _ => {}
+                _ => {
+                    // Letters, digits and F1-F12 are accepted so the global
+                    // "Suggest now" chord can also be ignored by the hook.
+                    let bytes = part.as_bytes();
+                    if bytes.len() == 1 && bytes[0].is_ascii_lowercase() {
+                        binding.vk = 0x41 + u32::from(bytes[0] - b'a');
+                    } else if bytes.len() == 1 && bytes[0].is_ascii_digit() {
+                        binding.vk = 0x30 + u32::from(bytes[0] - b'0');
+                    } else if let Some(number) = part.strip_prefix('f') {
+                        if let Ok(number) = number.parse::<u32>() {
+                            if (1..=12).contains(&number) {
+                                binding.vk = 0x70 + number - 1;
+                            }
+                        }
+                    }
+                }
             }
         }
         binding
@@ -164,6 +180,9 @@ static DISMISS_KEY: AtomicU32 = AtomicU32::new(0x1B); // Esc
 /// Cycles through the other suggestions the engine returned for the same
 /// caret. `Alt+→` is swallowed only while a ghost is visible.
 static CYCLE_KEY: AtomicU32 = AtomicU32::new(0x27 | (1 << 9));
+/// The global "Suggest now" chord. The hook ignores it instead of treating
+/// its letter as a normal key that hides the offer the chord just asked for.
+static FORCE_KEY: AtomicU32 = AtomicU32::new(0x47 | (1 << 8) | (1 << 9));
 
 /// The choices Settings may store. Keeping them here means validation and the
 /// hook cannot drift apart.
@@ -190,11 +209,12 @@ pub fn normalize_key_choice(value: &str, choices: &[&str], fallback: &str) -> St
 
 /// Publish the writer's key choices to the hook thread. Called at startup and
 /// after every settings save; a zero code disables that action.
-pub fn bind_keys(accept: &str, word: &str, dismiss: &str, cycle: &str) {
+pub fn bind_keys(accept: &str, word: &str, dismiss: &str, cycle: &str, force: &str) {
     ACCEPT_KEY.store(KeyBinding::parse(accept).encode(), Ordering::SeqCst);
     WORD_KEY.store(KeyBinding::parse(word).encode(), Ordering::SeqCst);
     DISMISS_KEY.store(KeyBinding::parse(dismiss).encode(), Ordering::SeqCst);
     CYCLE_KEY.store(KeyBinding::parse(cycle).encode(), Ordering::SeqCst);
+    FORCE_KEY.store(KeyBinding::parse(force).encode(), Ordering::SeqCst);
 }
 
 fn ghost_char_limit(length: &str) -> usize {
@@ -590,7 +610,7 @@ fn ai_source_label(app: &AppHandle) -> String {
         return "Local model pack".to_string();
     }
     let config = crate::load_ai_config(app);
-    if !config.enabled || config.model.trim().is_empty() {
+    if !config.enabled || config.active_model().trim().is_empty() {
         return "Cloud not configured".to_string();
     }
     let host = config
@@ -1055,10 +1075,11 @@ pub fn start(app: &AppHandle) {
             {
                 let previous_line = last_line.clone();
                 trace(format!(
-                    "field target={} chars={} after={} caret={} exact={} app={}",
+                    "field target={} chars={} after={} ctx={} caret={} exact={} app={}",
                     field.target,
                     line.chars().count(),
                     suffix.chars().count(),
+                    field.context.chars().count(),
                     field.caret.is_some(),
                     field.exact,
                     field.app_id
@@ -1108,6 +1129,12 @@ pub fn start(app: &AppHandle) {
                 ) {
                     hide(&handle);
                 }
+            }
+            // The hook is removed on every hide. If an offer is visible but
+            // the handle was lost to an unwinding hook thread, reinstall it
+            // so the next accept key is never swallowed by the host app.
+            if current_offer().is_some() {
+                install_hook(handle.clone());
             }
             // A phonetic Latin line is unfinished Bengali. Sending it to a
             // model would put English words back at the caret, which is the
@@ -1245,12 +1272,35 @@ fn current_offer() -> Option<Offer> {
     })
 }
 
+/// The offer painted at the moment the accept key went down. Freezing here
+/// keeps a streaming AI repaint from changing what Tab inserts.
+struct FrozenAccept(Option<Offer>);
+static PENDING_ACCEPT: Mutex<Option<FrozenAccept>> = Mutex::new(None);
+
+fn freeze_accept() {
+    let offer = state().shown.lock().ok().and_then(|slot| {
+        slot.as_ref()
+            .and_then(|shown| shown.offers.get(shown.index).cloned())
+    });
+    if let Ok(mut slot) = PENDING_ACCEPT.lock() {
+        *slot = Some(FrozenAccept(offer));
+    }
+    state().ai_cancel.store(true, Ordering::SeqCst);
+}
+
+fn take_frozen_accept() -> Option<FrozenAccept> {
+    PENDING_ACCEPT.lock().ok().and_then(|mut slot| slot.take())
+}
+
 fn take_offer() -> Option<Offer> {
     let shown = state().shown.lock().ok()?.take()?;
     shown.offers.get(shown.index).cloned()
 }
 
 fn hide(app: &AppHandle) {
+    if let Ok(mut slot) = PENDING_ACCEPT.lock() {
+        *slot = None;
+    }
     state().ai_cancel.store(true, Ordering::SeqCst);
     if let Ok(mut slot) = state().shown.lock() {
         *slot = None;
@@ -1508,8 +1558,13 @@ fn show_offers(
     if let Some(window) = app.get_webview_window("assist") {
         place_window(&window, caret, &payload);
         let _ = window.emit("lekhok-assist-show", payload);
-        let _ = window.show();
+        // Install the hook before painting: the window is the visible signal,
+        // so a writer (or a test) may press Tab immediately after seeing it.
         install_hook(app.clone());
+        if !hook_ready(Duration::from_millis(150)) {
+            trace("hook not ready before show");
+        }
+        let _ = window.show();
     } else {
         trace("assist window missing");
     }
@@ -1520,10 +1575,29 @@ fn show_offers(
 /// original base, suffix, app and caret identity. The partial is merged through
 /// the same heuristics as the final answer so a model that returns only the tail
 /// does not delete the typed line.
-fn paint_partial(app: &AppHandle, base: &str, partial: &str) {
+fn visible_offer_matches(base: &str, suffix: &str) -> bool {
+    current_offer()
+        .map(|offer| offer.base.trim_end() == base.trim_end() && offer.suffix == suffix)
+        .unwrap_or(false)
+}
+
+fn paint_partial(app: &AppHandle, base: &str, suffix: &str, partial: &str, generation: u64) {
+    // A partial that was produced before the writer accepted, dismissed, or
+    // typed again must never repaint over the newer state. A repaint of the
+    // same offer (the poll re-showing the same line) is not a new state.
+    if state().generation.load(Ordering::SeqCst) != generation
+        && !visible_offer_matches(base, suffix)
+    {
+        return;
+    }
     let Some(replacement) = merge_ai(base, partial) else {
         return;
     };
+    if state().generation.load(Ordering::SeqCst) != generation
+        && !visible_offer_matches(base, suffix)
+    {
+        return;
+    }
     let snapshot = state().shown.lock().ok().and_then(|slot| {
         slot.as_ref().and_then(|shown| {
             shown.offers.get(shown.index).cloned().map(|offer| {
@@ -1609,6 +1683,28 @@ fn show_local(
     field_kind: FieldKind,
 ) -> bool {
     let mut offers = build_local_offers(app, line, context, exact, app_id, target, field_kind);
+    // The inline ghost is a continuation, never a correction. Grammar and
+    // spelling rewrites belong to the explicit review action; showing them here
+    // made Tab look like it captured a different word than the ghost.
+    let before = offers.len();
+    offers.retain(|offer| !ghost_text(offer).1);
+    if offers.len() != before {
+        trace("ghost dropped correction offers");
+    }
+    // At a word boundary the local phrase table often offers a single word
+    // ("At") that reads like a stray fragment. When AI is enabled, let the
+    // model own sentence and paragraph continuations; keep multi-word local
+    // phrases and every mid-word completion.
+    if prefs(app).ai_on && !line.chars().last().is_some_and(char::is_alphanumeric) {
+        let before = offers.len();
+        offers.retain(|offer| {
+            let (tail, fix) = ghost_text(offer);
+            fix || tail.split_whitespace().count() > 1
+        });
+        if offers.len() != before {
+            trace("ghost dropped single-word boundary phrase for AI");
+        }
+    }
     if offers.is_empty() {
         return false;
     }
@@ -1669,6 +1765,13 @@ pub fn force_suggest(app: &AppHandle) {
         &field.context,
         field.field_kind,
     ) {
+        // A local word or phrase paints instantly; when AI is explicitly on,
+        // let it refine that offer into a sentence-level continuation. The
+        // generation and focus checks in maybe_ai_with discard a stale result,
+        // so accepting the local ghost immediately still wins.
+        if ai_on {
+            maybe_ai_forced(app, &field);
+        }
         return;
     }
     if ai_on {
@@ -2280,6 +2383,12 @@ fn maybe_ai_forced(app: &AppHandle, field: &FocusedField) {
 
 fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: bool) {
     let assist = prefs(app);
+    if force {
+        trace(format!(
+            "maybe_ai force=true ai_on={} source={} incognito={}",
+            assist.ai_on, assist.ai_source, assist.incognito
+        ));
+    }
     // Incognito withdraws every model call, including a local pack. The ghost
     // itself still works from Tier 0; the ghost path never learns either way.
     if !assist.ai_on || assist.incognito {
@@ -2291,7 +2400,12 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     let local = assist.ai_source == "local";
     if !local {
         let config = crate::load_ai_config(app);
-        if !config.enabled || config.model.trim().is_empty() {
+        if !config.enabled || config.active_model().trim().is_empty() {
+            trace(format!(
+                "AI config skipped: enabled={} model={:?}",
+                config.enabled,
+                config.active_model()
+            ));
             return;
         }
     }
@@ -2336,6 +2450,7 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         }
     }
     if state().ai_busy.swap(true, Ordering::SeqCst) {
+        trace("AI skipped: previous request still running");
         return;
     }
     let generation = state().generation.load(Ordering::SeqCst);
@@ -2378,7 +2493,7 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
                 return;
             }
             last_paint = Instant::now();
-            paint_partial(&app, &base, partial);
+            paint_partial(&app, &base, &suffix, partial, generation);
         };
         let result = run_ai(
             &app,
@@ -2390,6 +2505,12 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             &mut stream,
             &state().ai_cancel,
         );
+        trace(format!(
+            "AI done ok={} first_token={:?} total={}ms",
+            result.is_some(),
+            first_token_ms,
+            started.elapsed().as_millis()
+        ));
         if let Ok(mut metrics) = state().metrics.lock() {
             if let Some(ms) = first_token_ms {
                 metrics.record_first_token(ms);
@@ -2407,7 +2528,11 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             return;
         };
         if state().generation.load(Ordering::SeqCst) != generation {
-            return;
+            if !visible_offer_matches(&base, &suffix) {
+                trace("AI result discarded: offer gone or changed");
+                return;
+            }
+            trace("AI result kept across a repaint");
         }
         if let Some(current) = current_offer() {
             if current.base.trim_end() != base.trim_end() || current.suffix != suffix {
@@ -2440,19 +2565,19 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
 fn assist_instruction(length: &str, style: &str) -> String {
     let base = match length {
         "short" => {
-            "Correct spelling, grammar and punctuation in Text, preserve naturally mixed English and Bengali, \
-then continue with at most five words in the language of the final segment. Context is reference only: \
-do not repeat or rewrite it. Text after the caret is read-only. Return only the corrected and continued Text."
+            "Continue Text naturally with at most five words in the language of the final segment. \
+Do not correct, rewrite, repeat, or explain anything already in Text. Context is reference only: \
+do not repeat or rewrite it. Text after the caret is read-only. Return only the continuation."
         }
         "long" => {
-            "Correct spelling, grammar and punctuation in Text, preserve naturally mixed English and Bengali, \
-then continue with up to two sentences in the language of the final segment. Context is reference only: \
-do not repeat or rewrite it. Text after the caret is read-only. Return only the corrected and continued Text."
+            "Continue Text naturally with up to two sentences in the language of the final segment. \
+Do not correct, rewrite, repeat, or explain anything already in Text. Context is reference only: \
+do not repeat or rewrite it. Text after the caret is read-only. Return only the continuation."
         }
         _ => {
-            "Correct spelling, grammar and punctuation in Text, preserve naturally mixed English and Bengali, \
-then continue with at most one short sentence in the language of the final segment. Context is reference only: \
-do not repeat or rewrite it. Text after the caret is read-only. Return only the corrected and continued Text."
+            "Continue Text naturally with at most one short sentence in the language of the final segment. \
+Do not correct, rewrite, repeat, or explain anything already in Text. Context is reference only: \
+do not repeat or rewrite it. Text after the caret is read-only. Return only the continuation."
         }
     };
     let tone = match style {
@@ -2726,7 +2851,7 @@ fn run_caret_ai(app: &AppHandle, request: &AiActionRequest) -> Option<String> {
         return Some(crate::local_model::clean_local_output(&result.text));
     }
     let mut config = crate::load_ai_config(app);
-    if !config.enabled || config.model.trim().is_empty() {
+    if !config.enabled || config.active_model().trim().is_empty() {
         return None;
     }
     let key = read_ai_key().unwrap_or_default();
@@ -2780,16 +2905,38 @@ fn run_ai(
         return merge_ai(base, &text);
     }
     let mut config = crate::load_ai_config(app);
-    if !config.enabled || config.model.trim().is_empty() {
+    if !config.enabled || config.active_model().trim().is_empty() {
+        trace(format!(
+            "AI skipped: enabled={} model={:?}",
+            config.enabled,
+            config.active_model()
+        ));
         return None;
     }
     let key = read_ai_key().unwrap_or_default();
-    ai::prepare(&config, &key, &request).ok()?;
+    if key.trim().is_empty() {
+        trace("AI skipped: no key in Credential Manager");
+        return None;
+    }
+    trace(format!(
+        "AI request model={:?} base={:?}",
+        config.active_model(),
+        config.active_base_url()
+    ));
+    if let Err(error) = ai::prepare(&config, &key, &request) {
+        trace(format!("AI prepare failed: {error}"));
+        return None;
+    }
     config.begin_request(unix_now()).ok()?;
     let config_for_call = config.clone();
-    let result = ai::execute(&config_for_call, &key, &request);
+    let result = match ai::execute(&config_for_call, &key, &request) {
+        Ok(result) => result,
+        Err(error) => {
+            trace(format!("AI execute failed: {error}"));
+            return None;
+        }
+    };
     let _ = save_ai_config(app, &config);
-    let result = result.ok()?;
     merge_ai(base, &result.text)
 }
 
@@ -2816,33 +2963,34 @@ fn merge_ai(base: &str, output: &str) -> Option<String> {
     if lower_out.starts_with(&lower_base) {
         return Some(text);
     }
-    let base_words = base_trim.split_whitespace().count();
-    let out_words = text.split_whitespace().count();
-    let last_word = base_trim
+    // The model must not replace the writer's line with a correction. If a
+    // rewrite shares a large part of the typed words, reject it; Tab must stay
+    // a pure continuation. A genuinely new sentence shares few words and is
+    // appended below.
+    let base_words: Vec<String> = base_trim
         .split_whitespace()
-        .last()
-        .unwrap_or("")
-        .to_lowercase();
-    let keeps_last = !last_word.is_empty() && lower_out.contains(&last_word);
-    let base_complete = base_trim.ends_with(['.', '!', '?', '।']);
-    // The model was asked for the corrected line plus a continuation. When it
-    // answers with only the tail, join it instead of deleting what was typed.
-    let starts_lower = text
-        .chars()
-        .next()
-        .map(|c| c.is_lowercase())
-        .unwrap_or(false);
-    let likely_tail =
-        !base_complete && !keeps_last && (starts_lower || out_words + 2 <= base_words);
-    if likely_tail {
-        let separator = if base.ends_with(' ') || base.ends_with('\t') {
-            ""
-        } else {
-            " "
-        };
-        return Some(format!("{base_trim}{separator}{text}"));
+        .map(|word| word.to_lowercase())
+        .collect();
+    if base_words.len() >= 4 {
+        let out_words: Vec<String> = text
+            .split_whitespace()
+            .map(|word| word.to_lowercase())
+            .collect();
+        let shared = out_words
+            .iter()
+            .filter(|word| base_words.contains(word))
+            .count();
+        if shared * 2 >= base_words.len() {
+            trace("AI continuation rejected: looks like a rewrite");
+            return None;
+        }
     }
-    Some(text)
+    let separator = if base.ends_with(' ') || base.ends_with('\t') {
+        ""
+    } else {
+        " "
+    };
+    Some(format!("{base_trim}{separator}{text}"))
 }
 
 // --- UI Automation ---------------------------------------------------------
@@ -3703,7 +3851,7 @@ fn line_from_text_pattern(
                     )
                     .is_ok()
                     || window
-                        .MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Word, -24)
+                        .MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Word, -640)
                         .is_ok();
                 if moved {
                     if let Ok(text) = window.GetText(MAX_CONTEXT_CHARS as i32) {
@@ -4108,7 +4256,10 @@ fn place_window(window: &tauri::WebviewWindow, caret: RECT, payload: &AssistPayl
         chars * font * 0.62 + 46.0
     };
     let mut x = caret.left;
-    let mut y = caret.top + 1;
+    // The provider sometimes reports a caret rectangle that is taller than one
+    // line (Notepad 11 reports two line heights). Anchoring to the bottom keeps
+    // the ghost on the writer's line instead of painting one line above it.
+    let mut y = (caret.bottom - font.round() as i32).max(0);
     let mut available = 900.0 * scale;
     let mut area = None;
     let anchor_x = caret.left as f64;
@@ -4149,6 +4300,26 @@ static HOOK: AtomicIsize = AtomicIsize::new(0);
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 static HOOK_STARTING: AtomicBool = AtomicBool::new(false);
 
+/// Wait for the asynchronous hook thread to become live. Showing the ghost
+/// only after this returns means the first accept key after a forced paint
+/// cannot race the hook's startup.
+#[cfg(windows)]
+fn hook_ready(timeout: Duration) -> bool {
+    let started = Instant::now();
+    while HOOK.load(Ordering::SeqCst) == 0 {
+        if started.elapsed() >= timeout {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    true
+}
+
+#[cfg(not(windows))]
+fn hook_ready(_timeout: Duration) -> bool {
+    true
+}
+
 #[cfg(windows)]
 fn install_hook(app: AppHandle) {
     if HOOK.load(Ordering::SeqCst) != 0 {
@@ -4171,8 +4342,9 @@ fn install_hook(app: AppHandle) {
                     return;
                 }
             };
+            let thread_id = GetCurrentThreadId();
             HOOK.store(hook.0 as isize, Ordering::SeqCst);
-            HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+            HOOK_THREAD.store(thread_id, Ordering::SeqCst);
             HOOK_STARTING.store(false, Ordering::SeqCst);
             if current_offer().is_none() {
                 // The suggestion was dismissed while the hook was starting.
@@ -4184,8 +4356,11 @@ fn install_hook(app: AppHandle) {
                 DispatchMessageW(&message);
             }
             let _ = windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook);
-            HOOK.store(0, Ordering::SeqCst);
-            HOOK_THREAD.store(0, Ordering::SeqCst);
+            // Only clear the shared handle if it still belongs to this thread:
+            // a hide/show pair can install a new hook while the old thread is
+            // unwinding, and the old exit must not orphan the new hook.
+            let _ = HOOK.compare_exchange(hook.0 as isize, 0, Ordering::SeqCst, Ordering::SeqCst);
+            let _ = HOOK_THREAD.compare_exchange(thread_id, 0, Ordering::SeqCst, Ordering::SeqCst);
         }
     });
 }
@@ -4351,7 +4526,9 @@ unsafe extern "system" fn keyboard_hook(
         let word_key = KeyBinding::decode(WORD_KEY.load(Ordering::SeqCst));
         let dismiss_key = KeyBinding::decode(DISMISS_KEY.load(Ordering::SeqCst));
         let cycle_key = KeyBinding::decode(CYCLE_KEY.load(Ordering::SeqCst));
+        let force_key = KeyBinding::decode(FORCE_KEY.load(Ordering::SeqCst));
         if accept_key.matches(info.vkCode, ctrl, alt, shift) {
+            freeze_accept();
             if let Some(app) = APP.get().cloned() {
                 std::thread::spawn(move || accept(&app));
             }
@@ -4361,6 +4538,7 @@ unsafe extern "system" fn keyboard_hook(
         // It is swallowed only while a suggestion is on screen, so it never
         // steals the normal caret movement at other times.
         if word_key.matches(info.vkCode, ctrl, alt, shift) {
+            freeze_accept();
             if let Some(app) = APP.get().cloned() {
                 std::thread::spawn(move || accept_word(&app));
             }
@@ -4378,6 +4556,12 @@ unsafe extern "system" fn keyboard_hook(
             }
             return windows::Win32::Foundation::LRESULT(1);
         }
+        // The global "Suggest now" chord is handled by the OS hotkey. Ignore
+        // it here so the fallback below does not hide the offer it just asked
+        // for while the previous hook is still unwinding.
+        if force_key.matches(info.vkCode, ctrl, alt, shift) {
+            return CallNextHookEx(None, code, wparam, lparam);
+        }
         if let Some(app) = APP.get().cloned() {
             std::thread::spawn(move || hide(&app));
         }
@@ -4385,14 +4569,51 @@ unsafe extern "system" fn keyboard_hook(
     CallNextHookEx(None, code, wparam, lparam)
 }
 
+/// The accept chord is still physically down when the hook fires. Sending the
+/// replacement then lets the host interpret the first character as part of the
+/// chord (Ctrl+A, or a held Tab), which drops or corrupts it. Wait briefly for
+/// the key and every modifier to be released before typing.
+#[cfg(windows)]
+fn wait_for_accept_release() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    let accept = KeyBinding::decode(ACCEPT_KEY.load(Ordering::SeqCst));
+    let word = KeyBinding::decode(WORD_KEY.load(Ordering::SeqCst));
+    let down = |vk: u32| vk != 0 && unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0;
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_millis(500) {
+        let held = down(0x11)
+            || down(0x12)
+            || down(0x10)
+            || down(0x5B)
+            || down(0x5C)
+            || down(accept.vk)
+            || down(word.vk);
+        if !held {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The host may still be dispatching the accept key's `key up` when the
+    // first synthetic character arrives; give it a moment to settle.
+    std::thread::sleep(Duration::from_millis(20));
+}
+
+#[cfg(not(windows))]
+fn wait_for_accept_release() {}
+
 /// Accept the visible suggestion. Runs on a worker thread: the overlay never
 /// takes focus, so the caret is still in the original application.
 fn accept(app: &AppHandle) {
-    let Some(offer) = take_offer() else {
+    let offer = match take_frozen_accept() {
+        Some(frozen) => frozen.0,
+        None => take_offer(),
+    };
+    let Some(offer) = offer else {
         hide(app);
         return;
     };
     hide(app);
+    wait_for_accept_release();
     if apply_offer(app, &offer) {
         if let Ok(mut metrics) = state().metrics.lock() {
             metrics.record_accepted(&offer.app_id);
@@ -4403,12 +4624,17 @@ fn accept(app: &AppHandle) {
 /// Accept only the next word of the ghost line (right arrow). A fix has no
 /// ghost to split, so it is accepted whole.
 fn accept_word(app: &AppHandle) {
-    let Some(offer) = take_offer() else {
+    let offer = match take_frozen_accept() {
+        Some(frozen) => frozen.0,
+        None => take_offer(),
+    };
+    let Some(offer) = offer else {
         hide(app);
         return;
     };
     let offer = first_word_offer(&offer).unwrap_or(offer);
     hide(app);
+    wait_for_accept_release();
     if apply_offer(app, &offer) {
         if let Ok(mut metrics) = state().metrics.lock() {
             metrics.record_accepted(&offer.app_id);
@@ -4728,9 +4954,19 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_full_correction() {
-        let merged = merge_ai("i went to the markt", "I went to the market.").unwrap();
-        assert_eq!(merged, "I went to the market.");
+    fn rejects_a_full_rewrite_in_the_inline_ghost() {
+        // The inline ghost is a continuation. A grammar rewrite belongs to the
+        // explicit review action, so the ghost must not silently replace the
+        // writer's line (which is what made Tab capture a different word).
+        assert!(merge_ai("i went to the markt", "I went to the market.").is_none());
+        assert_eq!(
+            merge_ai(
+                "I have reviewed the document.",
+                "Thank you for your patience."
+            )
+            .unwrap(),
+            "I have reviewed the document. Thank you for your patience."
+        );
     }
 
     #[test]
@@ -4860,6 +5096,8 @@ mod tests {
             normalize_key_choice("shift+esc", DISMISS_KEY_CHOICES, "esc"),
             "shift+esc"
         );
+        assert!(KeyBinding::parse("ctrl+alt+g").matches(0x47, true, true, false));
+        assert!(KeyBinding::parse("ctrl+alt+f12").matches(0x7B, true, true, false));
     }
 
     #[test]
