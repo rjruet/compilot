@@ -1115,6 +1115,7 @@ fn desktop_save_settings(
         &settings.word_key,
         &settings.dismiss_key,
         &settings.cycle_key,
+        &settings.force_key,
     );
     assist::set_window_context(settings.assist_window_context);
     let _ = app.emit("lekhok-language", settings.suggestion_language.clone());
@@ -1229,7 +1230,9 @@ pub(crate) fn send_unicode(text: &str) -> Result<(), String> {
         return Ok(());
     }
 
-    let mut events: Vec<INPUT> = Vec::with_capacity(text.encode_utf16().count() * 2);
+    // Send one character at a time. A single giant batch overflows RichEdit's
+    // input queue (Notepad 11 kept only the first word of a sentence), while a
+    // short gap lets the host process every down/up pair in order.
     for unit in text.encode_utf16() {
         let mut down: INPUT = unsafe { std::mem::zeroed() };
         down.r#type = INPUT_KEYBOARD;
@@ -1240,8 +1243,6 @@ pub(crate) fn send_unicode(text: &str) -> Result<(), String> {
             time: 0,
             dwExtraInfo: 0,
         };
-        events.push(down);
-
         let mut up: INPUT = unsafe { std::mem::zeroed() };
         up.r#type = INPUT_KEYBOARD;
         up.Anonymous.ki = KEYBDINPUT {
@@ -1251,27 +1252,23 @@ pub(crate) fn send_unicode(text: &str) -> Result<(), String> {
             time: 0,
             dwExtraInfo: 0,
         };
-        events.push(up);
-    }
-
-    // SendInput can accept only part of a batch while the desktop is switching
-    // (lock screen, secure desktop). The accepted events stay in the input
-    // stream, so continue from the first refused one instead of giving up and
-    // leaving half a word behind.
-    let mut offset = 0usize;
-    while offset < events.len() {
-        let remaining = &events[offset..];
-        let sent = unsafe {
-            SendInput(
-                remaining.len() as u32,
-                remaining.as_ptr(),
-                std::mem::size_of::<INPUT>() as i32,
-            )
-        } as usize;
-        if sent == 0 {
-            return Err("Windows refused the synthetic keystrokes.".to_string());
+        let pair = [down, up];
+        let mut sent = 0usize;
+        while sent < pair.len() {
+            let remaining = &pair[sent..];
+            let count = unsafe {
+                SendInput(
+                    remaining.len() as u32,
+                    remaining.as_ptr(),
+                    std::mem::size_of::<INPUT>() as i32,
+                )
+            } as usize;
+            if count == 0 {
+                return Err("Windows refused the synthetic keystrokes.".to_string());
+            }
+            sent += count;
         }
-        offset += sent;
+        std::thread::sleep(Duration::from_millis(2));
     }
     Ok(())
 }
@@ -1858,6 +1855,7 @@ fn main() {
                 &settings.word_key,
                 &settings.dismiss_key,
                 &settings.cycle_key,
+                &settings.force_key,
             );
             assist::set_window_context(settings.assist_window_context);
             if let Some(runtime) = app.try_state::<Arc<local_model::LocalModelRuntime>>() {

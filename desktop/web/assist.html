@@ -160,10 +160,10 @@
           } else {
             text.textContent = payload.text;
             delete ghost.dataset.fix;
-            key.textContent = accept;
-            // A sentence-length ghost needs the width; the hint would push
-            // the last words off the line.
-            key.hidden = payload.text.length > 72;
+            // The continuation is meant to read as the writer's own next words,
+            // not as a suggestion widget. Keep the shortcut hint out of the
+            // inline ghost; the shortcut is documented in Settings.
+            key.hidden = true;
           }
           var total = Number(payload.alternatives) || 1;
           var index = Number(payload.alternativeIndex) || 0;

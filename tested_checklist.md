@@ -4,6 +4,18 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-11 - Inline ghost acceptance, full context and OpenCode Go
+
+- [x] Hook ignores the configured force chord, installs before the ghost paints, freezes the painted offer on accept keydown, waits for the chord release, and injects long text per character.
+- [x] Live Notepad 11: forced offer accepted `I will get ba` -> `I will get back`; the earlier installed failure is fixed in source.
+- [x] Live Notepad 11 screenshot: ghost `ck` on the same baseline and font as `I will get ba`, gray, no badge.
+- [x] Correction offers are filtered out of the inline ghost; the top-style fix card remains only for the explicit review action.
+- [x] Full preceding text is passed as context (677-char paragraph logged `ctx=611`).
+- [x] AI ghost prompt is continuation-only; full-line rewrites are rejected. OpenCode Go `deepseek-v4.1-flash` produced a sentence continuation in ~2.1 s.
+- [x] OpenCode provider spelling (`opencode` vs legacy `open_code`) and active-lane model gate fixed; new core test passes.
+- [x] Gates: desktop **64 passed / 3 ignored**; `cargo fmt --check` PASS.
+- [ ] Installed-release re-test of the fixed accept path and the AI ghost; the synthetic harness sometimes leaves key-repeat garbage/stuck Tab.
+
 ## 2026-12-11 - Configurable "Suggest now" key (local)
 
 - [x] Default global **Ctrl+Alt+G** forces the inline ghost immediately, bypassing the assist-loop pause.

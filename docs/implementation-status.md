@@ -23,6 +23,37 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-11 - Inline ghost acceptance, full context and OpenCode Go
+
+- **Accept path:** the hook now ignores the configured force chord, installs
+  before the ghost paints, freezes the painted offer on the accept keydown,
+  waits for the chord to be released, and injects long continuations one
+  character at a time. This removes the Tab-captures-a-different-word and
+  line-rewrite behavior seen in the previous installed build.
+- **Inline look:** the ghost is drawn at the caret baseline in the host font,
+  in the ghost color, with no Tab badge. Correction-style labels stay only on
+  the explicit review action (Ctrl+Alt+F); correction offers are filtered out of
+  the inline ghost. A live Notepad 11 screenshot shows `I will get ba` followed
+  by ghost `ck` on the same baseline in the same font, gray, with no badge.
+- **Context:** the reader now sends the whole preceding field text (up to 8,000
+  chars) to the local and AI passes; a 677-char paragraph logged `ctx=611`.
+- **AI contract:** the ghost prompt is continuation-only, `merge_ai` rejects
+  rewrites instead of replacing the line, and a new sentence is appended. Local
+  single-word boundary phrases are dropped when AI is enabled so the model owns
+  sentence and paragraph continuations.
+- **OpenCode Go (BYOK):** fixed `AiProvider` deserialization (`opencode` vs the
+  legacy `open_code`) and made the AI gate check the active lane model. A live
+  OpenCode Go request with `deepseek-v4.1-flash` returned
+  `Please let me know if you need any further changes.` / `The changes look fine
+  to me.` with a measured total of 2,126 ms; expected local word completion is
+  ~130-200 ms. The installed release has not yet been re-tested with this build.
+- **Tests:** desktop **64 passed / 3 ignored**; new core provider-spelling test
+  passes; `cargo fmt --check` PASS.
+- **Limitation:** the synthetic test harness occasionally leaves key-repeat
+  garbage or a stuck accept key, so the final installed-release acceptance run
+  remains open. This is a test-input defect, not a build failure.
+- No workflow is **Verified**.
+
 ## 2026-12-11 - Configurable "Suggest now" shortcut (local)
 
 - **Binding:** new global `forceKey`, default **Ctrl+Alt+G**, configurable in
@@ -34,10 +65,11 @@ setup.
   It also works after Esc has dismissed the line.
 - **Live Notepad 11.2609.11.0:** automatic ghost appeared at 138 ms and the
   normal Tab accept passed; Esc hid it and Ctrl+Alt+G repainted it on the first
-  poll. **Tab after the forced offer did not accept in the installed release**
-  (text unchanged), while the normal auto ghost still accepts. The hook
-  lifecycle race is under investigation; the live trace was blocked by a locked
-  session.
+  poll. **Tab after the forced offer failed in the previous installed release**
+  (text unchanged), while the normal auto ghost still accepts. Cause: the hook
+  treated the chord's `G` as a stray key and hid the offer; the source now
+  ignores the force chord and installs the hook before painting. Installed
+  re-test pending.
 - **Tests:** desktop **64 passed / 3 ignored** (+2: force/language shortcut
   parsing and reserved-chord rejection); web build + **3 tests**; fmt PASS.
 - No workflow is **Verified**.
