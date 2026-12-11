@@ -620,7 +620,7 @@ Verified.
 
 ### P1 — parity after the niche release
 
-11. Prediction quality: evaluation corpus, larger EN/BN dictionaries, Bengali spellfix, and local-model quality/resource evaluation. The Windows/Android runtime exists; signatures, UI, RSS/battery, ARM64, and a quality corpus remain open.
+11. Prediction quality: evaluation corpus, larger EN/BN dictionaries, Bengali spellfix, and local-model quality/resource evaluation. The Windows/Android runtime exists; peak RSS is measured for 0.6B (1.1 GB CPU / 1.7 GB Vulkan, 243 MB retained by Vulkan after unload), but the ≤250 MB Tier 1 gate is not met, and battery, signatures, ARM64 and a quality corpus remain open.
 12. Context: opt-in visible-window context (1,200 chars, ~900 ms cache) and secret/URL filtering exist; opt-in clipboard and live named-app proof remain open.
 13. Learning management: search/filter/forget-all, import/export, backup/restore, per-app learning controls; external sentence learning is opt-in and still uses a plaintext profile.
 14. Insights: session ghost counters (shown/accepted/dismissed, model outcomes, first-token p50/p95) and per-app shown/accepted exist; weekly/persisted, per-language, time-saved and local export remain.
@@ -659,6 +659,7 @@ Verified.
 14. **Next build priority.** ◐ Catalog, download, streaming, 4K KV cache, window context, bundled/measured Vulkan runtime, cache reuse, caret-menu clipboard/keys, per-app tone, ghost metrics and the caret action menu are in; pass named-app proof and add a discrete-GPU result.
 15. **Repeated model-pack extraction.** ✅ Fixed 2026-12-10: the cached GGUF is hashed once per session and reused; tampered or partial caches are re-extracted. This removed ~70 s per model call on the measured host.
 16. **Caret menu clipboard and keys.** ✅ 2026-12-11: empty-field-only clipboard fallback (4,000-char bound, same privacy guards, never stored), Enter runs/Esc closes through a hook that exists only while the menu is visible, and an in-flight result is dropped if the menu closes or the app switches. Live named-app check remains open.
+17. **Local-model memory.** ◐ 2026-12-11: peak RSS and idle-unload memory are measured. Qwen3 0.6B Q8_0 uses 1,125 MB CPU / 1,679 MB Vulkan loaded, with 8 MB / 243 MB retained after unload. The 250 MB Tier 1 ceiling is not met; battery is still unmeasured.
 
 ---
 

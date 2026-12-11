@@ -169,7 +169,9 @@ slower than the CPU for Qwen3 0.6B Q8_0 (warm first token 88 ms vs 62 ms,
 
 The extracted GGUF is verified by length and SHA-256 once per session and then
 reused. Before that change, every inference call re-extracted and re-hashed the
-whole pack, costing ~70 s per call on the measured host.
+whole pack, costing ~70 s per call on the measured host. Peak memory is
+measured: Qwen3 0.6B Q8_0 uses 1,125 MB CPU / 1,679 MB Vulkan loaded and retains
+8 MB / 243 MB after unload; the 250 MB Tier 1 ceiling is not met.
 
 Ghost activity is session-only: shown/accepted/word-accepted/dismissed, per-app
 shown/accepted, model started/completed/cancelled/failed, and first-token p50/p95

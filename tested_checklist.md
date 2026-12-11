@@ -6,6 +6,24 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ---
 
+## 2026-12-11 — local-model memory (local)
+
+Run on Windows 11 Pro 10.0.26200, i7-8700K, 16 GB, Intel UHD 630 (driver
+31.0.101.2140), Qwen3 0.6B Q8_0. Probe-only record; no compatibility row
+becomes **Verified**.
+
+- [x] Probe reports working set before load, loaded, peak and after unload.
+- [x] CPU: 4 MB before, **1,125 MB loaded**, **1,126 MB peak**, **8 MB after
+      unload**.
+- [x] Vulkan: 4 MB before, **1,679 MB loaded**, **1,756 MB peak**, **243 MB
+      after unload** (driver retains memory).
+- [x] Idle unload releases the CPU model memory; the Vulkan path retains ~243 MB.
+- [x] Trace: `bench/traces/local-model-2026-12-11.json`.
+- [ ] The ≤250 MB Tier 1 memory gate: **not met** by the 0.6B candidate.
+- [ ] Battery impact; a smaller Tier 1 memory measurement; a named-app run.
+
+---
+
 ## 2026-12-11 — desktop caret menu clipboard and keys (local)
 
 Run on Windows 11 Pro 10.0.26200, Rust 1.100.0, Node 26.13.0. Local code/build

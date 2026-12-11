@@ -71,8 +71,8 @@ One file per host/date, produced by `scripts/measure-local-model.ps1`:
   "runtime": {"version": "v1.0.0", "commit": "b1b770d", "source": "llama.cpp b12359 pre-release", "asset_sha256": "..."},
   "model": {"file": "qwen3-0.6b-q8_0-1.0.0.lekhokmodel", "bytes": 0, "sha256": "..."},
   "runs": [
-    {"backend": "cpu", "gpu_active": false, "load_first_token_ms": 0, "load_total_ms": 0, "warm_first_token_ms": 0, "warm_total_ms": 0, "tokens": 0, "decode_tok_per_s": 0},
-    {"backend": "vulkan", "gpu_active": true, "load_first_token_ms": 0, "load_total_ms": 0, "warm_first_token_ms": 0, "warm_total_ms": 0, "tokens": 0, "decode_tok_per_s": 0}
+    {"backend": "cpu", "gpu_active": false, "load_first_token_ms": 0, "load_total_ms": 0, "warm_first_token_ms": 0, "warm_total_ms": 0, "tokens": 0, "decode_tok_per_s": 0, "rss_before_mb": 0, "rss_loaded_mb": 0, "peak_rss_mb": 0, "rss_after_unload_mb": 0},
+    {"backend": "vulkan", "gpu_active": true, "load_first_token_ms": 0, "load_total_ms": 0, "warm_first_token_ms": 0, "warm_total_ms": 0, "tokens": 0, "decode_tok_per_s": 0, "rss_before_mb": 0, "rss_loaded_mb": 0, "peak_rss_mb": 0, "rss_after_unload_mb": 0}
   ]
 }
 ```
@@ -85,6 +85,9 @@ Rules:
   invalidates the trace, even if the timings look better.
 - First-token timing includes prompt prefill; warm timing excludes the first
   call and the model load.
+- `rss_*` fields are this process's working set in MiB; `peak_rss_mb` is the
+  Windows peak working set. `rss_after_unload_mb` records what remains after
+  `unload()`, so a backend that retains driver memory is visible.
 - Record the host GPU, driver, runtime asset hash and model hash. Numbers
   without those fields are not evidence.
 - An integrated GPU result is labelled as such; it is not a discrete-GPU claim.

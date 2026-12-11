@@ -1009,6 +1009,27 @@ pub fn available_ram_mb() -> Option<u64> {
     None
 }
 
+/// Current working set and peak working set of this process, in MiB.
+#[cfg(all(windows, test))]
+fn process_memory_mb() -> Option<(u64, u64)> {
+    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) }.ok()?;
+    Some((
+        counters.WorkingSetSize as u64 / (1024 * 1024),
+        counters.PeakWorkingSetSize as u64 / (1024 * 1024),
+    ))
+}
+
+#[cfg(all(not(windows), test))]
+fn process_memory_mb() -> Option<(u64, u64)> {
+    None
+}
+
 #[cfg(windows)]
 pub fn available_disk_bytes(path: &Path) -> Result<u64, ModelPackError> {
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
@@ -2832,6 +2853,7 @@ mod tests {
             std::env::set_var("LEKHOK_LLAMA_DIR", &dir);
         }
         let root = test_root("native-perf");
+        let rss_before = process_memory_mb();
         let runtime = LocalModelRuntime::new(root.clone());
         let manifest = runtime.install(&pack).expect("install real pack");
         runtime.set_gpu_enabled(gpu);
@@ -2883,6 +2905,7 @@ mod tests {
             loaded_status.gpu_active, gpu,
             "requested backend was not active after load: {loaded_status:?}"
         );
+        let rss_loaded = process_memory_mb();
         let mut firsts: Vec<u128> = warm.iter().map(|(f, _, _)| f.as_millis()).collect();
         let mut totals: Vec<u128> = warm.iter().map(|(_, t, _)| t.as_millis()).collect();
         let mut pieces: Vec<usize> = warm.iter().map(|(_, _, p)| *p).collect();
@@ -2898,6 +2921,8 @@ mod tests {
         } else {
             tokens as f64 * 1000.0 / decode_ms as f64
         };
+        runtime.unload();
+        let rss_after_unload = process_memory_mb();
         let json = serde_json::json!({
             "backend": backend,
             "model": manifest.key(),
@@ -2908,12 +2933,15 @@ mod tests {
             "warm_total_ms": warm_total,
             "tokens": tokens,
             "decode_tok_per_s": (tok_per_s * 100.0).round() / 100.0,
+            "rss_before_mb": rss_before.map(|(working, _)| working),
+            "rss_loaded_mb": rss_loaded.map(|(working, _)| working),
+            "peak_rss_mb": rss_loaded.map(|(_, peak)| peak),
+            "rss_after_unload_mb": rss_after_unload.map(|(working, _)| working),
         });
         println!(
             "PROBE {}",
             serde_json::to_string(&json).expect("probe json")
         );
-        runtime.unload();
         fs::remove_dir_all(root).unwrap();
     }
 }
