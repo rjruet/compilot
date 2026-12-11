@@ -97,7 +97,8 @@ The new TSF payload `6D6A463A...735A7E` passed Avro and Bijoy exact codepoints
 (`আমি ভালো আছি ` and `কি`/`কো`/`আ`/`ক্ত`). The English suggestion profile
 activated and passed `abc ` through, but `ba` + Tab inserted a literal tab; no
 candidate appeared because `EnglishSuggester` starts empty and the TSF service
-does not seed it.
+does not seed it. TSF Avro also passed in a Chrome textarea (U+0986 U+09AE U+09BF
+U+0020); Gmail-compose TSF and Word remain open.
 
 The matrix also found real limits: WPS Writer 12.1.0.29681 focuses a `KxWpsView`
 Group with an empty `ValuePattern` and no `TextPattern`; VS Code 1.146.0 is
@@ -243,7 +244,7 @@ unverified.
 | Workflow | Windows | App/browser version | Editor tested | Preview type | Status | Known limitation / next check |
 |---|---|---|---|---|---|---|
 | W1 - Notepad | Windows 11 Pro 10.0.26200 | Notepad 11.2609.11.0 | Notepad document body | Overlay at caret | **Partial** | Ghost, Tab accept, Esc, stale withdrawal, suffix accept and suffix-case Ctrl+Z pass on the local debug build; line-end Ctrl+Z under synthetic input remains open; TSF English candidate is a separate open gate |
-| W2 - Gmail in Chrome | Windows 11 Pro 10.0.26200 | Chrome 158.0.8127.108 | Gmail standard compose body | Overlay at caret | **Partial** | Ghost, Tab accept and Ctrl+Z pass; Esc/suffix, TSF English candidate and a contenteditable font/size check remain open |
+| W2 - Gmail in Chrome | Windows 11 Pro 10.0.26200 | Chrome 158.0.8127.108 | Gmail standard compose body | Overlay at caret | **Partial** | Ghost, Tab accept and Ctrl+Z pass; Chrome textarea TSF Avro passed; Gmail-compose TSF, Esc/suffix, TSF English candidate and a contenteditable font/size check remain open |
 | W3 - Word | Windows 11 Pro 10.0.26200 | Word 2007 12.0.4518.1014 (32-bit) | Word document body | Overlay at caret | **Blocked** | `_WwG` exposes no TextPattern; 64-bit Word is unavailable on this host |
 | Edge + Gmail | Windows 11 | Edge 158.0.4370.61 | Local textarea | Overlay | **Partial** | Ghost/Tab/Esc/stale pass; Gmail-in-Edge was not run; line-end undo grouping is open |
 | WhatsApp Desktop | Windows 11 | Record version | Message composer | Overlay | **Untested** | Electron UIA exposure varies; verify caret and suffix preservation |

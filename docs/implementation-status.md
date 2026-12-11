@@ -45,6 +45,8 @@ setup.
   (U+0986 U+09AE U+09BF U+0020 U+09AD U+09BE U+09B2 U+09CB U+0020 U+0986 U+099B
   U+09BF U+0020), and Bijoy `jd`/`cjf`/`gf`/`jgk` produced `কি`/`কো`/`আ`/`ক্ত`;
   the US keyboard was restored.
+- **TSF Avro in Chrome:** a Chrome textarea accepted `ami ` as U+0986 U+09AE
+  U+09BF U+0020; the US keyboard was restored. Gmail-compose TSF was not run.
 - **TSF English:** the `Lekhok English (suggestions)` profile activated and
   `abc ` passed through, but `ba` + Tab inserted a literal tab. No candidate
   appeared because `EnglishSuggester` starts empty and the service does not seed
