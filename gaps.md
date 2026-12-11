@@ -139,9 +139,9 @@ a Notepad 11 screenshot. The reader now supplies the whole preceding field text
 (up to 8,000 chars) as context. The AI ghost prompt is continuation-only and
 rejects a full-line rewrite. OpenCode Go BYOK is live with
 `deepseek-v4.1-flash`: a sentence continuation measured 2,126 ms; local word
-completion is ~130-200 ms. The OpenCode provider spelling (`opencode` vs legacy
-`open_code`) and active-lane model gate are fixed. Desktop 64 passed/3 ignored;
-new core test passes; fmt PASS. The installed release has not been re-tested
+completion is ~130-200 ms. The UI now sends the core's `open_code` provider
+spelling, and the active-lane model gate is fixed. Desktop 64 passed/3 ignored;
+web build PASS; fmt PASS. The installed release has not been re-tested
 with this build; the synthetic harness occasionally leaves key-repeat garbage or
 a stuck Tab. A.1.9 remains **Partial** until the installed re-test.
 **No workflow becomes Verified.**

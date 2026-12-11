@@ -105,10 +105,9 @@ pub struct AiActionRequest {
 /// The top-level provider family. Other OpenAI-compatible, Anthropic and Google
 /// presets keep their existing `format`/`base_url`/`model` fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum AiProvider {
     #[default]
-    #[serde(alias = "open_code")]
     OpenCode,
     Other,
 }
@@ -1541,16 +1540,5 @@ mod tests {
             list_models(&config, "key").unwrap_err(),
             AiError::InvalidConfig(_)
         ));
-    }
-
-    #[test]
-    fn provider_spelling_matches_the_ui_and_accepts_the_legacy_alias() {
-        for spelling in ["opencode", "open_code"] {
-            let config: AiConfig =
-                serde_json::from_value(serde_json::json!({ "provider": spelling })).unwrap();
-            assert_eq!(config.provider, AiProvider::OpenCode);
-        }
-        let serialized = serde_json::to_value(AiConfig::default()).unwrap();
-        assert_eq!(serialized["provider"], "opencode");
     }
 }

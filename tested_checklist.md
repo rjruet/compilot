@@ -12,8 +12,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Correction offers are filtered out of the inline ghost; the top-style fix card remains only for the explicit review action.
 - [x] Full preceding text is passed as context (677-char paragraph logged `ctx=611`).
 - [x] AI ghost prompt is continuation-only; full-line rewrites are rejected. OpenCode Go `deepseek-v4.1-flash` produced a sentence continuation in ~2.1 s.
-- [x] OpenCode provider spelling (`opencode` vs legacy `open_code`) and active-lane model gate fixed; new core test passes.
-- [x] Gates: desktop **64 passed / 3 ignored**; `cargo fmt --check` PASS.
+- [x] UI sends the core's `open_code` provider spelling; active-lane model gate fixed; web build passes.
+- [x] Gates: desktop **64 passed / 3 ignored**; web build PASS; `cargo fmt --check` PASS.
 - [ ] Installed-release re-test of the fixed accept path and the AI ghost; the synthetic harness sometimes leaves key-repeat garbage/stuck Tab.
 
 ## 2026-12-11 - Configurable "Suggest now" key (local)

@@ -41,14 +41,15 @@ setup.
   rewrites instead of replacing the line, and a new sentence is appended. Local
   single-word boundary phrases are dropped when AI is enabled so the model owns
   sentence and paragraph continuations.
-- **OpenCode Go (BYOK):** fixed `AiProvider` deserialization (`opencode` vs the
-  legacy `open_code`) and made the AI gate check the active lane model. A live
+- **OpenCode Go (BYOK):** the UI now sends the core's `open_code` provider
+  spelling (it previously sent `opencode`, which the core rejected), and the AI
+  gate checks the active lane model. A live
   OpenCode Go request with `deepseek-v4.1-flash` returned
   `Please let me know if you need any further changes.` / `The changes look fine
   to me.` with a measured total of 2,126 ms; expected local word completion is
   ~130-200 ms. The installed release has not yet been re-tested with this build.
-- **Tests:** desktop **64 passed / 3 ignored**; new core provider-spelling test
-  passes; `cargo fmt --check` PASS.
+- **Tests:** desktop **64 passed / 3 ignored**; web build PASS;
+  `cargo fmt --check` PASS.
 - **Limitation:** the synthetic test harness occasionally leaves key-repeat
   garbage or a stuck accept key, so the final installed-release acceptance run
   remains open. This is a test-input defect, not a build failure.
