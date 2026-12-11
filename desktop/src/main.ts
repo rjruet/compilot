@@ -101,6 +101,8 @@ interface DesktopSettings {
   wordKey: "right" | "ctrl+right" | "backtick" | "none";
   dismissKey: "esc" | "shift+esc" | "backtick" | "none";
   cycleKey: "alt+right" | "ctrl+right" | "backtick" | "none";
+  /// Global "Suggest now" shortcut. Free-form accelerator string.
+  forceKey: string;
   /// Explicit Write-anywhere allow-list. Unknown apps stay silent.
   enabledApps: string[];
   floatingAiEnabled: boolean;
@@ -336,6 +338,9 @@ const acceptKey = element<HTMLSelectElement>("acceptKey");
 const wordKey = element<HTMLSelectElement>("wordKey");
 const dismissKey = element<HTMLSelectElement>("dismissKey");
 const cycleKey = element<HTMLSelectElement>("cycleKey");
+const forceKey = element<HTMLInputElement>("forceKey");
+const forceKeyReset = element<HTMLButtonElement>("forceKeyReset");
+const forceKeyHint = element<HTMLElement>("forceKeyHint");
 const floatingAiEnabled = element<HTMLInputElement>("floatingAiEnabled");
 const localRuntimeState = element<HTMLElement>("localRuntimeState");
 const localCheck = element<HTMLButtonElement>("localCheck");
@@ -447,6 +452,7 @@ async function invoke<T>(
 
 const THEME_KEY = "lekhok-theme";
 const DEFAULT_LANGUAGE_SHORTCUT = "Ctrl+Alt+L";
+const DEFAULT_FORCE_SHORTCUT = "Ctrl+Alt+G";
 const SHORTCUT_PROMPT = "Press keys…";
 
 let desktopSettings: DesktopSettings = {
@@ -475,10 +481,12 @@ let desktopSettings: DesktopSettings = {
   wordKey: "right",
   dismissKey: "esc",
   cycleKey: "alt+right",
+  forceKey: DEFAULT_FORCE_SHORTCUT,
   enabledApps: [],
   floatingAiEnabled: false,
 };
 let recordingShortcut = false;
+let recordingForceShortcut = false;
 let downloadingModel = "";
 
 function radioValue(name: string): string | null {
@@ -524,6 +532,12 @@ function setShortcutField(value: string): void {
   languageShortcut.dataset.value = next;
 }
 
+function setForceShortcutField(value: string): void {
+  const next = value.trim() || DEFAULT_FORCE_SHORTCUT;
+  forceKey.value = next;
+  forceKey.dataset.value = next;
+}
+
 /**
  * Write anywhere settings stay visible but inert until the ghost line is on,
  * and the model source only matters once the AI pass is on as well.
@@ -546,9 +560,11 @@ function refreshAssistTuning(): void {
     wordKey,
     dismissKey,
     cycleKey,
+    forceKey,
   ].forEach((control) => {
     control.disabled = !assistOn;
   });
+  forceKeyReset.disabled = !assistOn;
 }
 
 function renderDesktopSettings(settings: DesktopSettings): void {
@@ -582,6 +598,7 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   wordKey.value = settings.wordKey || "right";
   dismissKey.value = settings.dismissKey || "esc";
   cycleKey.value = settings.cycleKey || "alt+right";
+  setForceShortcutField(settings.forceKey || DEFAULT_FORCE_SHORTCUT);
   refreshAssistTuning();
   floatingAiEnabled.checked = settings.floatingAiEnabled;
   barLanguage.value = settings.suggestionLanguage;
@@ -712,6 +729,7 @@ function collectDesktopSettings(): DesktopSettings {
     wordKey: wordKey.value as DesktopSettings["wordKey"],
     dismissKey: dismissKey.value as DesktopSettings["dismissKey"],
     cycleKey: cycleKey.value as DesktopSettings["cycleKey"],
+    forceKey: forceKey.dataset.value || DEFAULT_FORCE_SHORTCUT,
     // The app toggles update the live set; do not let a later Save sheet
     // round-trip an older allow-list back over them.
     enabledApps: [...enabledApps],
@@ -959,7 +977,18 @@ function finishShortcutRecording(accept: boolean): void {
     setShortcutField(desktopSettings.languageShortcut);
   }
   languageShortcutHint.textContent =
-    "Click the field, then press the keys you want — for example Ctrl+Alt+L.";
+    "Click the field, then press the keys you want - for example Ctrl+Alt+L.";
+}
+
+function finishForceShortcutRecording(accept: boolean): void {
+  recordingForceShortcut = false;
+  forceKey.classList.remove("recording");
+  forceKey.blur();
+  if (!accept) {
+    setForceShortcutField(desktopSettings.forceKey);
+  }
+  forceKeyHint.textContent =
+    "Click the field, then press the keys you want - for example Ctrl+Alt+G.";
 }
 
 async function loadDesktopSettings(): Promise<void> {
@@ -1926,6 +1955,51 @@ function wireEvents(): void {
     finishShortcutRecording(false);
     setShortcutField(DEFAULT_LANGUAGE_SHORTCUT);
     languageShortcutHint.textContent =
+      "Default restored. Press Save settings to register it.";
+  });
+
+  forceKey.addEventListener("focus", () => {
+    recordingForceShortcut = true;
+    forceKey.classList.add("recording");
+    forceKey.value = SHORTCUT_PROMPT;
+    forceKeyHint.textContent =
+      "Press a key combination with Ctrl, Alt, Shift or Win. Esc cancels.";
+  });
+
+  forceKey.addEventListener("keydown", (event) => {
+    if (!recordingForceShortcut) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      finishForceShortcutRecording(false);
+      return;
+    }
+    const mods = modifierNames(event);
+    const key = shortcutKeyName(event);
+    if (!key) {
+      forceKey.value = `${mods.length ? `${mods.join("+")}+` : ""}.`;
+      return;
+    }
+    if (mods.length === 0) {
+      forceKeyHint.textContent =
+        "Add Ctrl, Alt, Shift or Win so normal typing is not captured.";
+      return;
+    }
+    setForceShortcutField([...mods, key].join("+"));
+    recordingForceShortcut = false;
+    forceKey.classList.remove("recording");
+    forceKey.blur();
+    forceKeyHint.textContent = "Press Save settings to register this shortcut.";
+  });
+
+  forceKey.addEventListener("blur", () => {
+    if (recordingForceShortcut) finishForceShortcutRecording(false);
+  });
+
+  forceKeyReset.addEventListener("click", () => {
+    finishForceShortcutRecording(false);
+    setForceShortcutField(DEFAULT_FORCE_SHORTCUT);
+    forceKeyHint.textContent =
       "Default restored. Press Save settings to register it.";
   });
 

@@ -4,6 +4,16 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-11 - Configurable "Suggest now" key (local)
+
+- [x] Default global **Ctrl+Alt+G** forces the inline ghost immediately, bypassing the assist-loop pause.
+- [x] Settings exposes a click-to-record "Suggest now" field with a Reset button.
+- [x] Collision handling rejects Ctrl+Alt+K/P/A/F/L and the reserved review/language keys (2 unit tests).
+- [x] Live Notepad 11.2609.11.0: auto ghost at 138 ms, Esc hid it, Ctrl+Alt+G repainted it on the first poll, Tab accepted `I will get back`.
+- [x] Gates: desktop **64 passed / 3 ignored**; web build + **3 tests**; `cargo fmt --check` PASS.
+- [ ] Live test of a user-recorded custom key, and the force key in Word/Gmail/WhatsApp; install this build.
+
+
 ## 2026-12-11 - Installed release smoke (main 1a53074)
 
 - [x] CI installer `Lekhok_0.1.3_x64-setup.exe` from `main` `1a53074`, **11,095,646 bytes**, SHA-256 `7B65A6837F5D9B333D85F7CCC5C553BCD9EA0D7A75C8CA00F5F3947ACCFD5E14`; portable ZIP SHA-256 `3F0D7210E3792BAB09C2982360FD83D69CAF152CFD3122A7E20565DFD5655EF1`.

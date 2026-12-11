@@ -66,7 +66,8 @@ published from GitHub Actions to the public
   lines across the screen. `Tab` accepts the whole suggestion, `→` accepts just
   the next word (so a long quote can be taken a word at a time), `Alt+→` cycles
   the best three suggestions, `Esc` dismisses, and any normal key rejects the
-  ghost and keeps typing. Each action is rebindable.
+  ghost and keeps typing. Each action is rebindable. `Ctrl+Alt+G` forces the
+  ghost immediately without waiting for the pause; `Ctrl+Alt+F` reviews the line.
 - Field-kind simulator (normal / password / email / URL / number) shows the
   privacy gate in action; secret-looking content is blocked.
 - On-device learning with an inspectable phrase list, "Forget a word", and a
@@ -162,7 +163,8 @@ published from GitHub Actions to the public
   color-blind-safe palettes (light and dark), short/medium/long suggestion length,
   and instant/balanced/on-pause model timing. Accept, next-word, dismiss and cycle
   keys are rebindable, including Shift/Ctrl chords (Tab / → / Esc / Alt+→ by
-  default); a conflicting chord falls back on save.
+  default); a conflicting chord falls back on save. The global Suggest-now key
+  (Ctrl+Alt+G by default) is also rebindable.
   **Incognito** keeps Tier 0 working while stopping every model call, local or remote.
   Where Windows exposes it, the ghost also copies the host font's family, weight,
   italic and underline, and the model pass is withheld when the focused prose holds

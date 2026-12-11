@@ -1630,6 +1630,54 @@ fn show_local(
     show_offers(app, offers, caret, font_px, font_style, dark)
 }
 
+/// The writer pressed the explicit "Suggest now" shortcut. Build and paint the
+/// inline ghost immediately instead of waiting for the 80 ms loop and its
+/// debounce. Local offers win; when none exist, an enabled model may continue
+/// the line. All app, privacy and sensitive-field gates still apply.
+pub fn force_suggest(app: &AppHandle) {
+    let (enabled, ai_on, _) = settings_snapshot(app);
+    if !enabled {
+        trace("force suggest ignored: assist is off");
+        return;
+    }
+    let Some(field) = read_focused_field() else {
+        trace("force suggest ignored: no focused text field");
+        return;
+    };
+    if field.field_kind.is_sensitive() {
+        trace("force suggest ignored: sensitive field");
+        return;
+    }
+    if app_disabled(app, &field.app_id) {
+        trace(format!(
+            "force suggest ignored: app not enabled for Write anywhere ({})",
+            field.app_id
+        ));
+        return;
+    }
+    if show_local(
+        app,
+        &field.line,
+        &field.suffix,
+        field.caret,
+        field.font_px,
+        field.font_style.clone(),
+        field.dark,
+        field.exact,
+        &field.app_id,
+        field.target,
+        &field.context,
+        field.field_kind,
+    ) {
+        return;
+    }
+    if ai_on {
+        maybe_ai_forced(app, &field);
+    } else {
+        trace("force suggest found no local offer and AI is off");
+    }
+}
+
 /// The writer pressed the review shortcut: fix the focused line on demand,
 /// even in the middle of a word, and fall back to an AI continuation when the
 /// line is already clean and AI is enabled.
@@ -2220,13 +2268,24 @@ fn app_disabled(app: &AppHandle, app_id: &str) -> bool {
 }
 
 fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
+    maybe_ai_with(app, field, idle, false);
+}
+
+/// Ask the model now for an explicit "Suggest now" request. Privacy, app,
+/// incognito and sensitive-field checks still run; only the idle debounce,
+/// minimum-character floor and duplicate-call throttle are bypassed.
+fn maybe_ai_forced(app: &AppHandle, field: &FocusedField) {
+    maybe_ai_with(app, field, Duration::ZERO, true);
+}
+
+fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: bool) {
     let assist = prefs(app);
     // Incognito withdraws every model call, including a local pack. The ghost
     // itself still works from Tier 0; the ghost path never learns either way.
     if !assist.ai_on || assist.incognito {
         return;
     }
-    if idle < ai_delay(&assist.delay) {
+    if !force && idle < ai_delay(&assist.delay) {
         return;
     }
     let local = assist.ai_source == "local";
@@ -2237,7 +2296,7 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
         }
     }
     let focus_chars = field.line.chars().count() + field.context.chars().count();
-    if focus_chars < AI_MIN_CHARS {
+    if !force && focus_chars < AI_MIN_CHARS {
         return;
     }
     if app_disabled(app, &field.app_id) {
@@ -2264,7 +2323,7 @@ fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
     }
 
     let key = ai_key(field, &reference);
-    {
+    if !force {
         let Ok(last) = state().last_ai.lock() else {
             return;
         };

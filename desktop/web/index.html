@@ -605,6 +605,29 @@
                 </label>
               </div>
             </div>
+            <div class="shortcut-row">
+              <div class="shortcut-label">
+                <strong>Suggest now</strong>
+                <small>
+                  A global shortcut that paints the inline ghost immediately,
+                  without waiting for the pause. Defaults to Ctrl+Alt+G.
+                </small>
+              </div>
+              <div class="shortcut-input">
+                <input
+                  id="forceKey"
+                  class="bar-select"
+                  type="text"
+                  readonly
+                  spellcheck="false"
+                  aria-label="Suggest-now shortcut"
+                />
+                <button class="ghost" id="forceKeyReset" type="button">Reset</button>
+              </div>
+            </div>
+            <p class="ai-note" id="forceKeyHint">
+              Click the field, then press the keys you want - for example Ctrl+Alt+G.
+            </p>
             <label class="toggle-row">
               <input id="floatingAiEnabled" type="checkbox" />
               <span>
@@ -622,6 +645,9 @@
               the caret when appending is safe; otherwise Lekhok shows the exact fix.
               Accept, next-word, dismiss and cycle keys are the ones chosen above —
               Tab, →, Esc and Alt+→ by default.
+              Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd> anywhere to force
+              the ghost now, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> to
+              review the line.
               Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> anywhere to pause or
               resume. Suggestions never appear in password fields.
             </p>
