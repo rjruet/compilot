@@ -104,7 +104,8 @@ published from GitHub Actions to the public
   is measured.
 - **Verified, then cached.** The selected pack is fully verified at install.
   The extracted GGUF is hashed once per session and reused; it is not
-  re-extracted on every action.
+  re-extracted on every action. Measured Qwen3 0.6B Q8_0 memory: 1,125 MB CPU
+  / 1,679 MB Vulkan loaded, with 8 MB / 243 MB retained after idle unload.
 - **A tone for each app.** Settings → Apps has a per-app tone menu
   (Neutral, Professional, Friendly, Concise, Warm, Direct). Only non-neutral
   choices are stored; the ghost instruction gets one tone line.

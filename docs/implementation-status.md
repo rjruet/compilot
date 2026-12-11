@@ -23,6 +23,25 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-11 local-model memory (local)
+
+- The perf probe now reports process working set before load, after load, the
+  Windows peak, and the working set after idle unload.
+- **CPU**, Qwen3 0.6B Q8_0, 4K context: 4 MB before, **1,125 MB loaded**,
+  **1,126 MB peak**, **8 MB after unload**.
+- **Vulkan** on the Intel UHD 630: 4 MB before, **1,679 MB loaded**,
+  **1,756 MB peak**, **243 MB after unload**. The Vulkan driver retains memory
+  after the model and context are freed.
+- The optional 0.6B candidate is **far above the Phase 2 ≤250 MB Tier 1
+  ceiling**. The idle unload works for the CPU path; battery and a smaller Tier
+  1 memory result remain open.
+- Trace: `bench/traces/local-model-2026-12-11.json` (also carries the timing
+  rows). This run's timings are not a new best: CPU 62 ms / 18.72 tok/s and
+  Vulkan 137 ms / 7.88 tok/s on a busier host; the 2026-12-10 trace remains the
+  timing reference.
+- **Tests:** desktop 62 passed, 3 ignored; fmt PASS. Probe-only change; no
+  named-app UI run and no compatibility row Verified.
+
 ## 2026-12-11 desktop caret menu clipboard and keys (local)
 
 - **Clipboard fallback:** opt-in checkbox in the caret menu, enabled only when
