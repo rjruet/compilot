@@ -204,8 +204,8 @@ and prewarms the endpoint at launch without user text. The release workflow
 cleans the desktop crate and runs a `--build-info` probe that reports the ghost
 model the binary actually uses. A byte scan of the v0.1.6 installer payload
 found `gpt-6-luna` split across instruction boundaries, so the earlier
-"missing model" conclusion was wrong; the installed 2.8–2.9 s cause remains
-open and is being measured with the release trace. Local gate: core 160/2
+"missing model" conclusion was wrong; the v0.1.6 2.8–2.9 s harness number is
+superseded by the v0.1.7 trace, and the 1 s target remains open. Local gate: core 160/2
 ignored, desktop 75/3, caret 21/2, FFI 12+2, Windows IME 23, mobile core 133,
 bench PASS, Android debug BUILD SUCCESSFUL, web build and fmt PASS. Installed
 `0.1.7-preview` (SHA-256 `638E0521…`, `NotSigned`) migrated to

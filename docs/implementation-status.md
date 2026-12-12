@@ -47,7 +47,8 @@ setup.
   `--build-info` probe that reports the ghost model the binary actually uses. A
   byte scan of the v0.1.6 installer payload found `gpt-6-luna` split across
   instruction boundaries, so the earlier "missing model" conclusion was wrong;
-  the installed 2.8–2.9 s cause remains open.
+  the v0.1.6 2.8–2.9 s harness number is superseded by the v0.1.7 trace
+  (1.29 s first token); the 1 s end-to-end target remains open.
 - **Local gate:** core 160 passed / 2 ignored; desktop 75 / 3; caret 21 / 2;
   FFI 12 + 2; Windows IME 23; mobile core 133; bench PASS; Android debug BUILD
   SUCCESSFUL; web build and fmt PASS.
