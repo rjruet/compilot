@@ -13,7 +13,11 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Debug build: `notepad++` persisted in settings; Notepad++ produced an AI ghost and Tab appended ` Thank you in advance for your response.` exactly.
 - [x] Learning guard: only the typed sentence was learned; no AI suffix word was stored.
 - [x] Desktop **71 passed / 3 ignored**; fmt PASS.
-- [ ] Install the patched preview and repeat the ghost check on the installed binary.
+- [x] Installed the patched **0.1.5-preview** candidate: installer exit 0; version `0.1.5-preview`; settings, AI config and profile hashes preserved; profile compacted to 679 bytes at startup; `NotSigned`.
+- [x] Installed ghost: Notepad++ painted ` I will share my comments shortly.` and Tab appended it exactly. Synthetic Tab used the test-only `LEKHOK_ALLOW_INJECTED_ACCEPT=1` bypass; real keys are not injected.
+- [x] Installed save: changing the bar language selector wrote settings; `notepad++` survived in `enabledApps`, and the language was restored to Auto.
+- [x] Test profile restored to its pre-test empty state.
+- [ ] Repeat the ghost/save checks from the final public tagged installer.
 
 ## 2026-12-12 - v0.1.4-preview release
 

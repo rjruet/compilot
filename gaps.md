@@ -182,10 +182,13 @@ is unit-tested while path/control-character ids stay rejected. The empty
 profile (`words=0`) and Bengali language lock also meant local Tier 0 had no
 English suggestion. On the fixed debug build, `notepad++` persisted, Notepad++
 produced `ghost=" Thank you in advance for your response."` after a ~2.98 s AI
-call, and Tab appended it exactly; only the typed sentence was learned. Desktop
-71/3 ignored; fmt PASS. The installed 0.1.4-preview still has the old validator,
-so a patch preview and an installed re-test remain. **No workflow becomes
-Verified.**
+call, and Tab appended it exactly; only the typed sentence was learned. The
+installed **0.1.5-preview** candidate then preserved settings/AI/profile hashes,
+painted `ghost=" I will share my comments shortly."` in Notepad++, appended it
+exactly on Tab (with the test-only injected-accept bypass for automation), and
+kept `notepad++` through a real bar-language settings save. Desktop 71/3
+ignored; fmt PASS. Tagging and a final public-installer check remain. **No
+workflow becomes Verified.**
 
 **Revision 14 (2026-12-12, v0.1.4-preview published):** `v0.1.4-preview`
 (`c05e1c2`) is published as a public preview with the NSIS installer, portable
@@ -672,8 +675,8 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | # | Gap | Lightkey | Typeahead | Lekhok today | Priority |
 |---|---|---|---|---|---|
 | 3.7.1 | **Free to use** | ✗ paid Pro/Business/AT | ✗ paid trial/subscription/lifetime | ✅ intended | ✅ |
-| 3.7.2 | **Signed Windows installer** | ✅ | n/a | ◐ v0.1.4-preview is unsigned and labelled; Authenticode secrets absent, stable blocked | P0 |
-| 3.7.3 | **Signed Android release** | n/a | n/a | ◐ v0.1.4-preview is debug-signed and labelled; release keystore/minify absent | P0 |
+| 3.7.2 | **Signed Windows installer** | ✅ | n/a | ◐ v0.1.5-preview is unsigned and labelled; Authenticode secrets absent, stable blocked | P0 |
+| 3.7.3 | **Signed Android release** | n/a | n/a | ◐ v0.1.5-preview is debug-signed and labelled; release keystore/minify absent | P0 |
 | 3.7.4 | **Auto-update and release notes** | ✅ | ✅ | ◐ dated release notes and public changelog exist; Tauri updater not configured | P0 |
 | 3.7.5 | **Privacy policy and terms** | ✅ | ✅ | ✅ public `PRIVACY.md`, `SUPPORT.md`, `SECURITY.md`, `RELEASE-POLICY.md`; terms still absent | P0 |
 | 3.7.6 | **Support channel** | ✅ email/phone | ✅ | ✅ public Issues with `[Windows]`/`[Android]`/`[Release]` prefixes | P1 |
