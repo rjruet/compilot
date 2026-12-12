@@ -1,6 +1,6 @@
 # GitHub release setup
 
-The source repository is private. Public builds are published to a separate
+The source repository is public. Public builds are published to a separate
 public repository, `rjruet/compilot-release`, by the `Release` workflow. The
 public repository contains release assets and support documents only; it never
 contains source code or signing keys.
@@ -21,7 +21,7 @@ GitHub Releases API and does not need Actions enabled in the public repository.
 
 ## 2. Create the release token
 
-The private repository's automatic `GITHUB_TOKEN` can read the private source
+The source repository's automatic `GITHUB_TOKEN` can read the source
 but cannot create releases in another repository. Create a fine-grained PAT:
 
 1. GitHub -> Settings -> Developer settings -> Fine-grained tokens -> **Generate new token**.
@@ -29,13 +29,13 @@ but cannot create releases in another repository. Create a fine-grained PAT:
 3. Permissions: **Contents: Read and write**.
 4. Expiry: 90 days; rotate it before it expires.
 
-Store it as an Actions secret in the private repository:
+Store it as an Actions secret in the source repository:
 
 ```powershell
 gh secret set RELEASE_REPO_TOKEN --repo rjruet/compilot
 ```
 
-Do not use a classic PAT with access to the private source. If the token leaks,
+Do not use a classic PAT with broad access to the source or other repositories. If the token leaks,
 the blast radius should be the public artifact repository only.
 
 ## 3. Create a protected `release` environment
