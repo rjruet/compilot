@@ -185,8 +185,10 @@ measurement: old `deepseek-v4.1-flash` first token 2,106 ms; `gpt-6-luna`
 832 ms; `claude-haiku-5-5` was fast on a short prompt but unstable because it
 sometimes spent the whole budget on hidden reasoning. In-app trace: first token
 920–1,403 ms, total 1,204–1,493 ms. Core 159/2 ignored; desktop 72/3 ignored;
-web build and fmt PASS. The installed `v0.1.6-preview` check remains open.
-**No workflow becomes Verified.**
+web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
+`RELEASE_REPO_TOKEN` now publishes end to end; the installed first paint is
+2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
+Verified.**
 
 **Revision 15 (2026-12-12, Notepad++ removed from the allow-list):** the
 installed `0.1.4-preview` produced no ghost. `lekhok-desktop` was not running,
@@ -712,7 +714,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | # | Gap | Evidence | Priority |
 |---|---|---|---|
 | 3.8.1 | **Docs contradict the product** | ◐ README counts corrected and `docs/implementation-status.md` added; `implementation-plan.md` now owns scope; `docs/architecture.md` still needs the same truth pass | P0 |
-| 3.8.2 | **No CI** | ✅ **Added** `.github/workflows/ci.yml` for core (format + tests + benchmark), desktop (web build + Rust tests + installer on `main`), and Android (debug APK). `.github/workflows/release.yml` builds tagged/manual releases and publishes them to the public `rjruet/compilot-release` repository. Hosted CI passes; the release workflow build jobs passed a dry-run. Publishing is pending `RELEASE_REPO_TOKEN` and signing secrets | P0 |
+| 3.8.2 | **No CI** | ✅ **Added** `.github/workflows/ci.yml` for core (format + tests + benchmark), desktop (web build + Rust tests + installer on `main`), and Android (debug APK). `.github/workflows/release.yml` builds tagged/manual releases and publishes them to the public `rjruet/compilot-release` repository. Hosted CI passes; `RELEASE_REPO_TOKEN` is configured and run 48980839657 published end to end. Signing secrets remain open | P0 |
 | 3.8.3 | **No latency benchmark** | ✅ `core/examples/predict_bench.rs` + `startup_bench`; latest bench PASS at p95 0.005 ms (2026-12-04); cold p50 0.560 / p95 0.643 ms, first predict p50 0.007 ms, RSS 4.8 MB. Editor paint p95 33.7 ms; external UIA/native ghost traces, local-model first-token latency and battery remain unmeasured | P0 |
 | 3.8.4 | **No Android tests** | ✅ Instrumented core tests pass 3/3 on API 26, API 30, API 34 phone, API 34 tablet, and API 34 low-RAM; API 30 passes the 23-case golden snapshot (4/4); LDPlayer 9 (Android 9, x86_64) passes the full 175+50 corpus (5/5, 0.447 s layout build; 5/5, 1.279 s integrated tree); `FullCorpusInstrumentedTest` passes 1/1 on all five classes (2026-12-04, Appendix G.3). The Gboard-style keyboard surface is checked on LDPlayer; WhatsApp/Chrome end-to-end remains open | P1 |
 | 3.8.5 | **End-to-end UI checks** | ◐ Focused Notepad TSF codepoint/Backspace and caret-icon visibility/focus/click checks passed; the complete §2.5 workflow matrix has not been executed | P0 |

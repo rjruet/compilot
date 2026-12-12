@@ -17,8 +17,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Icon accent follows the ghost color; floating bar follows light/dark/colorful theme variables.
 - [x] Live UI: icon visible at caret, moved right with typing, moved to the new line, panel stayed 4 s, second icon click closed it, Ctrl+Shift+Space toggled it.
 - [x] Installed `0.1.6-preview`: version `0.1.6-preview`, data hashes preserved, `NotSigned`; icon/panel/shortcut UI checks pass.
-- [x] Published `v0.1.6-preview`: installer SHA-256 `22553acd7b25cef32ce32cc966e10421deb9cacb118a0bbd91eb661326042c0a`; portable ZIP `10b342b1ae838e2a50806387041ec2a1d197115af4c29bd6e4374c3b0612eadc`; APK `5c3c9a608f7456be91f9f59e9d1965f9763684da2ffdf67924d9da7ccd05dbcc`; public assets matched `SHA256SUMS.txt`.
-- [x] Installed public installer: version `0.1.6-preview`; installed EXE SHA-256 `40B038E72D00E50C8C59E80EE29F73000BF13C8712A3C8B20D9AED55FE834047`; `NotSigned`; UI checks pass.
+- [x] Published `v0.1.6-preview` via the release workflow: installer SHA-256 `8a7a0adbc93e8364212abfd36c7a0d1bee31de817a8c9d0329930666e770a801`; portable ZIP `9b37c8b3a48e2306a58a072df8e5418762c8cb2267ae901438eb6aa942fd8533`; APK `e0c6c7c123bd84fbe8a322260a49d339b1bd79abe03c85667b55e96b402248ed`; public assets matched `SHA256SUMS.txt`.
+- [x] `RELEASE_REPO_TOKEN` configured; workflow run 48980839657 passed the publish job.
+- [x] Installed public installer: version `0.1.6-preview`; installed EXE SHA-256 `1F9451BD36D34FF3E637DD6256B8F7285D5CDE5DADE439D8385740E08F2E2E66`; `NotSigned`; UI checks pass.
 - [ ] Installed first paint is **2.8–2.9 s** (debug trace 0.92–1.40 s); the 1 s target is not yet met.
 - [x] Endpoint measurement: `deepseek-v4.1-flash` first token 2,106 ms; `gpt-6-luna` 832 ms; `claude-haiku-5-5` 790 ms (but unstable with hidden reasoning); `glm-5.3-flash` 1,389 ms; `minimax-m3.1-flash` 1,397 ms; `qwen3.8-flash` 1,811 ms.
 - [x] In-app trace: first token **920–1,403 ms**, total **1,204–1,493 ms**; first sample painted then cancelled, two completed.
