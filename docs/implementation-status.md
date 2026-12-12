@@ -23,6 +23,31 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-12 - Compact bar, sparkle AI icon, auto Bangla/English proof
+
+- **Automatic ghost, no shortcut:** on the installed `c930874` release, typing
+  `I have reviewed the document.` in Notepad++ produced an AI ghost without
+  Ctrl+Space; Tab appended ` Please let me know if you need any further changes.`
+  exactly. The profile stayed 727 bytes and the AI suffix was not learned.
+- **Automatic Bangla ghost:** typing
+  `আমি ডকুমেন্টটি পর্যালোচনা করেছি।` produced a Bengali ghost without a
+  shortcut; Tab appended
+  ` কয়েকটি বিষয় আরও পরিষ্কার করা প্রয়োজন বলে আমি মনে করছি।` exactly.
+  The profile stayed 727 bytes and no Bengali AI suffix word was learned.
+- **Allow-list:** `notepad`, `notepad++`, `chrome`, `msedge` and `winword` are
+  enabled; `assistDelay` is `instant`; language is `auto`.
+- **Compact bar:** the floating bar is now a 260x54 graphite pill with mic,
+  language selector and power/status. It was captured live with the debug build.
+  The full editor and settings remain in the tray/full window.
+- **AI icon:** the native icon now draws a white four-point sparkle instead of
+  the literal `AI`, and is lifted 16 logical px above the caret. The click
+  handler no longer exits after one refused click.
+- **Not yet live:** the sparkle icon and dropdown click could not be re-tested
+  after the desktop locked; the code compiles and the previous click-loop bug is
+  fixed. The compact bar is source/debug evidence, not a release install.
+- **Tests:** desktop **69 passed / 3 ignored**; caret icon **21 passed / 1
+  ignored**; web build PASS; fmt PASS. No workflow is **Verified**.
+
 ## 2026-12-12 - Public OSS repository and SignPath preparation
 
 - `rjruet/compilot` is now **public**; GitHub detects the root **MIT** license.

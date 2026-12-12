@@ -305,8 +305,7 @@ const barLanguage = element<HTMLSelectElement>("barLanguage");
 const barMic = element<HTMLButtonElement>("barMic");
 const barVoiceStatus = element<HTMLSpanElement>("barVoiceStatus");
 const barContext = element<HTMLDivElement>("barContext");
-const barSettings = element<HTMLButtonElement>("barSettings");
-const barHide = element<HTMLButtonElement>("barHide");
+const barPower = element<HTMLButtonElement>("barPower");
 const settingsSheet = element<HTMLDivElement>("settingsSheet");
 const settingsStatus = element<HTMLSpanElement>("settingsStatus");
 const startWithWindows = element<HTMLInputElement>("startWithWindows");
@@ -1600,6 +1599,10 @@ function applyStatus(status: Status): void {
   } else {
     setEngineState("On-device · no telemetry", true);
   }
+  barPower.classList.toggle("paused", status.paused);
+  barPower.title = status.paused
+    ? "Lekhok is paused — click to hide, right-click to quit"
+    : "Hide to tray; right-click to quit";
 
   timingSelect.value = status.preferences.timing;
   maxWordsRange.value = String(status.preferences.maxSuggestionWords);
@@ -1897,18 +1900,15 @@ function wireEvents(): void {
     void setWindowMode("bar");
   });
 
-  element<HTMLButtonElement>("barFull").addEventListener("click", () => {
-    closeSettings();
-    void setWindowMode("full");
-  });
-
-  barSettings.addEventListener("click", () => {
-    closeSettings();
-    void setWindowMode("full").then(() => openSettings());
-  });
-
-  barHide.addEventListener("click", () => {
+  barPower.addEventListener("click", () => {
     void setWindowMode("tray");
+  });
+
+  barPower.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    if (window.__TAURI__) {
+      void invoke("desktop_quit");
+    }
   });
 
   barMic.addEventListener("click", () => {

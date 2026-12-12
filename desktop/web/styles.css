@@ -782,16 +782,16 @@ body[data-window="bar"] .editor-card {
   --editor-line: 1.45;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
   height: calc(100vh - 8px);
   margin: 4px;
-  padding: 6px 9px;
-  border: 1px solid var(--bar-line);
-  border-radius: 14px;
-  background: var(--bar-bg);
+  padding: 6px 10px;
+  border: 1px solid #263244;
+  border-radius: 22px;
+  background: #111827;
   box-shadow:
     0 16px 40px rgba(4, 8, 24, 0.35),
-    inset 0 1px 0 var(--bar-highlight);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
   overflow: hidden;
 }
 
@@ -806,11 +806,13 @@ body[data-window="bar"] .bar-actions {
 .bar-toolbar {
   display: flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
+  gap: 8px;
+  height: 32px;
   cursor: grab;
   user-select: none;
 }
+
+body[data-window="bar"] .bar-context { display: none; }
 
 /* One compact line: active app · mode · support. Never grows into a panel. */
 .bar-context {
@@ -856,8 +858,8 @@ body[data-window="bar"] .bar-actions {
 }
 
 .bar-icon {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   flex: 0 0 auto;
   display: grid;
   place-items: center;
@@ -865,14 +867,27 @@ body[data-window="bar"] .bar-actions {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--bar-text);
+  color: #f8fafc;
   cursor: pointer;
 }
 
-.bar-icon:hover { background: var(--bar-control-hover); color: var(--bar-text); }
-.bar-icon:active { background: var(--bar-control-active); }
-.bar-icon:disabled { color: var(--bar-faint); opacity: 0.7; cursor: default; }
+.bar-icon:hover { background: rgba(255, 255, 255, 0.12); color: #f8fafc; }
+.bar-icon:active { background: rgba(255, 255, 255, 0.2); }
+.bar-icon:disabled { color: rgba(248, 250, 252, 0.55); opacity: 0.7; cursor: default; }
 .bar-icon:disabled:hover { background: transparent; }
+
+.bar-power { position: relative; }
+.bar-power-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #facc15;
+  box-shadow: 0 0 0 2px #111827;
+}
+.bar-power.paused .bar-power-dot { background: #94a3b8; }
 
 .bar-icon.bar-send {
   margin-left: 2px;
@@ -885,14 +900,14 @@ body[data-window="bar"] .bar-actions {
 
 .bar-select {
   width: auto;
-  min-width: 96px;
-  height: 28px;
-  padding: 0 7px;
-  border: 1px solid var(--bar-line);
+  min-width: 104px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
   border-radius: 8px;
-  background: var(--bar-input-bg);
-  color: var(--bar-input-text);
-  font: 600 12px/1 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  background: #f8fafc;
+  color: #0f172a;
+  font: 600 13px/1 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   cursor: pointer;
   outline: none;
 }

@@ -4,6 +4,16 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-12 - Compact bar, sparkle AI icon, auto Bangla/English proof
+
+- [x] Installed c930874 automatic English ghost in Notepad++: no shortcut; Tab appended ` Please let me know if you need any further changes.` exactly; profile 727; no AI suffix learned.
+- [x] Installed c930874 automatic Bangla ghost in Notepad++: no shortcut; Tab appended ` কয়েকটি বিষয় আরও পরিষ্কার করা প্রয়োজন বলে আমি মনে করছি।` exactly; profile 727; no AI suffix learned.
+- [x] Allow-list enabled for Notepad, Notepad++, Chrome, Edge and Word; language Auto.
+- [x] Compact graphite bar live with mic / language / power; 260x54 debug build.
+- [x] Sparkle icon source and 16 logical px caret lift; click loop no longer exits on refusal.
+- [ ] Live sparkle icon and dropdown click (desktop locked during the check).
+- [x] Desktop **69 passed / 3 ignored**; caret icon **21 passed / 1 ignored**; web build PASS; fmt PASS.
+
 ## 2026-12-12 - Clipboard accept, Scintilla Unicode, robust learning guard
 
 - [x] Long accepted text uses clipboard paste on non-Scintilla controls; the whole clipboard (including a 48x48 image) is snapshotted and restored.
