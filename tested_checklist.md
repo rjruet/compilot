@@ -4,6 +4,25 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-12 - v0.1.8-preview continuation ghost, capability gate and pinned panel
+
+- [x] Inline ghost uses `AiAction::Continue`; the prompt asks only for the next few words and the merge accepts a pure continuation.
+- [x] Repeated-base responses are accepted as the full text; a duplicated boundary word is stripped; a rewrite is rejected.
+- [x] Empty completed stream retries once with the configured model; a stream error after a partial keeps the partial.
+- [x] Surface gate uses TextPattern/TextPattern2/ValuePattern/native edit classes; Pane/Group wrappers are searched for the editable child.
+- [x] Password, search and site rules are rechecked on the editable descendant.
+- [x] Panel target PID is pinned; transient UIA misses keep the panel open; it closes only on toggle/Esc or a real foreground app change.
+- [x] Latency constants: tick 40 ms, idle 80 ms, interval 150 ms, AI floor 4 chars, context 300 chars, 96 tokens, 5 s timeout; local ghost 64 tokens.
+- [x] Local model check: Qwen3 0.6B Q8_0 is installed and active; it is the fastest catalog model; GPU offload is on in the current settings and should be off for the UHD 630.
+- [x] Local gate: core **161 passed / 2 ignored**; desktop **77 / 3**; caret **21 / 2**; FFI **12 + 2**; Windows IME **23**; mobile core **133**; bench **PASS**; Android debug **BUILD SUCCESSFUL**; web build and fmt PASS.
+- [x] Installed `0.1.8-preview`: EXE 14,593,536 bytes, SHA-256 `798B3F3928559C873E24B8638B0E0F5A1421843952F34BD3ECED5238C4F4AFA9`, `NotSigned`; installer SHA-256 `80B4939BBE5986A7E5D99A07EAD6C4C2D72120B391CBFF62AD92B60C6D718938`; settings/AI/profile preserved.
+- [x] Installed OpenCode: menu opened next to the icon, stayed visible for 5 s, the icon stayed visible, the second icon click closed it, and Ctrl+Shift+Space toggled it.
+- [x] Installed Notepad: `Hello ` produced a ghost with first paint **1,182 ms**; trace `gpt-6-luna`, first token **827 ms**, total **897 ms**, 96 tokens, 5 s timeout.
+- [x] Local runtime lookup now finds `resources\runtime`; Qwen3 0.6B Q8_0 loaded.
+- [ ] Local 0.6B first token within 9 s on this i7-8700K: **not met**; remote remains the fast path.
+- [ ] Public `v0.1.8-preview` assets and installed public artifact.
+- [ ] Notepad, Gmail in Chrome and Word remain unverified; no workflow becomes Verified.
+
 ## 2026-12-12 - v0.1.7-preview default apps, caret follow and icon/panel
 
 - [x] Policy Appendix B.1 recorded the preview default-on app rule with owner approval, risk and compensating controls.

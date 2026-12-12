@@ -4,7 +4,7 @@
 
 **Current desktop state (2026-12-12):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in finished-sentence learning, and a configurable "Suggest now" global shortcut (Ctrl+Alt+G default). The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++ (including the installed Scintilla Unicode accept), Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.7-preview (Tauri v2, Windows), Android IME v0.1.7-preview, Windows TSF text service v0.1.7-preview (as staged in current installer payload).
+**Build:** desktop v0.1.8-preview (Tauri v2, Windows), Android IME v0.1.8-preview, Windows TSF text service v0.1.8-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -22,6 +22,47 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-12 - v0.1.8-preview candidate
+
+- **Ghost:** the inline ghost now uses a continuation-only
+  `AiAction::Continue` prompt. The merge accepts a pure next phrase, strips a
+  repeated boundary word, and rejects a rewrite. An empty completed stream
+  retries once with the configured model; a stream error after a partial keeps
+  that partial instead of hiding the ghost.
+- **Surface gate:** the control-type whitelist is replaced by a capability
+  probe (TextPattern, TextPattern2, writable ValuePattern, native edit class).
+  Pane/Group wrappers are searched for the real editable child; password,
+  search and site rules are rechecked on that child.
+- **Panel:** a `MenuTarget` PID snapshot pins the panel. A transient UIA miss
+  no longer closes it; it closes only on the icon, Ctrl+Shift+Space, Esc, or a
+  real foreground change to another app. The icon stays visible while the panel
+  is open.
+- **Latency:** tick 40 ms, idle 80 ms, interval 150 ms, AI floor 4 chars, ghost
+  context 300 chars, output cap 96 tokens, timeout 5 s. The local ghost uses 64
+  tokens and the continuation prompt.
+- **Local model:** the bundled-runtime lookup now accepts both
+  `<resource_dir>/runtime` and `<resource_dir>/resources/runtime`, so the
+  installed CPU runtime is found. Qwen3 0.6B Q8_0 is the active pack and the
+  fastest catalog model. On this i7-8700K it produced no first token within 9 s
+  for the first request, so remote remains the fast inline path; the local pack
+  is for offline or explicit actions.
+- **Local gate:** core **161 passed / 2 ignored**; desktop **77 / 3**; caret
+  **21 / 2**; FFI **12 + 2**; Windows IME **23**; mobile core **133**; bench
+  **PASS**; Android debug **BUILD SUCCESSFUL**; web build and fmt PASS.
+- **Installed test:** `0.1.8-preview` EXE 14,593,536 bytes, SHA-256
+  `798B3F3928559C873E24B8638B0E0F5A1421843952F34BD3ECED5238C4F4AFA9`,
+  `NotSigned`; installer SHA-256
+  `80B4939BBE5986A7E5D99A07EAD6C4C2D72120B391CBFF62AD92B60C6D718938`.
+  Settings, AI config and profile were preserved. In OpenCode the panel opened
+  next to the icon, stayed visible for 5 s, the icon stayed visible, the second
+  icon click closed it, and Ctrl+Shift+Space toggled it. In Notepad the
+  short-line ghost `Hello ` had first paint **1,182 ms**; trace
+  `AI request model="gpt-6-luna"` with first token **827 ms**, total **897 ms**.
+  The local 0.6B runtime was found but produced no first token within 9 s on
+  this CPU, so remote remains the fast path.
+- **Open:** public `v0.1.8-preview` assets, signing, and three Verified
+  workflows. No workflow becomes Verified.
 
 ## 2026-12-12 - v0.1.7-preview published and installed
 

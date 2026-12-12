@@ -70,6 +70,9 @@ pub enum AiAction {
     /// On-the-fly assist: correct the current line and continue it naturally.
     /// Used only by the opt-in assist overlay, never by plain autocomplete.
     Assist,
+    /// Inline ghost only: return the next few words without repeating or
+    /// correcting the typed text. This keeps the ghost a pure continuation.
+    Continue,
     TranslateEnglish,
     TranslateBengali,
     Custom,
@@ -83,6 +86,7 @@ impl AiAction {
             AiAction::Shorten => "Shorten",
             AiAction::Grammar => "Fix grammar",
             AiAction::Assist => "Assist typing",
+            AiAction::Continue => "Continue",
             AiAction::TranslateEnglish => "Translate to English",
             AiAction::TranslateBengali => "Translate to Bengali",
             AiAction::Custom => "Custom",
@@ -532,6 +536,18 @@ Return the complete corrected and continued Text with no commentary, labels or q
             }
             return Ok(text);
         }
+        AiAction::Continue => {
+            let mut text = "Return only the next few words that naturally continue Text. \
+Do not repeat, correct, rewrite, explain, or quote Text. \
+Match the language and tone of Text. \
+Return no labels, quotation marks, or commentary."
+                .to_string();
+            if let Some(custom) = custom.map(str::trim).filter(|value| !value.is_empty()) {
+                text.push(' ');
+                text.push_str(custom);
+            }
+            return Ok(text);
+        }
         AiAction::TranslateEnglish => "Translate the text into natural English.",
         AiAction::TranslateBengali => "Translate the text into natural Bengali (বাংলা).",
         AiAction::Custom => {
@@ -631,7 +647,7 @@ fn prepare_with_session_mode(
     }
 
     let instruction = instruction_for(request.action, request.instruction.as_deref())?;
-    let prompt = prompt_text(&instruction, context, text);
+    let prompt = prompt_text(request.action, &instruction, context, text);
     let model = config.active_model().trim();
     let base = config.active_base_url();
 
@@ -730,12 +746,17 @@ fn validate_session_id(session_id: &str) -> Result<(), AiError> {
     }
 }
 
-fn prompt_text(instruction: &str, context: Option<&str>, text: &str) -> String {
+fn prompt_text(action: AiAction, instruction: &str, context: Option<&str>, text: &str) -> String {
+    let label = match action {
+        AiAction::Continue => "Text to continue",
+        AiAction::Assist => "Text to correct and continue",
+        _ => "Text",
+    };
     match context {
         Some(context) => format!(
-            "{instruction}\n\nContext (read-only; do not repeat or rewrite):\n{context}\n\nText to correct and continue:\n{text}"
+            "{instruction}\n\nContext (read-only; do not repeat or rewrite):\n{context}\n\n{label}:\n{text}"
         ),
-        None => format!("{instruction}\n\nText:\n{text}"),
+        None => format!("{instruction}\n\n{label}:\n{text}"),
     }
 }
 
@@ -1597,6 +1618,26 @@ mod tests {
         assert!(content.contains("complete corrected and continued Text"));
         assert!(content.contains("i went to the markt"));
         assert_eq!(AiAction::Assist.label(), "Assist typing");
+    }
+
+    #[test]
+    fn continue_asks_only_for_the_next_words() {
+        let config = cfg(ApiFormat::OpenAiCompatible, "http://localhost:11434/v1");
+        let request = AiActionRequest {
+            action: AiAction::Continue,
+            text: "The report is".into(),
+            context: None,
+            instruction: None,
+        };
+        let prepared = prepare(&config, "", &request).expect("request");
+        let content = prepared.body["messages"][1]["content"]
+            .as_str()
+            .expect("prompt");
+        assert!(content.contains("next few words"));
+        assert!(content.contains("Do not repeat, correct, rewrite"));
+        assert!(content.contains("Text to continue"));
+        assert!(!content.contains("correct and continue"));
+        assert_eq!(AiAction::Continue.label(), "Continue");
     }
 
     #[test]

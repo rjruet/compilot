@@ -190,6 +190,32 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
 
+**Revision 18 (2026-12-12, v0.1.8-preview candidate):** The inline ghost now
+uses a continuation-only `AiAction::Continue` prompt, so a corrected line is no
+longer rejected as a rewrite. The merge accepts a pure next phrase, strips a
+duplicated boundary word, and rejects a rewrite. An empty completed stream
+retries once with the configured model; a stream error after a partial keeps the
+partial. The surface gate is capability-based (TextPattern, TextPattern2,
+writable ValuePattern, native edit class), and Pane/Group wrappers are searched
+for the editable child; password, search and site rules are rechecked on that
+child. The action panel is pinned by a target PID snapshot: a transient UIA miss
+no longer closes it; it closes only on the icon, Ctrl+Shift+Space, Esc, or a
+real foreground app change. Latency constants are 40 ms tick, 80 ms idle,
+150 ms interval, 4-char AI floor, 300-char ghost context, 96 tokens and a 5 s
+timeout; the local ghost uses 64 tokens. Local gate: core 161/2 ignored,
+desktop 77/3, caret 21/2, FFI 12+2, Windows IME 23, mobile core 133, bench
+PASS, Android debug BUILD SUCCESSFUL, web build and fmt PASS. The bundled
+runtime lookup now accepts both `<resource_dir>/runtime` and
+`<resource_dir>/resources/runtime`, so the installed CPU runtime is found.
+Installed `0.1.8-preview` (EXE `798B3F39…`, installer `80B4939B…`,
+`NotSigned`) preserved settings/AI/profile. OpenCode: the panel opened next to
+the icon, stayed visible for 5 s, the icon stayed visible, the second icon
+click closed it, and Ctrl+Shift+Space toggled it. Notepad: `Hello ` produced a
+ghost with first paint **1,182 ms**; trace `gpt-6-luna`, first token **827 ms**,
+total **897 ms**, 96 tokens, 5 s timeout. The local Qwen3 0.6B Q8_0 loaded but
+produced no first token within 9 s on the i7-8700K, so remote remains the fast
+path. **No workflow becomes Verified.**
+
 **Revision 17 (2026-12-12, v0.1.7-preview published):** The installed preview
 now enables every eligible app by default under policy Appendix B.1, with a
 master switch and a per-app opt-out; existing schema-1 settings are widened on
