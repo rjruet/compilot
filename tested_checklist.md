@@ -12,7 +12,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Compact graphite bar live with mic / language / power; 260x54 debug build.
 - [x] Installed 49a3d04: settings, AI config and 727-byte profile hashes preserved; release carries the compact bar and sparkle code; unsigned.
 - [x] Sparkle icon source and 16 logical px caret lift; click loop no longer exits on refusal.
-- [ ] Live sparkle icon and dropdown click (desktop locked during the check).
+- [x] Live 49a3d04 sparkle icon click in Notepad++ opened the Lekhok actions menu with the Suggestion ComboBox and mode buttons.
+- [ ] Select the Suggestion ComboBox Formal option and verify the saved style.
 - [x] Desktop **69 passed / 3 ignored**; caret icon **21 passed / 1 ignored**; web build PASS; fmt PASS.
 
 ## 2026-12-12 - Clipboard accept, Scintilla Unicode, robust learning guard

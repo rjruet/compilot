@@ -45,9 +45,11 @@ setup.
 - **AI icon:** the native icon now draws a white four-point sparkle instead of
   the literal `AI`, and is lifted 16 logical px above the caret. The click
   handler no longer exits after one refused click.
-- **Not yet live:** the sparkle icon and dropdown click could not be re-tested
-  after the desktop locked; the code compiles and the previous click-loop bug is
-  fixed. The installed 49a3d04 bar/icon UI check remains pending.
+- **Live sparkle icon + menu:** on the installed `49a3d04` release in Notepad++,
+  clicking the sparkle opened the **Lekhok actions** window. UIA exposed the
+  **Suggestion ComboBox** and the Neutral / Friendly / Professional / Extend /
+  Concise / Warm / Direct / Rephrase buttons. Selecting the ComboBox's Formal
+  option was not separately exercised.
 - **Tests:** desktop **69 passed / 3 ignored**; caret icon **21 passed / 1
   ignored**; web build PASS; fmt PASS. No workflow is **Verified**.
 
