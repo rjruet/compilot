@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use lekhok_caret_icon::{
     Appearance, CaretIcon, CaretIconConfig, Dpi, IconEvent, IconPlacement, Point, Rect as IconRect,
-    VisibilityEligibility,
+    Rgb, VisibilityEligibility,
 };
 use lekhok_core::ai::{self, AiAction, AiActionRequest, AiProvider, OpenCodeLane};
 use lekhok_core::{FieldKind, Language, PredictRequest, PrivacyPolicy};
@@ -61,7 +61,9 @@ const CARET_MENU_WIDTH: f64 = 332.0;
 /// The native AI entry icon sits a little above the caret so it does not sit on
 /// the writing baseline or cover the ghost.
 const CARET_ICON_LIFT_PX: u32 = 16;
-const CARET_MENU_HEIGHT: f64 = 282.0;
+const CARET_ICON_DIAMETER_PX: u32 = 24;
+const CARET_ICON_GAP_PX: u32 = 20;
+const CARET_MENU_HEIGHT: f64 = 306.0;
 
 /// How much continuation a ghost may draw, chosen in Settings. `short` stays
 /// at phrase length, `medium` is the previous 480-character ceiling, and
@@ -69,9 +71,10 @@ const CARET_MENU_HEIGHT: f64 = 282.0;
 const GHOST_SHORT: usize = 80;
 const GHOST_MEDIUM: usize = 480;
 const GHOST_LONG: usize = 900;
-/// A ghost is one short continuation. The old 1,200-token ceiling let a model
-/// spend seconds generating text the ghost then truncated or rejected.
-const GHOST_MAX_TOKENS: u32 = 96;
+/// A ghost is one short continuation. Some fast models spend part of the budget
+/// on hidden reasoning before emitting content, so 96 tokens can finish with no
+/// text at all. 256 leaves room for a one-sentence answer while staying short.
+const GHOST_MAX_TOKENS: u32 = 256;
 /// Ghost context is the current line plus a little surrounding prose. Sending
 /// the whole 8k field adds prompt latency without improving a one-sentence
 /// continuation.
@@ -79,9 +82,10 @@ const GHOST_CONTEXT_CHARS: usize = 600;
 /// A ghost that misses this deadline is not useful; fail closed to local.
 const GHOST_TIMEOUT_SECS: u64 = 8;
 /// OpenCode Go ghost model. It is used only for the inline ghost; explicit AI
-/// actions keep the writer's configured model. Haiku measured ~790 ms to first
-/// token versus ~2.1 s for the previous ghost model.
-const GHOST_GO_MODEL: &str = "claude-haiku-5-5";
+/// actions keep the writer's configured model. Haiku sometimes spent the whole
+/// ghost budget on hidden reasoning and returned no content, so the ghost uses
+/// a fast model that reliably emits content first.
+const GHOST_GO_MODEL: &str = "gpt-6-luna";
 
 /// One keyboard binding for the ghost. The low-level hook runs on the OS hook
 /// thread, so bindings are encoded into atomics instead of taking a mutex that
@@ -612,8 +616,9 @@ static CARET_MENU_APP_ID: Mutex<String> = Mutex::new(String::new());
 static CARET_MENU_FIELD_EMPTY: AtomicBool = AtomicBool::new(false);
 static CARET_MENU_VISIBLE: AtomicBool = AtomicBool::new(false);
 static CARET_MENU_GENERATION: AtomicU64 = AtomicU64::new(0);
-/// The “…” placeholder is not an offer, so it needs its own visibility flag.
-static THINKING_VISIBLE: AtomicBool = AtomicBool::new(false);
+/// A menu close can be followed by the global shortcut seeing the same keydown.
+/// Ignore an immediate reopen so one press is one toggle.
+static MENU_CLOSED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 /// Clipboard fallback is bounded and memory-only. The policy allows a read only
 /// on an explicit action (Run with the checkbox) and forbids storing the text.
 const CLIPBOARD_MAX_CHARS: usize = 4_000;
@@ -869,6 +874,18 @@ fn hide_caret_icon() {
     }
 }
 
+/// Switch the caret icon between the sparkle and three busy dots. The icon is
+/// non-activating, so this never steals focus or cancels a stream.
+fn set_caret_busy(busy: bool) {
+    if let Some(slot) = CARET_ICON.get() {
+        if let Ok(icon) = slot.lock() {
+            if let Some(icon) = icon.as_ref() {
+                let _ = icon.set_busy(busy);
+            }
+        }
+    }
+}
+
 /// Called after settings are saved and once at startup. Any settings change
 /// (global off, app disabled, language switch) must withdraw a pending preview
 /// immediately; the next loop tick can build a fresh one if it is still valid.
@@ -993,7 +1010,39 @@ fn hide_caret_menu(app: &AppHandle) {
 pub fn close_caret_menu(app: &AppHandle) {
     // Invalidate an in-flight model result; Esc must not paint later.
     CARET_MENU_GENERATION.fetch_add(1, Ordering::SeqCst);
+    if let Ok(mut slot) = MENU_CLOSED_AT.lock() {
+        *slot = Some(Instant::now());
+    }
     hide_caret_menu(app);
+}
+
+/// Toggle the caret action panel from the icon or Ctrl+Shift+Space. The panel
+/// stays open until the same control is used again, Esc, or focus moves away.
+pub fn toggle_caret_menu(app: &AppHandle) {
+    if CARET_MENU_VISIBLE.load(Ordering::SeqCst) {
+        close_caret_menu(app);
+        return;
+    }
+    if let Ok(slot) = MENU_CLOSED_AT.lock() {
+        if slot
+            .as_ref()
+            .is_some_and(|at| at.elapsed() < Duration::from_millis(300))
+        {
+            return;
+        }
+    }
+    let Some(field) = read_focused_field() else {
+        trace("caret menu toggle: no focused field");
+        return;
+    };
+    if app_disabled(app, &field.app_id)
+        || field.field_kind.is_sensitive()
+        || PrivacyPolicy::default().app_blocked(Some(&field.app_id))
+    {
+        trace(format!("caret menu toggle refused for {}", field.app_id));
+        return;
+    }
+    show_caret_menu(app, &field);
 }
 
 fn show_caret_menu(app: &AppHandle, field: &FocusedField) {
@@ -1050,7 +1099,7 @@ pub fn start(app: &AppHandle) {
         loop {
             std::thread::sleep(TICK);
             if !assist_enabled(&handle) {
-                if current_offer().is_some() || THINKING_VISIBLE.load(Ordering::SeqCst) {
+                if current_offer().is_some() {
                     hide(&handle);
                 }
                 clear_context(&handle);
@@ -1063,7 +1112,7 @@ pub fn start(app: &AppHandle) {
                 continue;
             }
             let Some(field) = read_focused_field() else {
-                if current_offer().is_some() || THINKING_VISIBLE.load(Ordering::SeqCst) {
+                if current_offer().is_some() {
                     hide(&handle);
                 }
                 clear_context(&handle);
@@ -1087,7 +1136,7 @@ pub fn start(app: &AppHandle) {
             // still short: "ami " is four characters and must become আমি.
             let phonetic = phonetic_latin(&handle, &line);
             if line.chars().count() < MIN_CHARS && !phonetic {
-                if current_offer().is_some() || THINKING_VISIBLE.load(Ordering::SeqCst) {
+                if current_offer().is_some() {
                     hide(&handle);
                 }
                 last_target = field.target;
@@ -1128,7 +1177,7 @@ pub fn start(app: &AppHandle) {
                 let stale = current_offer()
                     .map(|offer| offer.base.trim_end() != line || offer.suffix != suffix)
                     .unwrap_or(false);
-                if stale || THINKING_VISIBLE.load(Ordering::SeqCst) {
+                if stale {
                     hide(&handle);
                 }
                 continue;
@@ -1182,10 +1231,33 @@ pub fn start(app: &AppHandle) {
     });
 }
 
-/// Anchor the native icon slightly above the caret, DPI-scaled.
+fn icon_accent(name: &str, dark: bool) -> Rgb {
+    match name {
+        "slate" => Rgb::new(100, 116, 139),
+        "blue" => Rgb::new(59, 130, 246),
+        "teal" => Rgb::new(20, 184, 166),
+        "green" => Rgb::new(34, 197, 94),
+        "amber" => Rgb::new(245, 158, 11),
+        "violet" => Rgb::new(139, 92, 246),
+        "rose" => Rgb::new(244, 63, 94),
+        _ if dark => Rgb::new(56, 189, 248),
+        _ => Rgb::new(37, 99, 235),
+    }
+}
+
+/// Anchor the native icon above the caret, centered horizontally on the caret.
+/// `IconPlacement` adds its own side gap to the preferred x, so subtract that
+/// gap and half the icon diameter here.
 fn caret_icon_anchor(caret: RECT, dpi: Dpi) -> Point {
     let lift = dpi.scale(CARET_ICON_LIFT_PX).unwrap_or(CARET_ICON_LIFT_PX) as i32;
-    Point::new(caret.left, caret.top.saturating_sub(lift))
+    let diameter = dpi
+        .scale(CARET_ICON_DIAMETER_PX)
+        .unwrap_or(CARET_ICON_DIAMETER_PX) as i32;
+    let gap = dpi.scale(CARET_ICON_GAP_PX).unwrap_or(CARET_ICON_GAP_PX) as i32;
+    Point::new(
+        caret.left.saturating_sub(diameter / 2 + gap),
+        caret.top.saturating_sub(lift),
+    )
 }
 
 /// Start the metadata-only caret icon. It never reads field text; clicking it
@@ -1225,64 +1297,135 @@ pub fn start_caret_icon(app: &AppHandle) {
                     hide_caret_icon();
                     continue;
                 }
-                show_caret_menu(&event_app, &field);
+                let already_open = CARET_MENU_VISIBLE.load(Ordering::SeqCst)
+                    && CARET_MENU_APP_ID
+                        .lock()
+                        .map(|value| value.eq_ignore_ascii_case(&field.app_id))
+                        .unwrap_or(false);
+                if already_open {
+                    close_caret_menu(&event_app);
+                } else {
+                    show_caret_menu(&event_app, &field);
+                }
             }
         }
     });
 
     let handle = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(120));
-        if !floating_ai_enabled(&handle) {
-            trace("caret icon disabled by settings");
-            hide_caret_icon();
-            close_caret_menu(&handle);
-            continue;
-        }
-        let Some(surface) = read_caret_surface() else {
-            trace("caret icon has no eligible focused surface");
-            hide_caret_icon();
-            close_caret_menu(&handle);
-            continue;
-        };
-        let app_allowed = !app_vetoed(&handle, &surface.app_id)
-            && !PrivacyPolicy::default().app_blocked(Some(&surface.app_id));
-        if CARET_MENU_VISIBLE.load(Ordering::SeqCst) {
-            let menu_app = CARET_MENU_APP_ID
-                .lock()
-                .map(|value| value.clone())
-                .unwrap_or_default();
-            if menu_app != surface.app_id || !app_allowed || surface.field_kind.is_sensitive() {
+    std::thread::spawn(move || {
+        let mut last_surface: Option<CaretSurface> = None;
+        let mut last_seen = Instant::now();
+        let mut icon_visible = false;
+        let mut last_appearance: Option<Appearance> = None;
+        let mut last_accent: Option<Rgb> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(100));
+            if !floating_ai_enabled(&handle) {
+                trace("caret icon disabled by settings");
+                hide_caret_icon();
                 close_caret_menu(&handle);
+                set_caret_busy(false);
+                last_surface = None;
+                icon_visible = false;
+                continue;
             }
-        }
-        let Some((work_area, dpi)) = monitor_geometry(surface.caret) else {
-            hide_caret_icon();
-            continue;
-        };
-        let placement = IconPlacement {
-            anchor: caret_icon_anchor(surface.caret, dpi),
-            work_area,
-            reserved: assist_reserved(&handle),
-            dpi,
-            eligibility: VisibilityEligibility {
-                assistant_enabled: true,
-                caret_known: true,
-                app_allowed,
-                sensitive: surface.field_kind.is_sensitive(),
-            },
-        };
-        let appearance = if surface.dark {
-            Appearance::Dark
-        } else {
-            Appearance::Light
-        };
-        if let Some(slot) = CARET_ICON.get() {
-            if let Ok(icon) = slot.lock() {
-                if let Some(icon) = icon.as_ref() {
-                    let _ = icon.set_appearance(appearance);
-                    if let Err(error) = icon.show_at(placement) {
-                        trace(format!("caret icon placement failed: {error}"));
+            let surface = match read_caret_surface() {
+                Some(surface) => {
+                    last_surface = Some(surface.clone());
+                    last_seen = Instant::now();
+                    surface
+                }
+                None => {
+                    // The caret menu is a non-activating window, but showing it
+                    // can transiently make UIA report our own process. Keep the
+                    // panel open while its own process or its target app owns
+                    // the foreground; close it only when focus moved elsewhere.
+                    let menu_open = CARET_MENU_VISIBLE.load(Ordering::SeqCst);
+                    let menu_app = CARET_MENU_APP_ID
+                        .lock()
+                        .map(|value| value.clone())
+                        .unwrap_or_default();
+                    let foreground = foreground_app_id();
+                    let keep_menu = menu_open
+                        && foreground.as_deref().is_some_and(|id| {
+                            id.eq_ignore_ascii_case("lekhok-desktop")
+                                || id.eq_ignore_ascii_case(&menu_app)
+                        });
+                    if menu_open && !keep_menu {
+                        close_caret_menu(&handle);
+                    }
+                    match last_surface.clone() {
+                        Some(cached) if last_seen.elapsed() < Duration::from_millis(700) => cached,
+                        _ => {
+                            trace("caret icon has no eligible focused surface");
+                            hide_caret_icon();
+                            if menu_open {
+                                close_caret_menu(&handle);
+                            }
+                            last_surface = None;
+                            icon_visible = false;
+                            continue;
+                        }
+                    }
+                }
+            };
+            let app_allowed = !app_vetoed(&handle, &surface.app_id)
+                && !PrivacyPolicy::default().app_blocked(Some(&surface.app_id));
+            if CARET_MENU_VISIBLE.load(Ordering::SeqCst) {
+                let menu_app = CARET_MENU_APP_ID
+                    .lock()
+                    .map(|value| value.clone())
+                    .unwrap_or_default();
+                if menu_app != surface.app_id || !app_allowed || surface.field_kind.is_sensitive() {
+                    close_caret_menu(&handle);
+                }
+            }
+            let Some((work_area, dpi)) = monitor_geometry(surface.caret) else {
+                hide_caret_icon();
+                icon_visible = false;
+                continue;
+            };
+            let placement = IconPlacement {
+                anchor: caret_icon_anchor(surface.caret, dpi),
+                work_area,
+                reserved: assist_reserved(&handle),
+                dpi,
+                eligibility: VisibilityEligibility {
+                    assistant_enabled: true,
+                    caret_known: true,
+                    app_allowed,
+                    sensitive: surface.field_kind.is_sensitive(),
+                },
+            };
+            let appearance = if surface.dark {
+                Appearance::Dark
+            } else {
+                Appearance::Light
+            };
+            let accent = icon_accent(&prefs(&handle).ghost_color, surface.dark);
+            if let Some(slot) = CARET_ICON.get() {
+                if let Ok(icon) = slot.lock() {
+                    if let Some(icon) = icon.as_ref() {
+                        if last_appearance != Some(appearance) {
+                            let _ = icon.set_appearance(appearance);
+                            last_appearance = Some(appearance);
+                        }
+                        if last_accent != Some(accent) {
+                            let _ = icon.set_accent(accent);
+                            last_accent = Some(accent);
+                        }
+                        let placed = if icon_visible {
+                            icon.update_position(placement)
+                        } else {
+                            icon.show_at(placement)
+                        };
+                        match placed {
+                            Ok(()) => icon_visible = true,
+                            Err(error) => {
+                                icon_visible = false;
+                                trace(format!("caret icon placement failed: {error}"));
+                            }
+                        }
                     }
                 }
             }
@@ -1342,7 +1485,6 @@ fn take_offer() -> Option<Offer> {
 }
 
 fn hide(app: &AppHandle) {
-    THINKING_VISIBLE.store(false, Ordering::SeqCst);
     if let Ok(mut slot) = PENDING_ACCEPT.lock() {
         *slot = None;
     }
@@ -1610,58 +1752,10 @@ fn show_offers(
             trace("hook not ready before show");
         }
         let _ = window.show();
-        THINKING_VISIBLE.store(false, Ordering::SeqCst);
     } else {
         trace("assist window missing");
     }
     true
-}
-
-/// Show a subtle caret-anchored “…” while the first model token is in flight.
-/// This is not an offer: it never sets `shown` and never installs the accept
-/// hook. The first streamed token replaces it with a real offer.
-fn show_thinking(
-    app: &AppHandle,
-    caret: Option<RECT>,
-    font_px: f64,
-    font_style: FontStyle,
-    dark: bool,
-) {
-    let Some(caret) = caret else {
-        return;
-    };
-    let assist = prefs(app);
-    let scale = app
-        .get_webview_window("assist")
-        .and_then(|window| window.scale_factor().ok())
-        .unwrap_or(1.0);
-    let payload = AssistPayload {
-        text: "…".into(),
-        font_px: font_px / scale,
-        dark,
-        fix: false,
-        label: String::new(),
-        accept_label: KeyBinding::parse(&assist.accept_key).label(),
-        alternatives: 0,
-        alternative_index: 0,
-        opacity: assist.opacity.clamp(0.35, 1.0),
-        bold: assist.bold,
-        color: assist.ghost_color.clone(),
-        font_family: font_style.family.clone(),
-        font_weight: if font_style.weight == 0 {
-            400
-        } else {
-            font_style.weight
-        },
-        italic: font_style.italic,
-        underline: font_style.underline,
-    };
-    if let Some(window) = app.get_webview_window("assist") {
-        place_window(&window, caret, &payload);
-        let _ = window.emit("lekhok-assist-show", payload);
-        let _ = window.show();
-        THINKING_VISIBLE.store(true, Ordering::SeqCst);
-    }
 }
 
 /// Replace the painted ghost with the streamed partial answer, keeping the
@@ -2619,6 +2713,7 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     if state().ai_busy.swap(true, Ordering::SeqCst) {
         return;
     }
+    set_caret_busy(true);
     let generation = state().generation.load(Ordering::SeqCst);
     if let Ok(mut last) = state().last_ai.lock() {
         *last = Some(AiMemo {
@@ -2643,15 +2738,6 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     state().ai_cancel.store(false, Ordering::SeqCst);
     if let Ok(mut metrics) = state().metrics.lock() {
         metrics.model_started = metrics.model_started.saturating_add(1);
-    }
-    if current_offer().is_none() {
-        show_thinking(
-            &app,
-            field.caret,
-            field.font_px,
-            field.font_style.clone(),
-            field.dark,
-        );
     }
     std::thread::spawn(move || {
         let started = Instant::now();
@@ -2703,6 +2789,7 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             first_token_ms,
             started.elapsed().as_millis()
         ));
+        set_caret_busy(false);
         if let Ok(mut metrics) = state().metrics.lock() {
             if let Some(ms) = first_token_ms {
                 metrics.record_first_token(ms);
@@ -3331,9 +3418,9 @@ fn run_ai(
         trace("AI skipped: no key in Credential Manager");
         return None;
     }
-    config.max_tokens = config.max_tokens.min(GHOST_MAX_TOKENS);
-    config.timeout_secs = config.timeout_secs.min(GHOST_TIMEOUT_SECS);
     let mut call_config = config.clone();
+    call_config.max_tokens = call_config.max_tokens.min(GHOST_MAX_TOKENS);
+    call_config.timeout_secs = call_config.timeout_secs.min(GHOST_TIMEOUT_SECS);
     if call_config.provider == AiProvider::OpenCode && call_config.opencode_lane == OpenCodeLane::Go
     {
         call_config.opencode_go_model = GHOST_GO_MODEL.to_string();
@@ -3366,8 +3453,10 @@ fn run_ai(
             }
             // The endpoint may not support SSE, or the fast ghost model may
             // be unavailable. Retry once without streaming using the
-            // writer's configured model.
-            match ai::execute(&config, &key, &request) {
+            // writer's configured model and the same short ghost budget.
+            let mut fallback = call_config.clone();
+            fallback.opencode_go_model = config.opencode_go_model.clone();
+            match ai::execute(&fallback, &key, &request) {
                 Ok(result) => result,
                 Err(error) => {
                     trace(format!("AI execute failed: {error}"));
@@ -3602,6 +3691,39 @@ fn scintilla_caret_surface(target: isize, app_id: &str) -> Option<CaretSurface> 
 
 /// Read only focused-surface metadata needed to place the AI icon. No text,
 /// value, selection content, or document range is read here.
+/// The process image stem of the foreground window, used to keep the caret
+/// panel open while its own non-activating window has focus.
+#[cfg(windows)]
+fn foreground_app_id() -> Option<String> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.0.is_null() {
+        return None;
+    }
+    let mut pid = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    process_name(pid)
+}
+
+#[cfg(not(windows))]
+fn foreground_app_id() -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+fn foreground_hwnd() -> Option<isize> {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let hwnd = unsafe { GetForegroundWindow() };
+    (!hwnd.0.is_null()).then_some(hwnd.0 as isize)
+}
+
+#[cfg(not(windows))]
+fn foreground_hwnd() -> Option<isize> {
+    None
+}
+
 #[cfg(windows)]
 fn read_caret_surface() -> Option<CaretSurface> {
     use windows::Win32::UI::Accessibility::{
@@ -3623,6 +3745,21 @@ fn read_caret_surface() -> Option<CaretSurface> {
         return None;
     }
     let app_id = process_name(pid).unwrap_or_else(|| format!("pid:{pid}"));
+    // UIA can report a stale Text/Pane child (or the console that launched the
+    // app) while Notepad++ is the real foreground. Its Scintilla child is a
+    // reliable fallback and keeps the caret icon visible without waiting for a
+    // keystroke to refresh UIA focus.
+    if let Some(hwnd) = foreground_hwnd() {
+        if let Some(foreground) = foreground_app_id() {
+            if foreground.eq_ignore_ascii_case("notepad++")
+                || foreground.eq_ignore_ascii_case("scite")
+            {
+                if let Some(surface) = scintilla_caret_surface(hwnd, &foreground) {
+                    return Some(surface);
+                }
+            }
+        }
+    }
     let name = unsafe { element.CurrentName() }
         .map(|value| value.to_string())
         .unwrap_or_default();
@@ -4998,6 +5135,19 @@ unsafe extern "system" fn caret_menu_hook(
         return CallNextHookEx(None, code, wparam, lparam);
     }
     let app = APP.get().cloned();
+    if info.vkCode == 0x20 {
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        let ctrl = (unsafe { GetAsyncKeyState(0x11) } as u16 & 0x8000) != 0;
+        let shift = (unsafe { GetAsyncKeyState(0x10) } as u16 & 0x8000) != 0;
+        if ctrl && shift {
+            // The panel toggle must close here and swallow the key; otherwise
+            // the global shortcut would immediately reopen the panel.
+            if let Some(app) = app {
+                close_caret_menu(&app);
+            }
+            return windows::Win32::Foundation::LRESULT(1);
+        }
+    }
     match info.vkCode {
         0x0D => {
             // Enter: let the panel run the selected mode.
@@ -5868,12 +6018,9 @@ mod tests {
             right: 100,
             bottom: 220,
         };
-        assert_eq!(
-            caret_icon_anchor(caret, Dpi::STANDARD),
-            Point::new(100, 184)
-        );
+        assert_eq!(caret_icon_anchor(caret, Dpi::STANDARD), Point::new(68, 184));
         let scaled = Dpi::new(192).unwrap();
-        assert_eq!(caret_icon_anchor(caret, scaled), Point::new(100, 168));
+        assert_eq!(caret_icon_anchor(caret, scaled), Point::new(36, 168));
     }
 
     #[test]

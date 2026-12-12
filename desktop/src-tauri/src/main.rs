@@ -38,6 +38,12 @@ const DEFAULT_LANGUAGE_SHORTCUT: &str = "Ctrl+Alt+L";
 /// instead of waiting for the assist loop's pause. Configurable in Settings.
 const DEFAULT_FORCE_SHORTCUT: &str = "Ctrl+Space";
 static FORCE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
+
+/// Global shortcut that opens or closes the caret action panel. It is separate
+/// from the force-suggestion key so the panel is reachable without reading text.
+fn caret_menu_shortcut() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space)
+}
 /// Why the last Save kept the shortcut that was already active. Settings reads
 /// it once and shows it beside the Save button; a shortcut owned by another
 /// application must never throw the rest of the settings away.
@@ -1932,6 +1938,10 @@ fn main() {
                         assist::force_suggest(app);
                         return;
                     }
+                    if *shortcut == caret_menu_shortcut() {
+                        assist::toggle_caret_menu(app);
+                        return;
+                    }
                     let is_assist =
                         Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP);
                     if *shortcut == is_assist {
@@ -2036,6 +2046,9 @@ fn main() {
             // Ctrl+Alt+K opens or hides the floating typing bar from anywhere.
             let toggle = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK);
             let _ = app.global_shortcut().register(toggle);
+
+            // Ctrl+Shift+Space opens or closes the caret action panel.
+            let _ = app.global_shortcut().register(caret_menu_shortcut());
 
             // Ctrl+Alt+P pauses or resumes the ghost line from anywhere.
             let assist_toggle =

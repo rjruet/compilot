@@ -4,7 +4,7 @@
 
 **Current desktop state (2026-12-12):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, opt-in finished-sentence learning, and a configurable "Suggest now" global shortcut (Ctrl+Alt+G default). The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++ (including the installed Scintilla Unicode accept), Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.5-preview (Tauri v2, Windows), Android IME v0.1.5-preview, Windows TSF text service v0.1.5-preview (as staged in current installer payload).
+**Build:** desktop v0.1.6-preview (Tauri v2, Windows), Android IME v0.1.6-preview, Windows TSF text service v0.1.6-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -31,27 +31,44 @@ setup.
   `into_string()`, so `first_token` was always `None`.
 - **First partial paints an offer:** `paint_partial()` now creates the first
   offer when no local offer exists, so an empty profile no longer waits for the
-  full completion. A caret-anchored `…` placeholder covers the wait without
-  installing the accept hook.
-- **Short ghost request:** ghost output is capped at **96 tokens**, ghost
+  full completion.
+- **Short ghost request:** ghost output is capped at **256 tokens**, ghost
   context at **600 chars**, and ghost timeout at **8 s**. Explicit AI actions
   keep the full context and configured budget.
-- **Fast ghost model:** OpenCode Go ghost calls use `claude-haiku-5-5`; explicit
+- **Fast ghost model:** OpenCode Go ghost calls use `gpt-6-luna`; explicit
   AI actions keep the writer's configured model. If the fast model or SSE
   fails before the first token, the app retries once with the configured model.
 - **Faster pacing and reuse:** balanced idle delay is **250 ms**, minimum
   interval **600 ms**, and one shared `ureq::Agent` keeps DNS/TLS/HTTP
   connections warm.
+- **Caret icon follows the caret:** centered over the caret, moving right with
+  typing and to the new line after Enter; a 700 ms grace cache survives UIA
+  focus flicker. The native icon paints **three busy dots** while a request is
+  in flight.
+- **Pinned caret panel:** clicking the icon toggles it, the panel stays open
+  until the same icon, close button, or Esc, and **Ctrl+Shift+Space** toggles
+  it globally. The icon ring follows the ghost color, and the floating bar uses
+  the light/dark/colorful theme variables.
 - **Measured endpoint latency (same key, same prompt, streamed):**
   `deepseek-v4.1-flash` first content token **2,106 ms** (total 2,185 ms, 26
-  reasoning chunks); `claude-haiku-5-5` **790 ms** (total 960 ms);
-  `gpt-6-luna` **832 ms**; `glm-5.3-flash` **1,389 ms**;
-  `minimax-m3.1-flash` **1,397 ms**; `qwen3.8-flash` **1,811 ms**.
+  reasoning chunks); `gpt-6-luna` **832 ms**; `claude-haiku-5-5` **790 ms** on
+  a short prompt but it sometimes spent the whole ghost budget on hidden
+  reasoning; `glm-5.3-flash` **1,389 ms**; `minimax-m3.1-flash` **1,397 ms**;
+  `qwen3.8-flash` **1,811 ms**.
+- **In-app trace:** `gpt-6-luna` first token **920–1,403 ms**, total
+  **1,204–1,493 ms** across three fresh sentences. The first sample painted a
+  partial and was then cancelled; the other two completed. This is down from
+  the 2.4–3.8 s end-to-end wait.
 - **Tests:** core **159 passed / 2 ignored**; desktop **72 passed / 3 ignored**;
   web build and fmt PASS.
-- **Pending:** the Windows session was locked during the app-level trace, so the
-  in-app first-token sample and installed ghost check must run after unlock and
-  before the tag. No workflow is **Verified**.
+- **Installed artifact:** `v0.1.6-preview` installed with settings/AI/profile
+  hashes preserved; `NotSigned`; the caret icon, panel toggle, follow behavior,
+  and Ctrl+Shift+Space passed the hidden UI harness.
+- **Installed first paint:** **2.8–2.9 s** in two hidden-harness runs, versus
+  **0.92–1.40 s** in the debug trace. The installed 1 s target is not yet met;
+  the gap is under investigation.
+- **Pending:** the public `v0.1.6-preview` release and a warm-connection
+  installed latency pass. No workflow is **Verified**.
 
 ## 2026-12-12 - v0.1.5-preview published and installed
 

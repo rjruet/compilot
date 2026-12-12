@@ -8,12 +8,20 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 - [x] OpenAI-compatible SSE request body and delta parser implemented; non-streaming formats keep the old path.
 - [x] Streamed first partial creates the first ghost offer when the local profile is empty.
-- [x] Ghost caps: 96 output tokens, 600-char context, 8 s timeout; explicit AI actions unchanged.
-- [x] OpenCode Go ghost uses `claude-haiku-5-5`; fallback uses the configured model.
+- [x] Ghost caps: 256 output tokens, 600-char context, 8 s timeout; explicit AI actions unchanged.
+- [x] OpenCode Go ghost uses `gpt-6-luna`; fallback uses the configured model.
 - [x] Balanced idle delay 250 ms; minimum interval 600 ms; shared HTTP agent.
-- [x] Endpoint measurement: `deepseek-v4.1-flash` first token 2,106 ms; `claude-haiku-5-5` 790 ms; `gpt-6-luna` 832 ms; `glm-5.3-flash` 1,389 ms; `minimax-m3.1-flash` 1,397 ms; `qwen3.8-flash` 1,811 ms.
+- [x] Caret icon centered over the caret, follows typing and new lines, with a 700 ms grace cache.
+- [x] Native three-dot busy state while a ghost request is in flight.
+- [x] Caret panel stays open, icon click toggles it, and Ctrl+Shift+Space toggles it globally.
+- [x] Icon accent follows the ghost color; floating bar follows light/dark/colorful theme variables.
+- [x] Live UI: icon visible at caret, moved right with typing, moved to the new line, panel stayed 4 s, second icon click closed it, Ctrl+Shift+Space toggled it.
+- [x] Installed `0.1.6-preview`: version `0.1.6-preview`, data hashes preserved, `NotSigned`; icon/panel/shortcut UI checks pass.
+- [ ] Installed first paint is **2.8–2.9 s** (debug trace 0.92–1.40 s); the 1 s target is not yet met.
+- [ ] Publish the public `v0.1.6-preview` release and repeat the installed latency pass.
+- [x] Endpoint measurement: `deepseek-v4.1-flash` first token 2,106 ms; `gpt-6-luna` 832 ms; `claude-haiku-5-5` 790 ms (but unstable with hidden reasoning); `glm-5.3-flash` 1,389 ms; `minimax-m3.1-flash` 1,397 ms; `qwen3.8-flash` 1,811 ms.
+- [x] In-app trace: first token **920–1,403 ms**, total **1,204–1,493 ms**; first sample painted then cancelled, two completed.
 - [x] Core **159 passed / 2 ignored**; desktop **72 passed / 3 ignored**; web build and fmt PASS.
-- [ ] In-app first-token trace and installed ghost check (blocked by locked Windows session).
 - [ ] Install the `v0.1.6-preview` candidate and verify the final artifact.
 
 ## 2026-12-12 - Notepad++ allow-list fix

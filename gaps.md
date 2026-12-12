@@ -173,14 +173,19 @@ A.1.10 (upgrade data reset) remains P0. **No workflow becomes Verified.**
 
 **Revision 16 (2026-12-12, ghost streaming and latency):** OpenAI-compatible
 cloud requests now stream SSE deltas, and the first partial creates a ghost
-offer even when the local profile is empty. The ghost request is capped at 96
+offer even when the local profile is empty. The ghost request is capped at 256
 tokens, 600 chars of context and 8 s; balanced idle delay is 250 ms, the minimum
 interval is 600 ms, and one shared HTTP agent keeps connections warm. OpenCode
-Go ghosts use `claude-haiku-5-5` while explicit actions keep the configured
-model. Endpoint measurement: old `deepseek-v4.1-flash` first token 2,106 ms;
-`claude-haiku-5-5` 790 ms; `gpt-6-luna` 832 ms. Core 159/2 ignored; desktop
-72/3 ignored; web build and fmt PASS. The Windows session was locked during the
-app trace, so the in-app first-token sample and installed check remain open.
+Go ghosts use `gpt-6-luna` while explicit actions keep the configured model.
+The caret icon is centered over the caret, follows typing and new lines with a
+700 ms grace cache, and paints three busy dots during a request. The action
+panel is pinned/toggleable by icon click and Ctrl+Shift+Space; the icon accent
+follows the ghost color and the floating bar follows the theme. Endpoint
+measurement: old `deepseek-v4.1-flash` first token 2,106 ms; `gpt-6-luna`
+832 ms; `claude-haiku-5-5` was fast on a short prompt but unstable because it
+sometimes spent the whole budget on hidden reasoning. In-app trace: first token
+920–1,403 ms, total 1,204–1,493 ms. Core 159/2 ignored; desktop 72/3 ignored;
+web build and fmt PASS. The installed `v0.1.6-preview` check remains open.
 **No workflow becomes Verified.**
 
 **Revision 15 (2026-12-12, Notepad++ removed from the allow-list):** the
@@ -690,8 +695,8 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | # | Gap | Lightkey | Typeahead | Lekhok today | Priority |
 |---|---|---|---|---|---|
 | 3.7.1 | **Free to use** | ✗ paid Pro/Business/AT | ✗ paid trial/subscription/lifetime | ✅ intended | ✅ |
-| 3.7.2 | **Signed Windows installer** | ✅ | n/a | ◐ v0.1.5-preview is unsigned and labelled; Authenticode secrets absent, stable blocked | P0 |
-| 3.7.3 | **Signed Android release** | n/a | n/a | ◐ v0.1.5-preview is debug-signed and labelled; release keystore/minify absent | P0 |
+| 3.7.2 | **Signed Windows installer** | ✅ | n/a | ◐ v0.1.6-preview is unsigned and labelled; Authenticode secrets absent, stable blocked | P0 |
+| 3.7.3 | **Signed Android release** | n/a | n/a | ◐ v0.1.6-preview is debug-signed and labelled; release keystore/minify absent | P0 |
 | 3.7.4 | **Auto-update and release notes** | ✅ | ✅ | ◐ dated release notes and public changelog exist; Tauri updater not configured | P0 |
 | 3.7.5 | **Privacy policy and terms** | ✅ | ✅ | ✅ public `PRIVACY.md`, `SUPPORT.md`, `SECURITY.md`, `RELEASE-POLICY.md`; terms still absent | P0 |
 | 3.7.6 | **Support channel** | ✅ email/phone | ✅ | ✅ public Issues with `[Windows]`/`[Android]`/`[Release]` prefixes | P1 |

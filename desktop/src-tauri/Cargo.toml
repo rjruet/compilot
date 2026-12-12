@@ -1,6 +1,6 @@
 [package]
 name = "lekhok-desktop"
-version = "0.1.5-preview"
+version = "0.1.6-preview"
 description = "Lekhok desktop shell"
 edition = "2021"
 rust-version = "1.89"

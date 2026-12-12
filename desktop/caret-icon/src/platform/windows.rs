@@ -54,6 +54,14 @@ enum Command {
         appearance: Appearance,
         reply: Sender<CommandResult>,
     },
+    SetBusy {
+        busy: bool,
+        reply: Sender<CommandResult>,
+    },
+    SetAccent {
+        accent: crate::Rgb,
+        reply: Sender<CommandResult>,
+    },
     Close {
         reply: Sender<CommandResult>,
     },
@@ -184,6 +192,14 @@ pub(crate) fn set_appearance(
     handle.request(|reply| Command::SetAppearance { appearance, reply })
 }
 
+pub(crate) fn set_busy(handle: &Handle, busy: bool) -> Result<(), CaretIconError> {
+    handle.request(|reply| Command::SetBusy { busy, reply })
+}
+
+pub(crate) fn set_accent(handle: &Handle, accent: crate::Rgb) -> Result<(), CaretIconError> {
+    handle.request(|reply| Command::SetAccent { accent, reply })
+}
+
 pub(crate) fn close(handle: &Handle) -> Result<(), CaretIconError> {
     if handle.closed.swap(true, Ordering::AcqRel) {
         return Ok(());
@@ -205,6 +221,8 @@ struct WindowState {
     events: Sender<IconEvent>,
     options: IconOptions,
     appearance: Cell<Appearance>,
+    accent: Cell<Option<crate::Rgb>>,
+    busy: Cell<bool>,
     cursor: HCURSOR,
     wants_visible: Cell<bool>,
     visible: Cell<bool>,
@@ -327,6 +345,8 @@ impl NativeWindow {
             events,
             options: self.options,
             appearance: Cell::new(self.appearance),
+            accent: Cell::new(None),
+            busy: Cell::new(false),
             cursor,
             wants_visible: Cell::new(false),
             visible: Cell::new(false),
@@ -411,6 +431,28 @@ impl NativeWindow {
             }
             Command::SetAppearance { appearance, reply } => {
                 state.appearance.set(appearance);
+                if state.visible.get() {
+                    // SAFETY: invalidation only requests a paint on our window.
+                    unsafe {
+                        InvalidateRect(self.hwnd, std::ptr::null(), 0);
+                        UpdateWindow(self.hwnd);
+                    }
+                }
+                let _ = reply.send(Ok(()));
+            }
+            Command::SetBusy { busy, reply } => {
+                state.busy.set(busy);
+                if state.visible.get() {
+                    // SAFETY: invalidation only requests a paint on our window.
+                    unsafe {
+                        InvalidateRect(self.hwnd, std::ptr::null(), 0);
+                        UpdateWindow(self.hwnd);
+                    }
+                }
+                let _ = reply.send(Ok(()));
+            }
+            Command::SetAccent { accent, reply } => {
+                state.accent.set(Some(accent));
                 if state.visible.get() {
                     // SAFETY: invalidation only requests a paint on our window.
                     unsafe {
@@ -574,7 +616,11 @@ unsafe extern "system" fn window_proc(
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
         WM_PAINT => {
             if let Some(state) = state {
-                paint_icon(hwnd, state.appearance.get());
+                paint_icon(
+                    hwnd,
+                    state.busy.get(),
+                    state.accent.get().unwrap_or(state.appearance.get().color()),
+                );
             }
             0
         }
@@ -734,7 +780,7 @@ fn hide_topmost(hwnd: HWND) {
     }
 }
 
-fn paint_icon(hwnd: HWND, appearance: Appearance) {
+fn paint_icon(hwnd: HWND, busy: bool, accent_color: crate::Rgb) {
     let mut paint = unsafe { std::mem::zeroed::<PAINTSTRUCT>() };
     // SAFETY: BeginPaint/EndPaint are paired for WM_PAINT on a valid window.
     let hdc = unsafe { BeginPaint(hwnd, &mut paint) };
@@ -744,28 +790,44 @@ fn paint_icon(hwnd: HWND, appearance: Appearance) {
 
     let mut client = unsafe { std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>() };
     if unsafe { GetClientRect(hwnd, &mut client) } != 0 && client.right > 0 && client.bottom > 0 {
-        // No opaque background is needed: the colour key removes the black
-        // surround and leaves the ellipse as a solid circular icon.
+        // A dark circular button with a thin accent ring reads better at 24 px
+        // than a flat saturated disc, especially over light editors.
         let background = unsafe { CreateSolidBrush(0) };
-        let foreground = unsafe { CreateSolidBrush(appearance.color().to_colorref()) };
-        if !background.is_null() && !foreground.is_null() {
+        let accent = unsafe { CreateSolidBrush(accent_color.to_colorref()) };
+        let inner = unsafe { CreateSolidBrush(crate::Rgb::new(15, 23, 42).to_colorref()) };
+        let mark = unsafe { CreateSolidBrush(0x00FFFFFF) };
+        if !background.is_null() && !accent.is_null() && !inner.is_null() && !mark.is_null() {
             unsafe {
                 FillRect(hdc, &client, background);
-                let previous = SelectObject(hdc, foreground);
+                let previous = SelectObject(hdc, accent);
                 Ellipse(hdc, 0, 0, client.right - 1, client.bottom - 1);
+                SelectObject(hdc, inner);
+                Ellipse(hdc, 2, 2, client.right - 3, client.bottom - 3);
                 if !previous.is_null() {
                     SelectObject(hdc, previous);
                 }
 
-                // Draw a four-point sparkle, not the letters "AI", so the
-                // caret entry reads as an assistant mark at 24 px.
-                let sparkle = CreateSolidBrush(0x00FFFFFF);
-                if !sparkle.is_null() {
-                    let old_brush = SelectObject(hdc, sparkle);
-                    let width = client.right - client.left;
-                    let height = client.bottom - client.top;
-                    let cx = width / 2;
-                    let cy = height / 2;
+                let width = client.right - client.left;
+                let height = client.bottom - client.top;
+                let cx = (width - 1) / 2;
+                let cy = (height - 1) / 2;
+                let old_brush = SelectObject(hdc, mark);
+                if busy {
+                    // Three dots: the model is working. This is painted on the
+                    // non-activating caret icon, so it cannot cancel the stream.
+                    let radius = ((width.min(height) as f32) * 0.075).max(1.5) as i32;
+                    let gap = ((width.min(height) as f32) * 0.18).max(4.0) as i32;
+                    for offset in [-gap, 0, gap] {
+                        Ellipse(
+                            hdc,
+                            cx + offset - radius,
+                            cy - radius,
+                            cx + offset + radius + 1,
+                            cy + radius + 1,
+                        );
+                    }
+                } else {
+                    // A crisp four-point sparkle: the assistant mark.
                     let outer = ((width.min(height) as f32) * 0.32).max(4.0) as i32;
                     let inner = ((outer as f32) * 0.30).max(1.0) as i32;
                     let points = [
@@ -803,21 +865,17 @@ fn paint_icon(hwnd: HWND, appearance: Appearance) {
                         },
                     ];
                     Polygon(hdc, points.as_ptr(), points.len() as i32);
-                    if !old_brush.is_null() {
-                        SelectObject(hdc, old_brush);
-                    }
-                    DeleteObject(sparkle);
+                }
+                if !old_brush.is_null() {
+                    SelectObject(hdc, old_brush);
                 }
             }
         }
-        if !foreground.is_null() {
-            unsafe {
-                DeleteObject(foreground);
-            }
-        }
-        if !background.is_null() {
-            unsafe {
-                DeleteObject(background);
+        for brush in [background, accent, inner, mark] {
+            if !brush.is_null() {
+                unsafe {
+                    DeleteObject(brush);
+                }
             }
         }
     }
