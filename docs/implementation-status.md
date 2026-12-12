@@ -2,9 +2,9 @@
 
 **Snapshot date:** 2026-12-12 (Windows live app matrix); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-12):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, opt-in finished-sentence learning, and a configurable "Suggest now" global shortcut (Ctrl+Alt+G default). The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++ (including the installed Scintilla Unicode accept), Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
+**Current desktop state (2026-12-12):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in finished-sentence learning, and a configurable "Suggest now" global shortcut (Ctrl+Alt+G default). The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++ (including the installed Scintilla Unicode accept), Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.6-preview (Tauri v2, Windows), Android IME v0.1.6-preview, Windows TSF text service v0.1.6-preview (as staged in current installer payload).
+**Build:** desktop v0.1.7-preview (Tauri v2, Windows), Android IME v0.1.7-preview, Windows TSF text service v0.1.7-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -22,6 +22,49 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-12 - v0.1.7-preview candidate
+
+- **App gate:** every eligible app is on by default under policy Appendix B.1,
+  with a master switch and a per-app opt-out. Existing schema-1 settings are
+  widened on first launch and keep their old list for explicit mode. Password
+  managers, finance apps, sensitive fields and secret-like text stay blocked on
+  every path.
+- **One gate:** the caret icon, ghost and icon click use the same settings gate.
+  An empty allow-list no longer disables everything, and the icon is hidden in
+  an app where clicking would be refused.
+- **Caret-follow:** the icon uses the UIA text caret before the native caret and
+  the field bounds, polls at 60 ms and drops a stale surface after 250 ms.
+- **Panel:** icon click and Ctrl+Shift+Space open the action panel even in an
+  empty field through a metadata-only fallback.
+- **Icon:** 28 px badge with a deep-navy edge, a two-pixel theme accent ring, a
+  white sparkle and a companion star; the busy state remains three dots.
+- **Ghost latency:** `gpt-6-luna` on the OpenCode Go lane, 256 tokens, 600
+  characters of context, 8 s timeout, a shared HTTP agent and a launch prewarm
+  that sends no user text. Installed trace: first token **1,288–1,298 ms**,
+  total **1,361–1,377 ms**. Release builds can trace with `LEKHOK_TRACE=1`.
+- **Release integrity:** the workflow cleans the desktop crate and runs a
+  `--build-info` probe that reports the ghost model the binary actually uses. A
+  byte scan of the v0.1.6 installer payload found `gpt-6-luna` split across
+  instruction boundaries, so the earlier "missing model" conclusion was wrong;
+  the v0.1.6 2.8–2.9 s harness number is superseded by the v0.1.7 trace
+  (1.29 s first token); the 1 s end-to-end target remains open.
+- **Local gate:** core 160 passed / 2 ignored; desktop 75 / 3; caret 21 / 2;
+  FFI 12 + 2; Windows IME 23; mobile core 133; bench PASS; Android debug BUILD
+  SUCCESSFUL; web build and fmt PASS.
+- **Installed `0.1.7-preview`:** EXE 14,572,032 bytes, SHA-256
+  `638E0521D4B4EB420EDC8186355CC04EA07D3D8ABDCAA9B4D73DF99C23ACB995`,
+  `NotSigned`; installer SHA-256
+  `BD569823178BFAAEB41BCE2A9E410AA8C820473D4F76CDEBCB5F5CC4D3C770F5`.
+  Settings migrated to `settingsVersion=2`, `suggestAllApps=true`,
+  `disabledApps=0`. OpenCode (not in the old allow-list) shows the icon, opens
+  the panel, closes it on the second icon click, and produces a ghost with
+  `app=opencode`. The icon moved with typing (`x=-998` → `-895`) and the new
+  line in Notepad++ (`y=66` → `87`). Ctrl+Shift+Space opened and closed the
+  panel in a dedicated test.
+- **Open:** the 1 s end-to-end target is not met (first token alone ~1.29 s),
+  public `v0.1.7-preview` assets are pending the tag workflow, signing is
+  pending, and no workflow is Verified.
 
 ## 2026-12-12 - v0.1.6-preview published and installed
 

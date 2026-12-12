@@ -1046,6 +1046,31 @@ fn agent() -> &'static ureq::Agent {
     })
 }
 
+/// Warm DNS/TLS for the configured endpoint without sending user text. The
+/// caller decides when this is allowed (explicit AI on, not incognito). A
+/// status error still means the connection is warm; only transport failures
+/// are reported.
+pub fn prewarm(config: &AiConfig, key: &str) -> Result<(), AiError> {
+    if !config.enabled {
+        return Err(AiError::Disabled);
+    }
+    validate_base_url(config.active_base_url())?;
+    let url = models_url(config);
+    let mut call = agent().get(&url).timeout(Duration::from_secs(5));
+    if !key.trim().is_empty() {
+        call = call.set("Authorization", &format!("Bearer {}", key));
+    }
+    if config.provider == AiProvider::OpenCode {
+        call = call
+            .set("User-Agent", OPENCODE_USER_AGENT)
+            .set("x-opencode-session", &config.opencode_session_id);
+    }
+    match call.call() {
+        Ok(_) | Err(ureq::Error::Status(_, _)) => Ok(()),
+        Err(ureq::Error::Transport(error)) => Err(AiError::Http(sanitize(&error.to_string(), key))),
+    }
+}
+
 pub fn execute_with_session(
     config: &AiConfig,
     key: &str,

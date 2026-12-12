@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "note": "Recorded by scripts/check-android-core-sync.mjs --update. Android .so hashes remain unchanged; the source fingerprint excludes core/src/ai.rs because core-ffi builds lekhok-core with default-features=false. Rebuild and run FullCorpusInstrumentedTest when Android-linked sources or the artifacts themselves change.",
+  "note": "Recorded by scripts/check-android-core-sync.mjs --update on 2026-12-12. The core version and desktop-only Engine gate methods changed; all three .so hashes and the Kotlin bindings are unchanged, so the Android binary is byte-identical. FullCorpusInstrumentedTest was not rerun for this provenance refresh because no Android-linked binary changed; rerun it when an artifact hash changes.",
   "recorded_at": "2026-12-12",
-  "core_version": "0.1.6-preview",
-  "source_sha256": "7231006a08c865dccd81fdb6fb82720c50fc5a4b006f094036e981693f813b9f",
+  "core_version": "0.1.7-preview",
+  "source_sha256": "46aa28cedeb5fe13ecc0a17f27fd33a1a8e1b6dfea71230c371fdf751672f82f",
   "source_files": 24,
   "bindings_sha256": "79173e82b96a75f27810d8a9bf3fadf3831cf5899f8ec93a5b293cbfdc1bd435",
   "artifacts": {

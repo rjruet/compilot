@@ -48,11 +48,12 @@ const MAX_CONTEXT_CHARS: usize = 8000;
 /// covers the entire document up to `MAX_CONTEXT_CHARS`.
 const FOCUS_CONTEXT_CHARS: i32 = 8000;
 /// Let local prediction paint immediately, then give the writer a short pause
-/// before asking a model. One second between distinct requests prevents a
-/// cloud endpoint from being called on every keystroke while still feeling
-/// responsive on a local model.
-const AI_IDLE: Duration = Duration::from_millis(250);
-const AI_MIN_INTERVAL: Duration = Duration::from_millis(600);
+/// before asking a model. The interval only limits distinct requests; a
+/// cancelled stream is discarded by generation, so it does not need a long
+/// cooldown. These values keep the common pause under ~0.5 s before the model
+/// call, while `pause` still protects a slow or metered endpoint.
+const AI_IDLE: Duration = Duration::from_millis(150);
+const AI_MIN_INTERVAL: Duration = Duration::from_millis(300);
 const AI_MIN_CHARS: usize = 12;
 const ASSIST_WIDTH: f64 = 450.0;
 const ASSIST_HEIGHT: f64 = 72.0;
@@ -61,8 +62,8 @@ const CARET_MENU_WIDTH: f64 = 332.0;
 /// The native AI entry icon sits a little above the caret so it does not sit on
 /// the writing baseline or cover the ghost.
 const CARET_ICON_LIFT_PX: u32 = 16;
-const CARET_ICON_DIAMETER_PX: u32 = 24;
-const CARET_ICON_GAP_PX: u32 = 20;
+const CARET_ICON_DIAMETER_PX: u32 = 28;
+const CARET_ICON_GAP_PX: u32 = 18;
 const CARET_MENU_HEIGHT: f64 = 306.0;
 
 /// How much continuation a ghost may draw, chosen in Settings. `short` stays
@@ -86,6 +87,12 @@ const GHOST_TIMEOUT_SECS: u64 = 8;
 /// ghost budget on hidden reasoning and returned no content, so the ghost uses
 /// a fast model that reliably emits content first.
 const GHOST_GO_MODEL: &str = "gpt-6-luna";
+
+/// The model the inline ghost uses on the OpenCode Go lane. Exposed for the
+/// release build-info check; explicit AI actions keep the configured model.
+pub fn ghost_model() -> &'static str {
+    GHOST_GO_MODEL
+}
 
 /// One keyboard binding for the ghost. The low-level hook runs on the OS hook
 /// thread, so bindings are encoded into atomics instead of taking a mutex that
@@ -247,7 +254,7 @@ fn ghost_char_limit(length: &str) -> usize {
 
 fn ai_delay(name: &str) -> Duration {
     match name {
-        "instant" => Duration::from_millis(150),
+        "instant" => Duration::from_millis(80),
         "pause" => Duration::from_millis(900),
         _ => AI_IDLE,
     }
@@ -255,7 +262,7 @@ fn ai_delay(name: &str) -> Duration {
 
 fn ai_min_interval(name: &str) -> Duration {
     match name {
-        "instant" => Duration::from_millis(400),
+        "instant" => Duration::from_millis(200),
         "pause" => Duration::from_millis(1_600),
         _ => AI_MIN_INTERVAL,
     }
@@ -533,22 +540,26 @@ fn window_context_text(
     text
 }
 
-/// Debug-build diagnostics only; release builds compile this to nothing.
+/// Diagnostics. Debug builds always write; release builds write only when
+/// `LEKHOK_TRACE=1` is set, so an installed build can be measured without
+/// shipping a chatty log by default.
 fn trace(message: impl AsRef<str>) {
-    #[cfg(debug_assertions)]
-    {
-        use std::io::Write;
-        let path = std::env::temp_dir().join("lekhok-debug.log");
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-        {
-            let _ = writeln!(file, "[assist] {}", message.as_ref());
-        }
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let enabled = *ENABLED.get_or_init(|| {
+        cfg!(debug_assertions) || std::env::var_os("LEKHOK_TRACE").is_some_and(|value| value == "1")
+    });
+    if !enabled {
+        return;
     }
-    #[cfg(not(debug_assertions))]
-    let _ = message;
+    use std::io::Write;
+    let path = std::env::temp_dir().join("lekhok-debug.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(file, "[assist] {}", message.as_ref());
+    }
 }
 
 fn state() -> &'static AssistState {
@@ -977,12 +988,53 @@ pub fn create_caret_menu(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The live caret icon window, used only to keep the action panel from covering
+/// it when the panel has to flip above the caret.
+#[cfg(windows)]
+fn caret_icon_window_rect() -> Option<RECT> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowRect};
+    let title: Vec<u16> = "Lekhok caret icon\0".encode_utf16().collect();
+    let hwnd = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
+    if hwnd.is_null() {
+        return None;
+    }
+    let mut rect = unsafe { std::mem::zeroed::<windows_sys::Win32::Foundation::RECT>() };
+    if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+        return None;
+    }
+    Some(RECT {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    })
+}
+
+#[cfg(not(windows))]
+fn caret_icon_window_rect() -> Option<RECT> {
+    None
+}
+
 fn place_caret_menu(window: &tauri::WebviewWindow, caret: RECT) {
     let scale = window.scale_factor().unwrap_or(1.0);
     let width = (CARET_MENU_WIDTH * scale).round() as i32;
     let height = (CARET_MENU_HEIGHT * scale).round() as i32;
+    let caret_height = (caret.bottom - caret.top).max(0);
+    let text_caret = (8..=64).contains(&caret_height);
+    let icon = caret_icon_window_rect();
     let mut x = caret.left;
-    let mut y = caret.bottom + 8;
+    // Place below the caret and the icon. For an empty field UIA often reports
+    // the whole control as a 280 px "caret"; the icon's real rect is the only
+    // reliable anchor then.
+    let mut y = if text_caret {
+        caret
+            .bottom
+            .max(icon.map(|r| r.bottom).unwrap_or(caret.bottom))
+            + 8
+    } else {
+        icon.map(|r| r.bottom + 8)
+            .unwrap_or(caret.top + CARET_ICON_DIAMETER_PX as i32 + 4)
+    };
     if let Ok(Some(monitor)) = window.monitor_from_point(caret.left as f64, caret.bottom as f64) {
         let work = monitor.work_area();
         let left = work.position.x;
@@ -991,12 +1043,22 @@ fn place_caret_menu(window: &tauri::WebviewWindow, caret: RECT) {
         let bottom = top + work.size.height as i32;
         x = x.clamp(left, (right - width).max(left));
         if y + height > bottom {
-            y = caret.top - height - 8;
+            // Flip above both the caret and the icon so the icon stays
+            // clickable for the close gesture.
+            y = if text_caret {
+                caret.top.min(icon.map(|r| r.top).unwrap_or(caret.top)) - height - 8
+            } else {
+                icon.map(|r| r.top - height - 8).unwrap_or(caret.top + 4)
+            };
         }
         y = y.clamp(top, (bottom - height).max(top));
     }
     let _ = window.set_size(tauri::PhysicalSize::new(width as u32, height as u32));
     let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    trace(format!(
+        "caret menu place caret={},{},{},{} size={}x{} at {},{}",
+        caret.left, caret.top, caret.right, caret.bottom, width, height, x, y
+    ));
 }
 
 fn hide_caret_menu(app: &AppHandle) {
@@ -1031,7 +1093,7 @@ pub fn toggle_caret_menu(app: &AppHandle) {
             return;
         }
     }
-    let Some(field) = read_focused_field() else {
+    let Some(field) = read_focused_field().or_else(read_menu_field) else {
         trace("caret menu toggle: no focused field");
         return;
     };
@@ -1072,16 +1134,46 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField) {
     let _ = window.emit("lekhok-caret-menu-show", payload);
     if let Some(caret) = field.caret {
         place_caret_menu(&window, caret);
+    } else {
+        trace("caret menu shown without a caret rectangle");
     }
     let _ = window.show();
     trace("caret menu shown");
     install_menu_hook(app.clone());
 }
 
+/// Warm the endpoint on launch when the writer already enabled cloud ghosts.
+/// Sends no user text and never runs in incognito or local mode.
+fn prewarm_ai(app: &AppHandle) {
+    let assist = prefs(app);
+    if !assist.ai_on || assist.incognito || assist.ai_source != "remote" {
+        return;
+    }
+    let config = crate::load_ai_config(app);
+    if !config.enabled || config.provider != AiProvider::OpenCode {
+        return;
+    }
+    let key = read_ai_key().unwrap_or_default();
+    if key.trim().is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let started = Instant::now();
+        match ai::prewarm(&config, &key) {
+            Ok(()) => trace(format!(
+                "AI prewarm ok in {}ms",
+                started.elapsed().as_millis()
+            )),
+            Err(error) => trace(format!("AI prewarm skipped: {error}")),
+        }
+    });
+}
+
 /// Start the read-only assist loop. It does nothing until the user enables the
 /// feature in Settings.
 pub fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    prewarm_ai(app);
     let handle = app.clone();
     std::thread::spawn(move || {
         let (enabled, ai_on, language) = settings_snapshot(&handle);
@@ -1265,8 +1357,8 @@ fn caret_icon_anchor(caret: RECT, dpi: Dpi) -> Point {
 pub fn start_caret_icon(app: &AppHandle) {
     let (icon, events) = match CaretIcon::new(CaretIconConfig {
         options: lekhok_caret_icon::IconOptions {
-            logical_diameter_px: 24,
-            logical_gap_px: 20,
+            logical_diameter_px: 28,
+            logical_gap_px: 18,
         },
         ..CaretIconConfig::default()
     }) {
@@ -1285,7 +1377,7 @@ pub fn start_caret_icon(app: &AppHandle) {
                 trace("caret icon clicked");
                 // No selection is required: read the focused field and open the
                 // mode menu. Password fields and disabled apps never reach it.
-                let Some(field) = read_focused_field() else {
+                let Some(field) = read_focused_field().or_else(read_menu_field) else {
                     hide_caret_icon();
                     continue;
                 };
@@ -1319,7 +1411,9 @@ pub fn start_caret_icon(app: &AppHandle) {
         let mut last_appearance: Option<Appearance> = None;
         let mut last_accent: Option<Rgb> = None;
         loop {
-            std::thread::sleep(Duration::from_millis(100));
+            // 60 ms keeps the icon on the caret between keystrokes without
+            // pinning a CPU core; the UIA read itself is the expensive part.
+            std::thread::sleep(Duration::from_millis(60));
             if !floating_ai_enabled(&handle) {
                 trace("caret icon disabled by settings");
                 hide_caret_icon();
@@ -1355,7 +1449,7 @@ pub fn start_caret_icon(app: &AppHandle) {
                         close_caret_menu(&handle);
                     }
                     match last_surface.clone() {
-                        Some(cached) if last_seen.elapsed() < Duration::from_millis(700) => cached,
+                        Some(cached) if last_seen.elapsed() < Duration::from_millis(250) => cached,
                         _ => {
                             trace("caret icon has no eligible focused surface");
                             hide_caret_icon();
@@ -1369,7 +1463,7 @@ pub fn start_caret_icon(app: &AppHandle) {
                     }
                 }
             };
-            let app_allowed = !app_vetoed(&handle, &surface.app_id)
+            let app_allowed = !app_disabled(&handle, &surface.app_id)
                 && !PrivacyPolicy::default().app_blocked(Some(&surface.app_id));
             if CARET_MENU_VISIBLE.load(Ordering::SeqCst) {
                 let menu_app = CARET_MENU_APP_ID
@@ -2594,17 +2688,8 @@ fn ai_key(field: &FocusedField, reference: &str) -> String {
     )
 }
 
-/// Pure allow-list check used by the desktop shell. An app is enabled only
-/// when the writer put it in Settings; being absent from the engine's legacy
-/// blocklist is not enough.
-fn app_enabled_in(enabled: &[String], app_id: &str) -> bool {
-    let id = app_id.trim().to_lowercase();
-    !id.is_empty()
-        && enabled
-            .iter()
-            .any(|candidate| candidate.eq_ignore_ascii_case(&id))
-}
-
+/// The engine's own blocklist. The desktop shell syncs it from the same
+/// settings gate, so this is a second, cheap check rather than a second policy.
 fn app_vetoed(app: &AppHandle, app_id: &str) -> bool {
     app.try_state::<AppState>()
         .and_then(|state| {
@@ -2617,18 +2702,22 @@ fn app_vetoed(app: &AppHandle, app_id: &str) -> bool {
         .unwrap_or(true)
 }
 
+/// The one app gate used by the ghost, the caret icon and the click path.
+/// `suggest_all_apps` makes every app eligible except an explicit opt-out;
+/// explicit mode accepts only the saved allow-list. The engine's own list and
+/// the privacy policy can still veto an app.
 fn app_disabled(app: &AppHandle, app_id: &str) -> bool {
-    let explicitly_enabled = app
+    let enabled = app
         .try_state::<DesktopState>()
         .and_then(|desktop| {
             desktop
                 .settings
                 .lock()
                 .ok()
-                .map(|settings| app_enabled_in(&settings.enabled_apps, app_id))
+                .map(|settings| crate::app_enabled_in_settings(&settings, app_id))
         })
         .unwrap_or(false);
-    !explicitly_enabled || app_vetoed(app, app_id)
+    !enabled || app_vetoed(app, app_id)
 }
 
 fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
@@ -3532,6 +3621,30 @@ struct CaretSurface {
     dark: bool,
 }
 
+/// Minimal field for the caret menu. Unlike `read_focused_field`, it does not
+/// require text: clicking the icon in an empty editor must still open the
+/// panel. `read_caret_surface` has already applied the sensitive-field and
+/// site-rule checks.
+fn read_menu_field() -> Option<FocusedField> {
+    let surface = read_caret_surface()?;
+    Some(FocusedField {
+        line: String::new(),
+        selection: None,
+        context: String::new(),
+        window_context: String::new(),
+        suffix: String::new(),
+        caret: Some(surface.caret),
+        target: 0,
+        app_id: surface.app_id,
+        window_title: String::new(),
+        field_kind: surface.field_kind,
+        font_px: 15.0,
+        font_style: FontStyle::default(),
+        dark: surface.dark,
+        exact: false,
+    })
+}
+
 #[cfg(windows)]
 fn monitor_geometry(caret: RECT) -> Option<(IconRect, Dpi)> {
     use windows::Win32::Foundation::POINT;
@@ -3725,6 +3838,37 @@ fn foreground_hwnd() -> Option<isize> {
 }
 
 #[cfg(windows)]
+fn text_pattern_caret_rect(
+    element: &windows::Win32::UI::Accessibility::IUIAutomationElement,
+) -> Option<RECT> {
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationTextPattern, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
+        UIA_TextPatternId,
+    };
+    let pattern =
+        unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
+            .ok()?;
+    let selection = unsafe { pattern.GetSelection() }.ok()?;
+    if unsafe { selection.Length() }.ok()? < 1 {
+        return None;
+    }
+    let caret = unsafe { selection.GetElement(0) }.ok()?;
+    if unsafe {
+        caret.CompareEndpoints(
+            TextPatternRangeEndpoint_Start,
+            &caret,
+            TextPatternRangeEndpoint_End,
+        )
+    }
+    .ok()?
+        != 0
+    {
+        return None;
+    }
+    unsafe { caret_range_rect(&caret) }
+}
+
+#[cfg(windows)]
 fn read_caret_surface() -> Option<CaretSurface> {
     use windows::Win32::UI::Accessibility::{
         UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_GroupControlTypeId,
@@ -3814,10 +3958,12 @@ fn read_caret_surface() -> Option<CaretSurface> {
             }
         }
     }
-    let caret = caret_rect(&element).or_else(|| {
-        trace("caret surface: no caret rectangle");
-        None
-    })?;
+    let caret = text_pattern_caret_rect(&element)
+        .or_else(|| caret_rect(&element))
+        .or_else(|| {
+            trace("caret surface: no caret rectangle");
+            None
+        })?;
     let (_, dark) = text_metrics(caret);
     Some(CaretSurface {
         caret,
@@ -5529,9 +5675,9 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        accepted_line_matches, ai_reference, app_enabled_in, assist_instruction, binding_id,
-        bound_clipboard_text, caret_icon_anchor, caret_instruction, caret_is_continuation,
-        change_label, clamp_continuation, classify_field_text, clipboard_fallback_allowed,
+        accepted_line_matches, ai_reference, assist_instruction, binding_id, bound_clipboard_text,
+        caret_icon_anchor, caret_instruction, caret_is_continuation, change_label,
+        clamp_continuation, classify_field_text, clipboard_fallback_allowed,
         finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
         ghost_mode_label, ghost_text, language_from_name, last_finished_sentence,
         learning_candidate, merge_ai, normalize_key_choice, preceding_value_context,
@@ -5905,14 +6051,25 @@ mod tests {
     }
 
     #[test]
-    fn app_allow_list_requires_an_explicit_id() {
-        let enabled = vec!["Notepad".to_string(), "slack".to_string()];
-        assert!(app_enabled_in(&enabled, " notepad "));
-        assert!(app_enabled_in(&enabled, "SLACK"));
-        assert!(!app_enabled_in(&enabled, "winword"));
-        assert!(!app_enabled_in(&enabled, ""));
-        // An app is not enabled just because it is absent from a blocklist.
-        assert!(!app_enabled_in(&[], "notepad"));
+    fn app_gate_supports_explicit_and_all_apps_modes() {
+        let explicit = crate::DesktopSettings {
+            suggest_all_apps: false,
+            enabled_apps: vec!["notepad".to_string(), "slack".to_string()],
+            ..crate::DesktopSettings::default()
+        };
+        assert!(crate::app_enabled_in_settings(&explicit, " notepad "));
+        assert!(crate::app_enabled_in_settings(&explicit, "SLACK"));
+        assert!(!crate::app_enabled_in_settings(&explicit, "winword"));
+        assert!(!crate::app_enabled_in_settings(&explicit, ""));
+
+        let all = crate::DesktopSettings {
+            suggest_all_apps: true,
+            disabled_apps: vec!["winword".to_string()],
+            ..crate::DesktopSettings::default()
+        };
+        assert!(crate::app_enabled_in_settings(&all, "notepad"));
+        assert!(!crate::app_enabled_in_settings(&all, "WINWORD"));
+        assert!(!crate::app_enabled_in_settings(&all, ""));
     }
 
     #[test]

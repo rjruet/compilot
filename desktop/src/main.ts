@@ -103,8 +103,14 @@ interface DesktopSettings {
   cycleKey: "alt+right" | "ctrl+right" | "backtick" | "none";
   /// Global "Suggest now" shortcut. Free-form accelerator string.
   forceKey: string;
-  /// Explicit Write-anywhere allow-list. Unknown apps stay silent.
+  /// Explicit Write-anywhere allow-list. Used when `suggestAllApps` is off.
   enabledApps: string[];
+  /// Settings schema. Version 2 introduced the all-apps master switch.
+  settingsVersion: number;
+  /// Default-on master switch: every eligible app, with per-app opt-outs.
+  suggestAllApps: boolean;
+  /// Per-app opt-outs while `suggestAllApps` is on.
+  disabledApps: string[];
   floatingAiEnabled: boolean;
 }
 
@@ -374,6 +380,7 @@ const ghostStatsStatus = element<HTMLElement>("ghostStatsStatus");
 const appsStatus = element<HTMLParagraphElement>("appsStatus");
 const appsList = element<HTMLDivElement>("appsList");
 const appsRefresh = element<HTMLButtonElement>("appsRefresh");
+const suggestAllAppsToggle = element<HTMLInputElement>("suggestAllApps");
 
 const aiPreset = element<HTMLSelectElement>("aiPreset");
 const aiFormat = element<HTMLSelectElement>("aiFormat");
@@ -483,6 +490,9 @@ let desktopSettings: DesktopSettings = {
   cycleKey: "alt+right",
   forceKey: DEFAULT_FORCE_SHORTCUT,
   enabledApps: [],
+  settingsVersion: 2,
+  suggestAllApps: true,
+  disabledApps: [],
   floatingAiEnabled: false,
 };
 let recordingShortcut = false;
@@ -733,6 +743,11 @@ function collectDesktopSettings(): DesktopSettings {
     // The app toggles update the live set; do not let a later Save sheet
     // round-trip an older allow-list back over them.
     enabledApps: [...enabledApps],
+    settingsVersion: 2,
+    suggestAllApps,
+    // In explicit mode the engine's blocklist is derived from the allow-list;
+    // only persist opt-outs while all-apps mode is on.
+    disabledApps: suggestAllApps ? [...disabledApps] : [],
     floatingAiEnabled: floatingAiEnabled.checked,
   };
 }
@@ -764,6 +779,7 @@ const KNOWN_APP_NOTES: Record<string, string> = {
 let detectedApps: DetectedApp[] = [];
 let enabledApps = new Set<string>();
 let disabledApps = new Set<string>();
+let suggestAllApps = true;
 let assistStyles: Record<string, string> = {};
 
 const APP_STYLE_OPTIONS: Array<[string, string]> = [
@@ -785,7 +801,11 @@ function setAppsStatus(message: string, tone: "idle" | "ok" | "warn" = "idle"): 
 }
 
 function appNote(appId: string): string {
-  return KNOWN_APP_NOTES[appId] ?? "Seen on this PC · off by default";
+  const known = KNOWN_APP_NOTES[appId];
+  if (known) return known;
+  return suggestAllApps
+    ? "Seen on this PC · on; switch off to exclude"
+    : "Seen on this PC · off until you enable it";
 }
 
 function renderApps(): void {
@@ -813,8 +833,10 @@ function renderApps(): void {
     input.type = "checkbox";
     input.dataset.appId = appId;
     input.setAttribute("aria-label", `${name} suggestions`);
-    // An app is on only when explicitly enabled and not vetoed by the engine.
-    input.checked = enabledApps.has(appId) && !disabledApps.has(appId);
+    // All-apps mode is opt-out; explicit mode is opt-in.
+    input.checked = suggestAllApps
+      ? !disabledApps.has(appId)
+      : enabledApps.has(appId) && !disabledApps.has(appId);
     const text = document.createElement("span");
     text.className = "app-toggle-text";
     const strong = document.createElement("strong");
@@ -852,19 +874,25 @@ async function loadDisabledApps(): Promise<void> {
     return;
   }
   try {
-    const [detected, enabled, disabled] = await Promise.all([
+    const [detected, enabled, disabled, all] = await Promise.all([
       invoke<DetectedApp[]>("assist_detected_apps").catch(() => []),
       invoke<string[]>("enabled_apps"),
       invoke<string[]>("disabled_apps"),
+      invoke<boolean>("suggest_all_apps").catch(() => true),
     ]);
     detectedApps = detected;
     enabledApps = new Set(enabled.map(normalizeAppId).filter(Boolean));
     disabledApps = new Set(disabled.map(normalizeAppId).filter(Boolean));
+    suggestAllApps = Boolean(all);
+    suggestAllAppsToggle.checked = suggestAllApps;
     renderApps();
+    const mode = suggestAllApps
+      ? "All eligible apps are on. Switch one off to exclude it."
+      : "Only the apps you enable will suggest.";
     setAppsStatus(
       detectedApps.length > 0
-        ? "Saved on this computer. Changes apply right away."
-        : "Focus a text field with Write anywhere on to discover more apps.",
+        ? `${mode} Changes apply right away.`
+        : `${mode} Focus a text field with Write anywhere on to discover more apps.`,
       "idle",
     );
   } catch {
@@ -887,7 +915,10 @@ async function changeAppEnabled(appId: string, enabled: boolean): Promise<void> 
       appId: id,
       enabled,
     });
-    if (enabled) {
+    if (suggestAllApps) {
+      if (enabled) disabledApps.delete(id);
+      else disabledApps.add(id);
+    } else if (enabled) {
       enabledApps.add(id);
       disabledApps.delete(id);
     } else {
@@ -897,14 +928,37 @@ async function changeAppEnabled(appId: string, enabled: boolean): Promise<void> 
     disabledApps = new Set(disabled.map(normalizeAppId).filter(Boolean));
     renderApps();
     setAppsStatus(
-      enabled
-        ? `${label}: suggestions on.`
-        : `${label}: suggestions off.`,
+      enabled ? `${label}: suggestions on.` : `${label}: suggestions off.`,
       "ok",
     );
   } catch {
     setAppsStatus(`Could not save ${label}. Try again.`, "warn");
     void loadDisabledApps();
+  }
+}
+
+async function changeSuggestAllApps(enabled: boolean): Promise<void> {
+  if (!window.__TAURI__) {
+    setAppsStatus("App controls need the desktop app.", "warn");
+    return;
+  }
+  setAppsStatus(
+    enabled
+      ? "Enabling suggestions in all eligible apps…"
+      : "Switching to the explicit app list…",
+  );
+  try {
+    suggestAllApps = await invoke<boolean>("set_suggest_all_apps", { enabled });
+    await loadDisabledApps();
+    setAppsStatus(
+      suggestAllApps
+        ? "All eligible apps: suggestions on."
+        : "Only the apps you enable will suggest.",
+      "ok",
+    );
+  } catch {
+    setAppsStatus("Could not change the app mode. Try again.", "warn");
+    suggestAllAppsToggle.checked = suggestAllApps;
   }
 }
 
@@ -915,6 +969,9 @@ function wireAppEvents(): void {
       return;
     }
     void changeAppEnabled(input.dataset.appId ?? "", input.checked);
+  });
+  suggestAllAppsToggle.addEventListener("change", () => {
+    void changeSuggestAllApps(suggestAllAppsToggle.checked);
   });
   appsRefresh.addEventListener("click", () => {
     void loadDisabledApps();

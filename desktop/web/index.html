@@ -646,14 +646,21 @@
           <section class="sheet-section" id="appsSection">
             <div class="sheet-section-head">
               <h3>Apps</h3>
-              <span class="muted">Any app can be enabled or disabled.</span>
+              <span class="muted">All eligible apps are on; switch one off to exclude it.</span>
             </div>
             <p class="ai-note apps-intro">
-              Every app starts off. Enable one only after you have checked it on this
-              PC; none of the launch workflows is Verified yet. The tone menu sets
-              that app's ghost instruction. Password managers and finance apps are
-              always excluded by policy, whatever these switches say.
+              This preview suggests in every eligible app by default. Switch an app
+              off below to exclude it. Password managers, finance apps and sensitive
+              fields are always blocked by policy, whatever these switches say. None
+              of the launch workflows is Verified yet.
             </p>
+            <label class="app-master" for="suggestAllApps">
+              <input type="checkbox" id="suggestAllApps" checked />
+              <span class="app-toggle-text">
+                <strong>Enable suggestions in all eligible apps</strong>
+                <small>On by default. Turn it off to use only the apps you enable individually.</small>
+              </span>
+            </label>
             <div class="app-grid" id="appsList"></div>
             <div class="row apps-refresh">
               <span class="muted">Apps appear here after you focus a text field with Write anywhere on.</span>

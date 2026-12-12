@@ -580,6 +580,49 @@ impl Engine {
         let _ = self.save();
     }
 
+    /// Clear the app blocklist for a shell that has its own, stricter gate.
+    /// Privacy still blocks sensitive fields, apps and content on every path;
+    /// this only removes the launch-workflow blocklist so an explicit
+    /// "all eligible apps" choice is not vetoed twice.
+    pub fn enable_all_apps(&mut self) {
+        if self.disabled_apps.is_empty() {
+            return;
+        }
+        self.disabled_apps.clear();
+        let _ = self.save();
+    }
+
+    /// Restore the conservative launch-workflow blocklist. Used when a shell
+    /// switches back to an explicit allow-list.
+    pub fn reset_app_gate(&mut self) {
+        self.disabled_apps = default_disabled_apps();
+        let _ = self.save();
+    }
+
+    /// Replace the whole app gate in one save. In `all_eligible` mode `apps`
+    /// is the opt-out list; otherwise it is the allow-list and the conservative
+    /// launch-workflow blocklist stays in force for everything else.
+    pub fn set_app_gate(&mut self, all_eligible: bool, apps: &[String]) {
+        let mut disabled = if all_eligible {
+            HashSet::new()
+        } else {
+            default_disabled_apps()
+        };
+        for app in apps {
+            let app = app.trim().to_lowercase();
+            if app.is_empty() {
+                continue;
+            }
+            if all_eligible {
+                disabled.insert(app);
+            } else {
+                disabled.remove(&app);
+            }
+        }
+        self.disabled_apps = disabled;
+        let _ = self.save();
+    }
+
     pub fn status(&self) -> Status {
         Status {
             stats: self.stats.clone(),
@@ -1062,6 +1105,31 @@ mod tests {
         }
         // The editor's own synthetic app id is not in the desktop list.
         assert!(!engine.is_app_disabled("app.lekhok.desktop"));
+    }
+
+    #[test]
+    fn a_shell_can_opt_into_all_apps_without_weakening_privacy() {
+        let mut engine = Engine::new();
+        engine.enable_all_apps();
+        assert!(!engine.is_app_disabled("chrome"));
+        assert_eq!(
+            engine.gate(FieldKind::Normal, Some("chrome"), "hello "),
+            None
+        );
+        assert_eq!(
+            engine.gate(FieldKind::Password, Some("chrome"), "secret"),
+            Some(BlockReason::SensitiveField)
+        );
+        assert_eq!(
+            engine.gate(FieldKind::Normal, Some("1password"), "hello "),
+            Some(BlockReason::SensitiveApp)
+        );
+
+        engine.set_app_enabled("chrome", false);
+        assert!(engine.is_app_disabled("chrome"));
+        engine.reset_app_gate();
+        assert!(engine.is_app_disabled("chrome"));
+        assert!(engine.is_app_disabled("notepad"));
     }
 
     #[test]

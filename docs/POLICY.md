@@ -84,8 +84,13 @@ in `gaps.md` and do not present the product as compliant.
    an append that would corrupt the word.
 7. A stale offer is dropped, never applied, when the app, field, caret, line, or
    context changes.
-8. Suggestions are opt-in per app. Unknown apps are silent by default. Sensitive
-   apps are always silent, regardless of the switch.
+8. Suggestions are opt-out per app in the installed desktop **preview**: every
+   eligible app is on by default, with a master switch and a per-app opt-out.
+   The explicit allow-list mode remains available. A shell must never show an
+   icon or ghost for an app its own gate would refuse. Sensitive apps are always
+   silent, regardless of the switch. This default is preview-only; the stable
+   channel keeps the opt-in default until the three launch workflows are
+   Verified and the owner records the change.
 9. No global keylogger. No background window capture, no OCR, and no reading text
    from pixels. A single background pixel may be sampled only to choose ghost
    contrast; it is never stored or treated as content.
@@ -208,3 +213,19 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
 | Future shells | Swift/InputMethodKit (macOS), C/IBus with Meson (Linux), Swift keyboard extension (iOS) |
 | Build and CI | Cargo, npm/tsc, Gradle, PowerShell, GitHub Actions, NSIS, Authenticode and Android keystore signing |
 | Benchmarks | Rust harness in `bench/` with JSONL corpora, conformance snapshots, and quality/latency gates |
+
+## Appendix B. Recorded exceptions
+
+### B.1 Default-on app suggestions (preview), 2026-12-12
+
+- **Owner approval:** project maintainer, explicit instruction for
+  `v0.1.7-preview`.
+- **Scope:** installed Windows desktop preview only.
+- **Departure:** the opt-in default in §3.8.
+- **Risk:** a writer may see a ghost in an app they did not explicitly enable.
+- **Compensating controls:** one gate for the icon, ghost and click path; a
+  visible master switch; per-app opt-out; sensitive apps, fields and content
+  still blocked on every path; no icon in a refused app; no stable release on
+  this default; installed UI and latency checks recorded in
+  `tested_checklist.md`.
+- **Expiry:** the stable channel, or 2027-01-31, whichever comes first.
