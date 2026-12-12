@@ -17,6 +17,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] End-to-end 1 s target: **not met**. The endpoint first token alone is ~1.29 s; the measured end-to-end is ~1.5 s.
 - [x] Installed `0.1.7-preview`: EXE 14,572,032 bytes, SHA-256 `638E0521D4B4EB420EDC8186355CC04EA07D3D8ABDCAA9B4D73DF99C23ACB995`, `NotSigned`; installer SHA-256 `BD569823178BFAAEB41BCE2A9E410AA8C820473D4F76CDEBCB5F5CC4D3C770F5`.
 - [x] `--build-info` probe reports `version=0.1.7-preview` and `ghost_model=gpt-6-luna`.
+- [x] Android core sync provenance refreshed for `0.1.7-preview`: source fingerprint and version changed; all three `.so` hashes and the Kotlin bindings are unchanged, so the Android binary is byte-identical.
+- [ ] Five-device `FullCorpusInstrumentedTest` on the 0.1.7 artifacts: not rerun because no Android-linked binary changed.
 - [x] Local gate: core **160 passed / 2 ignored**; desktop **75 / 3**; caret **21 / 2**; FFI **12 + 2**; Windows IME **23**; mobile core **133**; bench **PASS**; Android debug **BUILD SUCCESSFUL**; web build and fmt PASS.
 - [ ] Public `v0.1.7-preview` assets and installed public artifact: pending the tag workflow.
 - [ ] Notepad, Gmail in Chrome and Word remain unverified; no workflow becomes Verified.
