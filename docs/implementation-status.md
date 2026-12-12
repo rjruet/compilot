@@ -15,13 +15,38 @@ Status vocabulary (same as `gaps.md`):
 A passing build or unit test is **not** a compatibility result. Nothing is marked Verified
 without a real UI check.
 
-The repository is now initialized on GitHub as the private `rjruet/compilot`.
+The repository is now public on GitHub as `rjruet/compilot`.
 `.github/workflows/ci.yml` runs on every push, `main` pushes build the Windows
 installer, and `.github/workflows/release.yml` publishes tagged or manually
 approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-12 - v0.1.4-preview published and installed
+
+- **Release:** tagged `v0.1.4-preview` at `c05e1c2`; the public preview is
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.4-preview with the
+  NSIS installer, portable ZIP, debug APK, standalone desktop EXE, signing notes
+  and `SHA256SUMS.txt`.
+- **Artifacts:** installer 11,128,517 bytes, SHA-256
+  `3b8a3235f03589c913c60648ab01ba1a0e7555b4db456c6c12a67ddb6aed48fc`;
+  portable ZIP 4,999,895 bytes, SHA-256
+  `998794fa0838291af80b2039dea6d2a3d8e1c805e8f8c6c387c1cf18d72ecb57`;
+  debug APK 19,722,839 bytes, SHA-256
+  `f388b09283679545e3500135cc9753207a38beb8a0f66fa89d0bc58407df1d9b`.
+  All downloaded assets matched `SHA256SUMS.txt`.
+- **Build jobs:** `release.yml` run 48949922782 passed the tag/version check,
+  Android and Windows build jobs. The publish job stopped at "Require the public
+  release token" because `RELEASE_REPO_TOKEN` is not configured; the release was
+  published manually with `gh release create`.
+- **Installed:** the installer exited 0; the installed EXE reports
+  FileVersion/ProductVersion `0.1.4-preview`, is 14,510,592 bytes, SHA-256
+  `2FAD0BB2A4C9EDB9CE1FC73128D1415FD2E02130126BABF836078548AE1A06E0`,
+  and is **NotSigned**. `desktop-settings.json`, `ai-config.json` and the
+  727-byte profile hashes were unchanged across the install.
+- **Open:** publisher signing (SignPath review pending), `RELEASE_REPO_TOKEN`,
+  and a real UI check of this exact tagged build. No workflow is **Verified**.
 
 ## 2026-12-12 - Compact bar, sparkle AI icon, auto Bangla/English proof
 
