@@ -18,7 +18,7 @@ rewriting is a separate, explicit action using **your own API key**.
 
 | Piece | Status |
 |---|---|
-| `core/` — Rust prediction engine (Layer A) | ✅ 158 tests passing, 2 network tests ignored |
+| `core/` — Rust prediction engine (Layer A) | ✅ 157 tests passing, 2 network tests ignored |
 | `desktop/` — Tauri v2 Windows app (editor, suggestions, ghost text keys, stats, learning, BYOK AI, local model packs, caret AI icon) | ✅ Debug exe and NSIS installer build |
 | `android/` — native IME, EN QWERTY + বাংলা direct/phonetic, ghost line + Tab, Rust core via UniFFI | ✅ Debug APK builds |
 | Windows TSF IME — Avro phonetic, Bijoy Classic Unicode, English suggestions | ✅ Developer preview; Notepad smoke checks pass |
@@ -26,9 +26,11 @@ rewriting is a separate, explicit action using **your own API key**.
 
 ### Public builds
 
-The source repository is private. Windows installers and Android APKs are
-published from GitHub Actions to the public
-[`rjruet/compilot-release`](https://github.com/rjruet/compilot-release) repository:
+The source is public at
+[`rjruet/compilot`](https://github.com/rjruet/compilot) under the MIT License.
+Windows installers and Android APKs are published from GitHub Actions to the
+public [`rjruet/compilot-release`](https://github.com/rjruet/compilot-release)
+repository:
 
 - Every push runs tests and builds a debug APK; a push to `main` also builds the
   NSIS installer and a portable ZIP as private workflow artifacts.
@@ -38,6 +40,11 @@ published from GitHub Actions to the public
 - The public repository contains release assets and support documents, never
   source code or signing keys. The first preview is
   [Lekhok 0.1.0 preview](https://github.com/rjruet/compilot-release/releases/tag/v0.1.0-preview).
+
+**Code signing policy:** free code signing provided by
+[SignPath.io](https://signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/). See
+[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
 ### Desktop app
 
@@ -336,7 +343,7 @@ cargo run --release -- --check
 
 `core` covers the predictor, bilingual ranking, transliteration, the Bijoy
 Classic Unicode composer, privacy gates, caret-scoped grammar edits,
-disabled-app blocking and the forgotten-word profile rule (158 tests, plus two
+disabled-app blocking and the forgotten-word profile rule (157 tests, plus two
 ignored live OpenCode catalogue tests). `desktop` covers the assist offer/apply
 plans, ghost key bindings and continuation clamping, OpenCode lane migration and
 shared-key handling, verified model-pack storage and fail-closed runtime, host
@@ -385,3 +392,8 @@ The MVP slice is implemented at app level. Still open, in plan order:
 See [docs/mvp-scope.md](docs/mvp-scope.md) for the item-by-item status and
 [docs/android-core-bridge.md](docs/android-core-bridge.md) for moving Android
 onto the Rust core.
+
+## License
+
+Lekhok is released under the [MIT License](LICENSE). The Windows release
+binaries are signed under the [code signing policy](CODE_SIGNING_POLICY.md).

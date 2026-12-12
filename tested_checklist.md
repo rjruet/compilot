@@ -90,7 +90,7 @@ installed release uses `94CC8642...97DA0B` (see above). No compatibility row is
 - [x] Windows 11 Notepad 11.2609.11.0 (`RichEditD2DPT`): ghost `I will get ba` -> `ck`; Tab accepted `I will get back`; Esc hid the ghost and it stayed hidden; typing `x` withdrew the stale offer; a mid-line caret preserved ` to you.` and accepted `I will get back to you.`; `Ctrl+Z` restored the suffix case.
 - [x] Notepad++ 8.6.2 (Scintilla): ghost, Tab accept `I will get back`, and Esc dismissal passed.
 - [x] Chrome 158.0.8127.108 textarea: ghost, Tab accept, Esc dismissal, stale withdrawal passed.
-- [x] Gmail compose body in Chrome (signed in `rjruetop@gmail.com`): ghost, Tab accept `I will get back`, and `Ctrl+Z` restored `I will get ba`; the draft was discarded and nothing was sent.
+- [x] Gmail compose body in Chrome (signed in to a test Google account): ghost, Tab accept `I will get back`, and `Ctrl+Z` restored `I will get ba`; the draft was discarded and nothing was sent.
 - [x] Edge 158.0.4370.61 textarea: ghost, Tab accept, Esc dismissal, stale withdrawal passed.
 - [x] Caret icon/menu in a Chrome normal field: icon visible; `Lekhok actions` menu visible with Close/Neutral/Friendly/Professional/Extend/Concise/Warm/Direct/Rephrase/Run; Esc closed the menu.
 - [x] Chrome password input (`IsPassword=true`): no caret icon, no ghost, log `password field` and `sensitive field`; the normal field on the same page showed the ghost.
