@@ -23,6 +23,30 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-12 - Notepad++ allow-list bug: `+` was dropped
+
+- **Report:** the installed `0.1.4-preview` produced no inline ghost.
+- **First check:** `lekhok-desktop` was not running (only Notepad++ was);
+  starting it alone was not enough.
+- **Root cause:** `desktop_save_settings` accepted only alphanumerics plus
+  `-._ ` in app ids. `notepad++` contains `+`, so every settings save silently
+  removed it from `enabledApps`. The desktop shell then blocked Notepad++
+  before any prediction or AI call. The same filter dropped per-app ghost
+  styles.
+- **Second blocker:** the profile was empty (`words=0`, `bigrams=0`,
+  `phrases=0`) and the language was locked to Bengali, so local Tier 0 had no
+  English suggestion. AI was enabled with a present key.
+- **Fix:** a shared `valid_app_id` now accepts `+`; `normalize_enabled_apps`
+  is unit-tested, and `assist_styles` uses the same validator. `notepad++`
+  survives a save/load.
+- **Live proof (debug build):** after re-adding `notepad++`, typing in
+  Notepad++ produced `ghost=" Thank you in advance for your response."` after a
+  ~2.98 s AI call; Tab appended the ghost exactly. The learning guard learned
+  only the typed sentence, not the AI suffix.
+- **Tests:** desktop **71 passed / 3 ignored**; fmt PASS.
+- **Pending:** the installed `0.1.4-preview` still has the old validator; a
+  patch preview must be built and installed before the installed app is fixed.
+
 ## 2026-12-12 - v0.1.4-preview published and installed
 
 - **Release:** tagged `v0.1.4-preview` at `c05e1c2`; the public preview is

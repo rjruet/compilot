@@ -171,6 +171,22 @@ passed/3 ignored; web build and fmt PASS. Live clicks of the clean button and
 dropdown, the installed release and the icon position are still untested.
 A.1.10 (upgrade data reset) remains P0. **No workflow becomes Verified.**
 
+**Revision 15 (2026-12-12, Notepad++ removed from the allow-list):** the
+installed `0.1.4-preview` produced no ghost. `lekhok-desktop` was not running,
+and after it was started, Notepad++ was still absent from `enabledApps`.
+`desktop_save_settings` accepted only alphanumerics plus `-._ ` in app ids, so
+the `+` in `notepad++` made every save silently delete it; the shell then
+blocked the app before prediction or AI. The same validator dropped per-app
+styles. A shared `valid_app_id` now accepts `+`, and `normalize_enabled_apps`
+is unit-tested while path/control-character ids stay rejected. The empty
+profile (`words=0`) and Bengali language lock also meant local Tier 0 had no
+English suggestion. On the fixed debug build, `notepad++` persisted, Notepad++
+produced `ghost=" Thank you in advance for your response."` after a ~2.98 s AI
+call, and Tab appended it exactly; only the typed sentence was learned. Desktop
+71/3 ignored; fmt PASS. The installed 0.1.4-preview still has the old validator,
+so a patch preview and an installed re-test remain. **No workflow becomes
+Verified.**
+
 **Revision 14 (2026-12-12, v0.1.4-preview published):** `v0.1.4-preview`
 (`c05e1c2`) is published as a public preview with the NSIS installer, portable
 ZIP, standalone desktop EXE, debug APK, signing notes and `SHA256SUMS.txt`;
