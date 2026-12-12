@@ -55,6 +55,14 @@ setup.
   Settings **Clean learned words** button wrote a 945-byte backup, left a
   727-byte empty profile, removed `cleantestword`, and kept the settings and AI
   config hashes unchanged.
+- **Installed Bangla (direct Unicode):** typed
+  `আমি ডকুমেন্টটি পর্যালোচনা করেছি।` in Notepad++; the AI ghost appeared and
+  Tab appended ` এতে কিছু গুরুত্বপূর্ণ পর্যবেক্ষণ পাওয়া গেছে।` exactly. The
+  48x48 clipboard image came back, the profile stayed 727 bytes, and no Bangla
+  AI suffix word was learned.
+- **TSF Avro in Notepad++:** `ami ` produced `আমি `; the combined
+  TSF-input → Bangla ghost run was not captured reliably by the focus-sensitive
+  harness, so that path remains partial.
 - **Android core sync:** `core-ffi` builds `lekhok-core` with
   `default-features = false`, so `core/src/ai.rs` is not linked into the
   Android artifact. The sync gate now excludes that feature-gated file; all
@@ -62,9 +70,9 @@ setup.
   artifacts are unchanged.
 - **Tests:** core **157 passed / 2 ignored**; desktop **69 passed / 3 ignored**;
   web build PASS; fmt PASS.
-- **Still pending:** the live dropdown selection, the 8 px icon position in a
-  named app, and A.1.10 (this upgrade preserved data, but the earlier 881e0c0
-  reset remains open). No workflow is **Verified**.
+- **Still pending:** the combined TSF Bangla ghost, the live dropdown selection,
+  the 8 px icon position in a named app, and A.1.10 (this upgrade preserved
+  data, but the earlier 881e0c0 reset remains open). No workflow is **Verified**.
 
 ## 2026-12-11 - Allow-list sync, learning purity, clean data, icon lift and mode dropdown
 
@@ -1132,7 +1140,7 @@ workflows) is not met.
 | Slack — deferred | **Untested** | Electron; verify line/paragraph exposure. |
 | Teams — deferred | **Untested** | Electron; verify focus and caret. |
 | VS Code — deferred | **Untested** | Verify UIA text range; code buffers are opt-in elsewhere. |
-| Notepad++ 8.6.2 — Scintilla | **Partial** | Live debug and installed c930874: `app=notepad++`, Ctrl+Space AI ghost, Tab appended the exact suffix, clipboard image restored, AI suffix not learned. `Ctrl+Z` grouping still pending. |
+| Notepad++ 8.6.2 — Scintilla | **Partial** | Live debug and installed c930874: English Ctrl+Space AI ghost/accept exact; installed Bangla direct Unicode ghost/accept exact; TSF Avro input `ami ` → `আমি `; combined TSF Bangla ghost and `Ctrl+Z` grouping pending. |
 
 Deferred rows ship off by default. Record Windows and app/browser versions with
 every result.
