@@ -4,7 +4,7 @@
 
 **Current desktop state (2026-12-12):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, opt-in finished-sentence learning, and a configurable "Suggest now" global shortcut (Ctrl+Alt+G default). The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++ (including the installed Scintilla Unicode accept), Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.4-preview (Tauri v2, Windows), Android IME v0.1.4-preview, Windows TSF text service v0.1.4-preview (as staged in current installer payload).
+**Build:** desktop v0.1.5-preview (Tauri v2, Windows), Android IME v0.1.5-preview, Windows TSF text service v0.1.5-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -44,8 +44,23 @@ setup.
   ~2.98 s AI call; Tab appended the ghost exactly. The learning guard learned
   only the typed sentence, not the AI suffix.
 - **Tests:** desktop **71 passed / 3 ignored**; fmt PASS.
-- **Pending:** the installed `0.1.4-preview` still has the old validator; a
-  patch preview must be built and installed before the installed app is fixed.
+- **Installed 0.1.5-preview candidate:** the NSIS installer exited 0; the
+  installed EXE reports `0.1.5-preview`, SHA-256
+  `606F603D757A0EE0217DE36EB31D9DB0B31FAB0B8FD0607C819DCE67E2C6EB6A`,
+  and is **NotSigned**. Settings, AI config and the profile were preserved
+  byte-for-byte by the installer; the app compacted the profile to 679 bytes at
+  startup.
+- **Installed ghost proof:** in Notepad++ the candidate painted
+  `ghost=" I will share my comments shortly."` and Tab appended it exactly.
+  The synthetic Tab needed the test-only
+  `LEKHOK_ALLOW_INJECTED_ACCEPT=1` bypass because release hooks ignore injected
+  keys by design; a physical Tab is not injected.
+- **Installed save proof:** changing the bar language selector triggered a real
+  `desktop_save_settings` write; `notepad++` remained in `enabledApps` and the
+  language was restored to Auto. The test profile was then restored to its
+  pre-test empty state.
+- **Pending:** merge/tag the release candidate and repeat the final check from
+  the public tagged installer. No workflow is **Verified**.
 
 ## 2026-12-12 - v0.1.4-preview published and installed
 
