@@ -32,6 +32,14 @@ pub(crate) fn set_appearance(
     Err(CaretIconError::UnsupportedPlatform)
 }
 
+pub(crate) fn set_busy(_handle: &Handle, _busy: bool) -> Result<(), CaretIconError> {
+    Err(CaretIconError::UnsupportedPlatform)
+}
+
+pub(crate) fn set_accent(_handle: &Handle, _accent: crate::Rgb) -> Result<(), CaretIconError> {
+    Err(CaretIconError::UnsupportedPlatform)
+}
+
 pub(crate) fn close(_handle: &Handle) -> Result<(), CaretIconError> {
     Err(CaretIconError::UnsupportedPlatform)
 }

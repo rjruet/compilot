@@ -183,6 +183,16 @@ impl CaretIcon {
         platform::set_appearance(&self.inner, appearance)
     }
 
+    /// Switches the icon between the assistant sparkle and three busy dots.
+    pub fn set_busy(&self, busy: bool) -> Result<(), CaretIconError> {
+        platform::set_busy(&self.inner, busy)
+    }
+
+    /// Overrides the ring accent. `None` restores the light/dark default.
+    pub fn set_accent(&self, accent: Rgb) -> Result<(), CaretIconError> {
+        platform::set_accent(&self.inner, accent)
+    }
+
     /// Stops the worker and destroys the native window. Repeated calls are safe.
     pub fn close(&self) -> Result<(), CaretIconError> {
         platform::close(&self.inner)

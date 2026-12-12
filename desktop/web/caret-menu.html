@@ -19,13 +19,26 @@
         font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
       }
       .panel {
+        position: relative;
         margin: 6px;
-        padding: 10px;
-        border: 1px solid rgba(140, 160, 190, 0.28);
-        border-radius: 12px;
-        background: #151b24;
+        padding: 12px;
+        border: 1px solid rgba(126, 162, 205, 0.34);
+        border-radius: 14px;
+        background:
+          radial-gradient(120% 90% at 100% 0%, rgba(95, 155, 212, 0.16), transparent 55%),
+          linear-gradient(160deg, #1a2432 0%, #101722 100%);
         color: #e7edf5;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+        box-shadow:
+          0 16px 36px rgba(0, 0, 0, 0.42),
+          inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      }
+      .panel::before {
+        content: "";
+        position: absolute;
+        inset: 0 14px auto;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, #6fa8d8, transparent);
+        opacity: 0.7;
       }
       .head {
         display: flex;
@@ -35,8 +48,9 @@
         margin-bottom: 8px;
       }
       .head strong {
-        font-size: 12px;
-        font-weight: 600;
+        font-size: 12.5px;
+        font-weight: 650;
+        letter-spacing: 0.01em;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -79,13 +93,15 @@
       }
       .close {
         border: 0;
+        border-radius: 7px;
         background: transparent;
         color: #8d9aa9;
-        font-size: 15px;
+        font-size: 18px;
         line-height: 1;
-        padding: 2px 4px;
+        padding: 2px 6px;
       }
       .close:hover {
+        background: rgba(255, 255, 255, 0.08);
         color: #e7edf5;
       }
       .modes {
@@ -131,12 +147,16 @@
         margin-top: 9px;
       }
       .run {
-        border: 1px solid #5f9bd4;
-        border-radius: 7px;
-        background: #2b5f8f;
-        padding: 6px 16px;
+        border: 1px solid #6fa8d8;
+        border-radius: 8px;
+        background: linear-gradient(180deg, #3b76a8 0%, #2b5f8f 100%);
+        padding: 7px 18px;
         font-size: 11.5px;
-        font-weight: 600;
+        font-weight: 650;
+        box-shadow: 0 2px 8px rgba(43, 95, 143, 0.35);
+      }
+      .run:hover {
+        background: linear-gradient(180deg, #4788be 0%, #316a9e 100%);
       }
       .run:disabled {
         opacity: 0.55;
@@ -149,6 +169,12 @@
         line-height: 1.35;
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+      .hint {
+        margin-top: 7px;
+        color: #718096;
+        font-size: 9.5px;
+        text-align: right;
       }
       .progress {
         height: 3px;
@@ -220,6 +246,7 @@
         <span class="status" id="status" role="status" aria-live="polite">Ready</span>
       </div>
       <div class="progress" id="progress" hidden><span></span></div>
+      <div class="hint">Ctrl+Shift+Space toggles this panel</div>
     </div>
     <script>
       (function () {
