@@ -23,6 +23,36 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-12 - Phase 1 ghost streaming and latency
+
+- **Cloud streaming:** `core/src/ai.rs` now supports OpenAI-compatible SSE
+  (`stream: true`), parses `choices[0].delta.content`, and hands each piece to
+  the desktop ghost. The previous path read the whole response with
+  `into_string()`, so `first_token` was always `None`.
+- **First partial paints an offer:** `paint_partial()` now creates the first
+  offer when no local offer exists, so an empty profile no longer waits for the
+  full completion. A caret-anchored `…` placeholder covers the wait without
+  installing the accept hook.
+- **Short ghost request:** ghost output is capped at **96 tokens**, ghost
+  context at **600 chars**, and ghost timeout at **8 s**. Explicit AI actions
+  keep the full context and configured budget.
+- **Fast ghost model:** OpenCode Go ghost calls use `claude-haiku-5-5`; explicit
+  AI actions keep the writer's configured model. If the fast model or SSE
+  fails before the first token, the app retries once with the configured model.
+- **Faster pacing and reuse:** balanced idle delay is **250 ms**, minimum
+  interval **600 ms**, and one shared `ureq::Agent` keeps DNS/TLS/HTTP
+  connections warm.
+- **Measured endpoint latency (same key, same prompt, streamed):**
+  `deepseek-v4.1-flash` first content token **2,106 ms** (total 2,185 ms, 26
+  reasoning chunks); `claude-haiku-5-5` **790 ms** (total 960 ms);
+  `gpt-6-luna` **832 ms**; `glm-5.3-flash` **1,389 ms**;
+  `minimax-m3.1-flash` **1,397 ms**; `qwen3.8-flash` **1,811 ms**.
+- **Tests:** core **159 passed / 2 ignored**; desktop **72 passed / 3 ignored**;
+  web build and fmt PASS.
+- **Pending:** the Windows session was locked during the app-level trace, so the
+  in-app first-token sample and installed ghost check must run after unlock and
+  before the tag. No workflow is **Verified**.
+
 ## 2026-12-12 - v0.1.5-preview published and installed
 
 - **Release:** tagged `v0.1.5-preview` at `cf15cfd`; the public preview is

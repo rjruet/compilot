@@ -25,7 +25,7 @@ use lekhok_caret_icon::{
     Appearance, CaretIcon, CaretIconConfig, Dpi, IconEvent, IconPlacement, Point, Rect as IconRect,
     VisibilityEligibility,
 };
-use lekhok_core::ai::{self, AiAction, AiActionRequest};
+use lekhok_core::ai::{self, AiAction, AiActionRequest, AiProvider, OpenCodeLane};
 use lekhok_core::{FieldKind, Language, PredictRequest, PrivacyPolicy};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -51,8 +51,8 @@ const FOCUS_CONTEXT_CHARS: i32 = 8000;
 /// before asking a model. One second between distinct requests prevents a
 /// cloud endpoint from being called on every keystroke while still feeling
 /// responsive on a local model.
-const AI_IDLE: Duration = Duration::from_millis(520);
-const AI_MIN_INTERVAL: Duration = Duration::from_millis(1_100);
+const AI_IDLE: Duration = Duration::from_millis(250);
+const AI_MIN_INTERVAL: Duration = Duration::from_millis(600);
 const AI_MIN_CHARS: usize = 12;
 const ASSIST_WIDTH: f64 = 450.0;
 const ASSIST_HEIGHT: f64 = 72.0;
@@ -69,6 +69,19 @@ const CARET_MENU_HEIGHT: f64 = 282.0;
 const GHOST_SHORT: usize = 80;
 const GHOST_MEDIUM: usize = 480;
 const GHOST_LONG: usize = 900;
+/// A ghost is one short continuation. The old 1,200-token ceiling let a model
+/// spend seconds generating text the ghost then truncated or rejected.
+const GHOST_MAX_TOKENS: u32 = 96;
+/// Ghost context is the current line plus a little surrounding prose. Sending
+/// the whole 8k field adds prompt latency without improving a one-sentence
+/// continuation.
+const GHOST_CONTEXT_CHARS: usize = 600;
+/// A ghost that misses this deadline is not useful; fail closed to local.
+const GHOST_TIMEOUT_SECS: u64 = 8;
+/// OpenCode Go ghost model. It is used only for the inline ghost; explicit AI
+/// actions keep the writer's configured model. Haiku measured ~790 ms to first
+/// token versus ~2.1 s for the previous ghost model.
+const GHOST_GO_MODEL: &str = "claude-haiku-5-5";
 
 /// One keyboard binding for the ghost. The low-level hook runs on the OS hook
 /// thread, so bindings are encoded into atomics instead of taking a mutex that
@@ -230,7 +243,7 @@ fn ghost_char_limit(length: &str) -> usize {
 
 fn ai_delay(name: &str) -> Duration {
     match name {
-        "instant" => Duration::from_millis(250),
+        "instant" => Duration::from_millis(150),
         "pause" => Duration::from_millis(900),
         _ => AI_IDLE,
     }
@@ -238,7 +251,7 @@ fn ai_delay(name: &str) -> Duration {
 
 fn ai_min_interval(name: &str) -> Duration {
     match name {
-        "instant" => Duration::from_millis(700),
+        "instant" => Duration::from_millis(400),
         "pause" => Duration::from_millis(1_600),
         _ => AI_MIN_INTERVAL,
     }
@@ -599,6 +612,8 @@ static CARET_MENU_APP_ID: Mutex<String> = Mutex::new(String::new());
 static CARET_MENU_FIELD_EMPTY: AtomicBool = AtomicBool::new(false);
 static CARET_MENU_VISIBLE: AtomicBool = AtomicBool::new(false);
 static CARET_MENU_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// The “…” placeholder is not an offer, so it needs its own visibility flag.
+static THINKING_VISIBLE: AtomicBool = AtomicBool::new(false);
 /// Clipboard fallback is bounded and memory-only. The policy allows a read only
 /// on an explicit action (Run with the checkbox) and forbids storing the text.
 const CLIPBOARD_MAX_CHARS: usize = 4_000;
@@ -1035,7 +1050,7 @@ pub fn start(app: &AppHandle) {
         loop {
             std::thread::sleep(TICK);
             if !assist_enabled(&handle) {
-                if current_offer().is_some() {
+                if current_offer().is_some() || THINKING_VISIBLE.load(Ordering::SeqCst) {
                     hide(&handle);
                 }
                 clear_context(&handle);
@@ -1048,7 +1063,7 @@ pub fn start(app: &AppHandle) {
                 continue;
             }
             let Some(field) = read_focused_field() else {
-                if current_offer().is_some() {
+                if current_offer().is_some() || THINKING_VISIBLE.load(Ordering::SeqCst) {
                     hide(&handle);
                 }
                 clear_context(&handle);
@@ -1072,7 +1087,7 @@ pub fn start(app: &AppHandle) {
             // still short: "ami " is four characters and must become আমি.
             let phonetic = phonetic_latin(&handle, &line);
             if line.chars().count() < MIN_CHARS && !phonetic {
-                if current_offer().is_some() {
+                if current_offer().is_some() || THINKING_VISIBLE.load(Ordering::SeqCst) {
                     hide(&handle);
                 }
                 last_target = field.target;
@@ -1113,7 +1128,7 @@ pub fn start(app: &AppHandle) {
                 let stale = current_offer()
                     .map(|offer| offer.base.trim_end() != line || offer.suffix != suffix)
                     .unwrap_or(false);
-                if stale {
+                if stale || THINKING_VISIBLE.load(Ordering::SeqCst) {
                     hide(&handle);
                 }
                 continue;
@@ -1327,6 +1342,7 @@ fn take_offer() -> Option<Offer> {
 }
 
 fn hide(app: &AppHandle) {
+    THINKING_VISIBLE.store(false, Ordering::SeqCst);
     if let Ok(mut slot) = PENDING_ACCEPT.lock() {
         *slot = None;
     }
@@ -1594,10 +1610,58 @@ fn show_offers(
             trace("hook not ready before show");
         }
         let _ = window.show();
+        THINKING_VISIBLE.store(false, Ordering::SeqCst);
     } else {
         trace("assist window missing");
     }
     true
+}
+
+/// Show a subtle caret-anchored “…” while the first model token is in flight.
+/// This is not an offer: it never sets `shown` and never installs the accept
+/// hook. The first streamed token replaces it with a real offer.
+fn show_thinking(
+    app: &AppHandle,
+    caret: Option<RECT>,
+    font_px: f64,
+    font_style: FontStyle,
+    dark: bool,
+) {
+    let Some(caret) = caret else {
+        return;
+    };
+    let assist = prefs(app);
+    let scale = app
+        .get_webview_window("assist")
+        .and_then(|window| window.scale_factor().ok())
+        .unwrap_or(1.0);
+    let payload = AssistPayload {
+        text: "…".into(),
+        font_px: font_px / scale,
+        dark,
+        fix: false,
+        label: String::new(),
+        accept_label: KeyBinding::parse(&assist.accept_key).label(),
+        alternatives: 0,
+        alternative_index: 0,
+        opacity: assist.opacity.clamp(0.35, 1.0),
+        bold: assist.bold,
+        color: assist.ghost_color.clone(),
+        font_family: font_style.family.clone(),
+        font_weight: if font_style.weight == 0 {
+            400
+        } else {
+            font_style.weight
+        },
+        italic: font_style.italic,
+        underline: font_style.underline,
+    };
+    if let Some(window) = app.get_webview_window("assist") {
+        place_window(&window, caret, &payload);
+        let _ = window.emit("lekhok-assist-show", payload);
+        let _ = window.show();
+        THINKING_VISIBLE.store(true, Ordering::SeqCst);
+    }
 }
 
 /// Replace the painted ghost with the streamed partial answer, keeping the
@@ -1610,7 +1674,20 @@ fn visible_offer_matches(base: &str, suffix: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn paint_partial(app: &AppHandle, base: &str, suffix: &str, partial: &str, generation: u64) {
+fn paint_partial(
+    app: &AppHandle,
+    base: &str,
+    suffix: &str,
+    partial: &str,
+    generation: u64,
+    app_id: &str,
+    target: isize,
+    caret: Option<RECT>,
+    font_px: f64,
+    font_style: &FontStyle,
+    dark: bool,
+    allow_replace: bool,
+) {
     // A partial that was produced before the writer accepted, dismissed, or
     // typed again must never repaint over the newer state. A repaint of the
     // same offer (the poll re-showing the same line) is not a new state.
@@ -1641,6 +1718,18 @@ fn paint_partial(app: &AppHandle, base: &str, suffix: &str, partial: &str, gener
         })
     });
     let Some((offer, caret, font_px, font_style, dark)) = snapshot else {
+        // No local offer existed. The first streamed token is the first thing
+        // worth painting; create the offer here instead of waiting for the
+        // final response.
+        let offer = Offer {
+            base: base.to_string(),
+            replacement,
+            suffix: suffix.to_string(),
+            allow_replace,
+            app_id: app_id.to_string(),
+            target,
+        };
+        let _ = show_offer(app, offer, caret, font_px, font_style.clone(), dark);
         return;
     };
     if offer.base.trim_end() != base.trim_end() {
@@ -2388,6 +2477,22 @@ fn ai_reference(field: &FocusedField) -> String {
     out
 }
 
+/// Keep the tail of a reference string on a UTF-8 boundary. The ghost only
+/// needs the recent prose; sending the whole 8k field makes the first token
+/// slower without improving a one-sentence continuation.
+fn tail_chars(text: &str, max: usize) -> &str {
+    if max == 0 || text.chars().count() <= max {
+        return text;
+    }
+    let start = text
+        .char_indices()
+        .rev()
+        .nth(max.saturating_sub(1))
+        .map(|(index, _)| index)
+        .unwrap_or(0);
+    &text[start..]
+}
+
 fn ai_key(field: &FocusedField, reference: &str) -> String {
     format!(
         "{}|{}|{}|{}|{}",
@@ -2539,10 +2644,22 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     if let Ok(mut metrics) = state().metrics.lock() {
         metrics.model_started = metrics.model_started.saturating_add(1);
     }
+    if current_offer().is_none() {
+        show_thinking(
+            &app,
+            field.caret,
+            field.font_px,
+            field.font_style.clone(),
+            field.dark,
+        );
+    }
     std::thread::spawn(move || {
         let started = Instant::now();
         let mut first_token_ms: Option<u64> = None;
         let mut last_paint = Instant::now();
+        let mut painted = false;
+        let stream_app_id = app_id.clone();
+        let stream_font_style = font_style.clone();
         let mut stream = |partial: &str| {
             if first_token_ms.is_none() {
                 first_token_ms = Some(started.elapsed().as_millis() as u64);
@@ -2550,11 +2667,25 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             if state().ai_cancel.load(Ordering::SeqCst) {
                 return;
             }
-            if last_paint.elapsed() < Duration::from_millis(70) {
+            if painted && last_paint.elapsed() < Duration::from_millis(70) {
                 return;
             }
+            painted = true;
             last_paint = Instant::now();
-            paint_partial(&app, &base, &suffix, partial, generation);
+            paint_partial(
+                &app,
+                &base,
+                &suffix,
+                partial,
+                generation,
+                &stream_app_id,
+                target,
+                caret,
+                font_px,
+                &stream_font_style,
+                dark,
+                allow_replace,
+            );
         };
         let result = run_ai(
             &app,
@@ -2586,6 +2717,9 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         }
         state().ai_busy.store(false, Ordering::SeqCst);
         let Some(replacement) = result else {
+            if current_offer().is_none() {
+                hide(&app);
+            }
             return;
         };
         if state().generation.load(Ordering::SeqCst) != generation {
@@ -3151,6 +3285,7 @@ fn run_ai(
     on_piece: &mut dyn FnMut(&str),
     cancel: &AtomicBool,
 ) -> Option<String> {
+    let reference = tail_chars(reference, GHOST_CONTEXT_CHARS);
     let request = AiActionRequest {
         action: AiAction::Assist,
         text: base.to_string(),
@@ -3196,22 +3331,49 @@ fn run_ai(
         trace("AI skipped: no key in Credential Manager");
         return None;
     }
+    config.max_tokens = config.max_tokens.min(GHOST_MAX_TOKENS);
+    config.timeout_secs = config.timeout_secs.min(GHOST_TIMEOUT_SECS);
+    let mut call_config = config.clone();
+    if call_config.provider == AiProvider::OpenCode && call_config.opencode_lane == OpenCodeLane::Go
+    {
+        call_config.opencode_go_model = GHOST_GO_MODEL.to_string();
+    }
     trace(format!(
-        "AI request model={:?} base={:?}",
-        config.active_model(),
-        config.active_base_url()
+        "AI request model={:?} base={:?} max_tokens={} timeout={}s",
+        call_config.active_model(),
+        call_config.active_base_url(),
+        call_config.max_tokens,
+        call_config.timeout_secs
     ));
-    if let Err(error) = ai::prepare(&config, &key, &request) {
+    if let Err(error) = ai::prepare(&call_config, &key, &request) {
         trace(format!("AI prepare failed: {error}"));
         return None;
     }
     config.begin_request(unix_now()).ok()?;
-    let config_for_call = config.clone();
-    let result = match ai::execute(&config_for_call, &key, &request) {
+    let streamed = std::cell::Cell::new(false);
+    let mut stream = |piece: &str| {
+        streamed.set(true);
+        on_piece(piece);
+    };
+    let result = match ai::execute_streaming(&call_config, &key, &request, &mut stream, cancel) {
         Ok(result) => result,
         Err(error) => {
-            trace(format!("AI execute failed: {error}"));
-            return None;
+            trace(format!("AI stream failed: {error}"));
+            drop(stream);
+            if streamed.get() {
+                hide(app);
+                return None;
+            }
+            // The endpoint may not support SSE, or the fast ghost model may
+            // be unavailable. Retry once without streaming using the
+            // writer's configured model.
+            match ai::execute(&config, &key, &request) {
+                Ok(result) => result,
+                Err(error) => {
+                    trace(format!("AI execute failed: {error}"));
+                    return None;
+                }
+            }
         }
     };
     let _ = save_ai_config(app, &config);
@@ -5224,9 +5386,9 @@ mod tests {
         ghost_mode_label, ghost_text, language_from_name, last_finished_sentence,
         learning_candidate, merge_ai, normalize_key_choice, preceding_value_context,
         prose_has_sensitive_data, replacement_plan, sanitize_font_family, sanitize_font_weight,
-        style_for_app, Dpi, FocusedField, FontStyle, GhostMetrics, KeyBinding, Offer, Point,
-        ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, RECT,
-        WORD_KEY_CHOICES,
+        style_for_app, tail_chars, Dpi, FocusedField, FontStyle, GhostMetrics, KeyBinding, Offer,
+        Point, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES,
+        RECT, WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
     use std::collections::BTreeMap;
@@ -5240,6 +5402,16 @@ mod tests {
             app_id: "notepad".into(),
             target: 1,
         }
+    }
+
+    #[test]
+    fn ghost_reference_keeps_the_tail_on_a_utf8_boundary() {
+        let text = "alpha beta বাংলা gamma";
+        assert_eq!(tail_chars(text, 100), text);
+        let tail = tail_chars(text, 5);
+        assert_eq!(tail.chars().count(), 5);
+        assert!(text.ends_with(tail));
+        assert_eq!(tail_chars(text, 0), text);
     }
 
     #[test]
