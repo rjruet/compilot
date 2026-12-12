@@ -23,6 +23,16 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-12 - Public OSS repository and SignPath preparation
+
+- `rjruet/compilot` is now **public**; GitHub detects the root **MIT** license.
+- Added `LICENSE`, `CODE_SIGNING_POLICY.md` and `docs/signpath.md` with the
+  SignPath Foundation application details and the post-approval signing shape.
+- The free SignPath route requires its own review and approval; the
+  application is not submitted yet and no signing key or project slug exists.
+- **No binary is signed yet.** The installed `c930874` preview and the current
+  installer remain unsigned; no workflow is **Verified**.
+
 ## 2026-12-12 - Clipboard accept, Scintilla Unicode, robust learning guard
 
 - **Installed fd14618 test:** the AI continuation appended exactly, but the
