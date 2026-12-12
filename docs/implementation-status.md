@@ -39,12 +39,15 @@ setup.
 - **Compact bar:** the floating bar is now a 260x54 graphite pill with mic,
   language selector and power/status. It was captured live with the debug build.
   The full editor and settings remain in the tray/full window.
+- **Installed 49a3d04:** the release installer kept the settings, AI config and
+  727-byte profile hashes unchanged. The installed release carries the compact
+  bar, sparkle icon and caret lift; it is still **unsigned**.
 - **AI icon:** the native icon now draws a white four-point sparkle instead of
   the literal `AI`, and is lifted 16 logical px above the caret. The click
   handler no longer exits after one refused click.
 - **Not yet live:** the sparkle icon and dropdown click could not be re-tested
   after the desktop locked; the code compiles and the previous click-loop bug is
-  fixed. The compact bar is source/debug evidence, not a release install.
+  fixed. The installed 49a3d04 bar/icon UI check remains pending.
 - **Tests:** desktop **69 passed / 3 ignored**; caret icon **21 passed / 1
   ignored**; web build PASS; fmt PASS. No workflow is **Verified**.
 
