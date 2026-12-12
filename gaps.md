@@ -180,7 +180,9 @@ Both profiles stayed 727 bytes and no AI suffix was learned. The floating bar is
 now a 260x54 graphite strip with mic, language and power; the caret icon uses a
 sparkle and a 16 px lift, and its click loop no longer exits after a refused
 click. The sparkle/dropdown live click was blocked by the locked desktop and is
-still unverified. Desktop 69/3 ignored; caret 21/1 ignored; web build and fmt
+still unverified. The installed 49a3d04 release kept the settings, AI config and
+727-byte profile hashes unchanged; it carries the compact bar and sparkle code
+and remains unsigned. Desktop 69/3 ignored; caret 21/1 ignored; web build and fmt
 PASS. **No workflow becomes Verified.**
 
 **Revision 12 (2026-12-12, clipboard restore, Scintilla Unicode and AI budget):** long

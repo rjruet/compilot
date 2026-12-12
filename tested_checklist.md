@@ -10,6 +10,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Installed c930874 automatic Bangla ghost in Notepad++: no shortcut; Tab appended ` কয়েকটি বিষয় আরও পরিষ্কার করা প্রয়োজন বলে আমি মনে করছি।` exactly; profile 727; no AI suffix learned.
 - [x] Allow-list enabled for Notepad, Notepad++, Chrome, Edge and Word; language Auto.
 - [x] Compact graphite bar live with mic / language / power; 260x54 debug build.
+- [x] Installed 49a3d04: settings, AI config and 727-byte profile hashes preserved; release carries the compact bar and sparkle code; unsigned.
 - [x] Sparkle icon source and 16 logical px caret lift; click loop no longer exits on refusal.
 - [ ] Live sparkle icon and dropdown click (desktop locked during the check).
 - [x] Desktop **69 passed / 3 ignored**; caret icon **21 passed / 1 ignored**; web build PASS; fmt PASS.
