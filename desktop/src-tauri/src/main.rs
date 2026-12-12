@@ -1367,6 +1367,49 @@ pub(crate) fn send_unicode(_text: &str) -> Result<(), String> {
     Err("Sending text to another app is implemented on Windows only.".to_string())
 }
 
+/// Send Ctrl+V through `SendInput`. Used only after the accepted text is placed
+/// on the clipboard for a long paste.
+#[cfg(windows)]
+pub(crate) fn send_paste() -> Result<(), String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_V,
+    };
+
+    let send = |vk: u16, flags: u32| -> bool {
+        let mut event: INPUT = unsafe { std::mem::zeroed() };
+        event.r#type = INPUT_KEYBOARD;
+        event.Anonymous.ki = KEYBDINPUT {
+            wVk: vk,
+            wScan: 0,
+            dwFlags: flags,
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        let sent = unsafe { SendInput(1, &event, std::mem::size_of::<INPUT>() as i32) };
+        sent != 0
+    };
+    // Separate events with a short gap: some editors miss a Ctrl+V when all
+    // four transitions arrive in one batch.
+    if !send(VK_CONTROL, 0) {
+        return Err("Windows refused the paste keystroke.".to_string());
+    }
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    if !send(VK_V, 0) {
+        let _ = send(VK_CONTROL, KEYEVENTF_KEYUP);
+        return Err("Windows refused the paste keystroke.".to_string());
+    }
+    std::thread::sleep(std::time::Duration::from_millis(25));
+    let _ = send(VK_V, KEYEVENTF_KEYUP);
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    let _ = send(VK_CONTROL, KEYEVENTF_KEYUP);
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn send_paste() -> Result<(), String> {
+    Err("Paste is implemented on Windows only.".to_string())
+}
+
 /// Begin a native window drag from the floating bar's grab areas. Called from
 /// the UI because plain drag regions are unreliable over the bar's controls.
 #[tauri::command]

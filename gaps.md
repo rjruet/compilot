@@ -171,6 +171,33 @@ passed/3 ignored; web build and fmt PASS. Live clicks of the clean button and
 dropdown, the installed release and the icon position are still untested.
 A.1.10 (upgrade data reset) remains P0. **No workflow becomes Verified.**
 
+**Revision 12 (2026-12-12, clipboard restore, Scintilla Unicode and AI budget):** long
+accepts now snapshot and restore every clipboard format (a 48x48 image survived a
+Notepad accept). Notepad++ ignores synthetic Ctrl+V, so Scintilla-class targets
+receive Unicode keystrokes; the automatic class check needs no per-app list. The
+old 400-token AI default was spent on reasoning, so `normalize()` migrates it to
+1,200; a 400-token config wrote 1,200 and produced a ghost, and 1,200-token
+requests appended exactly. Live Notepad++ 8.6.2 debug: `app=notepad++`, AI ghost,
+Tab appended ` I will share my comments with you shortly.` exactly, clipboard
+image restored, no AI suffix word learned. The Android sync gate now excludes the
+feature-gated `core/src/ai.rs` because `core-ffi` builds with
+`default-features = false`; all `.so` hashes and UniFFI symbols still pass.
+Core 157/2 ignored; desktop 69/3 ignored; web build and fmt PASS. Reinstall,
+live clean/dropdown clicks and the
+installed release are still pending. A.1.10 data survived fd14618 but the earlier
+reset remains open. **No workflow becomes Verified.**
+
+**Revision 11 (2026-12-12, clipboard accept and robust learning guard):** the
+installed fd14618 test appended the AI text exactly but the profile grew 727 ->
+3,172 with the AI word `changes`; the target-based accepted marker failed when
+the field target changed. Long accepts now use clipboard paste (previous
+clipboard restored) and accepted text is skipped by app + replacement match plus
+a 3-second pause. Live debug: two AI accepts appended exactly and the profile
+stayed 727 bytes with no accepted words. Desktop 69/3 ignored; fmt PASS. Reinstall,
+live clean/dropdown clicks and the installed release are still pending. A.1.10
+data survived fd14618 but the earlier reset remains open. **No workflow becomes
+Verified.**
+
 Status key: **✅ parity · ◐ partial · ✗ missing**
 Priority key: **P0** = blocks the niche-first release · **P1** = required for competitive parity · **P2** = later / optional.
 

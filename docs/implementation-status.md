@@ -1,8 +1,8 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-12-11 (Windows live app matrix); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
+**Snapshot date:** 2026-12-12 (Windows live app matrix); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-11):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, opt-in finished-sentence learning, and a configurable "Suggest now" global shortcut (Ctrl+Alt+G default). The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++, Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
+**Current desktop state (2026-12-12):** the opt-in UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an explicit app allow-list with discovery, opt-in finished-sentence learning, and a configurable "Suggest now" global shortcut (Ctrl+Alt+G default). The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++ (including Scintilla Unicode accept), Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
 **Build:** desktop v0.1.3 (Tauri v2, Windows), Android IME v0.1.3, Windows TSF text service v0.1.3 (as staged in current installer payload).
 
@@ -22,6 +22,41 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-12 - Clipboard accept, Scintilla Unicode, robust learning guard
+
+- **Installed fd14618 test:** the AI continuation appended exactly, but the
+  profile grew **727 -> 3,172** and picked up the AI word `changes`. The
+  target-based accepted marker was too fragile when the field target changed.
+- **Robust guard:** the learner now skips any line containing the accepted
+  replacement for the same app, plus a 3-second post-accept pause. Accepted AI
+  text cannot enter the profile even if the injection is altered.
+- **Clipboard restore:** long accepts snapshot every clipboard format the app
+  can own and put the whole clipboard back after the paste. A 48x48 image
+  survived a Notepad accept unchanged; the previous text-only restore did not.
+- **Scintilla path:** Notepad++ ignores the app's synthetic Ctrl+V, so a target
+  whose class contains `Scintilla` now receives the inserted text as Unicode
+  keystrokes instead. The automatic class check needs no per-app list; RichEdit
+  and plain edit controls keep the clipboard path because they drop long
+  synthetic Unicode runs under load.
+- **AI token budget:** the old 400-token default was spent on reasoning before
+  any content. `normalize()` migrates 400 to **1,200**; a live app started from
+  a 400-token config wrote 1,200 and produced a ghost. 1,200-token requests
+  appended `It appears to be in order.` exactly in Notepad.
+- **Notepad++ live debug:** `app=notepad++`, Scintilla line 29, AI ghost, Tab
+  appended ` I will share my comments with you shortly.` exactly; the 48x48
+  clipboard image was restored; no AI suffix word was learned.
+- **Android core sync:** `core-ffi` builds `lekhok-core` with
+  `default-features = false`, so `core/src/ai.rs` is not linked into the
+  Android artifact. The sync gate now excludes that feature-gated file; all
+  three `.so` hashes and all 28 UniFFI symbols still pass and the native
+  artifacts are unchanged.
+- **Tests:** core **157 passed / 2 ignored**; desktop **69 passed / 3 ignored**;
+  web build PASS; fmt PASS.
+- **Still pending:** reinstall this build, live clean/dropdown clicks, the icon
+  position in a named app, and the installed release re-test. A.1.10 data
+  survived fd14618 this time but the earlier reset remains open. No workflow is
+  **Verified**.
 
 ## 2026-12-11 - Allow-list sync, learning purity, clean data, icon lift and mode dropdown
 
@@ -1089,7 +1124,7 @@ workflows) is not met.
 | Slack — deferred | **Untested** | Electron; verify line/paragraph exposure. |
 | Teams — deferred | **Untested** | Electron; verify focus and caret. |
 | VS Code — deferred | **Untested** | Verify UIA text range; code buffers are opt-in elsewhere. |
-| Notepad++ — deferred | **Untested** | Scintilla code path exists in `assist.rs`; no UI verification. |
+| Notepad++ 8.6.2 — Scintilla | **Partial** | Live debug: `app=notepad++`, AI ghost, Tab appended the exact suffix, clipboard image restored, AI suffix not learned. Installed release and `Ctrl+Z` grouping still pending. |
 
 Deferred rows ship off by default. Record Windows and app/browser versions with
 every result.
