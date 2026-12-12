@@ -1,8 +1,19 @@
 # Lekhok — all-platform tested checklist
 
-**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-04; **latest live matrix:** 2026-12-11.
+**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-04; **latest live matrix:** 2026-12-12.
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
+
+## 2026-12-12 - v0.1.4-preview release
+
+- [x] `node scripts/verify-version.mjs v0.1.4-preview`: PASS, version_code=104.
+- [x] Release run 48949922782: tag/version, Android and Windows build jobs PASS.
+- [x] Installer `Lekhok_0.1.4-preview_x64-setup.exe` 11,128,517 bytes, SHA-256 `3b8a3235f03589c913c60648ab01ba1a0e7555b4db456c6c12a67ddb6aed48fc`; portable ZIP 4,999,895 bytes, SHA-256 `998794fa0838291af80b2039dea6d2a3d8e1c805e8f8c6c387c1cf18d72ecb57`; debug APK 19,722,839 bytes, SHA-256 `f388b09283679545e3500135cc9753207a38beb8a0f66fa89d0bc58407df1d9b`.
+- [x] Published preview `v0.1.4-preview` on `rjruet/compilot-release` with 7 assets; every downloaded file matched `SHA256SUMS.txt`.
+- [x] Installed 0.1.4-preview: installer exit 0; FileVersion/ProductVersion `0.1.4-preview`; installed EXE 14,510,592 bytes, SHA-256 `2FAD0BB2A4C9EDB9CE1FC73128D1415FD2E02130126BABF836078548AE1A06E0`; `NotSigned`.
+- [x] Install preserved `desktop-settings.json`, `ai-config.json` and the 727-byte profile hashes.
+- [ ] Release workflow publish step: failed because `RELEASE_REPO_TOKEN` is not configured; the release was created manually.
+- [ ] Real UI check of the exact tagged `v0.1.4-preview` build (bar, sparkle, automatic ghost); only the install is verified so far.
 
 ## 2026-12-12 - Compact bar, sparkle AI icon, auto Bangla/English proof
 

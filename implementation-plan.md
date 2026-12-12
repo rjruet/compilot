@@ -681,9 +681,11 @@ Release cuts are phase exits, not dates.
 | **v0.4 — Multilingual** | Phases 3–4 | 20 languages with published scores; LID ≥ 98%; grammar F0.5 and false-fix gates |
 | **v1.0 — Five platforms** | Phases 6–8 plus Phase 9 proof | Signed/notarized/rollback; 80+ languages; WCAG 2.2 AA; crash-free ≥ 99.7%; public scorecard |
 
-**Current release truth (2026-11-24):** the v0.2 gate is unmet. No compatibility
-workflow is Verified; the installer is not publisher-signed; clean-profile
-install/rollback is unproven; and live authenticated BYOK inference is unverified.
+**Current release truth (2026-12-12):** `v0.1.4-preview` is published as an
+unsigned preview. The v0.2 gate is unmet: no compatibility workflow is
+Verified; the installer is not publisher-signed; the publish job still needs
+`RELEASE_REPO_TOKEN`; a real UI pass on the tagged build, clean-profile
+install/rollback and live authenticated BYOK inference remain unproven.
 
 ---
 
@@ -1014,6 +1016,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-12-12 | Compact bar + auto ghost | 260x54 graphite bar with mic/language/power; installed c930874 produced automatic English and Bangla ghosts in Notepad++ without Ctrl+Space, exact appends, 727-byte profiles and no learned AI suffix; sparkle icon and click-loop fix compile; installed 49a3d04 sparkle click opened the Suggestion menu; Formal selection pending; desktop 69/3, caret 21/1, web build and fmt PASS |
 | 2026-12-12 | Installed 49a3d04 release | Release installer kept settings/AI/profile hashes; compact bar, sparkle and caret fix installed; unsigned; live bar/icon UI check pending |
 | 2026-12-12 | Public OSS + SignPath prep | Repo made public with root MIT LICENSE, code-signing policy and application notes; SignPath approval not yet requested; no signing key; binaries remain unsigned preview |
+| 2026-12-12 | v0.1.4-preview release | Tag/version, Android and Windows build jobs PASS; publish job blocked by missing `RELEASE_REPO_TOKEN`, so published manually with verified `SHA256SUMS.txt`; installer 0.1.4-preview `NotSigned`, preserved settings/AI/profile; tagged-build UI check, signing and token remain open |
 | 2026-12-11 | Installed release smoke | CI `main` `1a53074` installer 11,095,646 bytes (SHA-256 `7B65A683...`) installed; installed desktop 14,486,528 bytes (SHA-256 `2D3F9BFD...`) passed Notepad Tier 0; installed TSF 597,504 bytes (SHA-256 `94CC8642...`) passed Avro/Bijoy in a fresh process. No PFX; W1/W2 remain Partial |
 | 2026-12-11 | Windows live app matrix | Local debug build from `33a1600` plus Pane/Group fallback and Esc suppression. Notepad 11.2609.11.0, Notepad++ 8.6.2, Chrome 158, Gmail compose, Edge 158: ghost/Tab/Esc/stale pass; Notepad suffix accept and Ctrl+Z restore pass. WPS (Group, no TextPattern), VS Code (Code blocked by privacy), Word 2007 32-bit (`_WwG`, no TextPattern) unsupported. Installed TSF `6D6A463A...735A7E`; Avro/Bijoy pass in Notepad and Avro passes in a Chrome textarea; TSF English candidate unseeded; no PFX. No workflow Verified; W1/W2 remain Partial |
 | 2026-11-21 | Old plan baseline | 73 core + 11 desktop passing; no Git repository |

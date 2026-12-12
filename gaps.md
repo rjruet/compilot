@@ -171,6 +171,19 @@ passed/3 ignored; web build and fmt PASS. Live clicks of the clean button and
 dropdown, the installed release and the icon position are still untested.
 A.1.10 (upgrade data reset) remains P0. **No workflow becomes Verified.**
 
+**Revision 14 (2026-12-12, v0.1.4-preview published):** `v0.1.4-preview`
+(`c05e1c2`) is published as a public preview with the NSIS installer, portable
+ZIP, standalone desktop EXE, debug APK, signing notes and `SHA256SUMS.txt`;
+every downloaded asset matched the checksums. The tagged `release.yml` run
+passed the tag/version, Android and Windows build jobs, but its publish job
+stopped at "Require the public release token" because `RELEASE_REPO_TOKEN` is
+not configured, so the release was created manually on `rjruet/compilot-release`.
+The installer exited 0; the installed EXE reports `0.1.4-preview`, is
+**NotSigned**, and kept the settings, AI config and 727-byte profile hashes
+unchanged. No real UI check of this exact tagged build has run yet. Signing, the
+publish token and three Verified workflows still block stable. **No workflow
+becomes Verified.**
+
 **Revision 13 (2026-12-12, compact bar and automatic Bangla/English ghost):** the
 installed c930874 release produced an **automatic** AI ghost in Notepad++ without
 Ctrl+Space for both English and Bangla. English: `I have reviewed the document.`
@@ -643,8 +656,8 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | # | Gap | Lightkey | Typeahead | Lekhok today | Priority |
 |---|---|---|---|---|---|
 | 3.7.1 | **Free to use** | ✗ paid Pro/Business/AT | ✗ paid trial/subscription/lifetime | ✅ intended | ✅ |
-| 3.7.2 | **Signed Windows installer** | ✅ | n/a | ◐ v0.1.1 preview is unsigned and labelled; Authenticode secrets absent, stable blocked | P0 |
-| 3.7.3 | **Signed Android release** | n/a | n/a | ◐ v0.1.1 preview is debug-signed and labelled; release keystore/minify absent | P0 |
+| 3.7.2 | **Signed Windows installer** | ✅ | n/a | ◐ v0.1.4-preview is unsigned and labelled; Authenticode secrets absent, stable blocked | P0 |
+| 3.7.3 | **Signed Android release** | n/a | n/a | ◐ v0.1.4-preview is debug-signed and labelled; release keystore/minify absent | P0 |
 | 3.7.4 | **Auto-update and release notes** | ✅ | ✅ | ◐ dated release notes and public changelog exist; Tauri updater not configured | P0 |
 | 3.7.5 | **Privacy policy and terms** | ✅ | ✅ | ✅ public `PRIVACY.md`, `SUPPORT.md`, `SECURITY.md`, `RELEASE-POLICY.md`; terms still absent | P0 |
 | 3.7.6 | **Support channel** | ✅ email/phone | ✅ | ✅ public Issues with `[Windows]`/`[Android]`/`[Release]` prefixes | P1 |
