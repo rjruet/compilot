@@ -4,6 +4,23 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-12 - v0.1.7-preview default apps, caret follow and icon/panel
+
+- [x] Policy Appendix B.1 recorded the preview default-on app rule with owner approval, risk and compensating controls.
+- [x] One settings gate for the icon, ghost and click path; an empty allow-list no longer disables everything.
+- [x] Schema-1 settings migrate to `suggestAllApps=true`; the old 10-app list is preserved for explicit mode. Installed file: `settingsVersion=2`, `suggestAllApps=True`, `disabledApps=0`.
+- [x] Installed OpenCode (not in the old allow-list) shows the caret icon and a ghost request with `app=opencode`; the all-apps gate works in the user's app.
+- [x] Icon follows typing in OpenCode (`x=-998` → `-895`) and the new line in Notepad++ (`y=66` → `87`).
+- [x] Empty-field panel opens below the icon (rect `190,183,538,498`), stays open, and the second icon click closes it.
+- [x] Dedicated Ctrl+Shift+Space test: menu opens on the first press and closes on the second.
+- [x] Auto ghost trace: `AI request model="gpt-6-luna"`; first token **1,288–1,298 ms**, total **1,361–1,377 ms**; two completed samples.
+- [ ] End-to-end 1 s target: **not met**. The endpoint first token alone is ~1.29 s; the measured end-to-end is ~1.5 s.
+- [x] Installed `0.1.7-preview`: EXE 14,572,032 bytes, SHA-256 `638E0521D4B4EB420EDC8186355CC04EA07D3D8ABDCAA9B4D73DF99C23ACB995`, `NotSigned`; installer SHA-256 `BD569823178BFAAEB41BCE2A9E410AA8C820473D4F76CDEBCB5F5CC4D3C770F5`.
+- [x] `--build-info` probe reports `version=0.1.7-preview` and `ghost_model=gpt-6-luna`.
+- [x] Local gate: core **160 passed / 2 ignored**; desktop **75 / 3**; caret **21 / 2**; FFI **12 + 2**; Windows IME **23**; mobile core **133**; bench **PASS**; Android debug **BUILD SUCCESSFUL**; web build and fmt PASS.
+- [ ] Public `v0.1.7-preview` assets and installed public artifact: pending the tag workflow.
+- [ ] Notepad, Gmail in Chrome and Word remain unverified; no workflow becomes Verified.
+
 ## 2026-12-12 - Phase 1 ghost streaming and latency
 
 - [x] OpenAI-compatible SSE request body and delta parser implemented; non-streaming formats keep the old path.

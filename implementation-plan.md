@@ -681,13 +681,16 @@ Release cuts are phase exits, not dates.
 | **v0.4 — Multilingual** | Phases 3–4 | 20 languages with published scores; LID ≥ 98%; grammar F0.5 and false-fix gates |
 | **v1.0 — Five platforms** | Phases 6–8 plus Phase 9 proof | Signed/notarized/rollback; 80+ languages; WCAG 2.2 AA; crash-free ≥ 99.7%; public scorecard |
 
-**Current release truth (2026-12-12):** `v0.1.6-preview` is published as an
-unsigned preview and the release workflow publishes end to end with
-`RELEASE_REPO_TOKEN`. The v0.2 gate is unmet: no compatibility workflow is
-Verified; the installer is not publisher-signed; the installed first paint is
-2.8–2.9 s against a 1 s target; clean-profile install/rollback and three
-Verified workflows remain unproven. The tagged Notepad++ ghost, settings-save,
-caret-icon follow, pinned panel and Ctrl+Shift+Space checks passed.
+**Current release truth (2026-12-12):** `v0.1.6-preview` is published; the
+`v0.1.7-preview` candidate adds default-on eligible apps (policy Appendix B.1),
+one app gate, caret-follow, an empty-field panel, a refreshed icon and the
+release build-info probe. Installed evidence: OpenCode shows the icon and panel
+and a `gpt-6-luna` ghost at 1,288–1,298 ms first token; the 1 s end-to-end
+target is not met. The v0.2 gate remains unmet: no compatibility workflow is
+Verified; the installer is not publisher-signed; clean-profile install/rollback
+and three Verified workflows remain unproven. The tagged Notepad++ ghost,
+settings-save, caret-icon follow, pinned panel and Ctrl+Shift+Space checks
+passed.
 
 ---
 
@@ -1024,6 +1027,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-12-12 | v0.1.5-preview release | Tag/version + Android + Windows build jobs PASS; publish job blocked by missing `RELEASE_REPO_TOKEN`; public assets published manually and matched `SHA256SUMS.txt`; installed public installer `0.1.5-preview` preserved data, `NotSigned`, and Notepad++ appended ` Please let me know if you need any changes.` exactly; signing and three Verified workflows remain open |
 | 2026-12-12 | Ghost streaming + latency | SSE streaming for OpenAI-compatible endpoints, first-partial offer creation, 256-token/600-char/8 s ghost caps, 250 ms idle delay, shared HTTP agent, and `gpt-6-luna` ghost model; endpoint first token 832 ms vs 2,106 ms before; in-app first token 920–1,403 ms, total 1,204–1,493 ms; caret icon follows caret with busy dots, pinned panel + Ctrl+Shift+Space, theme-aware icon/bar; core 159/2, desktop 72/3; installed check pending |
 | 2026-12-12 | v0.1.6-preview release | Tag/version + Android + Windows build jobs PASS; `RELEASE_REPO_TOKEN` configured and workflow run 48980839657 published end to end; public assets matched `SHA256SUMS.txt`; installed public installer `0.1.6-preview` passed caret icon/panel/shortcut checks; installed first paint 2.8–2.9 s, so the 1 s target remains open |
+| 2026-12-12 | v0.1.7-preview candidate | Default-on eligible apps (policy B.1), one app gate, UIA caret-follow, empty-field panel, 28 px icon, `gpt-6-luna` trace 1,288–1,298 ms first token, build-info probe; local gate PASS; installed OpenCode/Notepad++/shortcut checks PASS; 1 s end-to-end target not met; public assets pending |
 | 2026-12-11 | Installed release smoke | CI `main` `1a53074` installer 11,095,646 bytes (SHA-256 `7B65A683...`) installed; installed desktop 14,486,528 bytes (SHA-256 `2D3F9BFD...`) passed Notepad Tier 0; installed TSF 597,504 bytes (SHA-256 `94CC8642...`) passed Avro/Bijoy in a fresh process. No PFX; W1/W2 remain Partial |
 | 2026-12-11 | Windows live app matrix | Local debug build from `33a1600` plus Pane/Group fallback and Esc suppression. Notepad 11.2609.11.0, Notepad++ 8.6.2, Chrome 158, Gmail compose, Edge 158: ghost/Tab/Esc/stale pass; Notepad suffix accept and Ctrl+Z restore pass. WPS (Group, no TextPattern), VS Code (Code blocked by privacy), Word 2007 32-bit (`_WwG`, no TextPattern) unsupported. Installed TSF `6D6A463A...735A7E`; Avro/Bijoy pass in Notepad and Avro passes in a Chrome textarea; TSF English candidate unseeded; no PFX. No workflow Verified; W1/W2 remain Partial |
 | 2026-11-21 | Old plan baseline | 73 core + 11 desktop passing; no Git repository |

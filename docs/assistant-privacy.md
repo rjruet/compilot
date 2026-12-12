@@ -44,7 +44,10 @@ Persisted data is encrypted at rest, exportable, and deletable.
 - **Pause learning** — stop updating style and feedback until resumed.
 - **Private mode** — no context capture beyond the active request; no learning.
 - **Clear personalization** — delete dictionary, remembered phrases, style profile, and feedback.
-- **Per-app allowlist** — assistant actions are opt-in per app.
+- **Per-app control** — the installed desktop preview enables every eligible app
+  by default, with a master switch and a per-app opt-out. The explicit
+  allow-list mode remains available. Sensitive apps and fields are always
+  blocked.
 - **Sensitive fields** — password, PIN, OTP, card, finance, and private semantic roles are blocked.
 - **Visible indicator** — show when context is attached to a request.
 - **No auto-send / no silent replace** — preview, approve, then insert, replace, or copy.

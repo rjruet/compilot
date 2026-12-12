@@ -131,11 +131,23 @@ struct DesktopSettings {
     cycle_key: String,
     /// Global shortcut that forces the inline ghost/autocomplete immediately.
     force_key: String,
-    /// Apps the writer explicitly enabled for Write anywhere. Unknown apps stay
-    /// silent until they appear here; the engine's own disabled list can still
-    /// veto one. This is what makes the Settings promise "every app starts off"
+    /// Apps the writer explicitly enabled for Write anywhere. Used only when
+    /// `suggest_all_apps` is off. The engine's own disabled list can still veto
+    /// one. This is what makes the explicit-mode promise "only these apps"
     /// true instead of relying on the engine's legacy blocklist.
     enabled_apps: Vec<String>,
+    /// Settings schema. Version 2 introduced the all-apps master switch. A
+    /// missing field means a schema-1 file, not the current default.
+    #[serde(default = "legacy_settings_version")]
+    settings_version: u32,
+    /// Default-on master switch for the installed desktop preview: suggest in
+    /// every eligible app. Sensitive apps and fields are still blocked by the
+    /// privacy gate. Turning this off returns to the explicit `enabled_apps`
+    /// list.
+    suggest_all_apps: bool,
+    /// Per-app opt-outs while `suggest_all_apps` is on. Kept separate from
+    /// `enabled_apps` so switching modes never overwrites the other choice.
+    disabled_apps: Vec<String>,
 }
 
 impl Default for DesktopSettings {
@@ -173,6 +185,9 @@ impl Default for DesktopSettings {
             cycle_key: "alt+right".into(),
             force_key: DEFAULT_FORCE_SHORTCUT.into(),
             enabled_apps: Vec::new(),
+            settings_version: 2,
+            suggest_all_apps: true,
+            disabled_apps: Vec::new(),
         }
     }
 }
@@ -181,6 +196,10 @@ fn is_installed_build() -> bool {
     std::env::current_exe()
         .map(|path| !path.to_string_lossy().contains("target"))
         .unwrap_or(false)
+}
+
+fn legacy_settings_version() -> u32 {
+    1
 }
 
 struct DesktopState {
@@ -403,23 +422,64 @@ fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("desktop-settings.json"))
 }
 
+/// Schema 2 turns every existing install into "all eligible apps" for the
+/// preview, under policy Appendix B.1. The old explicit list is preserved for
+/// the day the writer switches back to allow-list mode; it is not used as an
+/// opt-out list.
+fn migrate_desktop_settings(mut settings: DesktopSettings) -> DesktopSettings {
+    if settings.settings_version < 2 {
+        settings.suggest_all_apps = true;
+        settings.disabled_apps.clear();
+        settings.settings_version = 2;
+    }
+    settings
+}
+
 fn load_desktop_settings(app: &tauri::AppHandle) -> DesktopSettings {
     let Ok(path) = settings_path(app) else {
         return DesktopSettings::default();
     };
-    std::fs::read_to_string(path)
+    let settings = std::fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<DesktopSettings>(&text).ok())
-        .unwrap_or_default()
+        .map(migrate_desktop_settings)
+        .unwrap_or_default();
+    // Persist the migration so the UI and the next launch see the same schema.
+    let _ = save_desktop_settings(app, &settings);
+    settings
 }
 
-/// A saved allow-list must reach the engine, not only the desktop settings.
-/// A new or cleaned profile starts with the verified apps disabled; without
-/// this sync the writer sees no ghost even though Settings lists the app.
-fn sync_enabled_apps(engine: &mut lekhok_core::Engine, enabled: &[String]) {
-    for app_id in enabled {
-        engine.set_app_enabled(app_id, true);
+/// One gate for the ghost, the caret icon and the click path. In all-apps mode
+/// an app is eligible unless it is an explicit opt-out; in explicit mode only
+/// the saved allow-list is eligible. Privacy rules still run on every path.
+pub(crate) fn app_enabled_in_settings(settings: &DesktopSettings, app_id: &str) -> bool {
+    let id = app_id.trim().to_lowercase();
+    if id.is_empty() {
+        return false;
     }
+    if settings.suggest_all_apps {
+        !settings
+            .disabled_apps
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(&id))
+    } else {
+        settings
+            .enabled_apps
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(&id))
+    }
+}
+
+/// A saved gate must reach the engine, not only the desktop settings. A new or
+/// cleaned profile starts with the verified apps disabled; without this sync
+/// the writer sees no ghost even though Settings lists the app.
+fn sync_app_gate(engine: &mut lekhok_core::Engine, settings: &DesktopSettings) {
+    let apps = if settings.suggest_all_apps {
+        &settings.disabled_apps
+    } else {
+        &settings.enabled_apps
+    };
+    engine.set_app_gate(settings.suggest_all_apps, apps);
 }
 
 fn save_desktop_settings(app: &tauri::AppHandle, settings: &DesktopSettings) -> Result<(), String> {
@@ -839,6 +899,47 @@ fn enabled_apps(desktop: State<'_, DesktopState>) -> Vec<String> {
 }
 
 #[tauri::command]
+fn suggest_all_apps(desktop: State<'_, DesktopState>) -> bool {
+    desktop
+        .settings
+        .lock()
+        .map(|settings| settings.suggest_all_apps)
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_suggest_all_apps(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    desktop: State<'_, DesktopState>,
+    enabled: bool,
+) -> bool {
+    let snapshot = match desktop.settings.lock() {
+        Ok(mut settings) => {
+            settings.suggest_all_apps = enabled;
+            if !enabled && settings.enabled_apps.is_empty() {
+                // Turning the master switch off must not silently disable every
+                // app. Seed the explicit list with apps already seen on this PC.
+                let seen: Vec<String> = assist::detected_apps()
+                    .into_iter()
+                    .map(|detected| detected.app_id)
+                    .collect();
+                settings.enabled_apps = normalize_enabled_apps(seen);
+            }
+            settings.settings_version = 2;
+            settings.clone()
+        }
+        Err(_) => return false,
+    };
+    let _ = save_desktop_settings(&app, &snapshot);
+    if let Ok(mut engine) = state.engine.lock() {
+        sync_app_gate(&mut engine, &snapshot);
+    }
+    assist::refresh(&app);
+    snapshot.suggest_all_apps
+}
+
+#[tauri::command]
 fn set_app_enabled(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -847,15 +948,19 @@ fn set_app_enabled(
     enabled: bool,
 ) -> Vec<String> {
     let app_id = app_id.trim().to_ascii_lowercase();
-    if app_id.is_empty() {
+    if app_id.is_empty() || !valid_app_id(&app_id) {
         return Vec::new();
-    }
-    if let Ok(mut engine) = state.engine.lock() {
-        engine.set_app_enabled(&app_id, enabled);
     }
     let snapshot = match desktop.settings.lock() {
         Ok(mut settings) => {
-            if enabled {
+            if settings.suggest_all_apps {
+                settings
+                    .disabled_apps
+                    .retain(|existing| existing != &app_id);
+                if !enabled {
+                    settings.disabled_apps.push(app_id.clone());
+                }
+            } else if enabled {
                 if !settings
                     .enabled_apps
                     .iter()
@@ -867,11 +972,15 @@ fn set_app_enabled(
             } else {
                 settings.enabled_apps.retain(|existing| existing != &app_id);
             }
+            settings.settings_version = 2;
             settings.clone()
         }
         Err(_) => return Vec::new(),
     };
     let _ = save_desktop_settings(&app, &snapshot);
+    if let Ok(mut engine) = state.engine.lock() {
+        sync_app_gate(&mut engine, &snapshot);
+    }
     assist::refresh(&app);
     state
         .engine
@@ -907,7 +1016,7 @@ fn clean_learned_words(
     let mut preferences = engine.preferences().clone();
     preferences.language = language_from(&settings.suggestion_language);
     engine.set_preferences(preferences);
-    sync_enabled_apps(&mut engine, &settings.enabled_apps);
+    sync_app_gate(&mut engine, &settings);
     *state
         .engine
         .lock()
@@ -1115,10 +1224,13 @@ fn desktop_save_settings(
     if dismiss != 0 && (dismiss == accept || dismiss == word || dismiss == cycle) {
         settings.dismiss_key = "esc".into();
     }
-    // Normalise the explicit allow-list. The desktop shell blocks every app
-    // that is not on it, so a malformed or duplicated id must not become a
-    // back door. Cap the list: a settings file is not an app inventory.
+    // Normalise the explicit allow-list and the all-apps opt-out list. The
+    // desktop shell blocks every app that is not eligible, so a malformed or
+    // duplicated id must not become a back door. Cap the lists: a settings file
+    // is not an app inventory.
     settings.enabled_apps = normalize_enabled_apps(settings.enabled_apps);
+    settings.disabled_apps = normalize_enabled_apps(settings.disabled_apps);
+    settings.settings_version = 2;
     // Per-app tone: keep only known styles for a valid app id. Neutral is the
     // default and is not stored.
     let mut styles: BTreeMap<String, String> = BTreeMap::new();
@@ -1196,6 +1308,7 @@ fn desktop_save_settings(
         let mut preferences = engine.preferences().clone();
         preferences.language = language_from(&settings.suggestion_language);
         engine.set_preferences(preferences);
+        sync_app_gate(&mut engine, &settings);
     }
 
     let previous_gpu = desktop
@@ -1910,6 +2023,22 @@ fn local_runtime_open_download() -> Result<(), String> {
 }
 
 fn main() {
+    // Release smoke test: prove which ghost model is compiled into this
+    // binary without starting Tauri or touching a window. LLVM can split a
+    // short string literal across instructions, so a byte scan of the exe is
+    // not reliable; this reports the value the code actually uses.
+    if std::env::args().any(|arg| arg == "--build-info") {
+        let info = format!(
+            "version={}\nghost_model={}\n",
+            env!("CARGO_PKG_VERSION"),
+            assist::ghost_model()
+        );
+        let path = std::env::var_os("LEKHOK_BUILD_INFO")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("lekhok-build-info.txt"));
+        let _ = std::fs::write(path, info);
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(
@@ -2013,7 +2142,7 @@ fn main() {
             let mut preferences = engine.preferences().clone();
             preferences.language = language_from(&settings.suggestion_language);
             engine.set_preferences(preferences);
-            sync_enabled_apps(&mut engine, &settings.enabled_apps);
+            sync_app_gate(&mut engine, &settings);
             app.manage(AppState {
                 engine: Mutex::new(engine),
                 paint: PaintState::default(),
@@ -2138,6 +2267,8 @@ fn main() {
             local_runtime_open_download,
             disabled_apps,
             enabled_apps,
+            suggest_all_apps,
+            set_suggest_all_apps,
             set_app_enabled,
             clean_learned_words,
             set_ghost_mode,
@@ -2194,11 +2325,63 @@ mod shortcut_tests {
     }
 
     #[test]
-    fn startup_allow_list_enables_apps_in_the_engine() {
+    fn explicit_mode_enables_only_the_saved_allow_list() {
         let mut engine = lekhok_core::Engine::new();
+        let settings = DesktopSettings {
+            suggest_all_apps: false,
+            enabled_apps: vec!["notepad".to_string()],
+            ..DesktopSettings::default()
+        };
         assert!(engine.is_app_disabled("notepad"));
-        sync_enabled_apps(&mut engine, &["notepad".to_string()]);
+        sync_app_gate(&mut engine, &settings);
         assert!(!engine.is_app_disabled("notepad"));
+        assert!(engine.is_app_disabled("chrome"));
+    }
+
+    #[test]
+    fn all_apps_mode_keeps_opt_outs_and_sensitive_apps_blocked() {
+        let mut engine = lekhok_core::Engine::new();
+        let settings = DesktopSettings {
+            suggest_all_apps: true,
+            disabled_apps: vec!["winword".to_string()],
+            ..DesktopSettings::default()
+        };
+        sync_app_gate(&mut engine, &settings);
+        assert!(!engine.is_app_disabled("notepad"));
+        assert!(!engine.is_app_disabled("chrome"));
+        assert!(engine.is_app_disabled("winword"));
+        assert!(lekhok_core::PrivacyPolicy::default().app_blocked(Some("1password")));
+    }
+
+    #[test]
+    fn settings_schema_one_migrates_to_the_right_app_mode() {
+        let fresh = migrate_desktop_settings(DesktopSettings {
+            settings_version: 1,
+            enabled_apps: Vec::new(),
+            ..DesktopSettings::default()
+        });
+        assert!(fresh.suggest_all_apps);
+        assert_eq!(fresh.settings_version, 2);
+
+        let explicit = migrate_desktop_settings(DesktopSettings {
+            settings_version: 1,
+            enabled_apps: vec!["notepad".to_string()],
+            ..DesktopSettings::default()
+        });
+        // The preview widens every install to all eligible apps, but keeps the
+        // old list so switching back to explicit mode loses nothing.
+        assert!(explicit.suggest_all_apps);
+        assert_eq!(explicit.enabled_apps, vec!["notepad"]);
+    }
+
+    #[test]
+    fn a_schema_one_file_without_a_version_field_is_migrated() {
+        let settings: DesktopSettings =
+            serde_json::from_str(r#"{"enabledApps":["notepad"],"assistEnabled":true}"#).unwrap();
+        assert_eq!(settings.settings_version, 1);
+        let migrated = migrate_desktop_settings(settings);
+        assert!(migrated.suggest_all_apps);
+        assert_eq!(migrated.enabled_apps, vec!["notepad"]);
     }
 
     #[test]

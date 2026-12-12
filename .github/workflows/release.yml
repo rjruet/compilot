@@ -86,12 +86,38 @@ jobs:
         working-directory: desktop
         run: npm run build
 
+      # Build the release binary from the tagged source rather than a restored
+      # incremental target. This is cheap and keeps the artifact reproducible;
+      # the --build-info probe below then proves which ghost model it uses.
+      - name: Force a fresh desktop binary
+        working-directory: desktop/src-tauri
+        run: cargo clean -p lekhok-desktop
+
       - name: Build NSIS installer
         working-directory: desktop
         env:
           WINDOWS_CERTIFICATE_PFX_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: npx tauri build
+
+      - name: Verify the ghost build marker
+        shell: pwsh
+        run: |
+          $info = Join-Path $env:RUNNER_TEMP "lekhok-build-info.txt"
+          $env:LEKHOK_BUILD_INFO = $info
+          $exe = "desktop/src-tauri/target/release/lekhok-desktop.exe"
+          $process = Start-Process -FilePath $exe -ArgumentList "--build-info" -PassThru -Wait
+          if ($process.ExitCode -ne 0) {
+            throw "build-info probe exited $($process.ExitCode)"
+          }
+          if (-not (Test-Path $info)) {
+            throw "build-info probe wrote no file"
+          }
+          $text = Get-Content $info -Raw
+          if ($text -notmatch "ghost_model=gpt-6-luna") {
+            throw "release binary reports the wrong ghost model: $text"
+          }
+          $text
 
       - name: Verify the TSF payload is bundled
         shell: pwsh

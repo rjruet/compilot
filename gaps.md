@@ -190,6 +190,34 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
 
+**Revision 17 (2026-12-12, v0.1.7-preview candidate):** The installed preview
+now enables every eligible app by default under policy Appendix B.1, with a
+master switch and a per-app opt-out; existing schema-1 settings are widened on
+first launch and keep their old list for explicit mode. The caret icon, ghost
+and icon click share one gate, so an icon cannot appear in an app where
+clicking is refused. The icon uses the UIA text caret before the native caret
+and the field bounds, polls at 60 ms and drops a stale surface after 250 ms.
+The caret panel opens in empty fields through a metadata-only fallback. The
+icon is a 28 px badge with a deep-navy edge, a two-pixel accent ring and a
+companion sparkle. The inline ghost keeps `gpt-6-luna` on the OpenCode Go lane
+and prewarms the endpoint at launch without user text. The release workflow
+cleans the desktop crate and runs a `--build-info` probe that reports the ghost
+model the binary actually uses. A byte scan of the v0.1.6 installer payload
+found `gpt-6-luna` split across instruction boundaries, so the earlier
+"missing model" conclusion was wrong; the installed 2.8–2.9 s cause remains
+open and is being measured with the release trace. Local gate: core 160/2
+ignored, desktop 75/3, caret 21/2, FFI 12+2, Windows IME 23, mobile core 133,
+bench PASS, Android debug BUILD SUCCESSFUL, web build and fmt PASS. Installed
+`0.1.7-preview` (SHA-256 `638E0521…`, `NotSigned`) migrated to
+`settingsVersion=2`, `suggestAllApps=true`, `disabledApps=0`; OpenCode (not in
+the old allow-list) showed the icon, opened and closed the panel, and produced
+a ghost with `app=opencode`. The installed trace reported
+`AI request model="gpt-6-luna"` with first token **1,288–1,298 ms** and total
+**1,361–1,377 ms**. The icon moved with typing and the new line, and the
+dedicated Ctrl+Shift+Space test toggled the panel. The 1 s end-to-end target is
+**not met**: the endpoint first token alone is ~1.29 s. **No workflow becomes
+Verified.**
+
 **Revision 15 (2026-12-12, Notepad++ removed from the allow-list):** the
 installed `0.1.4-preview` produced no ghost. `lekhok-desktop` was not running,
 and after it was started, Notepad++ was still absent from `enabledApps`.
