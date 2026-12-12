@@ -13,14 +13,18 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Icon follows typing in OpenCode (`x=-998` → `-895`) and the new line in Notepad++ (`y=66` → `87`).
 - [x] Empty-field panel opens below the icon (rect `190,183,538,498`), stays open, and the second icon click closes it.
 - [x] Dedicated Ctrl+Shift+Space test: menu opens on the first press and closes on the second.
-- [x] Auto ghost trace: `AI request model="gpt-6-luna"`; first token **1,288–1,298 ms**, total **1,361–1,377 ms**; two completed samples.
-- [ ] End-to-end 1 s target: **not met**. The endpoint first token alone is ~1.29 s; the measured end-to-end is ~1.5 s.
-- [x] Installed `0.1.7-preview`: EXE 14,572,032 bytes, SHA-256 `638E0521D4B4EB420EDC8186355CC04EA07D3D8ABDCAA9B4D73DF99C23ACB995`, `NotSigned`; installer SHA-256 `BD569823178BFAAEB41BCE2A9E410AA8C820473D4F76CDEBCB5F5CC4D3C770F5`.
+- [x] Auto ghost trace: `AI request model="gpt-6-luna"`; local first token **1,288–1,298 ms**, total **1,361–1,377 ms**; public first token **1,606 ms**, total **1,690 ms**.
+- [ ] End-to-end 1 s target: **not met**. The endpoint first token alone is 1.29–1.61 s; the measured end-to-end is ~1.5–1.8 s.
+- [x] Installed local `0.1.7-preview`: EXE 14,572,032 bytes, SHA-256 `638E0521D4B4EB420EDC8186355CC04EA07D3D8ABDCAA9B4D73DF99C23ACB995`, `NotSigned`; installer SHA-256 `BD569823178BFAAEB41BCE2A9E410AA8C820473D4F76CDEBCB5F5CC4D3C770F5`.
 - [x] `--build-info` probe reports `version=0.1.7-preview` and `ghost_model=gpt-6-luna`.
 - [x] Android core sync provenance refreshed for `0.1.7-preview`: source fingerprint and version changed; all three `.so` hashes and the Kotlin bindings are unchanged, so the Android binary is byte-identical.
 - [ ] Five-device `FullCorpusInstrumentedTest` on the 0.1.7 artifacts: not rerun because no Android-linked binary changed.
 - [x] Local gate: core **160 passed / 2 ignored**; desktop **75 / 3**; caret **21 / 2**; FFI **12 + 2**; Windows IME **23**; mobile core **133**; bench **PASS**; Android debug **BUILD SUCCESSFUL**; web build and fmt PASS.
-- [ ] Public `v0.1.7-preview` assets and installed public artifact: pending the tag workflow.
+- [x] Published `v0.1.7-preview` via release run 48992273548: installer 11,133,185 bytes, SHA-256 `3948dd79d15192e843c6a63433516f880d239a0cbd2f7bfa6d0fba817469df62`; portable ZIP SHA-256 `72131235120a62be85d23e4d98e5fab2278bea9d5ff8afa7dbc5345e1c7dbdfa`; APK SHA-256 `49972e1bf843426edaa09df3773f778020653290bffe39fbdb20c0bcbf769b05`; every downloaded asset matched `SHA256SUMS.txt`.
+- [x] Public Windows job's `--build-info` probe reported `ghost_model=gpt-6-luna` before packaging.
+- [x] Installed public installer: version `0.1.7-preview`, EXE 14,572,032 bytes, SHA-256 `BE4393A66BA623D92D84C691D71988037960B6D8759FBEF8D00D3C4012DB01CB`, `NotSigned`; settings/AI/profile preserved; `--build-info` reports `ghost_model=gpt-6-luna`.
+- [x] Public OpenCode: icon visible, panel opened, second icon click closed it.
+- [ ] Public Ctrl+Shift+Space sample was inconclusive because the harness clicked an OpenCode menu item; the local 0.1.7 dedicated test passed.
 - [ ] Notepad, Gmail in Chrome and Word remain unverified; no workflow becomes Verified.
 
 ## 2026-12-12 - Phase 1 ghost streaming and latency

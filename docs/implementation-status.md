@@ -23,8 +23,21 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
-## 2026-12-12 - v0.1.7-preview candidate
+## 2026-12-12 - v0.1.7-preview published and installed
 
+- **Release:** tagged `v0.1.7-preview` at `1fdc765`; the public preview is
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.7-preview with
+  the installer, portable ZIP, debug APK, standalone desktop EXE, signing notes
+  and `SHA256SUMS.txt`. Release run 48992273548 passed the tag, Android, Windows
+  and publish jobs; the Windows job's `--build-info` probe reported
+  `ghost_model=gpt-6-luna`.
+- **Artifacts:** installer 11,133,185 bytes, SHA-256
+  `3948dd79d15192e843c6a63433516f880d239a0cbd2f7bfa6d0fba817469df62`;
+  portable ZIP 5,020,710 bytes, SHA-256
+  `72131235120a62be85d23e4d98e5fab2278bea9d5ff8afa7dbc5345e1c7dbdfa`;
+  debug APK 19,722,839 bytes, SHA-256
+  `49972e1bf843426edaa09df3773f778020653290bffe39fbdb20c0bcbf769b05`.
+  Every downloaded asset matched `SHA256SUMS.txt`.
 - **App gate:** every eligible app is on by default under policy Appendix B.1,
   with a master switch and a per-app opt-out. Existing schema-1 settings are
   widened on first launch and keep their old list for explicit mode. Password
@@ -41,30 +54,28 @@ setup.
   white sparkle and a companion star; the busy state remains three dots.
 - **Ghost latency:** `gpt-6-luna` on the OpenCode Go lane, 256 tokens, 600
   characters of context, 8 s timeout, a shared HTTP agent and a launch prewarm
-  that sends no user text. Installed trace: first token **1,288–1,298 ms**,
-  total **1,361–1,377 ms**. Release builds can trace with `LEKHOK_TRACE=1`.
+  that sends no user text. Local trace: first token **1,288–1,298 ms**, total
+  **1,361–1,377 ms**; public trace: first token **1,606 ms**, total **1,690 ms**.
+  Release builds can trace with `LEKHOK_TRACE=1`.
 - **Release integrity:** the workflow cleans the desktop crate and runs a
   `--build-info` probe that reports the ghost model the binary actually uses. A
   byte scan of the v0.1.6 installer payload found `gpt-6-luna` split across
   instruction boundaries, so the earlier "missing model" conclusion was wrong;
-  the v0.1.6 2.8–2.9 s harness number is superseded by the v0.1.7 trace
-  (1.29 s first token); the 1 s end-to-end target remains open.
+  the v0.1.6 2.8–2.9 s harness number is superseded by the v0.1.7 trace; the 1 s
+  end-to-end target remains open.
 - **Local gate:** core 160 passed / 2 ignored; desktop 75 / 3; caret 21 / 2;
   FFI 12 + 2; Windows IME 23; mobile core 133; bench PASS; Android debug BUILD
   SUCCESSFUL; web build and fmt PASS.
-- **Installed `0.1.7-preview`:** EXE 14,572,032 bytes, SHA-256
-  `638E0521D4B4EB420EDC8186355CC04EA07D3D8ABDCAA9B4D73DF99C23ACB995`,
-  `NotSigned`; installer SHA-256
-  `BD569823178BFAAEB41BCE2A9E410AA8C820473D4F76CDEBCB5F5CC4D3C770F5`.
-  Settings migrated to `settingsVersion=2`, `suggestAllApps=true`,
-  `disabledApps=0`. OpenCode (not in the old allow-list) shows the icon, opens
-  the panel, closes it on the second icon click, and produces a ghost with
-  `app=opencode`. The icon moved with typing (`x=-998` → `-895`) and the new
-  line in Notepad++ (`y=66` → `87`). Ctrl+Shift+Space opened and closed the
-  panel in a dedicated test.
-- **Open:** the 1 s end-to-end target is not met (first token alone ~1.29 s),
-  public `v0.1.7-preview` assets are pending the tag workflow, signing is
-  pending, and no workflow is Verified.
+- **Installed public `0.1.7-preview`:** EXE 14,572,032 bytes, SHA-256
+  `BE4393A66BA623D92D84C691D71988037960B6D8759FBEF8D00D3C4012DB01CB`,
+  `NotSigned`; settings, AI config and profile hashes preserved. `--build-info`
+  reports `version=0.1.7-preview` and `ghost_model=gpt-6-luna`. OpenCode (not in
+  the old allow-list) shows the icon, opens the panel, and closes it on the
+  second icon click. The local build also moved the icon with typing and the
+  new line and toggled Ctrl+Shift+Space in a dedicated test; the public shortcut
+  sample was inconclusive because the harness clicked an OpenCode menu item.
+- **Open:** the 1 s end-to-end target is not met (first token 1.29–1.61 s),
+  signing is pending, and no workflow is Verified.
 
 ## 2026-12-12 - v0.1.6-preview published and installed
 
