@@ -171,6 +171,18 @@ passed/3 ignored; web build and fmt PASS. Live clicks of the clean button and
 dropdown, the installed release and the icon position are still untested.
 A.1.10 (upgrade data reset) remains P0. **No workflow becomes Verified.**
 
+**Revision 16 (2026-12-12, ghost streaming and latency):** OpenAI-compatible
+cloud requests now stream SSE deltas, and the first partial creates a ghost
+offer even when the local profile is empty. The ghost request is capped at 96
+tokens, 600 chars of context and 8 s; balanced idle delay is 250 ms, the minimum
+interval is 600 ms, and one shared HTTP agent keeps connections warm. OpenCode
+Go ghosts use `claude-haiku-5-5` while explicit actions keep the configured
+model. Endpoint measurement: old `deepseek-v4.1-flash` first token 2,106 ms;
+`claude-haiku-5-5` 790 ms; `gpt-6-luna` 832 ms. Core 159/2 ignored; desktop
+72/3 ignored; web build and fmt PASS. The Windows session was locked during the
+app trace, so the in-app first-token sample and installed check remain open.
+**No workflow becomes Verified.**
+
 **Revision 15 (2026-12-12, Notepad++ removed from the allow-list):** the
 installed `0.1.4-preview` produced no ghost. `lekhok-desktop` was not running,
 and after it was started, Notepad++ was still absent from `enabledApps`.

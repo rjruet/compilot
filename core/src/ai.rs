@@ -21,6 +21,9 @@
 //! for keeping it (Windows Credential Manager today, Android Keystore later).
 
 use std::fmt;
+use std::io::{BufRead, BufReader};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -410,6 +413,7 @@ pub enum AiError {
     Http(String),
     Upstream(String),
     Parse(String),
+    Cancelled,
 }
 
 impl fmt::Display for AiError {
@@ -438,6 +442,7 @@ impl fmt::Display for AiError {
             AiError::Http(message) => write!(f, "Could not reach the endpoint: {}", message),
             AiError::Upstream(message) => write!(f, "The endpoint returned an error: {}", message),
             AiError::Parse(message) => write!(f, "Could not read the response: {}", message),
+            AiError::Cancelled => write!(f, "The request was cancelled."),
         }
     }
 }
@@ -569,6 +574,33 @@ pub fn prepare_with_session(
     request: &AiActionRequest,
     session_id: &str,
 ) -> Result<PreparedRequest, AiError> {
+    prepare_with_session_mode(config, key, request, session_id, false)
+}
+
+/// Build a streaming request for OpenAI-compatible endpoints. The caller must
+/// only use this for [`ApiFormat::OpenAiCompatible`]; other formats keep the
+/// non-streaming path.
+pub fn prepare_streaming_with_session(
+    config: &AiConfig,
+    key: &str,
+    request: &AiActionRequest,
+    session_id: &str,
+) -> Result<PreparedRequest, AiError> {
+    if config.format != ApiFormat::OpenAiCompatible {
+        return Err(AiError::InvalidConfig(
+            "Streaming is only supported for OpenAI-compatible endpoints.".into(),
+        ));
+    }
+    prepare_with_session_mode(config, key, request, session_id, true)
+}
+
+fn prepare_with_session_mode(
+    config: &AiConfig,
+    key: &str,
+    request: &AiActionRequest,
+    session_id: &str,
+    stream: bool,
+) -> Result<PreparedRequest, AiError> {
     let text = request.text.trim();
     let context = request
         .context
@@ -627,7 +659,8 @@ pub fn prepare_with_session(
                         { "role": "user", "content": prompt }
                     ],
                     "max_tokens": config.max_tokens,
-                    "temperature": config.temperature
+                    "temperature": config.temperature,
+                    "stream": stream
                 }),
             })
         }
@@ -985,6 +1018,34 @@ pub fn execute(
     execute_with_session(config, key, request, &config.opencode_session_id)
 }
 
+pub fn execute_streaming(
+    config: &AiConfig,
+    key: &str,
+    request: &AiActionRequest,
+    on_piece: &mut dyn FnMut(&str),
+    cancel: &AtomicBool,
+) -> Result<AiResult, AiError> {
+    execute_streaming_with_session(
+        config,
+        key,
+        request,
+        &config.opencode_session_id,
+        on_piece,
+        cancel,
+    )
+}
+
+fn agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        // One agent keeps DNS/TLS/HTTP connections warm across ghost requests.
+        // Per-call timeouts still override this ceiling.
+        ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(120))
+            .build()
+    })
+}
+
 pub fn execute_with_session(
     config: &AiConfig,
     key: &str,
@@ -997,10 +1058,9 @@ pub fn execute_with_session(
     let prepared = prepare_with_session(config, key, request, session_id)?;
     let started = Instant::now();
 
-    let agent: ureq::Agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(config.timeout_secs.clamp(5, 120)))
-        .build();
-    let mut call = agent.post(&prepared.url);
+    let mut call = agent()
+        .post(&prepared.url)
+        .timeout(Duration::from_secs(config.timeout_secs.clamp(5, 120)));
     for (name, value) in &prepared.headers {
         call = call.set(name, value);
     }
@@ -1041,6 +1101,101 @@ pub fn execute_with_session(
         requests_this_month: config.requests_this_month,
         monthly_request_limit: config.monthly_request_limit,
     })
+}
+
+/// Run an OpenAI-compatible request as Server-Sent Events. Each content delta is
+/// handed to `on_piece` as soon as it arrives, so the shell can paint the ghost
+/// before the full completion finishes. Non-OpenAI formats fall back to the
+/// non-streaming path.
+pub fn execute_streaming_with_session(
+    config: &AiConfig,
+    key: &str,
+    request: &AiActionRequest,
+    session_id: &str,
+    on_piece: &mut dyn FnMut(&str),
+    cancel: &AtomicBool,
+) -> Result<AiResult, AiError> {
+    if !config.enabled {
+        return Err(AiError::Disabled);
+    }
+    if config.format != ApiFormat::OpenAiCompatible {
+        return execute_with_session(config, key, request, session_id);
+    }
+    let prepared = prepare_streaming_with_session(config, key, request, session_id)?;
+    let started = Instant::now();
+    let mut call = agent()
+        .post(&prepared.url)
+        .timeout(Duration::from_secs(config.timeout_secs.clamp(5, 120)));
+    for (name, value) in &prepared.headers {
+        call = call.set(name, value);
+    }
+
+    let response = match call.send_json(prepared.body.clone()) {
+        Ok(response) => response,
+        Err(ureq::Error::Status(code, response)) => {
+            let body = response.into_string().unwrap_or_default();
+            return Err(AiError::Upstream(sanitize(
+                &format!("HTTP {}: {}", code, body.trim()),
+                key,
+            )));
+        }
+        Err(ureq::Error::Transport(error)) => {
+            return Err(AiError::Http(sanitize(&error.to_string(), key)));
+        }
+    };
+    let status = response.status();
+    if !(200..300).contains(&status) {
+        let body = response.into_string().unwrap_or_default();
+        return Err(AiError::Upstream(sanitize(
+            &format!("HTTP {}: {}", status, body.trim()),
+            key,
+        )));
+    }
+
+    let reader = BufReader::new(response.into_reader());
+    let mut text = String::new();
+    for line in reader.lines() {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(AiError::Cancelled);
+        }
+        let line = line.map_err(|error| AiError::Http(sanitize(&error.to_string(), key)))?;
+        let trimmed = line.trim();
+        let Some(data) = trimmed.strip_prefix("data:") else {
+            continue;
+        };
+        let data = data.trim();
+        if data == "[DONE]" {
+            break;
+        }
+        if let Some(piece) = sse_delta(data) {
+            text.push_str(&piece);
+            on_piece(&piece);
+        }
+    }
+    if text.is_empty() {
+        return Err(AiError::Parse("The stream ended without text.".into()));
+    }
+    Ok(AiResult {
+        text,
+        action: request.action,
+        model: config.active_model().to_string(),
+        format: config.format,
+        latency_ms: started.elapsed().as_millis() as u64,
+        requests_this_month: config.requests_this_month,
+        monthly_request_limit: config.monthly_request_limit,
+    })
+}
+
+/// Extract one text delta from an OpenAI-compatible SSE `data:` payload.
+fn sse_delta(data: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(data).ok()?;
+    let piece = value
+        .get("choices")?
+        .get(0usize)?
+        .get("delta")?
+        .get("content")?
+        .as_str()?;
+    (!piece.is_empty()).then(|| piece.to_string())
 }
 
 #[cfg(test)]
@@ -1266,6 +1421,41 @@ mod tests {
             .headers
             .iter()
             .any(|(name, _)| name == "Authorization"));
+    }
+
+    #[test]
+    fn streaming_is_opt_in_and_only_for_openai_compatible() {
+        let config = cfg(ApiFormat::OpenAiCompatible, "http://localhost:11434/v1");
+        let plain = prepare(&config, "", &request(AiAction::Rewrite, "hi")).expect("plain");
+        assert_eq!(plain.body["stream"], false);
+        let streamed = prepare_streaming_with_session(
+            &config,
+            "",
+            &request(AiAction::Rewrite, "hi"),
+            &config.opencode_session_id,
+        )
+        .expect("streamed");
+        assert_eq!(streamed.body["stream"], true);
+
+        let anthropic = cfg(ApiFormat::Anthropic, "https://api.anthropic.com/v1");
+        assert!(matches!(
+            prepare_streaming_with_session(
+                &anthropic,
+                "key",
+                &request(AiAction::Rewrite, "hi"),
+                &anthropic.opencode_session_id
+            ),
+            Err(AiError::InvalidConfig(_))
+        ));
+    }
+
+    #[test]
+    fn sse_delta_reads_openai_content_and_ignores_empty_pieces() {
+        let chunk = r#"{"choices":[{"delta":{"content":" Hello"}}]}"#;
+        assert_eq!(sse_delta(chunk).as_deref(), Some(" Hello"));
+        let empty = r#"{"choices":[{"delta":{"content":""}}]}"#;
+        assert_eq!(sse_delta(empty), None);
+        assert_eq!(sse_delta("[DONE]"), None);
     }
 
     #[test]

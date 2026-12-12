@@ -4,6 +4,18 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-12 - Phase 1 ghost streaming and latency
+
+- [x] OpenAI-compatible SSE request body and delta parser implemented; non-streaming formats keep the old path.
+- [x] Streamed first partial creates the first ghost offer when the local profile is empty.
+- [x] Ghost caps: 96 output tokens, 600-char context, 8 s timeout; explicit AI actions unchanged.
+- [x] OpenCode Go ghost uses `claude-haiku-5-5`; fallback uses the configured model.
+- [x] Balanced idle delay 250 ms; minimum interval 600 ms; shared HTTP agent.
+- [x] Endpoint measurement: `deepseek-v4.1-flash` first token 2,106 ms; `claude-haiku-5-5` 790 ms; `gpt-6-luna` 832 ms; `glm-5.3-flash` 1,389 ms; `minimax-m3.1-flash` 1,397 ms; `qwen3.8-flash` 1,811 ms.
+- [x] Core **159 passed / 2 ignored**; desktop **72 passed / 3 ignored**; web build and fmt PASS.
+- [ ] In-app first-token trace and installed ghost check (blocked by locked Windows session).
+- [ ] Install the `v0.1.6-preview` candidate and verify the final artifact.
+
 ## 2026-12-12 - Notepad++ allow-list fix
 
 - [x] Reproduced on installed `0.1.4-preview`: `lekhok-desktop` was not running; after launch, `notepad++` was absent from `enabledApps`.
