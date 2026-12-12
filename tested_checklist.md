@@ -17,7 +17,10 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Installed ghost: Notepad++ painted ` I will share my comments shortly.` and Tab appended it exactly. Synthetic Tab used the test-only `LEKHOK_ALLOW_INJECTED_ACCEPT=1` bypass; real keys are not injected.
 - [x] Installed save: changing the bar language selector wrote settings; `notepad++` survived in `enabledApps`, and the language was restored to Auto.
 - [x] Test profile restored to its pre-test empty state.
-- [ ] Repeat the ghost/save checks from the final public tagged installer.
+- [x] Repeat the ghost/save checks from the final public tagged installer: **PASS** (see below).
+- [x] Published `v0.1.5-preview`: installer 11,115,667 bytes, SHA-256 `22250fae3f55e1066de60b573f3360f0bb9c78bfe586e3653b704c19ede3ea02`; portable ZIP SHA-256 `8486f762a7f81e2af3f4c0f0f626afb9c0b1ca39f5e36feff198907e4f2d5acf`; APK SHA-256 `278a2e47cc820aa9179d00b69976a101ed3f0cb2b90015f4ad30f33de28cd01a`; public assets matched `SHA256SUMS.txt`.
+- [x] Installed the public installer: version `0.1.5-preview`; installed EXE 14,450,176 bytes, SHA-256 `DA66E93AAA12CBE7763572721A21C7856402617946C08A37F1C09AC1C0AF349D`; settings/AI/profile hashes preserved; `NotSigned`.
+- [x] Public ghost: Notepad++ painted ` Please let me know if you need any changes.` and Tab appended it exactly; test profile restored to empty.
 
 ## 2026-12-12 - v0.1.4-preview release
 

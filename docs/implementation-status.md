@@ -23,6 +23,35 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-12 - v0.1.5-preview published and installed
+
+- **Release:** tagged `v0.1.5-preview` at `cf15cfd`; the public preview is
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.5-preview with
+  the installer, portable ZIP, debug APK, standalone desktop EXE, signing notes
+  and `SHA256SUMS.txt`.
+- **Artifacts:** installer 11,115,667 bytes, SHA-256
+  `22250fae3f55e1066de60b573f3360f0bb9c78bfe586e3653b704c19ede3ea02`;
+  portable ZIP 4,986,437 bytes, SHA-256
+  `8486f762a7f81e2af3f4c0f0f626afb9c0b1ca39f5e36feff198907e4f2d5acf`;
+  debug APK 19,722,843 bytes, SHA-256
+  `278a2e47cc820aa9179d00b69976a101ed3f0cb2b90015f4ad30f33de28cd01a`.
+  The downloaded public assets matched `SHA256SUMS.txt`.
+- **Build jobs:** `release.yml` run 48959214747 passed the tag/version, Android
+  and Windows build jobs. The publish job stopped at "Require the public
+  release token" because `RELEASE_REPO_TOKEN` is not configured; the release was
+  published manually with `gh release create`.
+- **Installed public asset:** the published installer exited 0; the installed
+  EXE reports `0.1.5-preview`, is 14,450,176 bytes, SHA-256
+  `DA66E93AAA12CBE7763572721A21C7856402617946C08A37F1C09AC1C0AF349D`,
+  and is **NotSigned**. Settings, AI config and profile hashes were preserved.
+- **Public ghost proof:** typing `I have reviewed the document.` in Notepad++
+  painted `ghost=" Please let me know if you need any changes."`; Tab appended
+  it exactly. The synthetic Tab used the test-only injected-accept bypass; real
+  keys are not injected. The test profile was restored to empty afterwards.
+- **Open:** publisher signing (SignPath review pending), `RELEASE_REPO_TOKEN`,
+  three Verified workflows, and the remaining per-app matrix. No workflow is
+  **Verified**.
+
 ## 2026-12-12 - Notepad++ allow-list bug: `+` was dropped
 
 - **Report:** the installed `0.1.4-preview` produced no inline ghost.
@@ -60,7 +89,8 @@ setup.
   language was restored to Auto. The test profile was then restored to its
   pre-test empty state.
 - **Pending:** merge/tag the release candidate and repeat the final check from
-  the public tagged installer. No workflow is **Verified**.
+  the public tagged installer. Closed by the `v0.1.5-preview` public install
+  section above. No workflow is **Verified**.
 
 ## 2026-12-12 - v0.1.4-preview published and installed
 

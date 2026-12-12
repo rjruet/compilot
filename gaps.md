@@ -186,9 +186,12 @@ call, and Tab appended it exactly; only the typed sentence was learned. The
 installed **0.1.5-preview** candidate then preserved settings/AI/profile hashes,
 painted `ghost=" I will share my comments shortly."` in Notepad++, appended it
 exactly on Tab (with the test-only injected-accept bypass for automation), and
-kept `notepad++` through a real bar-language settings save. Desktop 71/3
-ignored; fmt PASS. Tagging and a final public-installer check remain. **No
-workflow becomes Verified.**
+kept `notepad++` through a real bar-language settings save. A public
+`v0.1.5-preview` installer then preserved data, installed `0.1.5-preview`, and
+painted `ghost=" Please let me know if you need any changes."` in Notepad++,
+appending it exactly on Tab. Desktop 71/3 ignored; fmt PASS. Signing,
+`RELEASE_REPO_TOKEN` and three Verified workflows remain open. **No workflow
+becomes Verified.**
 
 **Revision 14 (2026-12-12, v0.1.4-preview published):** `v0.1.4-preview`
 (`c05e1c2`) is published as a public preview with the NSIS installer, portable
