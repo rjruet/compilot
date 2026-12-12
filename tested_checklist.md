@@ -11,10 +11,13 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Accepted AI text skipped by app + replacement match and a 3-second post-accept learning pause; profile stayed 727 bytes and no accepted words appeared.
 - [x] AI 400-token migration to 1,200: live config on disk changed 400 -> 1,200 and produced an AI ghost; 400-token requests returned an empty assistant message.
 - [x] Live Notepad++ 8.6.2 debug: `app=notepad++`, AI ghost, Tab appended ` I will share my comments with you shortly.` exactly, clipboard image restored, learned hits empty.
+- [x] Installed c930874: upgrade kept settings, AI config and the 727-byte profile byte-for-byte.
+- [x] Installed Notepad++ with Ctrl+Space: AI ghost, exact append ` I will share my comments with you shortly.`, 48x48 clipboard image restored, no AI suffix learned, profile 727 bytes.
+- [x] Installed clean button: seeded 4 words + 1 phrase; live click backed up 945 bytes, left a 727-byte empty profile, removed `cleantestword`, kept settings/AI config hashes.
 - [x] Core **157 passed / 2 ignored**; desktop **69 passed / 3 ignored**; web build PASS; fmt PASS.
 - [x] Android core sync: gate excludes the feature-gated `core/src/ai.rs`; all three `.so` hashes and 28 UniFFI symbols pass, artifacts unchanged.
-- [ ] Reinstall this build, live clean/dropdown clicks, installed release re-test.
-- [ ] A.1.10 upgrade data reset (data survived the fd14618 install; earlier reset still open).
+- [ ] Live dropdown selection and 8 px icon position in a named app.
+- [ ] A.1.10 upgrade data reset (this upgrade preserved data; earlier 881e0c0 reset still open).
 
 ## 2026-12-11 - Allow-list sync, learning purity, clean data, icon lift and mode dropdown
 
