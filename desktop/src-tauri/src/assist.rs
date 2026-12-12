@@ -476,7 +476,7 @@ static LAST_LEARNED: Mutex<String> = Mutex::new(String::new());
 /// accepted text as if the writer had typed it. Cleared by the next matching
 /// line or after a short timeout.
 struct AcceptedText {
-    target: isize,
+    app_id: String,
     replacement: String,
     at: Instant,
 }
@@ -721,6 +721,7 @@ fn remember_app(field: &FocusedField) {
 fn app_name(app_id: &str) -> String {
     match app_id {
         "notepad" => "Notepad",
+        "notepad++" => "Notepad++",
         "winword" => "Microsoft Word",
         "chrome" => "Google Chrome",
         "msedge" => "Microsoft Edge",
@@ -743,7 +744,7 @@ fn context_for(field: &FocusedField) -> AssistContext {
         format!("{} (unverified)", site.label)
     } else if matches!(
         field.app_id.as_str(),
-        "notepad" | "winword" | "chrome" | "msedge"
+        "notepad" | "notepad++" | "winword" | "chrome" | "msedge"
     ) {
         "Launch workflow (unverified)".to_string()
     } else {
@@ -2295,7 +2296,7 @@ fn learn_from_line(app: &AppHandle, previous: &str, line: &str, field: &FocusedF
     if !assist.learning_on || assist.incognito || app_disabled(app, &field.app_id) {
         return;
     }
-    if accepted_learning_skip(field.target, line) {
+    if accepted_learning_skip(&field.app_id, line) {
         return;
     }
     let Some(sentence) = learning_candidate(previous, line) else {
@@ -2325,33 +2326,41 @@ fn learn_from_line(app: &AppHandle, previous: &str, line: &str, field: &FocusedF
     ));
 }
 
-/// Pure testable rule: the current line is the accepted suggestion (or starts
-/// with it), for the same field target. Never learn that transition.
-fn accepted_line_matches(target: isize, line: &str, mark_target: isize, replacement: &str) -> bool {
-    if target != mark_target || target == 0 {
+/// Pure testable rule: the current line contains the accepted suggestion for
+/// the same app. Never learn that transition. The marker is intentionally not
+/// cleared on the first match: the field target can change after injection.
+fn accepted_line_matches(app_id: &str, line: &str, mark_app_id: &str, replacement: &str) -> bool {
+    if app_id.is_empty() || !app_id.eq_ignore_ascii_case(mark_app_id) {
         return false;
     }
     let line = line.trim_end();
     let replacement = replacement.trim_end();
-    !replacement.is_empty() && (line == replacement || line.starts_with(replacement))
+    !replacement.is_empty() && line.contains(replacement)
 }
 
-fn accepted_learning_skip(target: isize, line: &str) -> bool {
-    let Ok(mut slot) = LAST_ACCEPTED.lock() else {
+fn accepted_learning_skip(app_id: &str, line: &str) -> bool {
+    let Ok(slot) = LAST_ACCEPTED.lock() else {
         return false;
     };
     let Some(mark) = slot.as_ref() else {
         return false;
     };
-    if mark.at.elapsed() > Duration::from_secs(8) {
-        *slot = None;
+    if mark.at.elapsed() > Duration::from_secs(30) {
+        drop(slot);
+        if let Ok(mut slot) = LAST_ACCEPTED.lock() {
+            *slot = None;
+        }
         return false;
     }
-    if accepted_line_matches(target, line, mark.target, &mark.replacement) {
-        *slot = None;
-        return true;
+    if !app_id.is_empty() && app_id.eq_ignore_ascii_case(&mark.app_id) {
+        // The injection itself can be mangled by a host; never learn any line
+        // in the short window around an accept, even if the text comparison
+        // fails. This is the final guard against model text entering the profile.
+        if mark.at.elapsed() < Duration::from_secs(3) {
+            return true;
+        }
     }
-    false
+    accepted_line_matches(app_id, line, &mark.app_id, &mark.replacement)
 }
 
 fn ai_reference(field: &FocusedField) -> String {
@@ -2751,6 +2760,213 @@ fn read_clipboard_text() -> Option<String> {
 #[cfg(not(windows))]
 fn read_clipboard_text() -> Option<String> {
     None
+}
+
+/// Replace the clipboard text. The caller restores the previous text after the
+/// paste; the clipboard is never logged or persisted.
+#[cfg(windows)]
+fn write_clipboard_text(text: &str) -> Result<(), String> {
+    use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    use windows::Win32::System::Ole::CF_UNICODETEXT;
+
+    unsafe {
+        OpenClipboard(None).map_err(|error| error.to_string())?;
+        let result = (|| -> Result<(), String> {
+            EmptyClipboard().map_err(|error| error.to_string())?;
+            let mut units: Vec<u16> = text.encode_utf16().collect();
+            units.push(0);
+            let bytes = units.len() * 2;
+            let global: HGLOBAL =
+                GlobalAlloc(GMEM_MOVEABLE, bytes).map_err(|error| error.to_string())?;
+            let pointer = GlobalLock(global) as *mut u16;
+            if pointer.is_null() {
+                return Err("clipboard memory lock failed".to_string());
+            }
+            std::ptr::copy_nonoverlapping(units.as_ptr(), pointer, units.len());
+            let _ = GlobalUnlock(global);
+            SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(global.0)))
+                .map_err(|error| error.to_string())?;
+            Ok(())
+        })();
+        let _ = CloseClipboard();
+        result
+    }
+}
+
+#[cfg(not(windows))]
+fn write_clipboard_text(_text: &str) -> Result<(), String> {
+    Err("Clipboard is available on Windows only.".to_string())
+}
+
+/// Copy every clipboard format this process can own into private handles, so a
+/// paste can put the writer's clipboard back exactly. Handles are restored with
+/// `SetClipboardData`, which takes ownership; a failed set leaks a small handle
+/// rather than losing the writer's data.
+#[cfg(windows)]
+struct ClipboardSnapshot {
+    items: Vec<(u32, windows::Win32::Foundation::HANDLE)>,
+}
+
+#[cfg(windows)]
+unsafe fn capture_clipboard() -> Option<ClipboardSnapshot> {
+    use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EnumClipboardFormats, GetClipboardData, OpenClipboard,
+    };
+    use windows::Win32::System::Memory::{
+        GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
+    };
+    use windows::Win32::System::Ole::{CF_BITMAP, CF_OWNERDISPLAY, CF_PALETTE};
+    use windows::Win32::UI::WindowsAndMessaging::{CopyImage, IMAGE_BITMAP, LR_DEFAULTCOLOR};
+
+    if OpenClipboard(None).is_err() {
+        return None;
+    }
+    let mut items = Vec::new();
+    let mut format = 0u32;
+    loop {
+        format = EnumClipboardFormats(format);
+        if format == 0 {
+            break;
+        }
+        let Ok(handle) = GetClipboardData(format) else {
+            continue;
+        };
+        if handle.is_invalid() {
+            continue;
+        }
+        if format == CF_BITMAP.0 as u32 {
+            if let Ok(copy) = CopyImage(HANDLE(handle.0), IMAGE_BITMAP, 0, 0, LR_DEFAULTCOLOR) {
+                if !copy.is_invalid() {
+                    items.push((format, copy));
+                }
+            }
+            continue;
+        }
+        // Palette/owner-display handles are not global memory. Skipping them
+        // is better than copying arbitrary bytes and restoring a broken format.
+        if format == CF_PALETTE.0 as u32 || format == CF_OWNERDISPLAY.0 as u32 {
+            continue;
+        }
+        let global = HGLOBAL(handle.0);
+        let size = GlobalSize(global);
+        if size == 0 {
+            continue;
+        }
+        let source = GlobalLock(global) as *const u8;
+        if source.is_null() {
+            continue;
+        }
+        let Ok(copy) = GlobalAlloc(GMEM_MOVEABLE, size) else {
+            let _ = GlobalUnlock(global);
+            continue;
+        };
+        let destination = GlobalLock(copy) as *mut u8;
+        if destination.is_null() {
+            let _ = GlobalUnlock(global);
+            continue;
+        }
+        std::ptr::copy_nonoverlapping(source, destination, size);
+        let _ = GlobalUnlock(global);
+        let _ = GlobalUnlock(copy);
+        items.push((format, HANDLE(copy.0)));
+    }
+    let _ = CloseClipboard();
+    Some(ClipboardSnapshot { items })
+}
+
+#[cfg(windows)]
+unsafe fn restore_clipboard(snapshot: &ClipboardSnapshot) {
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
+
+    if OpenClipboard(None).is_err() {
+        return;
+    }
+    let _ = EmptyClipboard();
+    for (format, handle) in &snapshot.items {
+        // Ownership transfers to the clipboard on success.
+        let _ = SetClipboardData(*format, Some(*handle));
+    }
+    let _ = CloseClipboard();
+}
+
+/// Paste long text through the clipboard and put the previous clipboard back.
+/// Returns `Ok(false)` when the clipboard is unavailable and the caller should
+/// use Unicode keystrokes instead.
+#[cfg(windows)]
+fn paste_via_clipboard(text: &str) -> Result<bool, String> {
+    let previous = unsafe { capture_clipboard() };
+    trace(format!(
+        "clipboard paste chars={} snapshot={}",
+        text.chars().count(),
+        previous
+            .as_ref()
+            .map(|snapshot| snapshot.items.len())
+            .unwrap_or(0)
+    ));
+    let result = (|| -> Result<(), String> {
+        write_clipboard_text(text)?;
+        // Give the target a moment to see the new clipboard before Ctrl+V.
+        std::thread::sleep(Duration::from_millis(60));
+        crate::send_paste()?;
+        // Notepad++'s Scintilla host can handle Ctrl+V after the keystroke
+        // batch returns. Keep the text on the clipboard long enough for the
+        // paste to complete before restoring the writer's clipboard.
+        std::thread::sleep(Duration::from_millis(700));
+        Ok(())
+    })();
+    if let Some(previous) = &previous {
+        unsafe { restore_clipboard(previous) };
+    }
+    if let Err(error) = &result {
+        trace(format!("clipboard paste failed: {error}"));
+    }
+    result.map(|_| true)
+}
+
+#[cfg(not(windows))]
+fn paste_via_clipboard(_text: &str) -> Result<bool, String> {
+    Ok(false)
+}
+
+/// Long accepts use the clipboard: synthetic Unicode keystrokes are dropped by
+/// RichEdit hosts under load. A failure falls back to per-character Unicode.
+#[cfg(windows)]
+fn target_is_scintilla(target: isize) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+
+    if target == 0 {
+        return false;
+    }
+    let mut class = [0u16; 96];
+    let len = unsafe { GetClassNameW(HWND(target as *mut core::ffi::c_void), &mut class) };
+    len > 0
+        && String::from_utf16_lossy(&class[..len as usize])
+            .to_ascii_lowercase()
+            .contains("scintilla")
+}
+
+#[cfg(not(windows))]
+fn target_is_scintilla(_target: isize) -> bool {
+    false
+}
+
+fn insert_accepted_text(text: &str, prefer_unicode: bool) -> Result<(), String> {
+    if text.chars().count() > 8 && !prefer_unicode {
+        match paste_via_clipboard(text) {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(error) => trace(format!("clipboard paste failed: {error}")),
+        }
+    }
+    crate::send_unicode(text)
 }
 
 /// Explicit caret-menu action. Reads the focused field on the worker thread,
@@ -4815,7 +5031,7 @@ fn apply_offer(app: &AppHandle, offer: &Offer) -> bool {
     // words as the writer's own.
     if let Ok(mut slot) = LAST_ACCEPTED.lock() {
         *slot = Some(AcceptedText {
-            target: field.target,
+            app_id: field.app_id.clone(),
             replacement: offer.replacement.clone(),
             at: Instant::now(),
         });
@@ -4832,7 +5048,8 @@ fn apply_offer(app: &AppHandle, offer: &Offer) -> bool {
         }
     }
     if !insert.is_empty() {
-        if let Err(error) = crate::send_unicode(&insert) {
+        let prefer_unicode = target_is_scintilla(offer.target);
+        if let Err(error) = insert_accepted_text(&insert, prefer_unicode) {
             trace(format!("insert failed: {error}"));
             if let Ok(mut slot) = LAST_ACCEPTED.lock() {
                 *slot = None;
@@ -5349,18 +5566,28 @@ mod tests {
     #[test]
     fn accepted_suggestion_is_not_learned_as_typed_text() {
         let replacement = "I have reviewed the document.";
-        assert!(accepted_line_matches(7, replacement, 7, replacement));
         assert!(accepted_line_matches(
-            7,
-            "I have reviewed the document. Please",
-            7,
+            "notepad",
+            replacement,
+            "notepad",
             replacement
         ));
-        assert!(!accepted_line_matches(8, replacement, 7, replacement));
+        assert!(accepted_line_matches(
+            "notepad",
+            "I have reviewed the document. Please",
+            "notepad",
+            replacement
+        ));
         assert!(!accepted_line_matches(
-            7,
+            "chrome",
+            replacement,
+            "notepad",
+            replacement
+        ));
+        assert!(!accepted_line_matches(
+            "notepad",
             "A different sentence.",
-            7,
+            "notepad",
             replacement
         ));
     }

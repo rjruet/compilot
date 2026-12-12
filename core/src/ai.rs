@@ -191,7 +191,7 @@ impl Default for AiConfig {
             opencode_go_base_url: OPENCODE_GO_BASE_URL.to_string(),
             opencode_go_model: String::new(),
             opencode_session_id: new_session_id(),
-            max_tokens: 400,
+            max_tokens: 1200,
             temperature: 0.4,
             timeout_secs: 30,
             monthly_request_limit: 0,
@@ -300,6 +300,11 @@ impl AiConfig {
             .take(128)
             .collect();
         self.ensure_session_id();
+        // 400 was the old default. Reasoning models can spend that budget
+        // before emitting any content and return an empty assistant message.
+        if self.max_tokens == 400 {
+            self.max_tokens = 1200;
+        }
         self.max_tokens = self.max_tokens.clamp(32, 4_096);
         self.temperature = self.temperature.clamp(0.0, 2.0);
         self.timeout_secs = self.timeout_secs.clamp(5, 120);
@@ -1076,6 +1081,17 @@ mod tests {
     }
 
     #[test]
+    fn raises_the_old_token_default_for_reasoning_models() {
+        let mut config = cfg(ApiFormat::OpenAiCompatible, "https://x.test/v1");
+        config.max_tokens = 400;
+        config.normalize();
+        assert_eq!(config.max_tokens, 1200);
+        config.max_tokens = 512;
+        config.normalize();
+        assert_eq!(config.max_tokens, 512);
+    }
+
+    #[test]
     fn opencode_style_request_is_openai_compatible() {
         let config = opencode(OpenCodeLane::Zen, "go-model");
         let prepared = prepare(
@@ -1101,7 +1117,7 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("hello"));
-        assert_eq!(prepared.body["max_tokens"], 400);
+        assert_eq!(prepared.body["max_tokens"], 1200);
     }
 
     #[test]

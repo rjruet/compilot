@@ -1783,7 +1783,7 @@ function defaultAiConfig() {
         opencodeGoBaseUrl: "https://opencode.ai/inference/go/openai/v1",
         opencodeGoModel: "",
         opencodeSessionId: "",
-        maxTokens: 400,
+        maxTokens: 1200,
         temperature: 0.4,
         timeoutSecs: 30,
         monthlyRequestLimit: 0,

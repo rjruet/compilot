@@ -4,6 +4,17 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-12 - Clipboard accept, Scintilla Unicode, robust learning guard
+
+- [x] Long accepted text uses clipboard paste on non-Scintilla controls; the whole clipboard (including a 48x48 image) is snapshotted and restored.
+- [x] Scintilla targets (Notepad++) receive Unicode keystrokes instead of synthetic Ctrl+V; the class check is automatic.
+- [x] Accepted AI text skipped by app + replacement match and a 3-second post-accept learning pause; profile stayed 727 bytes and no accepted words appeared.
+- [x] AI 400-token migration to 1,200: live config on disk changed 400 -> 1,200 and produced an AI ghost; 400-token requests returned an empty assistant message.
+- [x] Live Notepad++ 8.6.2 debug: `app=notepad++`, AI ghost, Tab appended ` I will share my comments with you shortly.` exactly, clipboard image restored, learned hits empty.
+- [x] Core **157 passed / 2 ignored**; desktop **69 passed / 3 ignored**; web build PASS; fmt PASS.
+- [ ] Reinstall this build, live clean/dropdown clicks, installed release re-test.
+- [ ] A.1.10 upgrade data reset (data survived the fd14618 install; earlier reset still open).
+
 ## 2026-12-11 - Allow-list sync, learning purity, clean data, icon lift and mode dropdown
 
 - [x] Startup sync applies the saved allow-list to the engine; live debug now reads `app=notepad` after a new profile.
