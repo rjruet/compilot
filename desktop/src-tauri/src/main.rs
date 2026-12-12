@@ -2117,7 +2117,12 @@ fn main() {
                     .path()
                     .resource_dir()
                     .ok()
-                    .map(|dir| dir.join("runtime").join(local_model::LLAMA_RUNTIME_DIR));
+                    .and_then(|dir| local_model::resolve_bundled_runtime(&dir))
+                    .or_else(|| {
+                        std::env::current_exe().ok().and_then(|exe| {
+                            exe.parent().and_then(local_model::resolve_bundled_runtime)
+                        })
+                    });
                 let runtime = Arc::new(local_model::LocalModelRuntime::with_bundled_runtime(
                     app_data,
                     bundled_runtime,

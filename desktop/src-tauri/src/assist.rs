@@ -32,12 +32,12 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{read_ai_key, save_ai_config, unix_now, AppState, DesktopState};
 
-const TICK: Duration = Duration::from_millis(80);
+const TICK: Duration = Duration::from_millis(40);
 /// One stable tick (about 80 ms) before anything is offered. The old 2 × 200 ms
 /// pacing put the earliest ghost at roughly 0.4 s, which read as lag. The loop
 /// is read-only and backs off as soon as no editable field is focused.
 const STABLE_TICKS: u32 = 1;
-const MIN_CHARS: usize = 6;
+const MIN_CHARS: usize = 4;
 const MAX_LINE_CHARS: usize = 600;
 /// Earlier text kept for statistical context. The whole preceding field text
 /// is passed in, up to this bound, so earlier paragraphs can shape the next
@@ -50,11 +50,11 @@ const FOCUS_CONTEXT_CHARS: i32 = 8000;
 /// Let local prediction paint immediately, then give the writer a short pause
 /// before asking a model. The interval only limits distinct requests; a
 /// cancelled stream is discarded by generation, so it does not need a long
-/// cooldown. These values keep the common pause under ~0.5 s before the model
+/// cooldown. These values keep the common pause under ~0.25 s before the model
 /// call, while `pause` still protects a slow or metered endpoint.
-const AI_IDLE: Duration = Duration::from_millis(150);
-const AI_MIN_INTERVAL: Duration = Duration::from_millis(300);
-const AI_MIN_CHARS: usize = 12;
+const AI_IDLE: Duration = Duration::from_millis(120);
+const AI_MIN_INTERVAL: Duration = Duration::from_millis(150);
+const AI_MIN_CHARS: usize = 6;
 const ASSIST_WIDTH: f64 = 450.0;
 const ASSIST_HEIGHT: f64 = 72.0;
 /// Compact caret menu: eight mode buttons, a Run row and a status line.
@@ -72,16 +72,15 @@ const CARET_MENU_HEIGHT: f64 = 306.0;
 const GHOST_SHORT: usize = 80;
 const GHOST_MEDIUM: usize = 480;
 const GHOST_LONG: usize = 900;
-/// A ghost is one short continuation. Some fast models spend part of the budget
-/// on hidden reasoning before emitting content, so 96 tokens can finish with no
-/// text at all. 256 leaves room for a one-sentence answer while staying short.
-const GHOST_MAX_TOKENS: u32 = 256;
-/// Ghost context is the current line plus a little surrounding prose. Sending
-/// the whole 8k field adds prompt latency without improving a one-sentence
+/// A ghost is one short continuation. 96 tokens leaves room for a sentence
+/// while keeping the local model and the endpoint from generating a paragraph.
+const GHOST_MAX_TOKENS: u32 = 96;
+/// Ghost context is the current line plus the last sentence or two. Sending the
+/// whole 8k field adds prompt latency without improving a one-sentence
 /// continuation.
-const GHOST_CONTEXT_CHARS: usize = 600;
+const GHOST_CONTEXT_CHARS: usize = 300;
 /// A ghost that misses this deadline is not useful; fail closed to local.
-const GHOST_TIMEOUT_SECS: u64 = 8;
+const GHOST_TIMEOUT_SECS: u64 = 5;
 /// OpenCode Go ghost model. It is used only for the inline ghost; explicit AI
 /// actions keep the writer's configured model. Haiku sometimes spent the whole
 /// ghost budget on hidden reasoning and returned no content, so the ghost uses
@@ -627,6 +626,14 @@ static CARET_MENU_APP_ID: Mutex<String> = Mutex::new(String::new());
 static CARET_MENU_FIELD_EMPTY: AtomicBool = AtomicBool::new(false);
 static CARET_MENU_VISIBLE: AtomicBool = AtomicBool::new(false);
 static CARET_MENU_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// The app and caret that opened the action panel. While the panel is visible,
+/// transient UIA failures must not close it; only a real foreground change does.
+#[derive(Debug, Clone)]
+struct MenuTarget {
+    pid: u32,
+    app_id: String,
+}
+static MENU_TARGET: Mutex<Option<MenuTarget>> = Mutex::new(None);
 /// A menu close can be followed by the global shortcut seeing the same keydown.
 /// Ignore an immediate reopen so one press is one toggle.
 static MENU_CLOSED_AT: Mutex<Option<Instant>> = Mutex::new(None);
@@ -1063,6 +1070,9 @@ fn place_caret_menu(window: &tauri::WebviewWindow, caret: RECT) {
 
 fn hide_caret_menu(app: &AppHandle) {
     CARET_MENU_VISIBLE.store(false, Ordering::SeqCst);
+    if let Ok(mut slot) = MENU_TARGET.lock() {
+        *slot = None;
+    }
     uninstall_menu_hook();
     if let Some(window) = app.get_webview_window("caret-menu") {
         let _ = window.hide();
@@ -1120,6 +1130,12 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField) {
         *slot = field.app_id.clone();
     }
     CARET_MENU_GENERATION.fetch_add(1, Ordering::SeqCst);
+    if let Ok(mut slot) = MENU_TARGET.lock() {
+        *slot = Some(MenuTarget {
+            pid: foreground_pid().unwrap_or(0),
+            app_id: field.app_id.clone(),
+        });
+    }
     CARET_MENU_VISIBLE.store(true, Ordering::SeqCst);
     let payload = serde_json::json!({
         "appName": app_name(&field.app_id),
@@ -1431,21 +1447,28 @@ pub fn start_caret_icon(app: &AppHandle) {
                 }
                 None => {
                     // The caret menu is a non-activating window, but showing it
-                    // can transiently make UIA report our own process. Keep the
-                    // panel open while its own process or its target app owns
-                    // the foreground; close it only when focus moved elsewhere.
+                    // can transiently make UIA report our own process or no
+                    // focused element. While the panel is open, keep it pinned
+                    // to its target; close it only when the foreground moves to
+                    // a different app.
                     let menu_open = CARET_MENU_VISIBLE.load(Ordering::SeqCst);
-                    let menu_app = CARET_MENU_APP_ID
-                        .lock()
-                        .map(|value| value.clone())
-                        .unwrap_or_default();
-                    let foreground = foreground_app_id();
-                    let keep_menu = menu_open
-                        && foreground.as_deref().is_some_and(|id| {
-                            id.eq_ignore_ascii_case("lekhok-desktop")
-                                || id.eq_ignore_ascii_case(&menu_app)
-                        });
-                    if menu_open && !keep_menu {
+                    if menu_open {
+                        let target = MENU_TARGET.lock().ok().and_then(|slot| slot.clone());
+                        let fg = foreground_pid();
+                        if target
+                            .as_ref()
+                            .is_some_and(|target| !menu_target_lost(target.pid, fg))
+                        {
+                            // Keep the icon at its last placement; a transient
+                            // UIA miss must not close the panel.
+                            continue;
+                        }
+                        if let Some(target) = target.as_ref() {
+                            trace(format!(
+                                "caret menu closed: foreground changed from {}",
+                                target.app_id
+                            ));
+                        }
                         close_caret_menu(&handle);
                     }
                     match last_surface.clone() {
@@ -1453,9 +1476,6 @@ pub fn start_caret_icon(app: &AppHandle) {
                         _ => {
                             trace("caret icon has no eligible focused surface");
                             hide_caret_icon();
-                            if menu_open {
-                                close_caret_menu(&handle);
-                            }
                             last_surface = None;
                             icon_visible = false;
                             continue;
@@ -3463,7 +3483,7 @@ fn run_ai(
 ) -> Option<String> {
     let reference = tail_chars(reference, GHOST_CONTEXT_CHARS);
     let request = AiActionRequest {
-        action: AiAction::Assist,
+        action: AiAction::Continue,
         text: base.to_string(),
         context: (!reference.trim().is_empty()).then(|| reference.to_string()),
         instruction: Some(assist_instruction(length, style)),
@@ -3478,7 +3498,7 @@ fn run_ai(
             streamed.push_str(piece);
             on_piece(&streamed);
         };
-        let mut result = runtime.run_streaming(&request, &mut stream, cancel);
+        let mut result = runtime.run_streaming_with_limit(&request, 64, &mut stream, cancel);
         drop(stream);
         if matches!(result, Err(crate::local_model::ModelPackError::Busy)) {
             std::thread::sleep(Duration::from_millis(120));
@@ -3487,10 +3507,25 @@ fn run_ai(
                 streamed.push_str(piece);
                 on_piece(&streamed);
             };
-            result = runtime.run_streaming(&request, &mut retry, cancel);
+            result = runtime.run_streaming_with_limit(&request, 64, &mut retry, cancel);
         }
-        let result = result.ok()?;
-        let text = crate::local_model::clean_local_output(&result.text);
+        let result = match result {
+            Ok(result) => result,
+            Err(error) => {
+                if streamed.trim().is_empty() {
+                    trace(format!("local ghost failed: {error}"));
+                    return None;
+                }
+                trace(format!("local ghost failed after a partial: {error}"));
+                return merge_ai(base, &streamed);
+            }
+        };
+        let text = if result.text.trim().is_empty() {
+            streamed
+        } else {
+            result.text
+        };
+        let text = crate::local_model::clean_local_output(&text);
         return merge_ai(base, &text);
     }
     let mut config = crate::load_ai_config(app);
@@ -3526,19 +3561,23 @@ fn run_ai(
         return None;
     }
     config.begin_request(unix_now()).ok()?;
-    let streamed = std::cell::Cell::new(false);
-    let mut stream = |piece: &str| {
-        streamed.set(true);
-        on_piece(piece);
+    let last_partial = std::cell::RefCell::new(String::new());
+    let stream_result = {
+        let mut stream = |piece: &str| {
+            last_partial.borrow_mut().push_str(piece);
+            on_piece(piece);
+        };
+        ai::execute_streaming(&call_config, &key, &request, &mut stream, cancel)
     };
-    let result = match ai::execute_streaming(&call_config, &key, &request, &mut stream, cancel) {
+    let mut result = match stream_result {
         Ok(result) => result,
         Err(error) => {
             trace(format!("AI stream failed: {error}"));
-            drop(stream);
-            if streamed.get() {
-                hide(app);
-                return None;
+            // A stream that delivered a partial is still useful. Keep the
+            // longest text we actually saw instead of hiding the ghost.
+            let partial = last_partial.borrow().clone();
+            if !partial.trim().is_empty() {
+                return merge_ai(base, &partial);
             }
             // The endpoint may not support SSE, or the fast ghost model may
             // be unavailable. Retry once without streaming using the
@@ -3554,6 +3593,25 @@ fn run_ai(
             }
         }
     };
+    if result.text.trim().is_empty() {
+        // A completed stream with no content is a failure, not a blank ghost.
+        // Use the partial we painted, or retry once with the configured model.
+        let partial = last_partial.borrow().clone();
+        if !partial.trim().is_empty() {
+            result.text = partial;
+        } else {
+            trace("AI stream returned empty; retrying with the configured model");
+            let mut fallback = call_config.clone();
+            fallback.opencode_go_model = config.opencode_go_model.clone();
+            match ai::execute(&fallback, &key, &request) {
+                Ok(retry) => result = retry,
+                Err(error) => {
+                    trace(format!("AI empty retry failed: {error}"));
+                    return None;
+                }
+            }
+        }
+    }
     let _ = save_ai_config(app, &config);
     merge_ai(base, &result.text)
 }
@@ -3576,21 +3634,44 @@ fn merge_ai(base: &str, output: &str) -> Option<String> {
     if text.chars().count() > max_offer_chars {
         return None;
     }
+
     let lower_out = text.to_lowercase();
     let lower_base = base_trim.to_lowercase();
-    if lower_out.starts_with(&lower_base) {
+    let repeated_base = lower_out.starts_with(&lower_base);
+    if repeated_base {
+        // The model returned the whole line (possibly corrected) followed by
+        // the continuation. Keep its casing and punctuation as-is, but reject a
+        // response that adds nothing.
+        if lower_out.trim() == lower_base {
+            return None;
+        }
         return Some(text);
     }
-    // The model must not replace the writer's line with a correction. If a
-    // rewrite shares a large part of the typed words, reject it; Tab must stay
-    // a pure continuation. A genuinely new sentence shares few words and is
+    // Avoid a duplicated boundary word ("... report is" + "is ready").
+    let mut continuation = text.as_str();
+    let last_word = base_trim.split_whitespace().last().unwrap_or("");
+    if !last_word.is_empty() {
+        if let Some((first, rest)) = continuation.split_once(char::is_whitespace) {
+            if first.eq_ignore_ascii_case(last_word) {
+                continuation = rest.trim_start();
+            }
+        } else if continuation.eq_ignore_ascii_case(last_word) {
+            continuation = "";
+        }
+    }
+    if continuation.is_empty() {
+        return None;
+    }
+
+    // If the model replaced the writer's line with a correction instead of
+    // continuing it, reject it. A pure continuation shares few words and is
     // appended below.
     let base_words: Vec<String> = base_trim
         .split_whitespace()
         .map(|word| word.to_lowercase())
         .collect();
     if base_words.len() >= 4 {
-        let out_words: Vec<String> = text
+        let out_words: Vec<String> = continuation
             .split_whitespace()
             .map(|word| word.to_lowercase())
             .collect();
@@ -3603,12 +3684,18 @@ fn merge_ai(base: &str, output: &str) -> Option<String> {
             return None;
         }
     }
-    let separator = if base.ends_with(' ') || base.ends_with('\t') {
+
+    let base_ends_space = base.chars().last().is_some_and(char::is_whitespace);
+    let starts_punctuation = continuation
+        .chars()
+        .next()
+        .is_some_and(|ch| matches!(ch, ',' | '.' | '!' | '?' | ';' | ':'));
+    let separator = if base_ends_space || starts_punctuation {
         ""
     } else {
         " "
     };
-    Some(format!("{base_trim}{separator}{text}"))
+    Some(format!("{base_trim}{separator}{continuation}"))
 }
 
 // --- UI Automation ---------------------------------------------------------
@@ -3693,11 +3780,44 @@ fn monitor_geometry(_caret: RECT) -> Option<(IconRect, Dpi)> {
 }
 
 #[cfg(windows)]
+fn has_editable_pattern(element: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> bool {
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
+    };
+    unsafe {
+        if element
+            .CurrentIsPassword()
+            .ok()
+            .is_some_and(|value| value.as_bool())
+        {
+            return false;
+        }
+        if element
+            .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+            .is_ok()
+        {
+            return true;
+        }
+        if let Ok(value) =
+            element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+        {
+            if value
+                .CurrentIsReadOnly()
+                .ok()
+                .is_some_and(|read_only| !read_only.as_bool())
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(windows)]
 fn editable_descendant(
     automation: &windows::Win32::UI::Accessibility::IUIAutomation,
     element: &windows::Win32::UI::Accessibility::IUIAutomationElement,
 ) -> Option<windows::Win32::UI::Accessibility::IUIAutomationElement> {
-    use windows::Win32::UI::Accessibility::{UIA_DocumentControlTypeId, UIA_EditControlTypeId};
     // New Windows 11 Notepad exposes a Pane wrapper around the real RichEdit
     // document; some Qt shells expose a Group. Walk only that surface's
     // subtree, with a hard bound, instead of materialising a whole web page.
@@ -3709,12 +3829,8 @@ fn editable_descendant(
             let mut child = walker.GetFirstChildElement(&parent).ok();
             while let Some(node) = child {
                 visited = visited.saturating_add(1);
-                if let Ok(control) = node.CurrentControlType() {
-                    if control.0 == UIA_EditControlTypeId.0
-                        || control.0 == UIA_DocumentControlTypeId.0
-                    {
-                        return Some(node);
-                    }
+                if has_editable_pattern(&node) {
+                    return Some(node);
                 }
                 if visited < 128 {
                     pending.push(node.clone());
@@ -3826,6 +3942,34 @@ fn foreground_app_id() -> Option<String> {
 }
 
 #[cfg(windows)]
+fn foreground_pid() -> Option<u32> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.0.is_null() {
+        return None;
+    }
+    let mut pid = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    (pid != 0).then_some(pid)
+}
+
+#[cfg(not(windows))]
+fn foreground_pid() -> Option<u32> {
+    None
+}
+
+/// True when an open panel must close because the foreground moved to another
+/// app. Our own process and an unknown target keep it open.
+fn menu_target_lost(target_pid: u32, foreground_pid: Option<u32>) -> bool {
+    match foreground_pid {
+        Some(pid) => target_pid != 0 && pid != target_pid && pid != std::process::id(),
+        None => false,
+    }
+}
+
+#[cfg(windows)]
 fn foreground_hwnd() -> Option<isize> {
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     let hwnd = unsafe { GetForegroundWindow() };
@@ -3870,11 +4014,6 @@ fn text_pattern_caret_rect(
 
 #[cfg(windows)]
 fn read_caret_surface() -> Option<CaretSurface> {
-    use windows::Win32::UI::Accessibility::{
-        UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_GroupControlTypeId,
-        UIA_PaneControlTypeId,
-    };
-
     let automation = automation().or_else(|| {
         trace("caret surface: UIA unavailable");
         None
@@ -3913,7 +4052,7 @@ fn read_caret_surface() -> Option<CaretSurface> {
     let class_name = unsafe { element.CurrentClassName() }
         .map(|value| value.to_string())
         .unwrap_or_default();
-    let field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
+    let mut field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
     if field_kind.is_sensitive() {
         trace("caret surface: sensitive field");
         return None;
@@ -3944,16 +4083,42 @@ fn read_caret_surface() -> Option<CaretSurface> {
         }
     }
 
-    let control = unsafe { element.CurrentControlType().ok() }?.0;
-    if control != UIA_EditControlTypeId.0 && control != UIA_DocumentControlTypeId.0 {
-        if control != UIA_PaneControlTypeId.0 && control != UIA_GroupControlTypeId.0 {
-            trace(format!("caret surface: control type {control} ignored"));
-            return None;
-        }
+    if !has_editable_pattern(&element) {
         match editable_descendant(&automation, &element) {
-            Some(child) => element = child,
+            Some(child) => {
+                element = child;
+                let child_name = unsafe { element.CurrentName() }
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                let child_automation_id = unsafe { element.CurrentAutomationId() }
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                let child_class = unsafe { element.CurrentClassName() }
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                field_kind =
+                    classify_field_text(&app_id, &child_name, &child_automation_id, &child_class);
+                if field_kind.is_sensitive() {
+                    trace("caret surface: sensitive editable descendant");
+                    return None;
+                }
+                if unsafe { element.CurrentIsPassword().ok()?.as_bool() } {
+                    trace("caret surface: password editable descendant");
+                    return None;
+                }
+                let site = crate::site_rules::classify(&app_id, &title, &child_name, field_kind);
+                if site.blocked {
+                    trace("caret surface: site rule blocked");
+                    return None;
+                }
+            }
             None => {
-                trace(format!("caret surface: control type {control} ignored"));
+                let control = unsafe { element.CurrentControlType().ok() }
+                    .map(|value| value.0)
+                    .unwrap_or(0);
+                trace(format!(
+                    "caret surface: no editable pattern (control type {control})"
+                ));
                 return None;
             }
         }
@@ -4322,9 +4487,7 @@ fn current_selection() -> Option<String> {
 #[cfg(windows)]
 fn read_focused_field() -> Option<FocusedField> {
     use windows::Win32::UI::Accessibility::{
-        IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_DocumentControlTypeId,
-        UIA_EditControlTypeId, UIA_GroupControlTypeId, UIA_PaneControlTypeId, UIA_TextPatternId,
-        UIA_ValuePatternId,
+        IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
     };
 
     let automation = automation().or_else(|| {
@@ -4356,7 +4519,7 @@ fn read_focused_field() -> Option<FocusedField> {
     let class_name = unsafe { element.CurrentClassName() }
         .map(|value| value.to_string())
         .unwrap_or_default();
-    let field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
+    let mut field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
     match unsafe { element.CurrentIsPassword() } {
         Ok(password) if password.as_bool() => {
             trace("password field");
@@ -4386,23 +4549,44 @@ fn read_focused_field() -> Option<FocusedField> {
     if let Some(field) = native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id)) {
         return Some(field);
     }
-    let control = match unsafe { element.CurrentControlType() } {
-        Ok(control) => control.0,
-        Err(error) => {
-            trace(format!("no control type: {error}"));
-            return None;
-        }
-    };
-    // Edits and documents only. Buttons, menus and password boxes are ignored.
-    if control != UIA_EditControlTypeId.0 && control != UIA_DocumentControlTypeId.0 {
-        if control != UIA_PaneControlTypeId.0 && control != UIA_GroupControlTypeId.0 {
-            trace(format!("control type {control} ignored"));
-            return None;
-        }
+    // Any control type is eligible when it exposes an editable text/value
+    // pattern. Pane/Group wrappers are searched for the real editable child.
+    if !has_editable_pattern(&element) {
         match editable_descendant(&automation, &element) {
-            Some(child) => element = child,
+            Some(child) => {
+                element = child;
+                // The editable child carries the real label and role. Recheck
+                // password/search/site rules on it before reading any text.
+                let child_name = unsafe { element.CurrentName() }
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                let child_automation_id = unsafe { element.CurrentAutomationId() }
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                let child_class = unsafe { element.CurrentClassName() }
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                field_kind =
+                    classify_field_text(&app_id, &child_name, &child_automation_id, &child_class);
+                if field_kind.is_sensitive() {
+                    trace("sensitive editable descendant");
+                    return None;
+                }
+                if unsafe { element.CurrentIsPassword().ok()?.as_bool() } {
+                    trace("password editable descendant");
+                    return None;
+                }
+                let site = crate::site_rules::classify(&app_id, &title, &child_name, field_kind);
+                if site.blocked {
+                    trace(format!("site rule blocked: {}", site.label));
+                    return None;
+                }
+            }
             None => {
-                trace(format!("control type {control} ignored"));
+                let control = unsafe { element.CurrentControlType().ok() }
+                    .map(|value| value.0)
+                    .unwrap_or(0);
+                trace(format!("no editable pattern (control type {control})"));
                 return None;
             }
         }
@@ -5680,11 +5864,11 @@ mod tests {
         clamp_continuation, classify_field_text, clipboard_fallback_allowed,
         finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
         ghost_mode_label, ghost_text, language_from_name, last_finished_sentence,
-        learning_candidate, merge_ai, normalize_key_choice, preceding_value_context,
-        prose_has_sensitive_data, replacement_plan, sanitize_font_family, sanitize_font_weight,
-        style_for_app, tail_chars, Dpi, FocusedField, FontStyle, GhostMetrics, KeyBinding, Offer,
-        Point, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES,
-        RECT, WORD_KEY_CHOICES,
+        learning_candidate, menu_target_lost, merge_ai, normalize_key_choice,
+        preceding_value_context, prose_has_sensitive_data, replacement_plan, sanitize_font_family,
+        sanitize_font_weight, style_for_app, tail_chars, Dpi, FocusedField, FontStyle,
+        GhostMetrics, KeyBinding, Offer, Point, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS,
+        CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, RECT, WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
     use std::collections::BTreeMap;
@@ -6070,6 +6254,33 @@ mod tests {
         assert!(crate::app_enabled_in_settings(&all, "notepad"));
         assert!(!crate::app_enabled_in_settings(&all, "WINWORD"));
         assert!(!crate::app_enabled_in_settings(&all, ""));
+    }
+
+    #[test]
+    fn continuation_merge_accepts_a_pure_next_phrase() {
+        assert_eq!(
+            merge_ai("The report is", "ready."),
+            Some("The report is ready.".to_string())
+        );
+        assert_eq!(
+            merge_ai("The report is", "The report is ready."),
+            Some("The report is ready.".to_string())
+        );
+        assert_eq!(
+            merge_ai("The report is", "is ready."),
+            Some("The report is ready.".to_string())
+        );
+        assert_eq!(merge_ai("The report is", "The report is"), None);
+        assert_eq!(merge_ai("This is a test", "This is a corrected test"), None);
+    }
+
+    #[test]
+    fn panel_closes_only_when_another_app_takes_the_foreground() {
+        assert!(!menu_target_lost(123, Some(123)));
+        assert!(!menu_target_lost(123, Some(std::process::id())));
+        assert!(!menu_target_lost(0, Some(999)));
+        assert!(!menu_target_lost(123, None));
+        assert!(menu_target_lost(123, Some(999)));
     }
 
     #[test]

@@ -1073,6 +1073,9 @@ pub fn local_instruction(action: AiAction, custom: Option<&str>) -> Result<Strin
         AiAction::Assist => {
             "Correct spelling, grammar and punctuation, then continue the following text naturally in the same language."
         }
+        AiAction::Continue => {
+            "Continue the following text with only the next few words. Do not repeat, correct, or explain it."
+        }
         AiAction::TranslateEnglish => "Translate the following text into natural English.",
         AiAction::TranslateBengali => "Translate the following text into natural Bengali (বাংলা).",
         AiAction::Custom => custom.map(str::trim).filter(|value| !value.is_empty()).ok_or_else(|| {
@@ -1139,6 +1142,7 @@ fn required_capability(action: AiAction) -> &'static str {
         AiAction::Shorten => "shorten",
         AiAction::Grammar => "grammar",
         AiAction::Assist => "assist",
+        AiAction::Continue => "assist",
         AiAction::TranslateEnglish | AiAction::TranslateBengali => "translate",
         AiAction::Custom => "custom",
     }
@@ -1760,6 +1764,23 @@ fn runtime_available(directory: &Path) -> bool {
     upstream_cpu_plugin(directory).is_some() && directory.join(LLAMA_UPSTREAM_OMP).is_file()
 }
 
+/// Resolve the bundled llama.cpp runtime for both Tauri layouts: some installs
+/// place it under `<resource_dir>/runtime`, others under
+/// `<resource_dir>/resources/runtime`.
+pub fn resolve_bundled_runtime(base: &Path) -> Option<PathBuf> {
+    for candidate in [
+        base.join("runtime").join(LLAMA_RUNTIME_DIR),
+        base.join("resources")
+            .join("runtime")
+            .join(LLAMA_RUNTIME_DIR),
+    ] {
+        if runtime_available(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 fn upstream_cpu_plugin(directory: &Path) -> Option<String> {
     let mut variants: Vec<String> = fs::read_dir(directory)
         .ok()?
@@ -2171,11 +2192,23 @@ impl LocalModelRuntime {
         on_piece: &mut dyn FnMut(&str),
         cancel: &AtomicBool,
     ) -> Result<LocalModelResult, ModelPackError> {
+        self.run_streaming_with_limit(request, 128, on_piece, cancel)
+    }
+
+    /// Same as `run_streaming`, with a caller-chosen output cap. The inline
+    /// ghost uses a much smaller cap than an explicit rewrite.
+    pub fn run_streaming_with_limit(
+        &self,
+        request: &AiActionRequest,
+        max_tokens: usize,
+        on_piece: &mut dyn FnMut(&str),
+        cancel: &AtomicBool,
+    ) -> Result<LocalModelResult, ModelPackError> {
         self.unload_if_idle();
         if self.busy.swap(true, Ordering::SeqCst) {
             return Err(ModelPackError::Busy);
         }
-        let result = self.run_inner_streaming(request, on_piece, cancel);
+        let result = self.run_inner_streaming(request, max_tokens, on_piece, cancel);
         self.busy.store(false, Ordering::SeqCst);
         result
     }
@@ -2183,6 +2216,7 @@ impl LocalModelRuntime {
     fn run_inner_streaming(
         &self,
         request: &AiActionRequest,
+        max_tokens: usize,
         on_piece: &mut dyn FnMut(&str),
         cancel: &AtomicBool,
     ) -> Result<LocalModelResult, ModelPackError> {
@@ -2249,7 +2283,7 @@ impl LocalModelRuntime {
             .loaded
             .as_mut()
             .ok_or_else(|| ModelPackError::RuntimeUnavailable("local model is not loaded.".into()))?
-            .generate_streaming(&prompt, 128, on_piece, cancel)?;
+            .generate_streaming(&prompt, max_tokens, on_piece, cancel)?;
         state.last_used = Some(Instant::now());
         Ok(LocalModelResult {
             text: output,
