@@ -4,6 +4,17 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-12 - Notepad++ allow-list fix
+
+- [x] Reproduced on installed `0.1.4-preview`: `lekhok-desktop` was not running; after launch, `notepad++` was absent from `enabledApps`.
+- [x] Root cause: `valid_app_id` rejected `+`, so every settings save removed `notepad++` and the shell blocked the app.
+- [x] Fixed: shared validator accepts `+`; path and control-character ids are still rejected; duplicates are removed.
+- [x] Unit tests: `notepad++` survives normalization; malformed ids do not.
+- [x] Debug build: `notepad++` persisted in settings; Notepad++ produced an AI ghost and Tab appended ` Thank you in advance for your response.` exactly.
+- [x] Learning guard: only the typed sentence was learned; no AI suffix word was stored.
+- [x] Desktop **71 passed / 3 ignored**; fmt PASS.
+- [ ] Install the patched preview and repeat the ghost check on the installed binary.
+
 ## 2026-12-12 - v0.1.4-preview release
 
 - [x] `node scripts/verify-version.mjs v0.1.4-preview`: PASS, version_code=104.

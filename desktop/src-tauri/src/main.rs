@@ -1010,6 +1010,28 @@ fn desktop_get_settings(app: tauri::AppHandle, state: State<'_, DesktopState>) -
     settings
 }
 
+/// A process-image stem is a plain settings key, not a path. Windows stems may
+/// contain `+` (Notepad++), `-`, `.` and `_`; rejecting `+` silently removed
+/// Notepad++ from the allow-list on every settings save.
+fn valid_app_id(app: &str) -> bool {
+    !app.is_empty()
+        && app.len() <= 64
+        && app
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '.' | '_' | ' ' | '+'))
+}
+
+fn normalize_enabled_apps(apps: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut enabled = Vec::new();
+    for app in apps {
+        let app = app.trim().to_ascii_lowercase();
+        if valid_app_id(&app) && !enabled.contains(&app) && enabled.len() < 64 {
+            enabled.push(app);
+        }
+    }
+    enabled
+}
+
 #[tauri::command]
 fn desktop_save_settings(
     app: tauri::AppHandle,
@@ -1090,19 +1112,7 @@ fn desktop_save_settings(
     // Normalise the explicit allow-list. The desktop shell blocks every app
     // that is not on it, so a malformed or duplicated id must not become a
     // back door. Cap the list: a settings file is not an app inventory.
-    let mut enabled_apps: Vec<String> = Vec::new();
-    for app in settings.enabled_apps {
-        let app = app.trim().to_ascii_lowercase();
-        let valid = !app.is_empty()
-            && app.len() <= 64
-            && app
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '.' | '_' | ' '));
-        if valid && !enabled_apps.contains(&app) && enabled_apps.len() < 64 {
-            enabled_apps.push(app);
-        }
-    }
-    settings.enabled_apps = enabled_apps;
+    settings.enabled_apps = normalize_enabled_apps(settings.enabled_apps);
     // Per-app tone: keep only known styles for a valid app id. Neutral is the
     // default and is not stored.
     let mut styles: BTreeMap<String, String> = BTreeMap::new();
@@ -1112,12 +1122,7 @@ fn desktop_save_settings(
             "professional" | "friendly" | "concise" | "warm" | "direct" => style,
             _ => "neutral".to_string(),
         };
-        let valid = !app.is_empty()
-            && app.len() <= 64
-            && app
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '.' | '_' | ' '));
-        if valid && style != "neutral" && styles.len() < 64 {
+        if valid_app_id(&app) && style != "neutral" && styles.len() < 64 {
             styles.insert(app, style);
         }
     }
@@ -2181,6 +2186,28 @@ mod shortcut_tests {
         assert!(engine.is_app_disabled("notepad"));
         sync_enabled_apps(&mut engine, &["notepad".to_string()]);
         assert!(!engine.is_app_disabled("notepad"));
+    }
+
+    #[test]
+    fn allow_list_keeps_notepad_plus_plus() {
+        let apps = normalize_enabled_apps(vec![
+            " Notepad++ ".to_string(),
+            "notepad++".to_string(),
+            "notepad".to_string(),
+            "code".to_string(),
+        ]);
+        assert_eq!(apps, vec!["notepad++", "notepad", "code"]);
+    }
+
+    #[test]
+    fn allow_list_rejects_paths_and_control_characters() {
+        let apps = normalize_enabled_apps(vec![
+            "../evil".to_string(),
+            "a\\b".to_string(),
+            "a\0b".to_string(),
+            "two words".to_string(),
+        ]);
+        assert_eq!(apps, vec!["two words"]);
     }
 
     #[test]
