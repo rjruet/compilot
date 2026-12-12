@@ -187,10 +187,14 @@ on the installed release, Ctrl+Space in Notepad++ produced an AI ghost, Tab
 appended ` I will share my comments with you shortly.` exactly, the 48x48 image
 came back, no AI suffix word was learned, and the profile stayed 727 bytes. The
 installed Clean learned words button backed up a 945-byte seeded profile, left
-727 bytes, removed `cleantestword`, and kept settings/AI hashes. Core 157/2
-ignored; desktop 69/3 ignored; web build and fmt PASS. Live dropdown selection,
-the 8 px icon position, and the earlier A.1.10 reset remain open. **No workflow
-becomes Verified.**
+727 bytes, removed `cleantestword`, and kept settings/AI hashes. Installed
+Bangla direct Unicode in Notepad++: `আমি ডকুমেন্টটি পর্যালোচনা করেছি।` → AI
+ghost → Tab appended ` এতে কিছু গুরুত্বপূর্ণ পর্যবেক্ষণ পাওয়া গেছে।` exactly;
+image restored, profile 727, no Bangla AI suffix learned. TSF Avro typed
+`ami ` → `আমি ` in Notepad++; the combined TSF-input → ghost run is still
+pending. Core 157/2 ignored; desktop 69/3 ignored; web build and fmt PASS. Live
+dropdown selection, the 8 px icon position, the combined TSF Bangla ghost, and
+the earlier A.1.10 reset remain open. **No workflow becomes Verified.**
 
 **Revision 11 (2026-12-12, clipboard accept and robust learning guard):** the
 installed fd14618 test appended the AI text exactly but the profile grew 727 ->

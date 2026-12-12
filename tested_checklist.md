@@ -14,6 +14,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Installed c930874: upgrade kept settings, AI config and the 727-byte profile byte-for-byte.
 - [x] Installed Notepad++ with Ctrl+Space: AI ghost, exact append ` I will share my comments with you shortly.`, 48x48 clipboard image restored, no AI suffix learned, profile 727 bytes.
 - [x] Installed clean button: seeded 4 words + 1 phrase; live click backed up 945 bytes, left a 727-byte empty profile, removed `cleantestword`, kept settings/AI config hashes.
+- [x] Installed Bangla direct Unicode: `আমি ডকুমেন্টটি পর্যালোচনা করেছি।` → AI ghost → Tab appended ` এতে কিছু গুরুত্বপূর্ণ পর্যবেক্ষণ পাওয়া গেছে।` exactly; image restored; profile 727; no Bangla AI suffix learned.
+- [x] TSF Avro input in Notepad++: `ami ` → `আমি `.
+- [ ] Combined TSF-input → Bangla ghost run (focus-sensitive harness did not capture it reliably).
 - [x] Core **157 passed / 2 ignored**; desktop **69 passed / 3 ignored**; web build PASS; fmt PASS.
 - [x] Android core sync: gate excludes the feature-gated `core/src/ai.rs`; all three `.so` hashes and 28 UniFFI symbols pass, artifacts unchanged.
 - [ ] Live dropdown selection and 8 px icon position in a named app.
