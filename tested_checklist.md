@@ -12,6 +12,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] AI 400-token migration to 1,200: live config on disk changed 400 -> 1,200 and produced an AI ghost; 400-token requests returned an empty assistant message.
 - [x] Live Notepad++ 8.6.2 debug: `app=notepad++`, AI ghost, Tab appended ` I will share my comments with you shortly.` exactly, clipboard image restored, learned hits empty.
 - [x] Core **157 passed / 2 ignored**; desktop **69 passed / 3 ignored**; web build PASS; fmt PASS.
+- [x] Android core sync: gate excludes the feature-gated `core/src/ai.rs`; all three `.so` hashes and 28 UniFFI symbols pass, artifacts unchanged.
 - [ ] Reinstall this build, live clean/dropdown clicks, installed release re-test.
 - [ ] A.1.10 upgrade data reset (data survived the fd14618 install; earlier reset still open).
 

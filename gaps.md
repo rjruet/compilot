@@ -179,8 +179,11 @@ old 400-token AI default was spent on reasoning, so `normalize()` migrates it to
 1,200; a 400-token config wrote 1,200 and produced a ghost, and 1,200-token
 requests appended exactly. Live Notepad++ 8.6.2 debug: `app=notepad++`, AI ghost,
 Tab appended ` I will share my comments with you shortly.` exactly, clipboard
-image restored, no AI suffix word learned. Core 157/2 ignored; desktop 69/3
-ignored; web build and fmt PASS. Reinstall, live clean/dropdown clicks and the
+image restored, no AI suffix word learned. The Android sync gate now excludes the
+feature-gated `core/src/ai.rs` because `core-ffi` builds with
+`default-features = false`; all `.so` hashes and UniFFI symbols still pass.
+Core 157/2 ignored; desktop 69/3 ignored; web build and fmt PASS. Reinstall,
+live clean/dropdown clicks and the
 installed release are still pending. A.1.10 data survived fd14618 but the earlier
 reset remains open. **No workflow becomes Verified.**
 

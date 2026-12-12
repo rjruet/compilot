@@ -46,6 +46,11 @@ setup.
 - **Notepad++ live debug:** `app=notepad++`, Scintilla line 29, AI ghost, Tab
   appended ` I will share my comments with you shortly.` exactly; the 48x48
   clipboard image was restored; no AI suffix word was learned.
+- **Android core sync:** `core-ffi` builds `lekhok-core` with
+  `default-features = false`, so `core/src/ai.rs` is not linked into the
+  Android artifact. The sync gate now excludes that feature-gated file; all
+  three `.so` hashes and all 28 UniFFI symbols still pass and the native
+  artifacts are unchanged.
 - **Tests:** core **157 passed / 2 ignored**; desktop **69 passed / 3 ignored**;
   web build PASS; fmt PASS.
 - **Still pending:** reinstall this build, live clean/dropdown clicks, the icon

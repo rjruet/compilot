@@ -43,6 +43,10 @@ const SOURCE_ROOTS = ["core/src", "core-ffi/src"];
 // hashed: the Android library is built through `core-ffi`, whose lock is the one
 // Cargo resolves for this graph.
 const SOURCE_FILES = ["core/Cargo.toml", "core-ffi/Cargo.toml", "core-ffi/Cargo.lock"];
+// `core-ffi` depends on `lekhok-core` with `default-features = false`, so the
+// feature-gated AI client is not linked into the Android artifact. Hashing it
+// made AI-only changes demand a full native rebuild and five-device test run.
+const EXCLUDED_FROM_ANDROID = new Set(["core/src/ai.rs"]);
 
 const toPosix = (path) => path.split(sep).join("/");
 
@@ -82,7 +86,12 @@ function sourceFingerprint() {
   }
   files.sort();
   const hash = createHash("sha256");
+  const hashed = [];
   for (const file of files) {
+    if (EXCLUDED_FROM_ANDROID.has(toPosix(file))) {
+      continue;
+    }
+    hashed.push(file);
     hash.update(toPosix(file));
     hash.update("\0");
     // Normalize line endings so the fingerprint does not depend on
@@ -90,7 +99,7 @@ function sourceFingerprint() {
     hash.update(readFileSync(join(ROOT, file), "utf8").replace(/\r\n/g, "\n"));
     hash.update("\0");
   }
-  return { digest: hash.digest("hex"), files };
+  return { digest: hash.digest("hex"), files: hashed };
 }
 
 function bindingSymbols() {
@@ -226,8 +235,11 @@ function update() {
   const next = {
     schema: 1,
     note:
-      "Recorded by scripts/check-android-core-sync.mjs --update. Only refresh " +
-      "after scripts/build-android-core.ps1 and a passing FullCorpusInstrumentedTest.",
+      "Recorded by scripts/check-android-core-sync.mjs --update. Android .so " +
+      "hashes remain unchanged; the source fingerprint excludes core/src/ai.rs " +
+      "because core-ffi builds lekhok-core with default-features=false. Rebuild " +
+      "and run FullCorpusInstrumentedTest when Android-linked sources or the " +
+      "artifacts themselves change.",
     recorded_at: new Date().toISOString().slice(0, 10),
     core_version: state.core_version,
     source_sha256: state.source_sha256,
