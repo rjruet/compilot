@@ -28,29 +28,28 @@ setup.
 - **Release:** tagged `v0.1.6-preview` at `8dc4428`; the public preview is
   https://github.com/rjruet/compilot-release/releases/tag/v0.1.6-preview with
   the installer, portable ZIP, debug APK, standalone desktop EXE, signing notes
-  and `SHA256SUMS.txt`.
-- **Artifacts:** installer 11,137,965 bytes, SHA-256
-  `22553acd7b25cef32ce32cc966e10421deb9cacb118a0bbd91eb661326042c0a`;
-  portable ZIP 5,033,564 bytes, SHA-256
-  `10b342b1ae838e2a50806387041ec2a1d197115af4c29bd6e4374c3b0612eadc`;
+  and `SHA256SUMS.txt`. The workflow republished it from `a873131`.
+- **Artifacts:** installer 11,145,793 bytes, SHA-256
+  `8a7a0adbc93e8364212abfd36c7a0d1bee31de817a8c9d0329930666e770a801`;
+  portable ZIP 5,033,562 bytes, SHA-256
+  `9b37c8b3a48e2306a58a072df8e5418762c8cb2267ae901438eb6aa942fd8533`;
   debug APK 19,722,839 bytes, SHA-256
-  `5c3c9a608f7456be91f9f59e9d1965f9763684da2ffdf67924d9da7ccd05dbcc`.
+  `e0c6c7c123bd84fbe8a322260a49d339b1bd79abe03c85667b55e96b402248ed`.
   Every downloaded asset matched `SHA256SUMS.txt`.
-- **Build jobs:** `release.yml` run 48978104200 passed the tag/version, Android
-  and Windows build jobs. The publish job stopped at "Require the public
-  release token" because `RELEASE_REPO_TOKEN` is not configured; the release was
-  published manually with `gh release create`.
-- **Installed public asset:** the public installer exited 0 on the second run;
-  the installed EXE reports `0.1.6-preview`, is 14,611,968 bytes, SHA-256
-  `40B038E72D00E50C8C59E80EE29F73000BF13C8712A3C8B20D9AED55FE834047`,
+- **Publishing:** `RELEASE_REPO_TOKEN` is configured. `release.yml` run
+  48980839657 passed the tag/version, Android, Windows and **Publish to
+  compilot-release** jobs end to end.
+- **Installed public asset:** the public installer exited 0; the installed EXE
+  reports `0.1.6-preview`, is 14,611,968 bytes, SHA-256
+  `1F9451BD36D34FF3E637DD6256B8F7285D5CDE5DADE439D8385740E08F2E2E66`,
   and is **NotSigned**. Settings, AI config and profile remained valid.
 - **Public UI proof:** the caret icon was visible at the caret, moved right with
   typing, moved to the new line, the action panel stayed open for 4 s and closed
   on the second icon click, and Ctrl+Shift+Space toggled it.
 - **Public latency:** installed first paint measured **2.8–2.9 s**, versus
   **0.92–1.40 s** in the debug trace. The installed 1 s target is not yet met.
-- **Open:** publisher signing, `RELEASE_REPO_TOKEN`, three Verified workflows,
-  and the installed latency gap. No workflow is **Verified**.
+- **Open:** publisher signing, three Verified workflows, and the installed
+  latency gap. No workflow is **Verified**.
 
 ## 2026-12-12 - Phase 1 ghost streaming and latency
 
