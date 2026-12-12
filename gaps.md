@@ -190,7 +190,7 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
 
-**Revision 17 (2026-12-12, v0.1.7-preview candidate):** The installed preview
+**Revision 17 (2026-12-12, v0.1.7-preview published):** The installed preview
 now enables every eligible app by default under policy Appendix B.1, with a
 master switch and a per-app opt-out; existing schema-1 settings are widened on
 first launch and keep their old list for explicit mode. The caret icon, ghost
@@ -205,18 +205,25 @@ cleans the desktop crate and runs a `--build-info` probe that reports the ghost
 model the binary actually uses. A byte scan of the v0.1.6 installer payload
 found `gpt-6-luna` split across instruction boundaries, so the earlier
 "missing model" conclusion was wrong; the v0.1.6 2.8–2.9 s harness number is
-superseded by the v0.1.7 trace, and the 1 s target remains open. Local gate: core 160/2
-ignored, desktop 75/3, caret 21/2, FFI 12+2, Windows IME 23, mobile core 133,
-bench PASS, Android debug BUILD SUCCESSFUL, web build and fmt PASS. Installed
-`0.1.7-preview` (SHA-256 `638E0521…`, `NotSigned`) migrated to
+superseded by the v0.1.7 trace, and the 1 s target remains open. Local gate:
+core 160/2 ignored, desktop 75/3, caret 21/2, FFI 12+2, Windows IME 23, mobile
+core 133, bench PASS, Android debug BUILD SUCCESSFUL, web build and fmt PASS.
+Installed local `0.1.7-preview` (SHA-256 `638E0521…`, `NotSigned`) migrated to
 `settingsVersion=2`, `suggestAllApps=true`, `disabledApps=0`; OpenCode (not in
 the old allow-list) showed the icon, opened and closed the panel, and produced
-a ghost with `app=opencode`. The installed trace reported
+a ghost with `app=opencode`. The local trace reported
 `AI request model="gpt-6-luna"` with first token **1,288–1,298 ms** and total
-**1,361–1,377 ms**. The icon moved with typing and the new line, and the
-dedicated Ctrl+Shift+Space test toggled the panel. The 1 s end-to-end target is
-**not met**: the endpoint first token alone is ~1.29 s. **No workflow becomes
-Verified.**
+**1,361–1,377 ms**. Public `v0.1.7-preview` (release run 48992273548) published
+installer SHA-256 `3948dd79…`, portable ZIP `72131235…`, APK `49972e1b…`; every
+asset matched `SHA256SUMS.txt`. The public Windows job's `--build-info` probe
+reported `ghost_model=gpt-6-luna`. The installed public EXE is SHA-256
+`BE4393A6…`, `NotSigned`, and preserved settings/AI/profile; `--build-info`
+reported `version=0.1.7-preview`, `ghost_model=gpt-6-luna`; OpenCode showed the
+icon, opened the panel and closed it on the second icon click. The public trace
+reported first token **1,606 ms**, total **1,690 ms**. The 1 s end-to-end target
+is **not met** (first token 1.29–1.61 s). The public Ctrl+Shift+Space sample was
+inconclusive because the harness clicked an OpenCode menu item; the local
+dedicated test passed. **No workflow becomes Verified.**
 
 **Revision 15 (2026-12-12, Notepad++ removed from the allow-list):** the
 installed `0.1.4-preview` produced no ghost. `lekhok-desktop` was not running,
