@@ -133,22 +133,22 @@ repository:
   opt-in ghost (when **Local model pack** is chosen) can invoke it. Packs are
   user-supplied and unsigned; catalog downloads are SHA-256 verified but not
   publisher-signed.
-- **Themes**: dark, light and colorful, with the floating bar tinted to match.
+- **Themes**: dark, light and colorful; the compact floating bar uses a neutral graphite strip.
 - No network access except an AI call you explicitly run, and the AI layer is
   disabled by default.
 
 ### Floating bar — the system-wide soft keyboard
 
 - **Ctrl+Alt+K** toggles a compact, always-on-top control strip from anywhere. It
-  has no text field of its own: it carries the mic, the language pill, send, AI,
-  full window, settings and hide, and the writing happens in the app behind it.
-- Drag it by its toolbar or footer. It is not in the taskbar and remembers the app
+  has no text field of its own: it carries the mic, the language pill and the
+  power/status button, and the writing happens in the app behind it. Settings and
+  the full editor stay in the tray menu.
+- Drag it by the empty toolbar area. It is not in the taskbar and remembers the app
   that was in front when it opened.
 - The mic dictates on this PC (see **Voice writing** below). The language pill
   switches Auto / English / বাংলা without opening settings.
-- A live context line names the focused app, whether the caret or only a value is
-  exposed, and whether it is one of the launch workflows. Settings → Apps lists every
-  app with a switch, so suggestions can be turned off per app.
+- Settings → Apps lists every app with a switch, so suggestions can be turned
+  off per app.
 - Sending is the only moment Lekhok types into another app; there is no global key
   logger.
 - The strip stays quiet: the credit **Developed by MindCoder** is the tooltip of

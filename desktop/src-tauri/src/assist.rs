@@ -60,7 +60,7 @@ const ASSIST_HEIGHT: f64 = 72.0;
 const CARET_MENU_WIDTH: f64 = 332.0;
 /// The native AI entry icon sits a little above the caret so it does not sit on
 /// the writing baseline or cover the ghost.
-const CARET_ICON_LIFT_PX: u32 = 8;
+const CARET_ICON_LIFT_PX: u32 = 16;
 const CARET_MENU_HEIGHT: f64 = 282.0;
 
 /// How much continuation a ghost may draw, chosen in Settings. `short` stays
@@ -1010,6 +1010,7 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField) {
         place_caret_menu(&window, caret);
     }
     let _ = window.show();
+    trace("caret menu shown");
     install_menu_hook(app.clone());
 }
 
@@ -1194,11 +1195,12 @@ pub fn start_caret_icon(app: &AppHandle) {
     std::thread::spawn(move || {
         for event in events {
             if event == IconEvent::Clicked {
+                trace("caret icon clicked");
                 // No selection is required: read the focused field and open the
                 // mode menu. Password fields and disabled apps never reach it.
                 let Some(field) = read_focused_field() else {
                     hide_caret_icon();
-                    return;
+                    continue;
                 };
                 let allowed = !app_disabled(&event_app, &field.app_id)
                     && !field.field_kind.is_sensitive()
@@ -1206,7 +1208,7 @@ pub fn start_caret_icon(app: &AppHandle) {
                 if !allowed {
                     trace(format!("caret menu refused for {}", field.app_id));
                     hide_caret_icon();
-                    return;
+                    continue;
                 }
                 show_caret_menu(&event_app, &field);
             }
@@ -3362,6 +3364,80 @@ fn editable_descendant(
     None
 }
 
+/// Resolve the Scintilla child that owns the caret when UIA only exposes a
+/// Group/Pane for the editor. Returns no surface for non-Scintilla apps.
+#[cfg(windows)]
+fn find_scintilla_child_deep(
+    parent: windows::Win32::Foundation::HWND,
+) -> Option<windows::Win32::Foundation::HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetWindow, GW_CHILD, GW_HWNDNEXT,
+    };
+
+    unsafe {
+        let mut child = match GetWindow(parent, GW_CHILD) {
+            Ok(child) => child,
+            Err(_) => return None,
+        };
+        while !child.is_invalid() {
+            let mut class = [0u16; 96];
+            let len = GetClassNameW(child, &mut class);
+            if len > 0
+                && String::from_utf16_lossy(&class[..len as usize])
+                    .to_ascii_lowercase()
+                    .contains("scintilla")
+            {
+                return Some(child);
+            }
+            if let Some(found) = find_scintilla_child_deep(child) {
+                return Some(found);
+            }
+            child = match GetWindow(child, GW_HWNDNEXT) {
+                Ok(next) => next,
+                Err(_) => break,
+            };
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn scintilla_caret_surface(target: isize, app_id: &str) -> Option<CaretSurface> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow};
+
+    let mut parent = if target != 0 {
+        HWND(target as *mut core::ffi::c_void)
+    } else {
+        unsafe { GetForegroundWindow() }
+    };
+    if !unsafe { IsWindow(Some(parent)).as_bool() } {
+        parent = unsafe { GetForegroundWindow() };
+    }
+
+    let direct = if target != 0 {
+        read_scintilla_field(HWND(target as *mut core::ffi::c_void), target, app_id)
+    } else {
+        None
+    };
+    let field = if let Some(field) = direct {
+        field
+    } else {
+        let child = find_scintilla_child_deep(parent)?;
+        read_scintilla_field(child, child.0 as isize, app_id)?
+    };
+    if field.field_kind.is_sensitive() {
+        return None;
+    }
+    let caret = field.caret?;
+    Some(CaretSurface {
+        caret,
+        app_id: app_id.to_string(),
+        field_kind: field.field_kind,
+        dark: field.dark,
+    })
+}
+
 /// Read only focused-surface metadata needed to place the AI icon. No text,
 /// value, selection content, or document range is read here.
 #[cfg(windows)]
@@ -3414,6 +3490,17 @@ fn read_caret_surface() -> Option<CaretSurface> {
         trace("caret surface: site rule blocked");
         return None;
     }
+
+    // Scintilla exposes no text pattern; its focused element arrives as a
+    // Group/Pane. Fall back to its own messages so the AI icon and menu work in
+    // Notepad++/SciTE as well as in UIA editors. Keep this app-scoped: walking
+    // Chrome's child tree every 120 ms would be wasteful.
+    if app_id.eq_ignore_ascii_case("notepad++") || app_id.eq_ignore_ascii_case("scite") {
+        if let Some(surface) = scintilla_caret_surface(target, &app_id) {
+            return Some(surface);
+        }
+    }
+
     let control = unsafe { element.CurrentControlType().ok() }?.0;
     if control != UIA_EditControlTypeId.0 && control != UIA_DocumentControlTypeId.0 {
         if control != UIA_PaneControlTypeId.0 && control != UIA_GroupControlTypeId.0 {
@@ -5611,10 +5698,10 @@ mod tests {
         };
         assert_eq!(
             caret_icon_anchor(caret, Dpi::STANDARD),
-            Point::new(100, 192)
+            Point::new(100, 184)
         );
         let scaled = Dpi::new(192).unwrap();
-        assert_eq!(caret_icon_anchor(caret, scaled), Point::new(100, 184));
+        assert_eq!(caret_icon_anchor(caret, scaled), Point::new(100, 168));
     }
 
     #[test]

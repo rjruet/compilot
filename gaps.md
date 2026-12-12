@@ -171,6 +171,18 @@ passed/3 ignored; web build and fmt PASS. Live clicks of the clean button and
 dropdown, the installed release and the icon position are still untested.
 A.1.10 (upgrade data reset) remains P0. **No workflow becomes Verified.**
 
+**Revision 13 (2026-12-12, compact bar and automatic Bangla/English ghost):** the
+installed c930874 release produced an **automatic** AI ghost in Notepad++ without
+Ctrl+Space for both English and Bangla. English: `I have reviewed the document.`
++ ` Please let me know if you need any further changes.`; Bangla:
+`আমি ডকুমেন্টটি পর্যালোচনা করেছি।` + ` কয়েকটি বিষয় আরও পরিষ্কার করা প্রয়োজন বলে আমি মনে করছি।`.
+Both profiles stayed 727 bytes and no AI suffix was learned. The floating bar is
+now a 260x54 graphite strip with mic, language and power; the caret icon uses a
+sparkle and a 16 px lift, and its click loop no longer exits after a refused
+click. The sparkle/dropdown live click was blocked by the locked desktop and is
+still unverified. Desktop 69/3 ignored; caret 21/1 ignored; web build and fmt
+PASS. **No workflow becomes Verified.**
+
 **Revision 12 (2026-12-12, clipboard restore, Scintilla Unicode and AI budget):** long
 accepts now snapshot and restore every clipboard format (a 48x48 image survived a
 Notepad accept). Notepad++ ignores synthetic Ctrl+V, so Scintilla-class targets

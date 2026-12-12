@@ -3,11 +3,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 
-use windows_sys::Win32::Foundation::{GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{
+    GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM,
+};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, CreateEllipticRgn, CreateFontW, CreateSolidBrush, DeleteObject, Ellipse, EndPaint,
-    FillRect, InvalidateRect, SelectObject, SetBkMode, SetTextColor, SetWindowRgn, TextOutW,
-    UpdateWindow, PAINTSTRUCT, TRANSPARENT,
+    BeginPaint, CreateEllipticRgn, CreateSolidBrush, DeleteObject, Ellipse, EndPaint, FillRect,
+    InvalidateRect, Polygon, SelectObject, SetWindowRgn, UpdateWindow, PAINTSTRUCT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
@@ -756,42 +757,56 @@ fn paint_icon(hwnd: HWND, appearance: Appearance) {
                     SelectObject(hdc, previous);
                 }
 
-                // Draw a small "AI" glyph in white on top of the coloured circle.
-                SetBkMode(hdc, TRANSPARENT as i32);
-                SetTextColor(hdc, 0x00FFFFFF);
-                let font_height = (client.bottom - client.top) / 2;
-                let font = CreateFontW(
-                    font_height,
-                    0,
-                    0,
-                    0,
-                    700,
-                    0,
-                    0,
-                    0,
-                    1,
-                    0,
-                    0,
-                    0,
-                    0,
-                    std::ptr::null(),
-                );
-                let old_font = if !font.is_null() {
-                    SelectObject(hdc, font)
-                } else {
-                    std::ptr::null_mut()
-                };
-                let label: Vec<u16> = "AI".encode_utf16().collect();
-                let text_width = client.right - client.left;
-                let text_height = client.bottom - client.top;
-                let x = (text_width - (label.len() as i32 * font_height / 2)) / 2;
-                let y = (text_height - font_height) / 2;
-                TextOutW(hdc, x.max(0), y.max(0), label.as_ptr(), label.len() as i32);
-                if !old_font.is_null() {
-                    SelectObject(hdc, old_font);
-                }
-                if !font.is_null() {
-                    DeleteObject(font);
+                // Draw a four-point sparkle, not the letters "AI", so the
+                // caret entry reads as an assistant mark at 24 px.
+                let sparkle = CreateSolidBrush(0x00FFFFFF);
+                if !sparkle.is_null() {
+                    let old_brush = SelectObject(hdc, sparkle);
+                    let width = client.right - client.left;
+                    let height = client.bottom - client.top;
+                    let cx = width / 2;
+                    let cy = height / 2;
+                    let outer = ((width.min(height) as f32) * 0.32).max(4.0) as i32;
+                    let inner = ((outer as f32) * 0.30).max(1.0) as i32;
+                    let points = [
+                        POINT {
+                            x: cx,
+                            y: cy - outer,
+                        },
+                        POINT {
+                            x: cx + inner,
+                            y: cy - inner,
+                        },
+                        POINT {
+                            x: cx + outer,
+                            y: cy,
+                        },
+                        POINT {
+                            x: cx + inner,
+                            y: cy + inner,
+                        },
+                        POINT {
+                            x: cx,
+                            y: cy + outer,
+                        },
+                        POINT {
+                            x: cx - inner,
+                            y: cy + inner,
+                        },
+                        POINT {
+                            x: cx - outer,
+                            y: cy,
+                        },
+                        POINT {
+                            x: cx - inner,
+                            y: cy - inner,
+                        },
+                    ];
+                    Polygon(hdc, points.as_ptr(), points.len() as i32);
+                    if !old_brush.is_null() {
+                        SelectObject(hdc, old_brush);
+                    }
+                    DeleteObject(sparkle);
                 }
             }
         }

@@ -385,8 +385,8 @@ async fn ai_run(app: tauri::AppHandle, request: AiActionRequest) -> Result<AiRes
 
 // --- Desktop shell: settings, tray, autostart, window modes -----------------
 
-const BAR_WIDTH: f64 = 420.0;
-const BAR_HEIGHT: f64 = 84.0;
+const BAR_WIDTH: f64 = 260.0;
+const BAR_HEIGHT: f64 = 54.0;
 
 fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = app
