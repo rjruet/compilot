@@ -37,7 +37,7 @@ signatures or live authenticated BYOK inference, and leaves the v0.2 gate unmet.
 | iOS network model | Local-only keyboard extension; `RequestsOpenAccess` off; no cross-app context or mic | Bengali plan’s “cloud/BYOK first” iOS strategy |
 | macOS input path | InputMethodKit IME first; Accessibility overlay second | Bengali plan’s `AXUIElement` + `CGEvent`-only path |
 | Windows input path | TSF/IME primary; UIA + `SendInput` fallback | Low-level hook as the primary path |
-| Windows Bengali behavior | Bijoy Classic Unicode behind persisted `unibijoy`, with the existing TSF GUID unchanged | A new profile identity or the older Latin-then-`Tab` offer as the direct keyboard |
+| Windows Bengali behavior | Sign-first Bijoy Classic (`unibijoy`), historical UniBijoy Old (`unibijoy_old`, AltGr) and Avro in the desktop/floating bar; the existing TSF GUID stays sign-first | A new profile identity or the older Latin-then-`Tab` offer as the direct keyboard |
 | Windows AI provider | One OpenCode provider with Zen/Go lanes, separate URLs/models, and one shared key | Two providers, split keys, or a cloud autocomplete path |
 | Windows local model | `.lekhokmodel` parity with Android; bundled llama.cpp `v1.0.0` (`b1b770d`) x64 for explicit actions | Desktop-only pack format, cloud-only assistance, or inference on the keystroke path |
 | Caret AI access | Native non-activating overlay adjacent to the caret | A focus-taking webview popup or mouse-following window |
@@ -89,19 +89,19 @@ These are the last recorded numbers, not a claim that the current working tree i
 
 | Suite | Last recorded result |
 |---|---|
-| `core` tests | 156 passed, 2 ignored (network tests) |
-| `desktop/src-tauri` tests | 62 passed, 3 ignored (2026-12-11; +2 return-to-caret-menu keyboard tests on top of the Vulkan-layout and cache-reuse tests; the ignored real-model smoke, perf probe and fallback probe require a local pack) |
+| `core` tests | 170 passed, 2 ignored (network tests; 2026-12-14 sign-first/old-board tests) |
+| `desktop/src-tauri` tests | 84 passed, 3 ignored (2026-12-14; three Bengali boards and the sign-first composer; the ignored real-model smoke, perf probe and fallback probe require a local pack) |
 | `windows-ime` tests | 23 passed; Bengali composition, artifact/profile behavior, English suggestion provider |
 | caret AI overlay tests | 21 passed; native window contract also passed |
-| `core-ffi` tests | 12 unit + 2 conformance passed; transliteration, gating, determinism, differential, panic isolation, full snapshot |
-| Mobile core (`--no-default-features`) | 132 passed; AI/network layer excluded |
+| `core-ffi` tests | 12 unit + 2 conformance passed, 1 ignored; transliteration, gating, determinism, differential, panic isolation, full snapshot |
+| Mobile core (`--no-default-features`) | 141 passed; AI/network layer excluded |
 | `bench` tests | 10 passed on the 2026-11-22 recorded run; corpus-rights manifest included |
-| `bench --check` | PASS; 175 samples, p95 0.005 ms (2026-12-04); next-word 0.0% on an empty profile |
-| Android instrumented | Full 175+50 corpus 1/1 on API 26, 30, 34 phone, 34 tablet, 34 low-RAM (2026-12-04) |
+| `bench --check` | PASS; 175 samples, p95 0.004 ms (2026-12-14); next-word 0.0% on an empty profile |
+| Android instrumented | 2026-12-04 five-class run passed; the 2026-12-14 artifacts were rebuilt and the current five-device run is pending |
 | `langpacks` gate | PASS (2026-11-22); 20 packs, 60 synthetic cases, 100% classified-token accuracy, 100% coverage |
 | `ablation` gate | PASS (2026-11-22); Tier 1 stays shadow-only, 0.0 top-1 delta |
 | `npm` checks | 3 passed |
-| Android debug APK | build passed (2026-11-24) |
+| Android debug APK | build passed (2026-12-14); JVM unit 29 passed, 0 failed |
 | Format/parse checks | passed |
 
 **Bench quality baseline:**
@@ -129,7 +129,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 ### 2.3 Compatibility truth
 
 - Notepad, Gmail in Chrome, and Word are all **Untested** for the complete OS-wide assist workflow. Focused Notepad TSF codepoint/Backspace and caret-icon visibility/focus/click checks passed separately.
-- The Windows TSF IME now uses Bijoy Classic Unicode behind persisted `unibijoy` with its GUID unchanged. Focused Notepad checks pass for কি, কো, আ, ক্ত, exact Backspace, no AltGr, plus Avro and English passthrough. Word, Gmail, 32-bit hosts, elevated windows, and the secure desktop remain unverified.
+- The Windows TSF IME now uses the fixed sign-first Bijoy Classic Unicode behind persisted `unibijoy` with its GUID unchanged. Focused Notepad checks pass for কি, কো, আ, ক্ত, exact Backspace, no AltGr, plus Avro and English passthrough. The desktop/floating bar additionally offers historical UniBijoy Old with AltGr; the TSF language profile does not select it. Word, Gmail, 32-bit hosts, elevated windows, and the secure desktop remain unverified.
 - The installed/staged release DLL mismatch is repaired: SHA-256 `A7928D76D0C5ACF4A8F5E02CF059A36384756FEBC9D545C5BA66DCAC4A0D542D`. English profile code is present and `status.ps1` is corrected; live English candidate UI is still unverified, and the bundle verifier now rejects stale payloads.
 - No row in the compatibility matrix is **Verified**, so the v0.2 release gate is not met. A clean-profile install is not proven.
 - The Android IME has no `INTERNET` permission; five-class smoke tests pass, and the full 175+50 corpus passes on all five device classes (2026-12-04).
@@ -194,7 +194,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 |---|---|---|---|---|
 | 80+ languages | Yes | 16 | 20 packs; EN + BN proven | Phase 3: 20; Phase 8: 80+ |
 | Code-switching | n/s | n/s | Partial; Auto ranking | Phase 3 |
-| Romanized Bengali / Bijoy Classic Unicode | No | No | Partial; Avro and Bijoy Classic Unicode (`unibijoy`) in TSF and playground | Phase 3/5 |
+| Romanized Bengali / Bijoy Classic Unicode | No | No | Partial; Avro, sign-first Bijoy Classic (`unibijoy`) and historical UniBijoy Old (`unibijoy_old`, AltGr) in the desktop/floating bar; TSF is sign-first only | Phase 3/5 |
 | Windows system-wide | Yes | No | Partial; UIA + TSF | Phase 5 |
 | macOS system-wide | No | Yes | No | Phase 6 |
 | Linux system-wide | No | No | No | Phase 6 |
@@ -202,7 +202,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 | iOS keyboard | No | No | No | Phase 7 |
 | Chrome/Edge extension | Yes | No | No | Contingency only |
 | Google Workspace / Microsoft 365 | Yes | Yes | Partial; Gmail/Word untested | Phase 5 |
-| Bengali direct input | n/s | n/s | Partial; Bijoy Classic Unicode TSF passes focused Notepad codepoints; Word/Gmail/32-bit/elevated/secure desktop unverified | Phase 5 |
+| Bengali direct input | n/s | n/s | Partial; sign-first Bijoy Classic TSF passes focused Notepad codepoints; UniBijoy Old/AltGr is desktop/floating-bar only; Word/Gmail/32-bit/elevated/secure desktop unverified | Phase 5 |
 
 ### 3.4 Privacy, display, accessibility, and business
 
@@ -412,7 +412,7 @@ Already present:
 - `bench/corpora/languages.jsonl`: 60 synthetic cases, three per pack.
 - `bench --bin langpacks`: per-pack accuracy/coverage dashboard and a 98% accuracy / 50% coverage gate. Recorded run: **100% accuracy, 100% coverage, 60 cases** (synthetic).
 - `Predictor::next_bilingual` now weights the non-caret script by its share of the recent context instead of a fixed 0.72.
-- Bijoy Classic Unicode now backs persisted `unibijoy` in TSF without changing its GUID. Focused Notepad codepoints (কি, কো, আ, ক্ত), pre-base vowels, `g` conversion, conjuncts/reph/phalas, exact Backspace, and no AltGr pass; Avro and English passthrough pass.
+- Sign-first Bijoy Classic Unicode now backs persisted `unibijoy` in TSF without changing its GUID; the desktop/floating bar also offers historical UniBijoy Old with AltGr. Focused Notepad codepoints (কি, কো, আ, ক্ত), pre-base vowels, `g` conversion, conjuncts/reph/phalas, exact Backspace, and no AltGr pass; Avro and English passthrough pass.
 
 Still missing:
 
@@ -470,7 +470,7 @@ Build:
 
 Already present:
 
-- Windows TSF text service with Avro and Bijoy Classic Unicode. Persisted `unibijoy` now selects Bijoy Classic Unicode behavior without changing the existing TSF GUID.
+- Windows TSF text service with Avro and sign-first Bijoy Classic Unicode. Persisted `unibijoy` selects the fixed sign-first behavior without changing the existing TSF GUID; the desktop/floating bar adds historical UniBijoy Old with AltGr.
 - Focused live Notepad checks pass for **কি, কো, আ, ক্ত**, including pre-base vowels, `g` conversion, conjuncts/reph/phalas, exact Backspace, and no AltGr. Avro and English passthrough still pass.
 - TSF artifact repair: installed/staged release DLL SHA-256 `A7928D76D0C5ACF4A8F5E02CF059A36384756FEBC9D545C5BA66DCAC4A0D542D`; English profile code is present; `status.ps1` reports the corrected state; the bundle verifier now fails on a stale payload.
 - Host NSIS install/reinstall/uninstall history: `/S` exit 0 and profile/tip registration/removal, with the loaded-DLL folder caveat. This is not a clean-profile install result.
@@ -681,17 +681,24 @@ Release cuts are phase exits, not dates.
 | **v0.4 — Multilingual** | Phases 3–4 | 20 languages with published scores; LID ≥ 98%; grammar F0.5 and false-fix gates |
 | **v1.0 — Five platforms** | Phases 6–8 plus Phase 9 proof | Signed/notarized/rollback; 80+ languages; WCAG 2.2 AA; crash-free ≥ 99.7%; public scorecard |
 
-**Current release truth (2026-12-14):** `v0.1.8-preview` is published; the
-`v0.1.9-preview` candidate adds a manual proxy (off by default), a proxy-aware
-HTTP client, Test proxy/Test AI buttons, an issue toast and Issues list, and a
-settings window/sheet that fits the screen. The local gate passes: core 162/2
-ignored, desktop 78/3, caret 21/2, FFI 12+2, Windows IME 23, mobile core 133,
-bench PASS, Android debug BUILD SUCCESSFUL, web build and fmt PASS. The proxy
-audit found `192.168.46.8:8080` unreachable while direct HTTPS worked; the app's
-direct AI requests returned empty assistant messages, now visible through Test
-AI. Installed evidence is pending. The v0.2 gate remains unmet: no compatibility
-workflow is Verified; the installer is not publisher-signed; clean-profile
-install/rollback and three Verified workflows remain unproven.
+**Current release truth (2026-12-14):** `v0.1.9-preview` is published. The
+`v0.1.10-preview` candidate fixes the sign-first UniBijoy composer, restores
+the historical UniBijoy Old board with AltGr, adds the three-board Bengali picker
+to the floating bar/Settings and `Ctrl+Alt+B`, and rebuilds the Android core
+artifacts. The local gate passes: core **170/2 ignored**, desktop **84/3**,
+caret **21/2**, FFI **12+2** (1 ignored), Windows IME **23**, mobile core **141**,
+bench **PASS** (p95 0.004 ms), Android debug **BUILD SUCCESSFUL**, Android JVM
+**29 passed**, web build and fmt PASS, Android core sync PASS. Installed
+`0.1.10-preview` (EXE `1CB01D26…`, installer `C0BA39EB…`, `NotSigned`) migrated
+schema-2 `unibijoy` to `unibijoy_old`, fits 1136×711 in the 1366×720 work area,
+shows the three bar labels, and produced the expected positional/AltGr text in a
+DevTools-driven UI check. The installed shortcut state reports
+`language=Ctrl+Alt+L`, `layout=Ctrl+Alt+B`, `force=Ctrl+Space`; synthetic key
+injection did not raise an OS hotkey in this session, so the physical chord is
+unverified. The five-device instrumented and public checks are pending. The v0.2
+gate remains unmet: no compatibility workflow is Verified; the installer is not
+publisher-signed; clean-profile install/rollback and three Verified workflows
+remain unproven.
 
 ---
 
@@ -1029,6 +1036,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-12-12 | Ghost streaming + latency | SSE streaming for OpenAI-compatible endpoints, first-partial offer creation, 256-token/600-char/8 s ghost caps, 250 ms idle delay, shared HTTP agent, and `gpt-6-luna` ghost model; endpoint first token 832 ms vs 2,106 ms before; in-app first token 920–1,403 ms, total 1,204–1,493 ms; caret icon follows caret with busy dots, pinned panel + Ctrl+Shift+Space, theme-aware icon/bar; core 159/2, desktop 72/3; installed check pending |
 | 2026-12-12 | v0.1.6-preview release | Tag/version + Android + Windows build jobs PASS; `RELEASE_REPO_TOKEN` configured and workflow run 48980839657 published end to end; public assets matched `SHA256SUMS.txt`; installed public installer `0.1.6-preview` passed caret icon/panel/shortcut checks; installed first paint 2.8–2.9 s, so the 1 s target remains open |
 | 2026-12-12 | v0.1.7-preview published | Default-on eligible apps (policy B.1), one app gate, UIA caret-follow, empty-field panel, 28 px icon, build-info probe; release run 48992273548 published installer `3948dd79…`, portable ZIP `72131235…`, APK `49972e1b…`; public assets matched `SHA256SUMS.txt`; installed public build reports `gpt-6-luna`, OpenCode icon/panel PASS; public first token 1,606 ms; 1 s end-to-end target not met; signing and Verified workflows open |
+| 2026-12-14 | v0.1.10-preview candidate | Sign-first UniBijoy composer fix (reported **ভালবািস হেয়ছে** → **ভালবাসি হয়েছে**), historical UniBijoy Old with AltGr, three-board floating-bar/Settings picker, `Ctrl+Alt+B` cycle, schema-3 migration, Android core rebuilt; core 170/2, desktop 84/3, caret 21/2, FFI 12+2, IME 23, mobile 141, bench PASS, Android debug + 29 JVM, web/fmt/sync PASS; installed EXE `1CB01D26…`/installer `C0BA39EB…` migrated, produced expected text in a DevTools UI check, and registered `Ctrl+Alt+B` (physical chord unverified); public and five-device instrumented pending |
 | 2026-12-14 | v0.1.9-preview candidate | Manual proxy (off by default), proxy-aware agent, Test proxy/AI, issue toast/list, settings window clamp/compact; local gate PASS; installed window 1136×711 in 1366×720, proxy default false, toast window created; stored proxy unreachable and AI returned empty messages; public pending |
 | 2026-12-12 | v0.1.8-preview published | Continuation-only ghost, empty/partial stream recovery, capability-based surface gate, pinned panel, faster pacing; local gate PASS; installed panel pin PASS; Notepad `Hello ` ghost 1,182 ms first paint / 827 ms first token; local 0.6B >9 s on this CPU; public assets pending |
 | 2026-12-11 | Installed release smoke | CI `main` `1a53074` installer 11,095,646 bytes (SHA-256 `7B65A683...`) installed; installed desktop 14,486,528 bytes (SHA-256 `2D3F9BFD...`) passed Notepad Tier 0; installed TSF 597,504 bytes (SHA-256 `94CC8642...`) passed Avro/Bijoy in a fresh process. No PFX; W1/W2 remain Partial |

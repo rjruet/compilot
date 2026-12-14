@@ -89,10 +89,14 @@
                     <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                   </svg>
                 </button>
-                <select id="barLanguage" class="bar-select" aria-label="Writing language">
+                <select id="barLanguage" class="bar-select" aria-label="Writing language and Bengali layout">
                   <option value="auto">Auto</option>
                   <option value="english">English</option>
-                  <option value="bengali">বাংলা</option>
+                  <optgroup label="বাংলা">
+                    <option value="bengali:unibijoy">বাংলা · UniBijoy</option>
+                    <option value="bengali:unibijoy_old">বাংলা · UniBijoy Old</option>
+                    <option value="bengali:phonetic">বাংলা · Avro</option>
+                  </optgroup>
                 </select>
                 <span class="bar-spacer" data-tauri-drag-region></span>
                 <button
@@ -140,8 +144,9 @@
               <label class="field">
                 <span>Bengali layout</span>
                 <select id="quickBengaliLayout">
-                  <option value="phonetic">Avro phonetic</option>
-                  <option value="unibijoy">Bijoy Classic (Unicode)</option>
+                  <option value="phonetic">Avro</option>
+                  <option value="unibijoy">UniBijoy</option>
+                  <option value="unibijoy_old">UniBijoy Old</option>
                 </select>
               </label>
               <label class="field">
@@ -345,17 +350,21 @@
               <div class="shortcut-label">
                 <strong>Bengali keyboard</strong>
                 <small>
-                  How Latin keys become Bengali. <strong>Bijoy Classic (Unicode)</strong>
-                  is the traditional positional Bijoy layout — one Bengali letter
-                  per key (<kbd>d</kbd> <kbd>j</kbd> → <strong lang="bn">কি</strong>),
-                  with <kbd>Shift</kbd> for the second letter and <kbd>g</kbd> for
-                  independent vowels.
+                  How Latin keys become Bengali. <strong>UniBijoy</strong> types
+                  the vowel sign first (<kbd>d</kbd> <kbd>j</kbd> →
+                  <strong lang="bn">কি</strong>). <strong>UniBijoy Old</strong>
+                  is the historical four-layer board: type the consonant first
+                  (<kbd>j</kbd> <kbd>d</kbd> → <strong lang="bn">কি</strong>)
+                  and use <kbd>AltGr</kbd> for independent vowels.
+                  <strong>Avro</strong> is phonetic (<kbd>ami</kbd> →
+                  <strong lang="bn">আমি</strong>).
                 </small>
               </div>
               <div class="shortcut-input">
                 <select id="bengaliInput" class="bar-select" aria-label="Bengali keyboard layout">
-                  <option value="phonetic">Avro phonetic</option>
-                  <option value="unibijoy">Bijoy Classic (Unicode)</option>
+                  <option value="phonetic">Avro</option>
+                  <option value="unibijoy">UniBijoy</option>
+                  <option value="unibijoy_old">UniBijoy Old</option>
                 </select>
               </div>
             </div>
@@ -377,6 +386,28 @@
             </div>
             <p class="ai-note" id="languageShortcutHint">
               Click the field, then press the keys you want — for example Ctrl+Alt+L.
+            </p>
+            <div class="shortcut-row">
+              <div class="shortcut-label">
+                <strong>Bengali layout shortcut</strong>
+                <small>
+                  Switches to বাংলা and cycles UniBijoy → UniBijoy Old → Avro
+                  anywhere in Windows.
+                </small>
+              </div>
+              <div class="shortcut-input">
+                <input
+                  id="layoutShortcut"
+                  type="text"
+                  readonly
+                  spellcheck="false"
+                  aria-label="Bengali layout shortcut"
+                />
+                <button class="ghost" id="layoutShortcutReset" type="button">Reset</button>
+              </div>
+            </div>
+            <p class="ai-note" id="layoutShortcutHint">
+              Click the field, then press the keys you want — for example Ctrl+Alt+B.
             </p>
           </section>
 

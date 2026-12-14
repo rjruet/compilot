@@ -213,9 +213,12 @@ count 0 and cannot pass.
 ### Windows TSF
 
 `windows-ime/` is the system-wide Bengali/English service. It consumes the same
-Rust Avro transliterator and Bijoy Classic Unicode composer as the desktop
-playground. The desktop installer stages the payload and registers it through
-NSIS hooks; the clean-profile install path is still unverified.
+Rust Avro transliterator and sign-first Bijoy Classic composer as the desktop
+playground. The desktop/floating bar additionally exposes the historical
+four-layer UniBijoy Old table with AltGr through the shared `layout::old`
+module; the TSF profile identity stays on the sign-first board. The desktop
+installer stages the payload and registers it through NSIS hooks; the
+clean-profile install path is still unverified.
 
 ### Android
 

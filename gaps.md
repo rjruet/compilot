@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-10
+**Last revised:** 2026-12-14
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -189,6 +189,35 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 `RELEASE_REPO_TOKEN` now publishes end to end; the installed first paint is
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
+
+**Revision 20 (2026-12-14, v0.1.10-preview candidate):** the sign-first
+UniBijoy composer no longer attaches a pre-base sign to the previous open
+cluster. The reported **ভালবািস হেয়ছে** now renders **ভালবাসি হয়েছে**; a
+pre-base sign typed before a consonant binds to that consonant even mid-word,
+and a sign at the end of the run still falls back to the open consonant. The
+desktop/floating bar now offers three boards: **UniBijoy** (sign-first),
+**UniBijoy Old** (the historical four-layer board restored from the initial
+implementation; consonant-first `jd` → কি, AltGr independent vowels) and
+**Avro**. `Ctrl+Alt+B` switches to বাংলা and cycles the boards; it is
+rebindable and collision-checked. Desktop settings schema 3 migrates a saved
+`unibijoy` choice to `unibijoy_old`, while the fixed board remains selectable.
+The Android core was rebuilt for the shared layout/model change (all three
+`.so` files; bindings unchanged). Gates: core **170/2 ignored**, desktop
+**84/3**, caret **21/2**, FFI **12+2** (1 ignored), Windows IME **23**, mobile
+core **141**, bench **PASS** (p95 0.004 ms), Android debug **BUILD SUCCESSFUL**,
+Android JVM **29 passed**, web build and fmt PASS, Android core sync PASS. The
+five-device instrumented and public checks are pending. Installed
+`0.1.10-preview` (EXE `1CB01D26…`, installer `C0BA39EB…`, `NotSigned`) migrated
+schema-2 `unibijoy` to `unibijoy_old`/schema 3, fits the 1366×720 work area, and
+shows the three bar labels. A DevTools-driven check produced **ভালবাসি** /
+**হয়েছে** on both positional boards and **উক** from old AltGr. The installed
+shortcut state reports `language=Ctrl+Alt+L`, `layout=Ctrl+Alt+B`,
+`force=Ctrl+Space`; synthetic key injection did not raise an OS hotkey in this
+session, so the physical chord is unverified. The live profile stats and
+`updatedAtMs` changed during the check; learned words stayed 86 and the
+preferences were restored. Synthetic events are not a physical-key workflow.
+**The TSF language profile still selects sign-first UniBijoy; UniBijoy Old and
+AltGr are desktop/floating-bar only.** No workflow becomes Verified.
 
 **Revision 19 (2026-12-14, v0.1.9-preview candidate):** Settings → Network now
 offers **Use proxy** (off by default), host, port and **Test proxy**. The shared
@@ -462,7 +491,7 @@ For each selected workflow, all of the following must be true.
 | 2.3.4 | **Undo an accepted suggestion in one action using the editor's normal Undo.** | ◐ Synthetic backspaces + Unicode insert usually undo in one step, but this is untested per app. | Verify `Ctrl+Z` in all three; if a target app groups events differently, send the insertion as one undo unit where possible. |
 | 2.3.5 | **Continue typing, move the caret, or switch fields while a preview is pending without stale text.** | ✅ **Implemented:** the loop resets on line **or suffix** change, compares both on accept, and the generation counter discards an in-flight AI result. | UI check for focus switch and caret movement. |
 | 2.3.6 | **Accepted text exactly equals the previewed text.** | ✅ **Implemented:** a fix shows `old → new` built from the same `base`/`replacement` pair that `replacement_plan` types; grammar now returns caret-scoped edits instead of the whole line; AI offers carry the same suffix-safe contract. | UI check per offer type. |
-| 2.3.7 | **Bengali direct input at the caret.** | ◐ **Implemented in TSF:** Bijoy Classic Unicode keeps persisted `unibijoy` and its existing GUID; focused Notepad codepoint, Backspace, Avro, and English passthrough checks pass. No AltGr mapping. Word/Gmail/32-bit/elevated/secure-desktop coverage is still open. | Complete the host matrix and the ten workflow checks; a focused IME pass is not a Verified workflow. |
+| 2.3.7 | **Bengali direct input at the caret.** | ◐ **Implemented in TSF:** sign-first Bijoy Classic Unicode keeps persisted `unibijoy` and its existing GUID; focused Notepad codepoint, Backspace, Avro, and English passthrough checks pass. The desktop/floating bar adds historical UniBijoy Old with AltGr; the TSF profile still has no AltGr mapping. Word/Gmail/32-bit/elevated/secure-desktop coverage is still open. | Complete the host matrix and the ten workflow checks; a focused IME pass is not a Verified workflow. |
 
 ### 2.4 Controls
 
@@ -516,7 +545,7 @@ unverified.
 6. Type while a preview is pending; move the caret; switch fields; confirm no stale text appears.
 7. Disable the app in settings; confirm the pending preview disappears and no new preview appears.
 8. Focus a password field; confirm no preview and no learning.
-9. With বাংলা + Bijoy Classic Unicode, type the mapped keys for **কি** and confirm it appears at the caret without a Latin glyph; check **কো**, **আ**, **ক্ত**, exact Backspace, and that AltGr has no mapping.
+9. With বাংলা + sign-first UniBijoy, type **d** **j** for **কি** and confirm it appears at the caret without a Latin glyph; check **কো**, **আ**, **ক্ত**, exact Backspace, and that the TSF profile still has no AltGr mapping. In the desktop/floating bar, select UniBijoy Old and confirm consonant-first **j** **d** → **কি** and AltGr **s** → **উ**.
 10. Record Windows version, app/browser version, editor, preview type, and every limitation in this table.
 
 A passing build or unit test does **not** establish app compatibility. Only the UI checks do.
@@ -577,7 +606,7 @@ This is now a headline gap, not a language-count footnote.
 **What "direct Bengali at the caret" requires:**
 
 1. **Consume the physical key before the Latin character reaches the app.** A low-level keyboard hook or an IME/TSF service maps `j` + `d` to `কি` and emits Unicode into the focused field.
-2. **Maintain composition state** for matras, hasant, conjuncts, reph, phalas, and scheme-specific Shift layers. Bijoy Classic Unicode deliberately has **no AltGr mapping**; Avro uses its separate phonetic rules.
+2. **Maintain composition state** for matras, hasant, conjuncts, reph, phalas, and scheme-specific Shift layers. Sign-first Bijoy Classic in TSF deliberately has **no AltGr mapping**; the desktop/floating bar's historical UniBijoy Old uses AltGr; Avro uses its separate phonetic rules.
 3. **Never show Latin ghost text**; show the composed Bengali in the field as it is typed.
 4. **Handle Backspace at the glyph level**, not the Latin character level.
 5. **Respect per-app exclusions**; never engage in password fields.
