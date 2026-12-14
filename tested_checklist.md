@@ -21,7 +21,10 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Installed shortcut state: `language=Ctrl+Alt+L`, `layout=Ctrl+Alt+B`, `force=Ctrl+Space` registered.
 - [ ] Physical `Ctrl+Alt+B` chord and physical-key typing in Notepad, Gmail in Chrome and Word; synthetic key injection did not raise an OS hotkey in this session.
 - [x] Live profile stats/`updatedAtMs` changed during the installed check; learned words stayed 86 and language/scheme were restored to English/Avro.
-- [ ] Public `v0.1.10-preview` assets and public installed artifact.
+- [x] Public `v0.1.10-preview` release run 49198992568; every downloaded asset matched `SHA256SUMS.txt` (installer `702967D4…`, portable `07CF994D…`, APK `3A8C2E6F…`, standalone EXE `1F165249…`).
+- [x] Installed public EXE 14,752,768 bytes, SHA-256 `7BD6C18A…`, `NotSigned`; three labels, expected positional/AltGr text and registered `Ctrl+Alt+B` state rechecked; settings hash unchanged; AI config preserved.
+- [ ] Public installer TSF hook hung after the app files were installed and was terminated; installed IME DLL `BF9ABAEF…` needs a clean reinstall/registration check.
+- [ ] Physical `Ctrl+Alt+B` chord; synthetic key injection did not raise an OS hotkey in this session.
 - [ ] Notepad, Gmail in Chrome and Word remain unverified; no workflow becomes Verified.
 
 ## 2026-12-14 - v0.1.9-preview proxy, issue notices and settings fit

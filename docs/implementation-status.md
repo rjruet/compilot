@@ -61,6 +61,15 @@ setup.
   profile stats/`updatedAtMs` changed during the check; the learned-word count
   stayed 86 and the preferences were restored. Synthetic events are not a
   physical-key workflow. No workflow becomes Verified.
+- **Public:** release run 49198992568 published `v0.1.10-preview`; every
+  downloaded asset matched `SHA256SUMS.txt`. Installed public EXE 14,752,768
+  bytes, SHA-256 `7BD6C18A…`, `NotSigned`; installer `702967D4…`, portable
+  `07CF994D…`, APK `3A8C2E6F…`. The labels, expected positional/AltGr text and
+  shortcut state were rechecked; the settings hash was unchanged, AI config was
+  preserved, and profile preferences were restored. The public installer's TSF
+  hook hung after the app files were installed and was terminated; the installed
+  IME DLL is `BF9ABAEF…`, and a clean TSF reinstall/registration check remains
+  pending.
 
 ## 2026-12-14 - v0.1.9-preview candidate
 

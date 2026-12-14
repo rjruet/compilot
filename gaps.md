@@ -206,18 +206,24 @@ The Android core was rebuilt for the shared layout/model change (all three
 **84/3**, caret **21/2**, FFI **12+2** (1 ignored), Windows IME **23**, mobile
 core **141**, bench **PASS** (p95 0.004 ms), Android debug **BUILD SUCCESSFUL**,
 Android JVM **29 passed**, web build and fmt PASS, Android core sync PASS. The
-five-device instrumented and public checks are pending. Installed
+the five-device instrumented run remains pending. The public release
+`v0.1.10-preview` (run 49198992568) published and every downloaded asset matched
+`SHA256SUMS.txt`; installed public EXE `7BD6C18A…` rechecked the labels,
+positional/AltGr text and registered accelerator state. The local installed
 `0.1.10-preview` (EXE `1CB01D26…`, installer `C0BA39EB…`, `NotSigned`) migrated
 schema-2 `unibijoy` to `unibijoy_old`/schema 3, fits the 1366×720 work area, and
 shows the three bar labels. A DevTools-driven check produced **ভালবাসি** /
 **হয়েছে** on both positional boards and **উক** from old AltGr. The installed
 shortcut state reports `language=Ctrl+Alt+L`, `layout=Ctrl+Alt+B`,
 `force=Ctrl+Space`; synthetic key injection did not raise an OS hotkey in this
-session, so the physical chord is unverified. The live profile stats and
-`updatedAtMs` changed during the check; learned words stayed 86 and the
-preferences were restored. Synthetic events are not a physical-key workflow.
-**The TSF language profile still selects sign-first UniBijoy; UniBijoy Old and
-AltGr are desktop/floating-bar only.** No workflow becomes Verified.
+session, so the physical chord is unverified. The public installer's TSF hook
+hung after the app files were installed and was terminated; the installed IME
+DLL is `BF9ABAEF…`, and a clean TSF reinstall/registration check remains
+pending. The live profile stats and `updatedAtMs` changed during the checks;
+learned words stayed 86 and the preferences were restored. Synthetic events are
+not a physical-key workflow. **The TSF language profile still selects sign-first
+UniBijoy; UniBijoy Old and AltGr are desktop/floating-bar only.** No workflow
+becomes Verified.
 
 **Revision 19 (2026-12-14, v0.1.9-preview candidate):** Settings → Network now
 offers **Use proxy** (off by default), host, port and **Test proxy**. The shared

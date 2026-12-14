@@ -695,10 +695,14 @@ shows the three bar labels, and produced the expected positional/AltGr text in a
 DevTools-driven UI check. The installed shortcut state reports
 `language=Ctrl+Alt+L`, `layout=Ctrl+Alt+B`, `force=Ctrl+Space`; synthetic key
 injection did not raise an OS hotkey in this session, so the physical chord is
-unverified. The five-device instrumented and public checks are pending. The v0.2
-gate remains unmet: no compatibility workflow is Verified; the installer is not
-publisher-signed; clean-profile install/rollback and three Verified workflows
-remain unproven.
+unverified. The public release (run 49198992568) published and all assets
+matched `SHA256SUMS.txt`; installed public EXE `7BD6C18A…` rechecked the labels,
+positional/AltGr text and shortcut state. The public installer's TSF hook hung
+after the app files were installed; the installed IME DLL is `BF9ABAEF…`, and a
+clean TSF reinstall/registration check remains pending. The five-device
+instrumented run is also pending. The v0.2 gate remains unmet: no compatibility
+workflow is Verified; the installer is not publisher-signed; clean-profile
+install/rollback and three Verified workflows remain unproven.
 
 ---
 
@@ -1036,7 +1040,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-12-12 | Ghost streaming + latency | SSE streaming for OpenAI-compatible endpoints, first-partial offer creation, 256-token/600-char/8 s ghost caps, 250 ms idle delay, shared HTTP agent, and `gpt-6-luna` ghost model; endpoint first token 832 ms vs 2,106 ms before; in-app first token 920–1,403 ms, total 1,204–1,493 ms; caret icon follows caret with busy dots, pinned panel + Ctrl+Shift+Space, theme-aware icon/bar; core 159/2, desktop 72/3; installed check pending |
 | 2026-12-12 | v0.1.6-preview release | Tag/version + Android + Windows build jobs PASS; `RELEASE_REPO_TOKEN` configured and workflow run 48980839657 published end to end; public assets matched `SHA256SUMS.txt`; installed public installer `0.1.6-preview` passed caret icon/panel/shortcut checks; installed first paint 2.8–2.9 s, so the 1 s target remains open |
 | 2026-12-12 | v0.1.7-preview published | Default-on eligible apps (policy B.1), one app gate, UIA caret-follow, empty-field panel, 28 px icon, build-info probe; release run 48992273548 published installer `3948dd79…`, portable ZIP `72131235…`, APK `49972e1b…`; public assets matched `SHA256SUMS.txt`; installed public build reports `gpt-6-luna`, OpenCode icon/panel PASS; public first token 1,606 ms; 1 s end-to-end target not met; signing and Verified workflows open |
-| 2026-12-14 | v0.1.10-preview candidate | Sign-first UniBijoy composer fix (reported **ভালবািস হেয়ছে** → **ভালবাসি হয়েছে**), historical UniBijoy Old with AltGr, three-board floating-bar/Settings picker, `Ctrl+Alt+B` cycle, schema-3 migration, Android core rebuilt; core 170/2, desktop 84/3, caret 21/2, FFI 12+2, IME 23, mobile 141, bench PASS, Android debug + 29 JVM, web/fmt/sync PASS; installed EXE `1CB01D26…`/installer `C0BA39EB…` migrated, produced expected text in a DevTools UI check, and registered `Ctrl+Alt+B` (physical chord unverified); public and five-device instrumented pending |
+| 2026-12-14 | v0.1.10-preview candidate | Sign-first UniBijoy composer fix (reported **ভালবািস হেয়ছে** → **ভালবাসি হয়েছে**), historical UniBijoy Old with AltGr, three-board floating-bar/Settings picker, `Ctrl+Alt+B` cycle, schema-3 migration, Android core rebuilt; core 170/2, desktop 84/3, caret 21/2, FFI 12+2, IME 23, mobile 141, bench PASS, Android debug + 29 JVM, web/fmt/sync PASS; installed EXE `1CB01D26…`/installer `C0BA39EB…` migrated, produced expected text in a DevTools UI check, and registered `Ctrl+Alt+B` (physical chord unverified); public release 49198992568 published and matched checksums, installed public EXE `7BD6C18A…` rechecked; public TSF hook hung (IME DLL `BF9ABAEF…`, clean reinstall pending); five-device instrumented pending |
 | 2026-12-14 | v0.1.9-preview candidate | Manual proxy (off by default), proxy-aware agent, Test proxy/AI, issue toast/list, settings window clamp/compact; local gate PASS; installed window 1136×711 in 1366×720, proxy default false, toast window created; stored proxy unreachable and AI returned empty messages; public pending |
 | 2026-12-12 | v0.1.8-preview published | Continuation-only ghost, empty/partial stream recovery, capability-based surface gate, pinned panel, faster pacing; local gate PASS; installed panel pin PASS; Notepad `Hello ` ghost 1,182 ms first paint / 827 ms first token; local 0.6B >9 s on this CPU; public assets pending |
 | 2026-12-11 | Installed release smoke | CI `main` `1a53074` installer 11,095,646 bytes (SHA-256 `7B65A683...`) installed; installed desktop 14,486,528 bytes (SHA-256 `2D3F9BFD...`) passed Notepad Tier 0; installed TSF 597,504 bytes (SHA-256 `94CC8642...`) passed Avro/Bijoy in a fresh process. No PFX; W1/W2 remain Partial |
