@@ -1105,6 +1105,14 @@ pub fn toggle_caret_menu(app: &AppHandle) {
     }
     let Some(field) = read_focused_field().or_else(read_menu_field) else {
         trace("caret menu toggle: no focused field");
+        crate::report_issue(
+            app,
+            "surface.unsupported",
+            "warning",
+            "This field does not expose a text caret. Try another field.",
+            "details",
+            "",
+        );
         return;
     };
     if app_disabled(app, &field.app_id)
@@ -1173,6 +1181,7 @@ fn prewarm_ai(app: &AppHandle) {
     if key.trim().is_empty() {
         return;
     }
+    let app = app.clone();
     std::thread::spawn(move || {
         let started = Instant::now();
         match ai::prewarm(&config, &key) {
@@ -1180,7 +1189,17 @@ fn prewarm_ai(app: &AppHandle) {
                 "AI prewarm ok in {}ms",
                 started.elapsed().as_millis()
             )),
-            Err(error) => trace(format!("AI prewarm skipped: {error}")),
+            Err(error) => {
+                trace(format!("AI prewarm skipped: {error}"));
+                crate::report_issue(
+                    &app,
+                    "ai.prewarm",
+                    "warning",
+                    "Cloud prewarm failed. The first suggestion may be slower; check the proxy or AI settings.",
+                    "ai",
+                    "",
+                );
+            }
         }
     });
 }
@@ -1395,8 +1414,26 @@ pub fn start_caret_icon(app: &AppHandle) {
                 // mode menu. Password fields and disabled apps never reach it.
                 let Some(field) = read_focused_field().or_else(read_menu_field) else {
                     hide_caret_icon();
+                    crate::report_issue(
+                        &event_app,
+                        "surface.unsupported",
+                        "warning",
+                        "This field does not expose a text caret. Try another field.",
+                        "details",
+                        "",
+                    );
                     continue;
                 };
+                if app_disabled(&event_app, &field.app_id) {
+                    crate::report_issue(
+                        &event_app,
+                        "app.disabled",
+                        "warning",
+                        "Suggestions are off for this app. Enable it in Settings → Apps.",
+                        "apps",
+                        &field.app_id,
+                    );
+                }
                 let allowed = !app_disabled(&event_app, &field.app_id)
                     && !field.field_kind.is_sensitive()
                     && !PrivacyPolicy::default().app_blocked(Some(&field.app_id));
@@ -3514,6 +3551,14 @@ fn run_ai(
             Err(error) => {
                 if streamed.trim().is_empty() {
                     trace(format!("local ghost failed: {error}"));
+                    crate::report_issue(
+                        app,
+                        "local.runtime_missing",
+                        "error",
+                        "Local model could not run. Reinstall the runtime or switch to Cloud.",
+                        "local",
+                        "",
+                    );
                     return None;
                 }
                 trace(format!("local ghost failed after a partial: {error}"));
@@ -3535,11 +3580,27 @@ fn run_ai(
             config.enabled,
             config.active_model()
         ));
+        crate::report_issue(
+            app,
+            "ai.config",
+            "error",
+            "Cloud AI is disabled or has no model. Check Settings → AI.",
+            "ai",
+            "",
+        );
         return None;
     }
     let key = read_ai_key().unwrap_or_default();
     if key.trim().is_empty() {
         trace("AI skipped: no key in Credential Manager");
+        crate::report_issue(
+            app,
+            "ai.no_key",
+            "error",
+            "No API key. Add one in Settings → AI.",
+            "ai",
+            "",
+        );
         return None;
     }
     let mut call_config = config.clone();
@@ -3558,6 +3619,14 @@ fn run_ai(
     ));
     if let Err(error) = ai::prepare(&call_config, &key, &request) {
         trace(format!("AI prepare failed: {error}"));
+        crate::report_issue(
+            app,
+            "ai.config",
+            "error",
+            &format!("Cloud request could not be prepared: {error}"),
+            "ai",
+            "",
+        );
         return None;
     }
     config.begin_request(unix_now()).ok()?;
@@ -3588,6 +3657,14 @@ fn run_ai(
                 Ok(result) => result,
                 Err(error) => {
                     trace(format!("AI execute failed: {error}"));
+                    crate::report_issue(
+                        app,
+                        "ai.request_failed",
+                        "error",
+                        &format!("Cloud request failed: {error}"),
+                        "ai",
+                        "",
+                    );
                     return None;
                 }
             }
@@ -3607,6 +3684,14 @@ fn run_ai(
                 Ok(retry) => result = retry,
                 Err(error) => {
                     trace(format!("AI empty retry failed: {error}"));
+                    crate::report_issue(
+                        app,
+                        "ai.empty_response",
+                        "error",
+                        "Cloud returned no text. Check the key, quota, model access, or proxy.",
+                        "ai",
+                        "",
+                    );
                     return None;
                 }
             }

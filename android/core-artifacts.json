@@ -1,9 +1,9 @@
 {
     "schema":  1,
-    "note":  "Recorded by scripts/check-android-core-sync.mjs --update on 2026-12-12 for 0.1.8-preview. The core source changed for the continuation-only ghost prompt and the desktop-only app gate; all three .so hashes and the Kotlin bindings are unchanged, so the Android binary is byte-identical. FullCorpusInstrumentedTest was not rerun because no Android-linked binary changed; rerun it when an artifact hash changes.",
-    "recorded_at":  "2026-12-12",
-    "core_version":  "0.1.8-preview",
-    "source_sha256":  "fc11125fa3580647ba8291b4ac60960c9259224fcaac4af975704095475df019",
+    "note":  "Recorded by scripts/check-android-core-sync.mjs --update on 2026-12-14 for 0.1.9-preview. The core source changed for the proxy-aware HTTP client (core/src/ai.rs, excluded from the Android fingerprint) and the version bump; all three .so hashes and the Kotlin bindings are unchanged, so the Android binary is byte-identical. FullCorpusInstrumentedTest was not rerun because no Android-linked binary changed; rerun it when an artifact hash changes.",
+    "recorded_at":  "2026-12-14",
+    "core_version":  "0.1.9-preview",
+    "source_sha256":  "edef01ec98d5a1b05ff319a6b158afaedcf577050d714ba54b492570d15a5227",
     "source_files":  24,
     "bindings_sha256":  "79173e82b96a75f27810d8a9bf3fadf3831cf5899f8ec93a5b293cbfdc1bd435",
     "artifacts":  {

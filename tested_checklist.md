@@ -4,6 +4,24 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-14 - v0.1.9-preview proxy, issue notices and settings fit
+
+- [x] `Use proxy` defaults to **false**; existing settings without the field load direct.
+- [x] Proxy host/port validation accepts bare IPv4, IPv6 and hostnames; rejects schemes/paths/spaces; port 1–65535.
+- [x] Shared `ureq` agent is proxy-aware and rebuilt when the proxy changes; AI requests, prewarm, model discovery and model downloads use it.
+- [x] Proxy test and **Test AI endpoint** commands are wired; failures record an issue.
+- [x] Empty cloud responses record an issue and show a toast; stream errors after a partial keep the partial.
+- [x] Non-activating issue toast with Fix/Dismiss; Settings → Issues stores the last 20 entries; 60 s throttle per code/app.
+- [x] Sensitive fields remain silent; no field text/title/key/proxy password in notices.
+- [x] Full window clamps to the monitor work area; sheet scrolls with sticky header/footer; compact layout for short screens.
+- [x] Local gate: core **162 passed / 2 ignored**; desktop **78 / 3**; caret **21 / 2**; FFI **12 + 2**; Windows IME **23**; mobile core **133**; bench **PASS**; Android debug **BUILD SUCCESSFUL**; web build and fmt PASS; Android core sync PASS.
+- [x] Installed `0.1.9-preview`: EXE 14,739,456 bytes, SHA-256 `8BD778D134B2898EC37F17A0E034A043F7158444696407D00983E36E5358A81A`, `NotSigned`; installer SHA-256 `93DEF708C63A42CA95D838C5D752D284E93602683130F884B55D977A69AC8513`; settings/AI/profile preserved; `useProxy=false`.
+- [x] Installed window 1136×711 inside the 1366×720 work area; Network/Issues controls rendered; “Lekhok notice” toast window created.
+- [x] Audit: stored proxy `192.168.46.8:8080` unreachable; direct HTTPS 200; cloud AI returned empty assistant messages (visible via Test AI/Issues).
+- [ ] Full ghost session through the corrected proxy: pending the user’s valid proxy host/port.
+- [ ] Public `v0.1.9-preview` assets and installed public artifact.
+- [ ] Notepad, Gmail in Chrome and Word remain unverified; no workflow becomes Verified.
+
 ## 2026-12-12 - v0.1.8-preview continuation ghost, capability gate and pinned panel
 
 - [x] Inline ghost uses `AiAction::Continue`; the prompt asks only for the next few words and the merge accepts a pure continuation.
