@@ -1850,12 +1850,10 @@ fn download_catalog_entry(
     entry: &CatalogModel,
     target: &Path,
 ) -> Result<(), ModelPackError> {
-    let agent: ureq::Agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(30))
-        .timeout_read(Duration::from_secs(60))
-        .build();
+    let agent = lekhok_core::ai::http_agent();
     let response = agent
         .get(entry.url)
+        .timeout(Duration::from_secs(60))
         .call()
         .map_err(|error| invalid(format!("could not download {}: {error}", entry.name)))?;
     let mut reader = response.into_reader();

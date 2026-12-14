@@ -10,11 +10,11 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use lekhok_core::ai::{self, AiActionRequest, AiConfig, AiError, AiResult};
+use lekhok_core::ai::{self, AiAction, AiActionRequest, AiConfig, AiError, AiResult};
 use lekhok_core::metrics::{LatencyHistogram, LatencySnapshot};
 use lekhok_core::{Engine, Language, PredictRequest, Prediction, Preferences, Status, Suggestion};
 use serde::{Deserialize, Serialize};
@@ -148,6 +148,11 @@ struct DesktopSettings {
     /// Per-app opt-outs while `suggest_all_apps` is on. Kept separate from
     /// `enabled_apps` so switching modes never overwrites the other choice.
     disabled_apps: Vec<String>,
+    /// Manual HTTP proxy for networks that require one. Off by default; the
+    /// proxy host/port are used only when this is true.
+    use_proxy: bool,
+    proxy_host: String,
+    proxy_port: u16,
 }
 
 impl Default for DesktopSettings {
@@ -188,6 +193,9 @@ impl Default for DesktopSettings {
             settings_version: 2,
             suggest_all_apps: true,
             disabled_apps: Vec::new(),
+            use_proxy: false,
+            proxy_host: String::new(),
+            proxy_port: 0,
         }
     }
 }
@@ -204,6 +212,131 @@ fn legacy_settings_version() -> u32 {
 
 struct DesktopState {
     settings: Mutex<DesktopSettings>,
+}
+
+/// One actionable failure shown to the writer. Contains no field text, window
+/// title, key, or proxy password.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopIssue {
+    code: String,
+    severity: String,
+    message: String,
+    action: String,
+    app_id: String,
+    at_unix: u64,
+}
+
+static ISSUES: Mutex<Vec<DesktopIssue>> = Mutex::new(Vec::new());
+static ISSUE_LAST: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
+static ISSUE_TOAST_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Record an actionable issue and show a non-activating toast. Throttled per
+/// code+app so a failing request cannot spam the writer.
+pub(crate) fn report_issue(
+    app: &tauri::AppHandle,
+    code: &str,
+    severity: &str,
+    message: &str,
+    action: &str,
+    app_id: &str,
+) {
+    let key = format!("{code}:{app_id}");
+    if let Ok(mut last) = ISSUE_LAST.lock() {
+        if last
+            .get(&key)
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(60))
+        {
+            return;
+        }
+        last.insert(key, Instant::now());
+    }
+    let issue = DesktopIssue {
+        code: code.to_string(),
+        severity: severity.to_string(),
+        message: message.chars().take(220).collect(),
+        action: action.to_string(),
+        app_id: app_id.to_string(),
+        at_unix: unix_now(),
+    };
+    if let Ok(mut list) = ISSUES.lock() {
+        list.insert(0, issue.clone());
+        list.truncate(20);
+    }
+    let app = app.clone();
+    let app_for_thread = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        show_issue_toast(&app_for_thread, &issue);
+    });
+}
+
+fn ensure_issue_toast(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    if let Some(window) = app.get_webview_window("issue-toast") {
+        return Some(window);
+    }
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        "issue-toast",
+        tauri::WebviewUrl::App("issue-toast.html".into()),
+    )
+    .title("Lekhok notice")
+    .inner_size(390.0, 116.0)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(false)
+    .visible(false)
+    .build()
+    .ok()?;
+
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        };
+        let hwnd = window.hwnd().ok()?;
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(
+            hwnd,
+            GWL_EXSTYLE,
+            style | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize,
+        );
+    }
+    Some(window)
+}
+
+fn show_issue_toast(app: &tauri::AppHandle, issue: &DesktopIssue) {
+    let Some(window) = ensure_issue_toast(app) else {
+        return;
+    };
+    let _ = window.emit("lekhok-issue-toast", issue.clone());
+    if let Ok(Some(monitor)) = window.current_monitor() {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let work = monitor.work_area();
+        let width = (390.0 * scale) as i32;
+        let height = (116.0 * scale) as i32;
+        let x = work.position.x + work.size.width as i32 - width - 20;
+        let y = work.position.y + work.size.height as i32 - height - 20;
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+    let _ = window.show();
+    let generation = ISSUE_TOAST_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(8));
+        let app_for_thread = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if ISSUE_TOAST_GENERATION.load(Ordering::SeqCst) == generation {
+                if let Some(window) = app_for_thread.get_webview_window("issue-toast") {
+                    let _ = window.hide();
+                }
+            }
+        });
+    });
 }
 
 #[tauri::command]
@@ -447,6 +580,36 @@ fn load_desktop_settings(app: &tauri::AppHandle) -> DesktopSettings {
     // Persist the migration so the UI and the next launch see the same schema.
     let _ = save_desktop_settings(app, &settings);
     settings
+}
+
+/// A proxy host is a bare hostname or IP. Reject schemes, paths and spaces so
+/// the value cannot smuggle a different URL into the HTTP client.
+fn valid_proxy_host(host: &str) -> bool {
+    let host = host.trim();
+    !host.is_empty()
+        && host.len() <= 255
+        && !host.contains("://")
+        && !host.contains('/')
+        && !host.contains('\\')
+        && !host.chars().any(char::is_whitespace)
+        && host
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | ':' | '[' | ']'))
+}
+
+fn proxy_config(settings: &DesktopSettings) -> Option<lekhok_core::ai::ProxyConfig> {
+    if !settings.use_proxy {
+        return None;
+    }
+    let host = settings.proxy_host.trim();
+    if !valid_proxy_host(host) || settings.proxy_port == 0 {
+        return None;
+    }
+    Some(lekhok_core::ai::ProxyConfig::new(host, settings.proxy_port))
+}
+
+fn apply_proxy(settings: &DesktopSettings) {
+    lekhok_core::ai::set_proxy(proxy_config(settings));
 }
 
 /// One gate for the ghost, the caret icon and the click path. In all-apps mode
@@ -735,6 +898,24 @@ fn cycle_language(app: &tauri::AppHandle) {
     apply_suggestion_language(app, next);
 }
 
+/// Fit the full window inside the current monitor's work area. The default
+/// 1120x800 window is taller than a 1366x768 screen once the title bar and
+/// taskbar are counted; clamp before centering so the settings footer stays
+/// reachable.
+fn clamp_window_to_work_area(window: &tauri::WebviewWindow) {
+    let Ok(Some(monitor)) = window.current_monitor() else {
+        return;
+    };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let work = monitor.work_area();
+    let work_w = work.size.width as f64 / scale;
+    let work_h = work.size.height as f64 / scale;
+    let width = (work_w - 32.0).clamp(640.0, 1120.0);
+    let height = (work_h - 48.0).clamp(520.0, 800.0);
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+    let _ = window.center();
+}
+
 fn apply_window_mode(app: &tauri::AppHandle, mode: &str) -> Result<(), String> {
     let window = app
         .get_webview_window("main")
@@ -801,10 +982,7 @@ fn apply_window_mode(app: &tauri::AppHandle, mode: &str) -> Result<(), String> {
             window
                 .set_skip_taskbar(false)
                 .map_err(|error| error.to_string())?;
-            window
-                .set_size(tauri::LogicalSize::new(1120.0, 800.0))
-                .map_err(|error| error.to_string())?;
-            window.center().map_err(|error| error.to_string())?;
+            clamp_window_to_work_area(&window);
             window.show().map_err(|error| error.to_string())?;
             window.set_focus().map_err(|error| error.to_string())?;
             BAR_MODE.store(false, Ordering::SeqCst);
@@ -1224,6 +1402,17 @@ fn desktop_save_settings(
     if dismiss != 0 && (dismiss == accept || dismiss == word || dismiss == cycle) {
         settings.dismiss_key = "esc".into();
     }
+    // A manual proxy is opt-in. Validate only when the toggle is on; the saved
+    // host/port are kept when it is off so the next toggle does not lose them.
+    settings.proxy_host = settings.proxy_host.trim().to_string();
+    if settings.use_proxy {
+        if !valid_proxy_host(&settings.proxy_host) {
+            return Err("Enter a valid proxy host or IP (no http://).".to_string());
+        }
+        if settings.proxy_port == 0 {
+            return Err("Enter a proxy port between 1 and 65535.".to_string());
+        }
+    }
     // Normalise the explicit allow-list and the all-apps opt-out list. The
     // desktop shell blocks every app that is not eligible, so a malformed or
     // duplicated id must not become a back door. Cap the lists: a settings file
@@ -1323,6 +1512,7 @@ fn desktop_save_settings(
         *current = settings.clone();
     }
     save_desktop_settings(&app, &settings)?;
+    apply_proxy(&settings);
     assist::bind_keys(
         &settings.accept_key,
         &settings.word_key,
@@ -1419,6 +1609,99 @@ pub(crate) fn open_ai_assist(app: &tauri::AppHandle) {
 #[tauri::command]
 fn desktop_set_window_mode(app: tauri::AppHandle, mode: String) -> Result<(), String> {
     apply_window_mode(&app, &mode)
+}
+
+#[tauri::command]
+fn desktop_test_proxy(
+    app: tauri::AppHandle,
+    proxy_host: String,
+    proxy_port: u16,
+) -> Result<String, String> {
+    if !valid_proxy_host(&proxy_host) || proxy_port == 0 {
+        return Err("Enter a valid proxy host and port.".to_string());
+    }
+    let config = load_ai_config(&app);
+    let url = config.active_base_url().to_string();
+    let proxy = lekhok_core::ai::ProxyConfig::new(proxy_host.trim(), proxy_port);
+    let result = lekhok_core::ai::test_proxy(&proxy, &url).map_err(|error| {
+        let message = format!("Proxy test failed: {error}");
+        report_issue(&app, "proxy.unreachable", "error", &message, "network", "");
+        message
+    })?;
+    Ok(format!(
+        "HTTP {} in {} ms",
+        result.status, result.latency_ms
+    ))
+}
+
+#[tauri::command]
+fn desktop_test_ai(app: tauri::AppHandle) -> Result<String, String> {
+    let config = load_ai_config(&app);
+    if !config.enabled {
+        return Err("Cloud AI is disabled.".to_string());
+    }
+    if config.active_model().trim().is_empty() {
+        return Err("No cloud model is selected.".to_string());
+    }
+    let key = read_ai_key().unwrap_or_default();
+    if key.trim().is_empty() {
+        return Err("No API key in Credential Manager.".to_string());
+    }
+    let request = AiActionRequest {
+        action: AiAction::Continue,
+        text: "Hello".to_string(),
+        context: None,
+        instruction: None,
+    };
+    let result = ai::execute(&config, &key, &request).map_err(|error| {
+        let message = format!("Cloud test failed: {error}");
+        report_issue(&app, "ai.request_failed", "error", &message, "ai", "");
+        message
+    })?;
+    if result.text.trim().is_empty() {
+        let message = format!("{} returned an empty assistant message.", result.model);
+        report_issue(&app, "ai.empty_response", "error", &message, "ai", "");
+        return Err(message);
+    }
+    Ok(format!(
+        "{} replied in {} ms ({} chars)",
+        result.model,
+        result.latency_ms,
+        result.text.chars().count()
+    ))
+}
+
+#[tauri::command]
+fn desktop_issues() -> Vec<DesktopIssue> {
+    ISSUES.lock().map(|list| list.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn desktop_clear_issues() {
+    if let Ok(mut list) = ISSUES.lock() {
+        list.clear();
+    }
+    if let Ok(mut last) = ISSUE_LAST.lock() {
+        last.clear();
+    }
+}
+
+#[tauri::command]
+fn issue_toast_close(app: tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("issue-toast") {
+        let _ = window.hide();
+    }
+}
+
+#[tauri::command]
+fn desktop_open_settings(app: tauri::AppHandle, section: String) -> Result<(), String> {
+    apply_window_mode(&app, "full")?;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    let _ = app.emit("lekhok-open-settings", section);
+    Ok(())
 }
 
 #[tauri::command]
@@ -2107,6 +2390,9 @@ fn main() {
                 .build(),
         )
         .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                clamp_window_to_work_area(&window);
+            }
             let profile_path = app
                 .path()
                 .app_data_dir()
@@ -2131,6 +2417,7 @@ fn main() {
                 app.manage(runtime);
             }
             let settings = load_desktop_settings(app.handle());
+            apply_proxy(&settings);
             assist::bind_keys(
                 &settings.accept_key,
                 &settings.word_key,
@@ -2287,6 +2574,12 @@ fn main() {
             caret_close,
             desktop_get_settings,
             desktop_save_settings,
+            desktop_test_proxy,
+            desktop_test_ai,
+            desktop_issues,
+            desktop_clear_issues,
+            issue_toast_close,
+            desktop_open_settings,
             desktop_take_shortcut_warning,
             desktop_transliterate,
             desktop_bengali_convert,
@@ -2387,6 +2680,29 @@ mod shortcut_tests {
         let migrated = migrate_desktop_settings(settings);
         assert!(migrated.suggest_all_apps);
         assert_eq!(migrated.enabled_apps, vec!["notepad"]);
+    }
+
+    #[test]
+    fn proxy_defaults_to_off_and_validates_bare_hosts() {
+        let settings = DesktopSettings::default();
+        assert!(!settings.use_proxy);
+        assert!(proxy_config(&settings).is_none());
+        assert!(valid_proxy_host("192.168.46.8"));
+        assert!(valid_proxy_host("proxy.local"));
+        assert!(valid_proxy_host("2001:db8::1"));
+        assert!(!valid_proxy_host("http://192.168.46.8:8080"));
+        assert!(!valid_proxy_host("host/path"));
+        assert!(!valid_proxy_host(""));
+        let enabled = DesktopSettings {
+            use_proxy: true,
+            proxy_host: "192.168.46.8".into(),
+            proxy_port: 8080,
+            ..DesktopSettings::default()
+        };
+        assert_eq!(
+            proxy_config(&enabled).map(|proxy| proxy.url()).as_deref(),
+            Some("http://192.168.46.8:8080")
+        );
     }
 
     #[test]

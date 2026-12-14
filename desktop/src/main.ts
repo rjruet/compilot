@@ -96,6 +96,9 @@ interface DesktopSettings {
   assistLearning: boolean;
   assistWindowContext: boolean;
   gpuOffload: boolean;
+  useProxy: boolean;
+  proxyHost: string;
+  proxyPort: number;
   assistStyles: Record<string, string>;
   acceptKey: "tab" | "enter" | "shift+tab" | "ctrl+enter" | "backtick";
   wordKey: "right" | "ctrl+right" | "backtick" | "none";
@@ -112,6 +115,15 @@ interface DesktopSettings {
   /// Per-app opt-outs while `suggestAllApps` is on.
   disabledApps: string[];
   floatingAiEnabled: boolean;
+}
+
+interface DesktopIssue {
+  code: string;
+  severity: string;
+  message: string;
+  action: string;
+  appId: string;
+  atUnix: number;
 }
 
 interface Stats {
@@ -368,6 +380,16 @@ const catalogProgressBar = element<HTMLSpanElement>("catalogProgressBar");
 const catalogProgressText = element<HTMLSpanElement>("catalogProgressText");
 const catalogStatus = element<HTMLParagraphElement>("catalogStatus");
 const gpuOffload = element<HTMLInputElement>("gpuOffload");
+const useProxy = element<HTMLInputElement>("useProxy");
+const proxyHost = element<HTMLInputElement>("proxyHost");
+const proxyPort = element<HTMLInputElement>("proxyPort");
+const proxyTest = element<HTMLButtonElement>("proxyTest");
+const proxyStatus = element<HTMLElement>("proxyStatus");
+const networkAiTest = element<HTMLButtonElement>("networkAiTest");
+const networkAiTestStatus = element<HTMLElement>("networkAiTestStatus");
+const issuesList = element<HTMLDivElement>("issuesList");
+const issuesRefresh = element<HTMLButtonElement>("issuesRefresh");
+const issuesClear = element<HTMLButtonElement>("issuesClear");
 const ghostShown = element<HTMLElement>("ghostShown");
 const ghostAccepted = element<HTMLElement>("ghostAccepted");
 const ghostDismissed = element<HTMLElement>("ghostDismissed");
@@ -483,6 +505,9 @@ let desktopSettings: DesktopSettings = {
   assistLearning: false,
   assistWindowContext: false,
   gpuOffload: false,
+  useProxy: false,
+  proxyHost: "",
+  proxyPort: 0,
   assistStyles: {},
   acceptKey: "tab",
   wordKey: "right",
@@ -599,6 +624,10 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   assistLearning.checked = Boolean(settings.assistLearning);
   assistWindowContext.checked = Boolean(settings.assistWindowContext);
   gpuOffload.checked = Boolean(settings.gpuOffload);
+  useProxy.checked = Boolean(settings.useProxy);
+  proxyHost.value = settings.proxyHost ?? "";
+  proxyPort.value = settings.proxyPort ? String(settings.proxyPort) : "";
+  updateProxyFields();
   assistStyles = { ...(settings.assistStyles ?? {}) };
   enabledApps = new Set(
     (settings.enabledApps ?? []).map(normalizeAppId).filter(Boolean),
@@ -734,6 +763,9 @@ function collectDesktopSettings(): DesktopSettings {
     assistLearning: assistLearning.checked,
     assistWindowContext: assistWindowContext.checked,
     gpuOffload: gpuOffload.checked,
+    useProxy: useProxy.checked,
+    proxyHost: proxyHost.value.trim(),
+    proxyPort: Number(proxyPort.value) || 0,
     assistStyles: { ...assistStyles },
     acceptKey: acceptKey.value as DesktopSettings["acceptKey"],
     wordKey: wordKey.value as DesktopSettings["wordKey"],
@@ -960,6 +992,143 @@ async function changeSuggestAllApps(enabled: boolean): Promise<void> {
     setAppsStatus("Could not change the app mode. Try again.", "warn");
     suggestAllAppsToggle.checked = suggestAllApps;
   }
+}
+
+function updateProxyFields(): void {
+  const on = useProxy.checked;
+  proxyHost.disabled = !on;
+  proxyPort.disabled = !on;
+  proxyTest.disabled = !on;
+}
+
+async function testProxy(): Promise<void> {
+  if (!window.__TAURI__) {
+    proxyStatus.textContent = "Proxy testing needs the desktop app.";
+    proxyStatus.dataset.tone = "warn";
+    return;
+  }
+  const host = proxyHost.value.trim();
+  const port = Number(proxyPort.value);
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+    proxyStatus.textContent = "Enter a valid host and a port from 1 to 65535.";
+    proxyStatus.dataset.tone = "warn";
+    return;
+  }
+  proxyStatus.textContent = "Testing proxy…";
+  proxyStatus.dataset.tone = "idle";
+  try {
+    const result = await invoke<string>("desktop_test_proxy", {
+      proxyHost: host,
+      proxyPort: port,
+    });
+    proxyStatus.textContent = result;
+    proxyStatus.dataset.tone = "ok";
+  } catch (error) {
+    proxyStatus.textContent = String(error).slice(0, 300);
+    proxyStatus.dataset.tone = "warn";
+  }
+}
+
+async function testAiEndpoint(): Promise<void> {
+  if (!window.__TAURI__) {
+    networkAiTestStatus.textContent = "The AI test needs the desktop app.";
+    networkAiTestStatus.dataset.tone = "warn";
+    return;
+  }
+  networkAiTestStatus.textContent = "Testing cloud endpoint…";
+  networkAiTestStatus.dataset.tone = "idle";
+  try {
+    const result = await invoke<string>("desktop_test_ai");
+    networkAiTestStatus.textContent = result;
+    networkAiTestStatus.dataset.tone = "ok";
+  } catch (error) {
+    networkAiTestStatus.textContent = String(error).slice(0, 300);
+    networkAiTestStatus.dataset.tone = "warn";
+  }
+}
+
+function wireNetworkEvents(): void {
+  useProxy.addEventListener("change", updateProxyFields);
+  proxyTest.addEventListener("click", () => {
+    void testProxy();
+  });
+  networkAiTest.addEventListener("click", () => {
+    void testAiEndpoint();
+  });  updateProxyFields();
+}
+
+function renderIssues(issues: DesktopIssue[]): void {
+  issuesList.replaceChildren();
+  if (issues.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No issues recorded.";
+    issuesList.append(empty);
+    return;
+  }
+  for (const issue of issues) {
+    const row = document.createElement("div");
+    row.className = "issue-row";
+    const head = document.createElement("div");
+    head.className = "issue-head";
+    const code = document.createElement("strong");
+    code.textContent = issue.code;
+    const time = document.createElement("span");
+    time.className = "muted";
+    time.textContent = new Date(issue.atUnix * 1000).toLocaleTimeString();
+    head.append(code, time);
+    const message = document.createElement("p");
+    message.textContent = issue.message;
+    row.append(head, message);
+    issuesList.append(row);
+  }
+}
+
+async function loadIssues(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    renderIssues(await invoke<DesktopIssue[]>("desktop_issues"));
+  } catch {
+    /* the list is diagnostics only */
+  }
+}
+
+async function clearIssues(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    await invoke("desktop_clear_issues");
+    renderIssues([]);
+  } catch {
+    /* ignore */
+  }
+}
+
+function openSettingsSection(section: string): void {
+  openSettings(false);
+  const ids: Record<string, string> = {
+    network: "networkSection",
+    ai: "aiSettingsSection",
+    apps: "appsSection",
+    local: "localPackSection",
+    details: "issuesSection",
+  };
+  const id = ids[section] ?? "networkSection";
+  window.setTimeout(() => {
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 30);
+  void loadIssues();
+}
+
+function wireIssueEvents(): void {
+  issuesRefresh.addEventListener("click", () => {
+    void loadIssues();
+  });
+  issuesClear.addEventListener("click", () => {
+    void clearIssues();
+  });
+  window.__TAURI__?.event?.listen<string>("lekhok-open-settings", (event) => {
+    openSettingsSection(String(event.payload ?? "network"));
+  });
 }
 
 function wireAppEvents(): void {
@@ -1265,6 +1434,7 @@ async function saveDesktopSettings(announce = false): Promise<DesktopSettings> {
 function openSettings(focusAi = false): void {
   settingsStatus.textContent = "";
   settingsSheet.hidden = false;
+  void loadIssues();
   if (focusAi) {
     window.setTimeout(() => {
       element("aiSettingsSection").scrollIntoView({
@@ -3398,6 +3568,8 @@ async function init(): Promise<void> {
   document.body.dataset.window = "full";
   wireEvents();
   wireAppEvents();
+  wireNetworkEvents();
+  wireIssueEvents();
   wireDragHandles();
   wireAiEvents();
   renderAssistContext(null);

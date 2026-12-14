@@ -92,6 +92,16 @@ const catalogProgressBar = element("catalogProgressBar");
 const catalogProgressText = element("catalogProgressText");
 const catalogStatus = element("catalogStatus");
 const gpuOffload = element("gpuOffload");
+const useProxy = element("useProxy");
+const proxyHost = element("proxyHost");
+const proxyPort = element("proxyPort");
+const proxyTest = element("proxyTest");
+const proxyStatus = element("proxyStatus");
+const networkAiTest = element("networkAiTest");
+const networkAiTestStatus = element("networkAiTestStatus");
+const issuesList = element("issuesList");
+const issuesRefresh = element("issuesRefresh");
+const issuesClear = element("issuesClear");
 const ghostShown = element("ghostShown");
 const ghostAccepted = element("ghostAccepted");
 const ghostDismissed = element("ghostDismissed");
@@ -193,6 +203,9 @@ let desktopSettings = {
     assistLearning: false,
     assistWindowContext: false,
     gpuOffload: false,
+    useProxy: false,
+    proxyHost: "",
+    proxyPort: 0,
     assistStyles: {},
     acceptKey: "tab",
     wordKey: "right",
@@ -300,6 +313,10 @@ function renderDesktopSettings(settings) {
     assistLearning.checked = Boolean(settings.assistLearning);
     assistWindowContext.checked = Boolean(settings.assistWindowContext);
     gpuOffload.checked = Boolean(settings.gpuOffload);
+    useProxy.checked = Boolean(settings.useProxy);
+    proxyHost.value = settings.proxyHost ?? "";
+    proxyPort.value = settings.proxyPort ? String(settings.proxyPort) : "";
+    updateProxyFields();
     assistStyles = { ...(settings.assistStyles ?? {}) };
     enabledApps = new Set((settings.enabledApps ?? []).map(normalizeAppId).filter(Boolean));
     renderApps();
@@ -410,6 +427,9 @@ function collectDesktopSettings() {
         assistLearning: assistLearning.checked,
         assistWindowContext: assistWindowContext.checked,
         gpuOffload: gpuOffload.checked,
+        useProxy: useProxy.checked,
+        proxyHost: proxyHost.value.trim(),
+        proxyPort: Number(proxyPort.value) || 0,
         assistStyles: { ...assistStyles },
         acceptKey: acceptKey.value,
         wordKey: wordKey.value,
@@ -616,6 +636,141 @@ async function changeSuggestAllApps(enabled) {
         setAppsStatus("Could not change the app mode. Try again.", "warn");
         suggestAllAppsToggle.checked = suggestAllApps;
     }
+}
+function updateProxyFields() {
+    const on = useProxy.checked;
+    proxyHost.disabled = !on;
+    proxyPort.disabled = !on;
+    proxyTest.disabled = !on;
+}
+async function testProxy() {
+    if (!window.__TAURI__) {
+        proxyStatus.textContent = "Proxy testing needs the desktop app.";
+        proxyStatus.dataset.tone = "warn";
+        return;
+    }
+    const host = proxyHost.value.trim();
+    const port = Number(proxyPort.value);
+    if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+        proxyStatus.textContent = "Enter a valid host and a port from 1 to 65535.";
+        proxyStatus.dataset.tone = "warn";
+        return;
+    }
+    proxyStatus.textContent = "Testing proxy…";
+    proxyStatus.dataset.tone = "idle";
+    try {
+        const result = await invoke("desktop_test_proxy", {
+            proxyHost: host,
+            proxyPort: port,
+        });
+        proxyStatus.textContent = result;
+        proxyStatus.dataset.tone = "ok";
+    }
+    catch (error) {
+        proxyStatus.textContent = String(error).slice(0, 300);
+        proxyStatus.dataset.tone = "warn";
+    }
+}
+async function testAiEndpoint() {
+    if (!window.__TAURI__) {
+        networkAiTestStatus.textContent = "The AI test needs the desktop app.";
+        networkAiTestStatus.dataset.tone = "warn";
+        return;
+    }
+    networkAiTestStatus.textContent = "Testing cloud endpoint…";
+    networkAiTestStatus.dataset.tone = "idle";
+    try {
+        const result = await invoke("desktop_test_ai");
+        networkAiTestStatus.textContent = result;
+        networkAiTestStatus.dataset.tone = "ok";
+    }
+    catch (error) {
+        networkAiTestStatus.textContent = String(error).slice(0, 300);
+        networkAiTestStatus.dataset.tone = "warn";
+    }
+}
+function wireNetworkEvents() {
+    useProxy.addEventListener("change", updateProxyFields);
+    proxyTest.addEventListener("click", () => {
+        void testProxy();
+    });
+    networkAiTest.addEventListener("click", () => {
+        void testAiEndpoint();
+    });
+    updateProxyFields();
+}
+function renderIssues(issues) {
+    issuesList.replaceChildren();
+    if (issues.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "muted";
+        empty.textContent = "No issues recorded.";
+        issuesList.append(empty);
+        return;
+    }
+    for (const issue of issues) {
+        const row = document.createElement("div");
+        row.className = "issue-row";
+        const head = document.createElement("div");
+        head.className = "issue-head";
+        const code = document.createElement("strong");
+        code.textContent = issue.code;
+        const time = document.createElement("span");
+        time.className = "muted";
+        time.textContent = new Date(issue.atUnix * 1000).toLocaleTimeString();
+        head.append(code, time);
+        const message = document.createElement("p");
+        message.textContent = issue.message;
+        row.append(head, message);
+        issuesList.append(row);
+    }
+}
+async function loadIssues() {
+    if (!window.__TAURI__)
+        return;
+    try {
+        renderIssues(await invoke("desktop_issues"));
+    }
+    catch {
+        /* the list is diagnostics only */
+    }
+}
+async function clearIssues() {
+    if (!window.__TAURI__)
+        return;
+    try {
+        await invoke("desktop_clear_issues");
+        renderIssues([]);
+    }
+    catch {
+        /* ignore */
+    }
+}
+function openSettingsSection(section) {
+    openSettings(false);
+    const ids = {
+        network: "networkSection",
+        ai: "aiSettingsSection",
+        apps: "appsSection",
+        local: "localPackSection",
+        details: "issuesSection",
+    };
+    const id = ids[section] ?? "networkSection";
+    window.setTimeout(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 30);
+    void loadIssues();
+}
+function wireIssueEvents() {
+    issuesRefresh.addEventListener("click", () => {
+        void loadIssues();
+    });
+    issuesClear.addEventListener("click", () => {
+        void clearIssues();
+    });
+    window.__TAURI__?.event?.listen("lekhok-open-settings", (event) => {
+        openSettingsSection(String(event.payload ?? "network"));
+    });
 }
 function wireAppEvents() {
     appsList.addEventListener("change", (event) => {
@@ -909,6 +1064,7 @@ async function saveDesktopSettings(announce = false) {
 function openSettings(focusAi = false) {
     settingsStatus.textContent = "";
     settingsSheet.hidden = false;
+    void loadIssues();
     if (focusAi) {
         window.setTimeout(() => {
             element("aiSettingsSection").scrollIntoView({
@@ -2869,6 +3025,8 @@ async function init() {
     document.body.dataset.window = "full";
     wireEvents();
     wireAppEvents();
+    wireNetworkEvents();
+    wireIssueEvents();
     wireDragHandles();
     wireAiEvents();
     renderAssistContext(null);

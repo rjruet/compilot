@@ -937,6 +937,55 @@
               active endpoint serves. Keys never leave Credential Manager.
             </p>
           </section>
+
+          <section class="sheet-section" id="networkSection">
+            <div class="sheet-section-head">
+              <h3>Network</h3>
+              <span class="muted">Manual HTTP proxy for cloud AI and model downloads.</span>
+            </div>
+            <label class="toggle-row" for="useProxy">
+              <input type="checkbox" id="useProxy" />
+              <span>
+                <strong>Use proxy</strong>
+                <small>Off by default. Turn on only if your network requires an HTTP proxy.</small>
+              </span>
+            </label>
+            <div class="proxy-fields">
+              <label for="proxyHost">
+                Proxy host
+                <input id="proxyHost" type="text" placeholder="192.168.1.10" autocomplete="off" spellcheck="false" />
+              </label>
+              <label for="proxyPort">
+                Port
+                <input id="proxyPort" type="number" min="1" max="65535" placeholder="8080" />
+              </label>
+            </div>
+            <div class="row">
+              <button class="ghost" id="proxyTest" type="button">Test proxy</button>
+              <span class="muted" id="proxyStatus" role="status" aria-live="polite">Not tested.</span>
+            </div>
+            <p class="ai-note">
+              The proxy operator can see the same cloud request as the AI endpoint. Off means a direct connection.
+            </p>
+            <div class="row">
+              <button class="ghost" id="networkAiTest" type="button">Test AI endpoint</button>
+              <span class="muted" id="networkAiTestStatus" role="status" aria-live="polite">Not tested.</span>
+            </div>
+          </section>
+
+          <section class="sheet-section" id="issuesSection">
+            <div class="sheet-section-head">
+              <h3>Issues</h3>
+              <span class="muted">Last 20 cloud, proxy or surface errors. No text is stored.</span>
+            </div>
+            <div class="issues-list" id="issuesList">
+              <p class="muted">No issues recorded.</p>
+            </div>
+            <div class="row">
+              <button class="ghost" id="issuesRefresh" type="button">Refresh</button>
+              <button class="ghost" id="issuesClear" type="button">Clear</button>
+            </div>
+          </section>
         </div>
 
         <footer class="sheet-foot">

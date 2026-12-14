@@ -4,7 +4,7 @@
 
 **Current desktop state (2026-12-12):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in finished-sentence learning, and a configurable "Suggest now" global shortcut (Ctrl+Alt+G default). The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++ (including the installed Scintilla Unicode accept), Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.8-preview (Tauri v2, Windows), Android IME v0.1.8-preview, Windows TSF text service v0.1.8-preview (as staged in current installer payload).
+**Build:** desktop v0.1.9-preview (Tauri v2, Windows), Android IME v0.1.9-preview, Windows TSF text service v0.1.9-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -22,6 +22,37 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-14 - v0.1.9-preview candidate
+
+- **Proxy:** Settings → Network has **Use proxy** (off by default), host, port
+  and **Test proxy**. The shared `ureq` agent is proxy-aware and rebuilt when
+  the setting changes; AI requests, prewarm, model discovery and model downloads
+  use it. Host validation rejects schemes/paths; the port is 1–65535; IPv6 is
+  bracketed. There is no silent fallback to direct.
+- **AI diagnostics:** **Test AI endpoint** sends a tiny `Continue` request with
+  the stored key and reports model/latency/characters. Empty streams now record
+  an issue and show a toast instead of silently producing no ghost.
+- **Issues:** a non-activating toast (Fix/Dismiss) plus Settings → Issues (last
+  20, code/app/time). Throttled per code/app for 60 s. Sensitive fields stay
+  silent. The proxy audit found `192.168.46.8:8080` unreachable while direct
+  HTTPS worked; the stored proxy must be corrected before enabling it.
+- **Settings sizing:** the full window is clamped to the monitor work area
+  before centering; the sheet scrolls with sticky header/footer and a compact
+  layout for short screens; full-screen sheet on very small displays.
+- **Local gate:** core **162 passed / 2 ignored**; desktop **78 / 3**; caret
+  **21 / 2**; FFI **12 + 2**; Windows IME **23**; mobile core **133**; bench
+  **PASS**; Android debug **BUILD SUCCESSFUL**; web build and fmt PASS; Android
+  core sync PASS.
+- **Installed test:** `0.1.9-preview` EXE 14,739,456 bytes, SHA-256
+  `8BD778D1…`, `NotSigned`; installer `93DEF708…`; settings/AI/profile
+  preserved; `useProxy=false`. Window 1136×711 inside the 1366×720 work area;
+  Network/Issues controls rendered; the “Lekhok notice” toast window was
+  created. Audit: stored proxy `192.168.46.8:8080` unreachable while direct
+  HTTPS returned 200; cloud AI still returned empty assistant messages, now
+  visible through Test AI and the Issues list.
+- **Open:** public `v0.1.9-preview` assets, signing, and three Verified
+  workflows. No workflow becomes Verified.
 
 ## 2026-12-12 - v0.1.8-preview candidate
 

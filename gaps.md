@@ -190,6 +190,32 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
 
+**Revision 19 (2026-12-14, v0.1.9-preview candidate):** Settings → Network now
+offers **Use proxy** (off by default), host, port and **Test proxy**. The shared
+`ureq` agent is rebuilt when the proxy changes and is used by AI requests,
+prewarm, model discovery and model downloads. Host validation rejects
+schemes/paths/spaces; IPv6 is bracketed; the port is 1–65535; there is no silent
+fallback to direct. **Test AI endpoint** sends a tiny `Continue` request with
+the stored key and reports model/latency/characters. Empty streams record an
+issue and show a non-activating toast with Fix/Dismiss; Settings → Issues keeps
+the last 20 entries, throttled per code/app for 60 s. Sensitive fields stay
+silent and notices contain no text/title/key/proxy password. The full window is
+clamped to the monitor work area; the sheet scrolls with sticky header/footer
+and a compact layout for short screens. Audit: Windows had
+`ProxyEnable=0` but stored `ProxyServer=http://192.168.46.8:8080`; that proxy was
+unreachable (TCP connect false; proxy requests timed out) while direct HTTPS to
+example.com and opencode.ai returned 200. The app's direct AI requests reached
+the endpoint but returned an empty assistant message, so the new Test AI
+endpoint button is the diagnostic. Local gate: core 162/2 ignored, desktop 78/3,
+caret 21/2, FFI 12+2, Windows IME 23, mobile core 133, bench PASS, Android debug
+BUILD SUCCESSFUL, web build and fmt PASS, Android core sync PASS. Installed
+`0.1.9-preview` (EXE `8BD778D1…`, installer `93DEF708…`, `NotSigned`) preserved
+settings/AI/profile and keeps `useProxy=false`; the window is 1136×711 inside
+the 1366×720 work area, the Network/Issues controls render, and the “Lekhok
+notice” toast window is created. The cloud AI still returned empty assistant
+messages on this network; Test AI and the Issues list make that visible.
+**No workflow becomes Verified.**
+
 **Revision 18 (2026-12-12, v0.1.8-preview candidate):** The inline ghost now
 uses a continuation-only `AiAction::Continue` prompt, so a corrected line is no
 longer rejected as a rewrite. The merge accepts a pure next phrase, strips a

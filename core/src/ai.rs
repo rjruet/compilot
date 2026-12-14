@@ -23,7 +23,7 @@
 use std::fmt;
 use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -41,6 +41,114 @@ pub const OPENCODE_GO_BASE_URL: &str = "https://opencode.ai/inference/go/openai/
 pub const OPENCODE_ZEN_MODELS_URL: &str = "https://opencode.ai/inference/v1/models";
 pub const OPENCODE_GO_MODELS_URL: &str = "https://opencode.ai/inference/go/v1/models";
 pub const OPENCODE_USER_AGENT: &str = "Lekhok/0.1.1 (Windows; OpenCode-BYOK)";
+
+/// Manual HTTP proxy for shells that sit behind one. Off by default; the
+/// desktop settings own the toggle and validation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProxyConfig {
+    pub host: String,
+    pub port: u16,
+}
+
+impl ProxyConfig {
+    pub fn new(host: impl Into<String>, port: u16) -> Self {
+        Self {
+            host: host.into(),
+            port,
+        }
+    }
+
+    pub fn url(&self) -> String {
+        let host = self.host.trim();
+        if host.contains(':') && !host.starts_with('[') {
+            format!("http://[{}]:{}", host, self.port)
+        } else {
+            format!("http://{}:{}", host, self.port)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyTest {
+    pub status: u16,
+    pub latency_ms: u64,
+}
+
+static PROXY: OnceLock<RwLock<Option<ProxyConfig>>> = OnceLock::new();
+
+fn proxy_slot() -> &'static RwLock<Option<ProxyConfig>> {
+    PROXY.get_or_init(|| RwLock::new(None))
+}
+
+/// Set or clear the manual proxy. The next HTTP request rebuilds the shared
+/// agent so DNS/TLS is not reused across different routes.
+pub fn set_proxy(config: Option<ProxyConfig>) {
+    if let Ok(mut slot) = proxy_slot().write() {
+        *slot = config;
+    }
+}
+
+pub fn proxy() -> Option<ProxyConfig> {
+    proxy_slot().read().ok().and_then(|slot| slot.clone())
+}
+
+static AGENT_CACHE: OnceLock<Mutex<Option<(Option<ProxyConfig>, ureq::Agent)>>> = OnceLock::new();
+
+fn agent_cache() -> &'static Mutex<Option<(Option<ProxyConfig>, ureq::Agent)>> {
+    AGENT_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn build_agent(proxy: Option<&ProxyConfig>) -> ureq::Agent {
+    let mut builder = ureq::AgentBuilder::new().timeout(Duration::from_secs(120));
+    if let Some(proxy) = proxy {
+        if let Ok(proxy) = ureq::Proxy::new(&proxy.url()) {
+            builder = builder.proxy(proxy);
+        }
+    }
+    builder.build()
+}
+
+/// One agent keeps DNS/TLS/HTTP connections warm across ghost requests. It is
+/// rebuilt only when the manual proxy changes.
+pub fn http_agent() -> ureq::Agent {
+    let current = proxy();
+    let Ok(mut cache) = agent_cache().lock() else {
+        return build_agent(current.as_ref());
+    };
+    if let Some((cached, agent)) = cache.as_ref() {
+        if *cached == current {
+            return agent.clone();
+        }
+    }
+    let agent = build_agent(current.as_ref());
+    *cache = Some((current, agent.clone()));
+    agent
+}
+
+/// Test the proxy and an HTTPS URL through it. A status response still proves
+/// the proxy reached the target; only a transport failure is an error.
+pub fn test_proxy(config: &ProxyConfig, url: &str) -> Result<ProxyTest, AiError> {
+    validate_base_url(url)?;
+    let proxy = ureq::Proxy::new(&config.url())
+        .map_err(|error| AiError::InvalidConfig(format!("invalid proxy: {error}")))?;
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(15))
+        .proxy(proxy)
+        .build();
+    let started = Instant::now();
+    match agent.get(url).call() {
+        Ok(response) => Ok(ProxyTest {
+            status: response.status(),
+            latency_ms: started.elapsed().as_millis() as u64,
+        }),
+        Err(ureq::Error::Status(status, _)) => Ok(ProxyTest {
+            status,
+            latency_ms: started.elapsed().as_millis() as u64,
+        }),
+        Err(ureq::Error::Transport(error)) => Err(AiError::Http(error.to_string())),
+    }
+}
 
 const SYSTEM_PROMPT: &str = "You are Lekhok, a writing assistant inside a keyboard. \
 Follow the instruction exactly. Return only the requested text: no preamble, no \
@@ -905,9 +1013,7 @@ pub fn list_models_with_session(
     }
 
     let url = models_url(config);
-    let agent: ureq::Agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(15))
-        .build();
+    let agent = http_agent();
     let mut call = agent.get(&url);
     if !key.is_empty() {
         call = call.set("Authorization", &format!("Bearer {}", key));
@@ -1056,17 +1162,6 @@ pub fn execute_streaming(
     )
 }
 
-fn agent() -> &'static ureq::Agent {
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| {
-        // One agent keeps DNS/TLS/HTTP connections warm across ghost requests.
-        // Per-call timeouts still override this ceiling.
-        ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(120))
-            .build()
-    })
-}
-
 /// Warm DNS/TLS for the configured endpoint without sending user text. The
 /// caller decides when this is allowed (explicit AI on, not incognito). A
 /// status error still means the connection is warm; only transport failures
@@ -1077,7 +1172,7 @@ pub fn prewarm(config: &AiConfig, key: &str) -> Result<(), AiError> {
     }
     validate_base_url(config.active_base_url())?;
     let url = models_url(config);
-    let mut call = agent().get(&url).timeout(Duration::from_secs(5));
+    let mut call = http_agent().get(&url).timeout(Duration::from_secs(5));
     if !key.trim().is_empty() {
         call = call.set("Authorization", &format!("Bearer {}", key));
     }
@@ -1104,7 +1199,7 @@ pub fn execute_with_session(
     let prepared = prepare_with_session(config, key, request, session_id)?;
     let started = Instant::now();
 
-    let mut call = agent()
+    let mut call = http_agent()
         .post(&prepared.url)
         .timeout(Duration::from_secs(config.timeout_secs.clamp(5, 120)));
     for (name, value) in &prepared.headers {
@@ -1169,7 +1264,7 @@ pub fn execute_streaming_with_session(
     }
     let prepared = prepare_streaming_with_session(config, key, request, session_id)?;
     let started = Instant::now();
-    let mut call = agent()
+    let mut call = http_agent()
         .post(&prepared.url)
         .timeout(Duration::from_secs(config.timeout_secs.clamp(5, 120)));
     for (name, value) in &prepared.headers {
@@ -1247,6 +1342,22 @@ fn sse_delta(data: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proxy_url_is_standard_http_or_ipv6() {
+        assert_eq!(
+            ProxyConfig::new("192.168.46.8", 8080).url(),
+            "http://192.168.46.8:8080"
+        );
+        assert_eq!(
+            ProxyConfig::new("proxy.local", 3128).url(),
+            "http://proxy.local:3128"
+        );
+        assert_eq!(
+            ProxyConfig::new("2001:db8::1", 8080).url(),
+            "http://[2001:db8::1]:8080"
+        );
+    }
 
     fn cfg(format: ApiFormat, base: &str) -> AiConfig {
         AiConfig {
