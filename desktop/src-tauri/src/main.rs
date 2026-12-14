@@ -34,6 +34,11 @@ static BAR_MODE: AtomicBool = AtomicBool::new(false);
 /// separately from Ctrl+Alt+K so the global handler can tell them apart.
 static LANGUAGE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
 const DEFAULT_LANGUAGE_SHORTCUT: &str = "Ctrl+Alt+L";
+/// Global shortcut that switches to বাংলা and cycles UniBijoy → UniBijoy Old
+/// → Avro. Kept separate from the language shortcut so the writer can reach a
+/// specific Bengali board without walking through Auto and English.
+const DEFAULT_LAYOUT_SHORTCUT: &str = "Ctrl+Alt+B";
+static LAYOUT_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
 /// Explicit "Suggest now" shortcut: paints the inline ghost immediately
 /// instead of waiting for the assist loop's pause. Configurable in Settings.
 const DEFAULT_FORCE_SHORTCUT: &str = "Ctrl+Space";
@@ -87,8 +92,11 @@ struct DesktopSettings {
     /// Type Latin keys as Bengali words (`ami` → আমি) while বাংলা is selected.
     phonetic_typing: bool,
     /// How the Latin keyboard is read while বাংলা is selected: "phonetic"
-    /// (Avro-style, `ami` → আমি) or "unibijoy" (classic positional, `dj` → কি).
+    /// (Avro-style, `ami` → আমি), "unibijoy" (sign-first Classic, `dj` → কি),
+    /// or "unibijoy_old" (historical four-layer board, `jd` → কি).
     bengali_input: String,
+    /// Global shortcut that switches to বাংলা and cycles the three boards.
+    layout_shortcut: String,
     /// Opt-in OS-wide ghost suggestions. Off by default.
     assist_enabled: bool,
     /// Let the configured model correct and continue the current line while
@@ -168,6 +176,7 @@ impl Default for DesktopSettings {
             language_shortcut: DEFAULT_LANGUAGE_SHORTCUT.into(),
             phonetic_typing: true,
             bengali_input: "phonetic".into(),
+            layout_shortcut: DEFAULT_LAYOUT_SHORTCUT.into(),
             assist_enabled: false,
             // A separate opt-in. Enabling Write anywhere must not silently
             // start sending the focused text to a model.
@@ -190,7 +199,7 @@ impl Default for DesktopSettings {
             cycle_key: "alt+right".into(),
             force_key: DEFAULT_FORCE_SHORTCUT.into(),
             enabled_apps: Vec::new(),
-            settings_version: 2,
+            settings_version: 3,
             suggest_all_apps: true,
             disabled_apps: Vec::new(),
             use_proxy: false,
@@ -543,7 +552,7 @@ async fn ai_run(app: tauri::AppHandle, request: AiActionRequest) -> Result<AiRes
 
 // --- Desktop shell: settings, tray, autostart, window modes -----------------
 
-const BAR_WIDTH: f64 = 260.0;
+const BAR_WIDTH: f64 = 330.0;
 const BAR_HEIGHT: f64 = 54.0;
 
 fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -559,11 +568,26 @@ fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 /// preview, under policy Appendix B.1. The old explicit list is preserved for
 /// the day the writer switches back to allow-list mode; it is not used as an
 /// opt-out list.
+///
+/// Schema 3 separates the historical UniBijoy board from the sign-first
+/// Classic composer. v0.1.9 exposed only the sign-first board under the
+/// `unibijoy` value; an existing positional writer asked for the historical
+/// board, so migrate that one persisted choice to `unibijoy_old`. The fixed
+/// sign-first board remains selectable as `unibijoy`.
 fn migrate_desktop_settings(mut settings: DesktopSettings) -> DesktopSettings {
     if settings.settings_version < 2 {
         settings.suggest_all_apps = true;
         settings.disabled_apps.clear();
         settings.settings_version = 2;
+    }
+    if settings.settings_version < 3 {
+        if settings.bengali_input == "unibijoy" {
+            settings.bengali_input = "unibijoy_old".into();
+        }
+        settings.settings_version = 3;
+    }
+    if settings.layout_shortcut.trim().is_empty() {
+        settings.layout_shortcut = DEFAULT_LAYOUT_SHORTCUT.into();
     }
     settings
 }
@@ -659,6 +683,14 @@ fn language_from(value: &str) -> Language {
     }
 }
 
+fn bengali_scheme_from(value: &str) -> lekhok_core::BengaliScheme {
+    match value {
+        "unibijoy" => lekhok_core::BengaliScheme::UniBijoy,
+        "unibijoy_old" => lekhok_core::BengaliScheme::UniBijoyOld,
+        _ => lekhok_core::BengaliScheme::Avro,
+    }
+}
+
 /// Parse a user accelerator into a global-hotkey entry. At least one modifier
 /// is required so normal typing is never captured.
 fn parse_global_shortcut(value: &str, example: &str) -> Result<Shortcut, String> {
@@ -703,6 +735,14 @@ fn parse_language_shortcut(value: &str) -> Result<Shortcut, String> {
     if parsed == Shortcut::new(Some(Modifiers::CONTROL), Code::Space) {
         return Err("Ctrl+Space suggests now. Pick another combination.".into());
     }
+    if parsed == Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyB) {
+        return Err("Ctrl+Alt+B cycles the Bengali layout. Pick another combination.".into());
+    }
+    if parsed == Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space) {
+        return Err(
+            "Ctrl+Shift+Space opens the caret action panel. Pick another combination.".into(),
+        );
+    }
     Ok(parsed)
 }
 
@@ -733,6 +773,70 @@ fn parse_force_shortcut(value: &str) -> Result<Shortcut, String> {
             "Ctrl+Alt+L",
             Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL),
             "changes the suggestion language",
+        ),
+        (
+            "Ctrl+Alt+B",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyB),
+            "cycles the Bengali layout",
+        ),
+        (
+            "Ctrl+Shift+Space",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space),
+            "opens the caret action panel",
+        ),
+    ];
+    for (label, shortcut, purpose) in reserved {
+        if parsed == shortcut {
+            return Err(format!(
+                "{label} already {purpose}. Pick another combination."
+            ));
+        }
+    }
+    Ok(parsed)
+}
+
+fn parse_layout_shortcut(value: &str) -> Result<Shortcut, String> {
+    let parsed = parse_global_shortcut(value, "Ctrl+Alt+B")?;
+    let reserved = [
+        (
+            "Ctrl+Alt+K",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK),
+            "opens the floating bar",
+        ),
+        (
+            "Ctrl+Alt+P",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP),
+            "pauses the ghost line",
+        ),
+        (
+            "Ctrl+Alt+A",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA),
+            "opens AI Assist",
+        ),
+        (
+            "Ctrl+Alt+F",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyF),
+            "reviews the focused line",
+        ),
+        (
+            "Ctrl+Alt+G",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyG),
+            "suggests now",
+        ),
+        (
+            "Ctrl+Alt+L",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL),
+            "changes the suggestion language",
+        ),
+        (
+            "Ctrl+Space",
+            Shortcut::new(Some(Modifiers::CONTROL), Code::Space),
+            "suggests now",
+        ),
+        (
+            "Ctrl+Shift+Space",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space),
+            "opens the caret action panel",
         ),
     ];
     for (label, shortcut, purpose) in reserved {
@@ -774,6 +878,11 @@ fn accelerator_label(shortcut: Shortcut) -> String {
 fn register_language_shortcut(app: &tauri::AppHandle, value: &str) -> Result<String, String> {
     let parsed = parse_language_shortcut(value)?;
     let label = accelerator_label(parsed);
+    if LAYOUT_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None) == Some(parsed) {
+        return Err(format!(
+            "{label} already cycles the Bengali layout. Pick another combination."
+        ));
+    }
     let previous = LANGUAGE_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None);
     if previous == Some(parsed) {
         return Ok(label);
@@ -802,6 +911,11 @@ fn register_language_shortcut(app: &tauri::AppHandle, value: &str) -> Result<Str
 fn register_force_shortcut(app: &tauri::AppHandle, value: &str) -> Result<String, String> {
     let parsed = parse_force_shortcut(value)?;
     let label = accelerator_label(parsed);
+    if LAYOUT_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None) == Some(parsed) {
+        return Err(format!(
+            "{label} already cycles the Bengali layout. Pick another combination."
+        ));
+    }
     let previous = FORCE_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None);
     if previous == Some(parsed) {
         return Ok(label);
@@ -819,6 +933,41 @@ fn register_force_shortcut(app: &tauri::AppHandle, value: &str) -> Result<String
         }
     }
     if let Ok(mut slot) = FORCE_SHORTCUT.lock() {
+        *slot = Some(parsed);
+    }
+    Ok(label)
+}
+
+fn register_layout_shortcut(app: &tauri::AppHandle, value: &str) -> Result<String, String> {
+    let parsed = parse_layout_shortcut(value)?;
+    let label = accelerator_label(parsed);
+    if LANGUAGE_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None) == Some(parsed) {
+        return Err(format!(
+            "{label} already changes the suggestion language. Pick another combination."
+        ));
+    }
+    if FORCE_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None) == Some(parsed) {
+        return Err(format!(
+            "{label} already suggests now. Pick another combination."
+        ));
+    }
+    let previous = LAYOUT_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None);
+    if previous == Some(parsed) {
+        return Ok(label);
+    }
+    if app.global_shortcut().register(parsed).is_err() {
+        if !app.global_shortcut().is_registered(parsed) {
+            return Err(format!(
+                "{label} is already in use by another application. Quit that app, or choose a different combination."
+            ));
+        }
+    }
+    if let Some(old) = previous {
+        if old != parsed {
+            let _ = app.global_shortcut().unregister(old);
+        }
+    }
+    if let Ok(mut slot) = LAYOUT_SHORTCUT.lock() {
         *slot = Some(parsed);
     }
     Ok(label)
@@ -896,6 +1045,75 @@ fn cycle_language(app: &tauri::AppHandle) {
         _ => "auto",
     };
     apply_suggestion_language(app, next);
+}
+
+/// Set বাংলা plus one of the three boards from the floating bar, settings, or
+/// the global layout shortcut. Persists immediately and tells every window.
+fn apply_bengali_layout(app: &tauri::AppHandle, value: &str) -> String {
+    let next = match value {
+        "unibijoy" => "unibijoy",
+        "unibijoy_old" => "unibijoy_old",
+        _ => "phonetic",
+    }
+    .to_string();
+
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(mut engine) = state.engine.lock() {
+            let mut preferences = engine.preferences().clone();
+            preferences.language = Language::Bengali;
+            preferences.bengali_scheme = bengali_scheme_from(&next);
+            engine.set_preferences(preferences);
+        }
+    }
+
+    let snapshot = app.try_state::<DesktopState>().and_then(|desktop| {
+        let mut settings = desktop.settings.lock().ok()?;
+        settings.suggestion_language = "bengali".into();
+        settings.bengali_input = next.clone();
+        // Avro only converts when the phonetic pass is on. The layout shortcut
+        // must not leave the writer with a checked Avro board that does nothing.
+        if next == "phonetic" {
+            settings.phonetic_typing = true;
+        }
+        Some(settings.clone())
+    });
+    if let Some(settings) = snapshot {
+        let _ = save_desktop_settings(app, &settings);
+    }
+
+    let _ = app.emit("lekhok-language", "bengali".to_string());
+    let _ = app.emit("lekhok-bengali-layout", next.clone());
+    assist::refresh(app);
+    next
+}
+
+fn cycle_bengali_layout(app: &tauri::AppHandle) {
+    let (language, current) = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop.settings.lock().ok().map(|settings| {
+                (
+                    settings.suggestion_language.clone(),
+                    settings.bengali_input.clone(),
+                )
+            })
+        })
+        .unwrap_or_else(|| ("auto".into(), "phonetic".into()));
+    // The first press only switches to বাংলা and keeps the writer's saved
+    // board. Later presses cycle the three boards.
+    let next = if language == "bengali" {
+        match current.as_str() {
+            "unibijoy" => "unibijoy_old",
+            "unibijoy_old" => "phonetic",
+            _ => "unibijoy",
+        }
+    } else {
+        match current.as_str() {
+            "unibijoy" | "unibijoy_old" => current.as_str(),
+            _ => "phonetic",
+        }
+    };
+    apply_bengali_layout(app, next);
 }
 
 /// Fit the full window inside the current monitor's work area. The default
@@ -1104,7 +1322,7 @@ fn set_suggest_all_apps(
                     .collect();
                 settings.enabled_apps = normalize_enabled_apps(seen);
             }
-            settings.settings_version = 2;
+            settings.settings_version = 3;
             settings.clone()
         }
         Err(_) => return false,
@@ -1150,7 +1368,7 @@ fn set_app_enabled(
             } else {
                 settings.enabled_apps.retain(|existing| existing != &app_id);
             }
-            settings.settings_version = 2;
+            settings.settings_version = 3;
             settings.clone()
         }
         Err(_) => return Vec::new(),
@@ -1349,8 +1567,10 @@ fn desktop_save_settings(
     };
     settings.bengali_input = match settings.bengali_input.as_str() {
         "unibijoy" => "unibijoy".into(),
+        "unibijoy_old" => "unibijoy_old".into(),
         _ => "phonetic".into(),
     };
+    settings.layout_shortcut = settings.layout_shortcut.trim().to_string();
     settings.assist_opacity = if settings.assist_opacity.is_finite() {
         settings.assist_opacity.clamp(0.35, 1.0)
     } else {
@@ -1419,7 +1639,7 @@ fn desktop_save_settings(
     // is not an app inventory.
     settings.enabled_apps = normalize_enabled_apps(settings.enabled_apps);
     settings.disabled_apps = normalize_enabled_apps(settings.disabled_apps);
-    settings.settings_version = 2;
+    settings.settings_version = 3;
     // Per-app tone: keep only known styles for a valid app id. Neutral is the
     // default and is not stored.
     let mut styles: BTreeMap<String, String> = BTreeMap::new();
@@ -1475,6 +1695,25 @@ fn desktop_save_settings(
         }
     }
 
+    match register_layout_shortcut(&app, &settings.layout_shortcut) {
+        Ok(label) => settings.layout_shortcut = label,
+        Err(error) => {
+            let active = LAYOUT_SHORTCUT.lock().ok().and_then(|slot| *slot);
+            settings.layout_shortcut = active
+                .map(accelerator_label)
+                .unwrap_or_else(|| DEFAULT_LAYOUT_SHORTCUT.to_string());
+            remember_shortcut_warning(match active {
+                Some(shortcut) => format!(
+                    "{error} {} is still active.",
+                    accelerator_label(shortcut)
+                ),
+                None => format!(
+                    "{error} No Bengali layout shortcut is active - pick a free combination and save again."
+                ),
+            });
+        }
+    }
+
     let previous = desktop
         .settings
         .lock()
@@ -1496,6 +1735,7 @@ fn desktop_save_settings(
     if let Ok(mut engine) = state.engine.lock() {
         let mut preferences = engine.preferences().clone();
         preferences.language = language_from(&settings.suggestion_language);
+        preferences.bengali_scheme = bengali_scheme_from(&settings.bengali_input);
         engine.set_preferences(preferences);
         sync_app_gate(&mut engine, &settings);
     }
@@ -1522,6 +1762,7 @@ fn desktop_save_settings(
     );
     assist::set_window_context(settings.assist_window_context);
     let _ = app.emit("lekhok-language", settings.suggestion_language.clone());
+    let _ = app.emit("lekhok-bengali-layout", settings.bengali_input.clone());
     assist::refresh(&app);
     Ok(settings)
 }
@@ -1533,55 +1774,94 @@ fn desktop_transliterate(text: String) -> String {
 }
 
 /// Bengali for a finished Latin word under the chosen input scheme:
-/// `ami` → আমি phonetically, `dj` → কি in Bijoy Classic Unicode. Pure and local.
+/// `ami` → আমি phonetically, `dj` → কি in sign-first UniBijoy, and
+/// `jd` → কি on the historical UniBijoy Old board. Pure and local.
 #[tauri::command]
 fn desktop_bengali_convert(text: String, scheme: String) -> String {
-    if scheme == "unibijoy" {
-        lekhok_core::layout::convert(&text)
-    } else {
-        lekhok_core::transliterate(&text)
+    match scheme.as_str() {
+        "unibijoy" => lekhok_core::layout::convert(&text),
+        "unibijoy_old" => lekhok_core::layout::old::convert(&text),
+        _ => lekhok_core::transliterate(&text),
     }
 }
 
-/// Replay physical Bijoy Classic Unicode keystrokes. The editor keeps the raw
+/// Replay physical Bengali keystrokes. The editor keeps the raw
 /// key/modifier sequence so Backspace and pending pre-base vowels recompute
-/// through the same pure core composer as the TSF service.
+/// through the same pure core composer as the TSF service. UniBijoy Old also
+/// consumes the AltGr layer; sign-first UniBijoy ignores it.
 #[tauri::command]
-fn desktop_bengali_render(keys: Vec<(String, bool)>) -> String {
-    lekhok_core::layout::render_keystrokes(
-        keys.into_iter()
-            .filter_map(|(key, shift)| key.chars().next().map(|key| (key, shift))),
-    )
+fn desktop_bengali_render(keys: Vec<(String, bool, bool)>, scheme: String) -> String {
+    let keys = keys
+        .into_iter()
+        .filter_map(|(key, shift, altgr)| key.chars().next().map(|key| (key, shift, altgr)));
+    if scheme == "unibijoy_old" {
+        lekhok_core::layout::old::render_keystrokes(keys)
+    } else {
+        lekhok_core::layout::render_keystrokes(keys.map(|(key, shift, _)| (key, shift)))
+    }
 }
 
-/// The whole Bijoy Classic Unicode key table, fetched once at startup so the editor can
-/// type Bengali without a round-trip on every keystroke. Rows are
+/// The key table for the selected board, fetched once at startup so the editor
+/// can type Bengali without a round-trip on every keystroke. Rows are
 /// `[key, normal, shift, altgr, altgrShift]`.
 #[tauri::command]
-fn desktop_bengali_layout() -> Vec<(String, String, String, String, String)> {
+fn desktop_bengali_layout(scheme: String) -> Vec<(String, String, String, String, String)> {
     "`1234567890-=qwertyuiop[]\\asdfghjkl;'zxcvbnm,./"
         .chars()
         .filter_map(|key| {
-            lekhok_core::layout::lookup(key).map(|entry| {
-                (
+            if scheme == "unibijoy_old" {
+                let entry = lekhok_core::layout::old::lookup(key)?;
+                Some((
                     key.to_string(),
                     entry.normal.to_string(),
                     entry.shift.to_string(),
                     entry.altgr.to_string(),
                     entry.altgr_shift.to_string(),
-                )
-            })
+                ))
+            } else {
+                let entry = lekhok_core::layout::lookup(key)?;
+                Some((
+                    key.to_string(),
+                    entry.normal.to_string(),
+                    entry.shift.to_string(),
+                    entry.altgr.to_string(),
+                    entry.altgr_shift.to_string(),
+                ))
+            }
         })
         .collect()
 }
 
 /// The composition rules (`্` + `া` → আ, র + ্য → র‍্য), in forcing order.
 #[tauri::command]
-fn desktop_bengali_compose() -> Vec<(String, String)> {
-    lekhok_core::layout::compose_rules()
+fn desktop_bengali_compose(scheme: String) -> Vec<(String, String)> {
+    let rules = if scheme == "unibijoy_old" {
+        lekhok_core::layout::old::compose_rules()
+    } else {
+        lekhok_core::layout::compose_rules()
+    };
+    rules
         .iter()
         .map(|(sequence, replacement)| (sequence.to_string(), replacement.to_string()))
         .collect()
+}
+
+/// Diagnostic: the accelerators the global-shortcut plugin actually holds.
+/// Returns labels only; it never exposes a key, token, or user text.
+#[tauri::command]
+fn desktop_shortcut_state() -> Vec<String> {
+    fn label(slot: &Mutex<Option<Shortcut>>) -> String {
+        slot.lock()
+            .ok()
+            .and_then(|value| *value)
+            .map(accelerator_label)
+            .unwrap_or_else(|| "none".to_string())
+    }
+    vec![
+        format!("language={}", label(&LANGUAGE_SHORTCUT)),
+        format!("layout={}", label(&LAYOUT_SHORTCUT)),
+        format!("force={}", label(&FORCE_SHORTCUT)),
+    ]
 }
 
 /// One-shot read of why the last Save kept the previous language shortcut.
@@ -2342,6 +2622,14 @@ fn main() {
                         cycle_language(app);
                         return;
                     }
+                    let is_layout = LAYOUT_SHORTCUT
+                        .lock()
+                        .map(|slot| *slot == Some(*shortcut))
+                        .unwrap_or(false);
+                    if is_layout {
+                        cycle_bengali_layout(app);
+                        return;
+                    }
                     let is_force = FORCE_SHORTCUT
                         .lock()
                         .map(|slot| *slot == Some(*shortcut))
@@ -2510,6 +2798,15 @@ fn main() {
                 );
             }
 
+            if let Err(error) = register_layout_shortcut(app.handle(), &settings.layout_shortcut) {
+                remember_shortcut_warning(
+                    match register_layout_shortcut(app.handle(), DEFAULT_LAYOUT_SHORTCUT) {
+                        Ok(_) => format!("{error} {DEFAULT_LAYOUT_SHORTCUT} is active instead."),
+                        Err(fallback) => fallback,
+                    },
+                );
+            }
+
             let started_minimized = settings.start_minimized
                 || std::env::args().any(|argument| argument == "--minimized");
             if !started_minimized {
@@ -2580,6 +2877,7 @@ fn main() {
             desktop_clear_issues,
             issue_toast_close,
             desktop_open_settings,
+            desktop_shortcut_state,
             desktop_take_shortcut_warning,
             desktop_transliterate,
             desktop_bengali_convert,
@@ -2659,7 +2957,7 @@ mod shortcut_tests {
             ..DesktopSettings::default()
         });
         assert!(fresh.suggest_all_apps);
-        assert_eq!(fresh.settings_version, 2);
+        assert_eq!(fresh.settings_version, 3);
 
         let explicit = migrate_desktop_settings(DesktopSettings {
             settings_version: 1,
@@ -2680,6 +2978,92 @@ mod shortcut_tests {
         let migrated = migrate_desktop_settings(settings);
         assert!(migrated.suggest_all_apps);
         assert_eq!(migrated.enabled_apps, vec!["notepad"]);
+    }
+
+    #[test]
+    fn schema_two_unibijoy_migrates_to_the_historical_board() {
+        let settings = migrate_desktop_settings(DesktopSettings {
+            settings_version: 2,
+            bengali_input: "unibijoy".into(),
+            ..DesktopSettings::default()
+        });
+        assert_eq!(settings.bengali_input, "unibijoy_old");
+        assert_eq!(settings.settings_version, 3);
+
+        // Avro and an already-explicit old choice stay where they are.
+        let avro = migrate_desktop_settings(DesktopSettings {
+            settings_version: 2,
+            bengali_input: "phonetic".into(),
+            ..DesktopSettings::default()
+        });
+        assert_eq!(avro.bengali_input, "phonetic");
+        assert_eq!(avro.settings_version, 3);
+    }
+
+    #[test]
+    fn bengali_convert_dispatches_all_three_boards() {
+        assert_eq!(
+            desktop_bengali_convert("dj".into(), "unibijoy".into()),
+            "কি"
+        );
+        assert_eq!(
+            desktop_bengali_convert("jd".into(), "unibijoy_old".into()),
+            "কি"
+        );
+        assert_eq!(
+            desktop_bengali_convert("ami".into(), "phonetic".into()),
+            "আমি"
+        );
+    }
+
+    #[test]
+    fn desktop_render_produces_the_reported_phrase_for_both_boards() {
+        let keys = |text: &str| {
+            text.chars()
+                .map(|ch| (ch.to_string(), ch.is_ascii_uppercase(), false))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            desktop_bengali_render(keys("HfVhfdn"), "unibijoy".into()),
+            "ভালবাসি"
+        );
+        assert_eq!(
+            desktop_bengali_render(keys("icWcY"), "unibijoy".into()),
+            "হয়েছে"
+        );
+        assert_eq!(
+            desktop_bengali_render(keys("HfVhfnd"), "unibijoy_old".into()),
+            "ভালবাসি"
+        );
+        assert_eq!(
+            desktop_bengali_render(keys("iWcYc"), "unibijoy_old".into()),
+            "হয়েছে"
+        );
+        assert_eq!(
+            desktop_bengali_render(
+                vec![("s".into(), false, true), ("j".into(), false, false)],
+                "unibijoy_old".into()
+            ),
+            "উক"
+        );
+    }
+
+    #[test]
+    fn layout_tables_differ_between_the_boards() {
+        let old = desktop_bengali_layout("unibijoy_old".into());
+        let old_x = old.iter().find(|row| row.0 == "x").expect("old x row");
+        assert_eq!(old_x.1, "ো");
+        let new = desktop_bengali_layout("unibijoy".into());
+        let new_x = new.iter().find(|row| row.0 == "x").expect("new x row");
+        assert_eq!(new_x.1, "ও");
+    }
+
+    #[test]
+    fn layout_shortcut_defaults_and_rejects_reserved_chords() {
+        assert!(parse_layout_shortcut("Ctrl+Alt+B").is_ok());
+        assert!(parse_layout_shortcut("Ctrl+Alt+L").is_err());
+        assert!(parse_layout_shortcut("Ctrl+Alt+K").is_err());
+        assert!(parse_layout_shortcut("B").is_err());
     }
 
     #[test]

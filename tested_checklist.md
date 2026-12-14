@@ -4,6 +4,26 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-14 - v0.1.10-preview UniBijoy fix and three Bengali boards
+
+- [x] Sign-first UniBijoy binds a pre-base sign to the next consonant mid-word; exact `ভালবাসি হয়েছে` test passes.
+- [x] Historical UniBijoy Old restored: consonant-first `jd` → **কি**, original digit/o-kar positions, AltGr independent vowels.
+- [x] Floating bar and Settings offer **বাংলা · UniBijoy**, **বাংলা · UniBijoy Old** and **বাংলা · Avro**; the bar saves immediately.
+- [x] `Ctrl+Alt+B` layout shortcut is rebindable, collision-checked, registered at startup/save and cycles the three boards.
+- [x] Desktop settings schema 3 migrates a saved `unibijoy` choice to `unibijoy_old`; the fixed board remains selectable.
+- [x] Core **170 passed / 2 ignored**; desktop **84 / 3**; caret **21 / 2**; FFI **12 + 2** (1 ignored); Windows IME **23**; mobile core **141 passed**; bench **PASS** (p95 0.004 ms).
+- [x] Web/TypeScript build PASS; Android core **rebuilt** for all three ABIs and provenance sync PASS; bindings unchanged.
+- [x] Android debug **BUILD SUCCESSFUL**; Android JVM unit **29 passed**, 0 failed.
+- [ ] Five-device `FullCorpusInstrumentedTest` remains pending without a device.
+- [x] Installed `0.1.10-preview`: EXE 14,748,160 bytes, SHA-256 `1CB01D2646316A646D381941B7A91E6A512D07A36FCCD9F7CE177B81E635DE5E`, `NotSigned`; installer `C0BA39EB0058469F831C350E1EE2254CC375430AA33C85E56BC658592C815C48`; schema-2 `unibijoy` migrated to `unibijoy_old`, version 3 and `Ctrl+Alt+B`.
+- [x] Installed window 1136×711 inside 1366×720; picker labels exactly **বাংলা · UniBijoy**, **বাংলা · UniBijoy Old**, **বাংলা · Avro**.
+- [x] DevTools-driven installed UI check: sign-first **ভালবাসি**/**হয়েছে**, old **ভালবাসি**/**হয়েছে**, old AltGr **উক**; `newShortcutChord`/`oldShortcutChord` stayed empty.
+- [x] Installed shortcut state: `language=Ctrl+Alt+L`, `layout=Ctrl+Alt+B`, `force=Ctrl+Space` registered.
+- [ ] Physical `Ctrl+Alt+B` chord and physical-key typing in Notepad, Gmail in Chrome and Word; synthetic key injection did not raise an OS hotkey in this session.
+- [x] Live profile stats/`updatedAtMs` changed during the installed check; learned words stayed 86 and language/scheme were restored to English/Avro.
+- [ ] Public `v0.1.10-preview` assets and public installed artifact.
+- [ ] Notepad, Gmail in Chrome and Word remain unverified; no workflow becomes Verified.
+
 ## 2026-12-14 - v0.1.9-preview proxy, issue notices and settings fit
 
 - [x] `Use proxy` defaults to **false**; existing settings without the field load direct.

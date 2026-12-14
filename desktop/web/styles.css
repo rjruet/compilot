@@ -914,6 +914,15 @@ body[data-window="bar"] .bar-context { display: none; }
 
 .bar-select:focus-visible { box-shadow: 0 0 0 2px var(--bar-focus); }
 
+/* The bar carries language + Bengali board in one picker. Cap the width so the
+   three long labels still leave room for the mic and power controls. */
+body[data-window="bar"] .bar-select {
+  min-width: 0;
+  max-width: 188px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
 body[data-window="bar"] .editor-wrap {
   border: 1px solid var(--bar-line);
   border-radius: 10px;

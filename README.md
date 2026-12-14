@@ -53,22 +53,26 @@ repository:
 - Bengali and English suggestions are **script-ranked**. Auto keeps the language
   at the caret first, while spelling, grammar and alternatives can still cover
   the other language in a mixed document.
-- **Bengali typing, two layouts.** Settings → Writing language has a
-  **Bengali keyboard** choice:
+- **Bengali typing, three layouts.** The floating-bar language picker and
+  Settings → Writing language have a **Bengali keyboard** choice. `Ctrl+Alt+B`
+  switches to বাংলা and cycles the three boards.
   - **Avro phonetic** — Latin keys become Bengali as each word ends
     (`ami bhalo achhi` → আমি ভালো আছি, `k+sh` → ক্শ, `kk` → ক্ক). Rules live in
     `core/src/translit.rs`; a small exception table covers words phonetics cannot
     reach (`kemon`, `school`).
-  - **Bijoy Classic (Unicode)** — the traditional positional Bijoy board behind
-    the saved `unibijoy` setting: `d` `j` → কি, `c` `j` `f` → কো, `g` `f` → আ,
-    and `Shift` gives the second letter. Pre-base vowels, conjuncts, reph/phalas
-    and Backspace recomposition use the same pure Rust composer as the Windows
-    TSF service. There is no AltGr layer; Ctrl/Alt shortcuts pass through.
+  - **UniBijoy** — the sign-first positional board: `d` `j` → কি, `c` `j` `f` →
+    কো, `g` `f` → আ, and `Shift` gives the second letter. A pre-base sign binds
+    to the consonant that follows it, so **ভালবাসি হয়েছে** stays correct even
+    mid-word.
+  - **UniBijoy Old** — the historical four-layer board: consonant first
+    (`j` `d` → কি), the original digit/o-kar positions, and **AltGr** for the
+    independent vowels. Pre-base vowels, conjuncts, reph/phalas and Backspace
+    recomposition use the same pure Rust composer.
 
-  Both run entirely on-device. For direct system-wide input, install/select the
-  matching **Lekhok Bengali** TSF profile. The *Write anywhere* fallback still
-  converts a finished Latin word with **Tab to fix**; transliteration is never
-  drawn at the caret.
+  All run entirely on-device. For direct system-wide input, install/select the
+  matching **Lekhok Bengali** TSF profile; the TSF profile is sign-first
+  UniBijoy. The *Write anywhere* fallback still converts a finished Latin word
+  with **Tab to fix**; transliteration is never drawn at the caret.
 - **Autocomplete like typeahead:** the ghost sentence can wrap onto up to three
   lines across the screen. `Tab` accepts the whole suggestion, `→` accepts just
   the next word (so a long quote can be taken a word at a time), `Alt+→` cycles
@@ -213,10 +217,11 @@ repository:
   Lekhok's own windows and non-text controls are never read; keystrokes are never
   recorded.
 - **Bengali at the caret.** With বাংলা selected, a Latin line is treated as
-  Bengali being spelled out, not as English prose, and the chosen scheme applies
-  (**Avro phonetic** or **Bijoy Classic Unicode**). When a word is finished with a
-  space, the overlay offers a single **Tab to fix** key that replaces that word
-  with its Bengali spelling — `tomar ` → তোমার, or `dj` → কি under Bijoy Classic.
+  Bengali being spelled out, not as English prose, and the chosen board applies
+  (**Avro**, sign-first **UniBijoy**, or consonant-first **UniBijoy Old**). When
+  a word is finished with a space, the overlay offers a single **Tab to fix**
+  key that replaces that word with its Bengali spelling — `tomar ` → তোমার,
+  `dj` → কি under UniBijoy, or `jd` → কি under UniBijoy Old.
   Transliteration is never drawn after the caret, in any app: only the finished
   Bengali word is ever typed, so the focus point never shows Latin ghost text.
   English completions and the AI pass are skipped for a Latin line in this mode.
@@ -341,10 +346,10 @@ cd ..\..\bench
 cargo run --release -- --check
 ```
 
-`core` covers the predictor, bilingual ranking, transliteration, the Bijoy
-Classic Unicode composer, privacy gates, caret-scoped grammar edits,
-disabled-app blocking and the forgotten-word profile rule (157 tests, plus two
-ignored live OpenCode catalogue tests). `desktop` covers the assist offer/apply
+`core` covers the predictor, bilingual ranking, transliteration, the sign-first
+UniBijoy and historical UniBijoy Old composers, privacy gates, caret-scoped
+grammar edits, disabled-app blocking and the forgotten-word profile rule (170
+tests, plus two ignored live OpenCode catalogue tests). `desktop` covers the assist offer/apply
 plans, ghost key bindings and continuation clamping, OpenCode lane migration and
 shared-key handling, verified model-pack storage and fail-closed runtime, host
 font sanitising, the prose PII guard, and the caret icon integration (37 tests,

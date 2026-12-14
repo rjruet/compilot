@@ -2,9 +2,9 @@
 
 **Snapshot date:** 2026-12-12 (Windows live app matrix); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-12):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in finished-sentence learning, and a configurable "Suggest now" global shortcut (Ctrl+Alt+G default). The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++ (including the installed Scintilla Unicode accept), Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
+**Current desktop state (2026-12-12):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in finished-sentence learning, and a configurable "Suggest now" global shortcut (Ctrl+Alt+G default). The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. The floating bar now selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++ (including the installed Scintilla Unicode accept), Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.9-preview (Tauri v2, Windows), Android IME v0.1.9-preview, Windows TSF text service v0.1.9-preview (as staged in current installer payload).
+**Build:** desktop v0.1.10-preview (Tauri v2, Windows), Android IME v0.1.10-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -22,6 +22,45 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-14 - v0.1.10-preview candidate
+
+- **UniBijoy regression fixed:** a pre-base sign typed before a consonant now
+  binds to that consonant even while an earlier cluster is open. The reported
+  **ভালবািস হেয়ছে** now renders **ভালবাসি হয়েছে**; core and desktop tests cover
+  the exact sequence.
+- **Three boards:** the floating bar and Settings expose **UniBijoy**
+  (sign-first, `d` `j` → কি), **UniBijoy Old** (historical four-layer board,
+  consonant-first `j` `d` → কি, AltGr independent vowels) and **Avro**
+  (`ami` → আমি). The bar picker persists immediately.
+- **Shortcut:** `Ctrl+Alt+B` switches to বাংলা and cycles the three boards;
+  rebindable, collision-checked and registered at startup and save.
+- **Migration:** desktop settings schema 3 moves a saved `unibijoy` choice to
+  `unibijoy_old`; the fixed sign-first board remains selectable.
+- **Android:** the shared layout/model changed, so all three `.so` files were
+  rebuilt and provenance re-recorded; Kotlin bindings are unchanged. The
+  five-device `FullCorpusInstrumentedTest` remains pending without a device.
+- **TSF:** the Windows language profile still selects the sign-first UniBijoy
+  board; Old and its AltGr layer are desktop/floating-bar only. The staged
+  `lekhok_ime.dll` is SHA-256
+  `59B031A877D86D9ECB4C42189CFA80E1DC77205AF6A374D93F06089A173B00E4`.
+- **Tests:** core **170 passed / 2 ignored**; desktop **84 / 3**; caret **21 / 2**;
+  FFI **12 + 2** (1 ignored); Windows IME **23**; mobile core **141**; bench
+  **PASS** (p95 0.004 ms); Android debug **BUILD SUCCESSFUL**; Android JVM unit
+  **29 passed**; web build and fmt PASS; Android core sync PASS.
+- **Installed test:** `0.1.10-preview` EXE 14,748,160 bytes, SHA-256
+  `1CB01D26…`, `NotSigned`; installer `C0BA39EB…`. A schema-2 `unibijoy`
+  setting migrated to `unibijoy_old`/schema 3 and the default `Ctrl+Alt+B`;
+  language/startup were restored and AI config was preserved. Window 1136×711
+  inside 1366×720. The bar labels were **বাংলা · UniBijoy**, **বাংলা · UniBijoy
+  Old** and **বাংলা · Avro**; a DevTools-driven check produced the expected
+  **ভালবাসি** / **হয়েছে** on both positional boards and **উক** from old
+  AltGr. The installed shortcut state reports `language=Ctrl+Alt+L`,
+  `layout=Ctrl+Alt+B`, `force=Ctrl+Space`; synthetic key injection did not raise
+  an OS hotkey in this session, so the physical chord is unverified. The live
+  profile stats/`updatedAtMs` changed during the check; the learned-word count
+  stayed 86 and the preferences were restored. Synthetic events are not a
+  physical-key workflow. No workflow becomes Verified.
 
 ## 2026-12-14 - v0.1.9-preview candidate
 
@@ -1410,7 +1449,7 @@ signatures, a model quality corpus, and stable signing.
 | Local prediction engine | **Partial** | Seed dictionaries (COMMON_WORDS, EXTRA_WORDS, BENGALI_WORDS, SEED_LINES) removed on 2026-11-25 so ghost inline no longer uses canned completions; Tier 0 now learns only from the writer's own text. Grammar rules and high-confidence typo fixes remain. 156 core tests passed, 2 ignored; bench next-word floors reset to 0 because Tier 0 starts empty. |
 | English/Bengali language handling | **Partial** | `Auto` keeps the caret script first and can return the other script as an alternative. Explicit English/Bengali locks still filter. Unit-tested, with scoped live TSF codepoint checks in Notepad; OS-wide UIA ghost workflows remain unverified. |
 | Avro phonetic + Bijoy Classic Unicode | **Partial** | Mapping and per-word conversion work in Lekhok's own editor. The system-wide direct path is the TSF IME below; the persisted `unibijoy` setting and profile GUID are implemented. |
-| Windows TSF IME (system-wide Bengali/English) | **Partial** | `windows-ime/` registers Avro, Bijoy Classic Unicode (`unibijoy`, `{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}`), and English under `en-US`. The zero-width composition fix, exact Backspace, and scoped Notepad codepoint checks passed. The current installed/staged DLL hash is verified and stale bundle payloads are rejected. The NSIS installer and host install/uninstall path have been exercised, but the full Notepad ten-check workflow, Gmail, Word, 32-bit hosts, and a clean profile remain pending. |
+| Windows TSF IME (system-wide Bengali/English) | **Partial** | `windows-ime/` registers Avro, sign-first Bijoy Classic Unicode (`unibijoy`, `{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}`), and English under `en-US`. The desktop/floating bar additionally offers historical UniBijoy Old with AltGr; the TSF profile does not select it. The zero-width composition fix, exact Backspace, and scoped Notepad codepoint checks passed. The current installed/staged DLL hash is verified and stale bundle payloads are rejected. The NSIS installer and host install/uninstall path have been exercised, but the full Notepad ten-check workflow, Gmail, Word, 32-bit hosts, and a clean profile remain pending. |
 | OS-wide UIA ghost line (opt-in) | **Partial** | Settings → Write anywhere; reads before-caret text, the suffix, and a 600-character backward context window where UIA supports character ranges (plus value/Scintilla fallbacks). Semantic field roles now distinguish password, email headers, URL, number/OTP and code surfaces. Draws an overlay at the caret and an exact `old → new` label for fixes. `Ctrl+Alt+F` forces a line review. 2026-12-04 parity settings: rebindable accept/next-word/dismiss/cycle keys with modifier chords, opacity, bold, seven color-blind-safe palettes, short/medium/long length (now shapes the model prompt), instant/balanced/on-pause model timing, incognito, and a local-pack vs remote-endpoint model source. The ghost keeps the best three suggestions and cycles them with Alt+→; it sends the Settings English/Bengali lock; it is suppressed when the caret rect is unknown; it also copies the host font family, weight, italic, underline and point size from UIA when the provider exposes them, and the model pass is withheld when the focused prose carries a link, email, long card/account number or opaque token. App coverage is an explicit allow-list: apps seen in focus are listed in Settings and stay silent until enabled. A separate opt-in learns finished sentences from enabled apps into the local profile, with incognito, sensitive fields and PII excluded. Implemented and unit-tested (47 desktop tests); never verified in a named editor. |
 | Mid-line acceptance | **Implemented, unverified** | The reader no longer refuses a caret with text after it; accept compares the suffix and leaves it untouched; a mid-word append is refused. |
 | Per-app controls and privacy | **Implemented, unverified** | PID → process name → `app_id`; `disabled_apps` / `set_app_enabled` commands; Settings Apps section; engine gate before prediction; privacy block list now applies to the external path. |

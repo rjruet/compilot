@@ -127,7 +127,11 @@ pub enum Language {
 pub enum BengaliScheme {
     #[default]
     Avro,
+    /// Sign-first UniBijoy / Bijoy Classic Unicode (`d` `j` → কি).
     UniBijoy,
+    /// Historical four-layer UniBijoy (`j` `d` → কি, AltGr for vowels).
+    #[serde(rename = "unibijoy_old")]
+    UniBijoyOld,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -139,8 +143,9 @@ pub struct Preferences {
     pub timing: Timing,
     #[serde(default)]
     pub language: Language,
-    /// Avro phonetic or the classic Bijoy Unicode layout. The `UniBijoy`
-    /// variant name and serde value are persisted compatibility identifiers.
+    /// Avro phonetic, sign-first UniBijoy, or the historical UniBijoy Old.
+    /// The `UniBijoy` variant name and `unibijoy` serde value are persisted
+    /// compatibility identifiers; the old board uses `unibijoy_old`.
     #[serde(default)]
     pub bengali_scheme: BengaliScheme,
     pub offline_only: bool,

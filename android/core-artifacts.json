@@ -1,14 +1,14 @@
 {
-    "schema":  1,
-    "note":  "Recorded by scripts/check-android-core-sync.mjs --update on 2026-12-14 for 0.1.9-preview. The core source changed for the proxy-aware HTTP client (core/src/ai.rs, excluded from the Android fingerprint) and the version bump; all three .so hashes and the Kotlin bindings are unchanged, so the Android binary is byte-identical. FullCorpusInstrumentedTest was not rerun because no Android-linked binary changed; rerun it when an artifact hash changes.",
-    "recorded_at":  "2026-12-14",
-    "core_version":  "0.1.9-preview",
-    "source_sha256":  "edef01ec98d5a1b05ff319a6b158afaedcf577050d714ba54b492570d15a5227",
-    "source_files":  24,
-    "bindings_sha256":  "79173e82b96a75f27810d8a9bf3fadf3831cf5899f8ec93a5b293cbfdc1bd435",
-    "artifacts":  {
-                      "arm64-v8a":  "739f9812a3d819a937f49337b1ec667952b0ffee8052e5184768e82b8bb948e1",
-                      "armeabi-v7a":  "27d577b19a6bfe35bf50af412f00fab6277e5199293bdaa4261588bea7a54bc2",
-                      "x86_64":  "de5c5ed7643c3cea709d5e66dce5049146307b73b924cf0593e381618d1b25a5"
-                  }
+  "schema": 1,
+  "note": "Recorded by scripts/check-android-core-sync.mjs --update on 2026-12-14 for 0.1.10-preview after rebuilding all three Android .so files for the UniBijoy layout fix. The Kotlin bindings are unchanged. FullCorpusInstrumentedTest was not rerun because no Android device or emulator was attached; rerun it when one is available.",
+  "recorded_at": "2026-12-14",
+  "core_version": "0.1.10-preview",
+  "source_sha256": "c2dde2c55f3aac0db22b20fdcc3ac1cd4227c4761998ba274964c23f67b023a3",
+  "source_files": 24,
+  "bindings_sha256": "79173e82b96a75f27810d8a9bf3fadf3831cf5899f8ec93a5b293cbfdc1bd435",
+  "artifacts": {
+    "arm64-v8a": "bb35536da4604d2fd997f915cdc7792be59200f93abe7671dbbf44e51df4e32b",
+    "armeabi-v7a": "7360ffc6e0845475755ae6776fd477412d98b77dde95cb7fd7f94aa28e43da63",
+    "x86_64": "50aee674256d5ed465ad016465fafd8cbc376638ebf025f771e841d05ceabaa2"
+  }
 }

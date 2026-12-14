@@ -47,6 +47,9 @@ const aiSummary = element("aiSummary");
 const languageShortcut = element("languageShortcut");
 const languageShortcutReset = element("languageShortcutReset");
 const languageShortcutHint = element("languageShortcutHint");
+const layoutShortcut = element("layoutShortcut");
+const layoutShortcutReset = element("layoutShortcutReset");
+const layoutShortcutHint = element("layoutShortcutHint");
 const phoneticTyping = element("phoneticTyping");
 const bengaliInput = element("bengaliInput");
 const quickBengaliLayout = element("quickBengaliLayout");
@@ -180,6 +183,7 @@ async function invoke(command, args) {
 // --- Desktop settings, theme and window modes -----------------------------
 const THEME_KEY = "lekhok-theme";
 const DEFAULT_LANGUAGE_SHORTCUT = "Ctrl+Alt+L";
+const DEFAULT_LAYOUT_SHORTCUT = "Ctrl+Alt+B";
 const DEFAULT_FORCE_SHORTCUT = "Ctrl+Space";
 const SHORTCUT_PROMPT = "Press keys…";
 let desktopSettings = {
@@ -189,6 +193,7 @@ let desktopSettings = {
     uiLanguage: "en",
     suggestionLanguage: "auto",
     languageShortcut: DEFAULT_LANGUAGE_SHORTCUT,
+    layoutShortcut: DEFAULT_LAYOUT_SHORTCUT,
     phoneticTyping: true,
     bengaliInput: "phonetic",
     assistEnabled: false,
@@ -213,12 +218,13 @@ let desktopSettings = {
     cycleKey: "alt+right",
     forceKey: DEFAULT_FORCE_SHORTCUT,
     enabledApps: [],
-    settingsVersion: 2,
+    settingsVersion: 3,
     suggestAllApps: true,
     disabledApps: [],
     floatingAiEnabled: false,
 };
 let recordingShortcut = false;
+let recordingLayoutShortcut = false;
 let recordingForceShortcut = false;
 let downloadingModel = "";
 function radioValue(name) {
@@ -257,6 +263,25 @@ function setShortcutField(value) {
     const next = value.trim() || DEFAULT_LANGUAGE_SHORTCUT;
     languageShortcut.value = next;
     languageShortcut.dataset.value = next;
+}
+function setLayoutShortcutField(value) {
+    const next = value.trim() || DEFAULT_LAYOUT_SHORTCUT;
+    layoutShortcut.value = next;
+    layoutShortcut.dataset.value = next;
+}
+/**
+ * The floating bar's single select carries both the writing language and, for
+ * বাংলা, the chosen board. Auto and English stay plain values.
+ */
+function barLanguageValue(settings) {
+    if (settings.suggestionLanguage !== "bengali") {
+        return settings.suggestionLanguage;
+    }
+    const scheme = settings.bengaliInput === "unibijoy" ||
+        settings.bengaliInput === "unibijoy_old"
+        ? settings.bengaliInput
+        : "phonetic";
+    return `bengali:${scheme}`;
 }
 function setForceShortcutField(value) {
     const next = value.trim() || DEFAULT_FORCE_SHORTCUT;
@@ -297,8 +322,12 @@ function renderDesktopSettings(settings) {
     startWithWindows.checked = settings.startWithWindows;
     startMinimized.checked = settings.startMinimized;
     phoneticTyping.checked = settings.phoneticTyping;
-    bengaliInput.value = settings.bengaliInput;
-    quickBengaliLayout.value = settings.bengaliInput;
+    const scheme = settings.bengaliInput === "unibijoy" ||
+        settings.bengaliInput === "unibijoy_old"
+        ? settings.bengaliInput
+        : "phonetic";
+    bengaliInput.value = scheme;
+    quickBengaliLayout.value = scheme;
     assistEnabled.checked = settings.assistEnabled;
     assistAi.checked = settings.assistAi;
     assistAiSource.value = settings.assistAiSource || "remote";
@@ -327,9 +356,12 @@ function renderDesktopSettings(settings) {
     setForceShortcutField(settings.forceKey || DEFAULT_FORCE_SHORTCUT);
     refreshAssistTuning();
     floatingAiEnabled.checked = settings.floatingAiEnabled;
-    barLanguage.value = settings.suggestionLanguage;
+    barLanguage.value = barLanguageValue(settings);
     if (!recordingShortcut) {
         setShortcutField(settings.languageShortcut);
+    }
+    if (!recordingLayoutShortcut) {
+        setLayoutShortcutField(settings.layoutShortcut);
     }
     const language = document.querySelector(`input[name="language"][value="${settings.suggestionLanguage}"]`);
     if (language)
@@ -411,6 +443,7 @@ function collectDesktopSettings() {
         theme,
         suggestionLanguage,
         languageShortcut: languageShortcut.dataset.value || DEFAULT_LANGUAGE_SHORTCUT,
+        layoutShortcut: layoutShortcut.dataset.value || DEFAULT_LAYOUT_SHORTCUT,
         startWithWindows: startWithWindows.checked,
         startMinimized: startMinimized.checked,
         phoneticTyping: phoneticTyping.checked,
@@ -439,7 +472,7 @@ function collectDesktopSettings() {
         // The app toggles update the live set; do not let a later Save sheet
         // round-trip an older allow-list back over them.
         enabledApps: [...enabledApps],
-        settingsVersion: 2,
+        settingsVersion: 3,
         suggestAllApps,
         // In explicit mode the engine's blocklist is derived from the allow-list;
         // only persist opt-outs while all-apps mode is on.
@@ -848,6 +881,16 @@ function finishShortcutRecording(accept) {
     languageShortcutHint.textContent =
         "Click the field, then press the keys you want - for example Ctrl+Alt+L.";
 }
+function finishLayoutShortcutRecording(accept) {
+    recordingLayoutShortcut = false;
+    layoutShortcut.classList.remove("recording");
+    layoutShortcut.blur();
+    if (!accept) {
+        setLayoutShortcutField(desktopSettings.layoutShortcut);
+    }
+    layoutShortcutHint.textContent =
+        "Click the field, then press the keys you want - for example Ctrl+Alt+B.";
+}
 function finishForceShortcutRecording(accept) {
     recordingForceShortcut = false;
     forceKey.classList.remove("recording");
@@ -933,12 +976,20 @@ async function convertWordEndingAt(caret) {
  * identically without a global key hook.
  */
 let unibijoyKeys = null;
+/// Keys that actually carry an AltGr layer on the old board. Ctrl+Alt on any
+/// other key must stay an application/global shortcut.
+let unibijoyAltGrKeys = new Set();
 async function loadBengaliLayout() {
     if (!window.__TAURI__)
         return;
     try {
-        const rows = await invoke("desktop_bengali_layout");
+        // Both positional boards cover the same US keys; the old table is the
+        // superset for AltGr, so load it once and use it for validation only.
+        const rows = await invoke("desktop_bengali_layout", { scheme: "unibijoy_old" });
         unibijoyKeys = new Set(rows.map(([key]) => key));
+        unibijoyAltGrKeys = new Set(rows
+            .filter(([, , , altgr, altgrShift]) => altgr || altgrShift)
+            .map(([key]) => key));
     }
     catch {
         /* without the table the board stays inert; ordinary typing is untouched */
@@ -967,16 +1018,34 @@ function unibijoyKeyId(event) {
 }
 function unibijoyActive() {
     return (unibijoyKeys !== null &&
-        desktopSettings.bengaliInput === "unibijoy" &&
+        (desktopSettings.bengaliInput === "unibijoy" ||
+            desktopSettings.bengaliInput === "unibijoy_old") &&
         desktopSettings.suggestionLanguage === "bengali");
 }
 let bijoySession = null;
 let applyingBijoy = false;
+/** Keep the settings pickers, the floating-bar picker and live sessions in sync. */
+function setBengaliScheme(scheme) {
+    desktopSettings.bengaliInput = scheme;
+    bengaliInput.value = scheme;
+    quickBengaliLayout.value = scheme;
+    // Avro is the only board that needs the phonetic pass; turning it off would
+    // make the explicit Avro choice do nothing.
+    if (scheme === "phonetic") {
+        phoneticTyping.checked = true;
+    }
+    phoneticSession = null;
+    bijoySession = null;
+    if (desktopSettings.suggestionLanguage === "bengali") {
+        barLanguage.value = `bengali:${scheme}`;
+    }
+}
 async function applyBijoySession(session) {
     let converted;
     try {
         converted = await invoke("desktop_bengali_render", {
             keys: session.keys,
+            scheme: desktopSettings.bengaliInput,
         });
     }
     catch {
@@ -999,8 +1068,14 @@ async function applyBijoySession(session) {
 function tryUnibijoyKey(event) {
     if (!unibijoyActive() || event.isComposing || event.repeat)
         return false;
-    if (event.metaKey || event.ctrlKey || event.altKey)
+    // UniBijoy Old uses AltGr for independent vowels. Windows reports AltGr as
+    // Ctrl+Alt; plain Ctrl or Alt remains an application shortcut.
+    const altgr = event.ctrlKey && event.altKey;
+    if (event.metaKey ||
+        (event.ctrlKey && !event.altKey) ||
+        (event.altKey && !event.ctrlKey)) {
         return false;
+    }
     if (event.key === "Backspace" && bijoySession) {
         const session = bijoySession;
         if (editor.selectionStart !== session.end ||
@@ -1029,6 +1104,13 @@ function tryUnibijoyKey(event) {
     const id = unibijoyKeyId(event);
     if (id === null || !unibijoyKeys?.has(id))
         return false;
+    if (altgr &&
+        (desktopSettings.bengaliInput !== "unibijoy_old" ||
+            !unibijoyAltGrKeys.has(id))) {
+        // Ctrl+Alt+B is the layout shortcut, not a Bengali letter on boards that
+        // have no AltGr layer for that key.
+        return false;
+    }
     event.preventDefault();
     const caret = editor.selectionStart;
     if (!bijoySession ||
@@ -1037,7 +1119,7 @@ function tryUnibijoyKey(event) {
         bijoySession = { start: caret, end: caret, keys: [], version: 0 };
     }
     const session = bijoySession;
-    session.keys.push([id, event.shiftKey]);
+    session.keys.push([id, event.shiftKey, altgr]);
     session.version += 1;
     void applyBijoySession(session);
     return true;
@@ -1731,7 +1813,22 @@ function wireEvents() {
             .catch((error) => showVoiceStatus(String(error), true));
     });
     barLanguage.addEventListener("change", () => {
-        const language = barLanguage.value;
+        const raw = barLanguage.value;
+        let language;
+        if (raw.startsWith("bengali:")) {
+            language = "bengali";
+            const scheme = raw.slice("bengali:".length);
+            if (scheme === "phonetic" ||
+                scheme === "unibijoy" ||
+                scheme === "unibijoy_old") {
+                setBengaliScheme(scheme);
+            }
+        }
+        else {
+            language = raw === "english" ? "english" : "auto";
+            phoneticSession = null;
+            bijoySession = null;
+        }
         const radio = document.querySelector(`input[name="language"][value="${language}"]`);
         if (radio)
             radio.checked = true;
@@ -1779,6 +1876,50 @@ function wireEvents() {
         finishShortcutRecording(false);
         setShortcutField(DEFAULT_LANGUAGE_SHORTCUT);
         languageShortcutHint.textContent =
+            "Default restored. Press Save settings to register it.";
+    });
+    layoutShortcut.addEventListener("focus", () => {
+        recordingLayoutShortcut = true;
+        layoutShortcut.classList.add("recording");
+        layoutShortcut.value = SHORTCUT_PROMPT;
+        layoutShortcutHint.textContent =
+            "Press a key combination with Ctrl, Alt, Shift or Win. Esc cancels.";
+    });
+    layoutShortcut.addEventListener("keydown", (event) => {
+        if (!recordingLayoutShortcut)
+            return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === "Escape") {
+            finishLayoutShortcutRecording(false);
+            return;
+        }
+        const mods = modifierNames(event);
+        const key = shortcutKeyName(event);
+        if (!key) {
+            layoutShortcut.value = `${mods.length ? `${mods.join("+")}+` : ""}…`;
+            return;
+        }
+        if (mods.length === 0) {
+            layoutShortcutHint.textContent =
+                "Add Ctrl, Alt, Shift or Win so normal typing is not captured.";
+            return;
+        }
+        setLayoutShortcutField([...mods, key].join("+"));
+        recordingLayoutShortcut = false;
+        layoutShortcut.classList.remove("recording");
+        layoutShortcut.blur();
+        layoutShortcutHint.textContent =
+            "Press Save settings to register this shortcut.";
+    });
+    layoutShortcut.addEventListener("blur", () => {
+        if (recordingLayoutShortcut)
+            finishLayoutShortcutRecording(false);
+    });
+    layoutShortcutReset.addEventListener("click", () => {
+        finishLayoutShortcutRecording(false);
+        setLayoutShortcutField(DEFAULT_LAYOUT_SHORTCUT);
+        layoutShortcutHint.textContent =
             "Default restored. Press Save settings to register it.";
     });
     forceKey.addEventListener("focus", () => {
@@ -1852,24 +1993,26 @@ function wireEvents() {
     phoneticTyping.addEventListener("change", () => {
         if (!phoneticTyping.checked)
             return;
-        // Phonetic typing is only meaningful in Bengali mode. Selecting the
-        // checkbox without বাংলা would silently do nothing; keep the two in sync.
+        // Phonetic typing is only meaningful in Bengali mode and with the Avro
+        // board. Selecting the checkbox without both would silently do nothing.
+        setBengaliScheme("phonetic");
+        desktopSettings.suggestionLanguage = "bengali";
         const bengaliRadio = document.querySelector('input[name="language"][value="bengali"]');
         if (bengaliRadio)
             bengaliRadio.checked = true;
-        barLanguage.value = "bengali";
-        showSettingsStatus("Writing language set to বাংলা for phonetic typing.");
+        barLanguage.value = "bengali:phonetic";
+        showSettingsStatus("Writing language set to বাংলা with Avro phonetic typing.");
     });
     quickBengaliLayout.addEventListener("change", () => {
-        // Both choices are Bengali input methods; keep the writing language on
-        // বাংলা so the picked layout actually applies.
-        bengaliInput.value = quickBengaliLayout.value;
+        // Every choice is a Bengali input method; keep the writing language on
+        // বাংলা so the picked board actually applies.
+        const scheme = quickBengaliLayout.value;
+        setBengaliScheme(scheme);
+        desktopSettings.suggestionLanguage = "bengali";
         const bengaliRadio = document.querySelector('input[name="language"][value="bengali"]');
         if (bengaliRadio)
             bengaliRadio.checked = true;
-        barLanguage.value = "bengali";
-        phoneticSession = null;
-        bijoySession = null;
+        barLanguage.value = `bengali:${scheme}`;
         void saveDesktopSettings(true).catch((error) => {
             settingsStatus.textContent = String(error);
         });
@@ -2599,8 +2742,26 @@ function applyLanguageEvent(language) {
         ...desktopSettings,
         suggestionLanguage: next,
     };
-    barLanguage.value = next;
+    barLanguage.value = barLanguageValue(desktopSettings);
     const radio = document.querySelector(`input[name="language"][value="${next}"]`);
+    if (radio)
+        radio.checked = true;
+}
+/** The global Bengali-layout shortcut or a Save picked a new board. */
+function applyBengaliLayoutEvent(scheme) {
+    if (scheme !== "phonetic" &&
+        scheme !== "unibijoy" &&
+        scheme !== "unibijoy_old") {
+        return;
+    }
+    desktopSettings = {
+        ...desktopSettings,
+        suggestionLanguage: "bengali",
+        phoneticTyping: scheme === "phonetic" ? true : desktopSettings.phoneticTyping,
+    };
+    setBengaliScheme(scheme);
+    barLanguage.value = `bengali:${scheme}`;
+    const radio = document.querySelector('input[name="language"][value="bengali"]');
     if (radio)
         radio.checked = true;
 }
@@ -2970,6 +3131,9 @@ async function wireTauriEvents() {
         });
         await event.listen("lekhok-language", (message) => {
             applyLanguageEvent(message.payload);
+        });
+        await event.listen("lekhok-bengali-layout", (message) => {
+            applyBengaliLayoutEvent(message.payload);
         });
         await event.listen("lekhok-model-progress", (message) => {
             handleModelProgress(message.payload);

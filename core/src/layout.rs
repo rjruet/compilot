@@ -192,11 +192,11 @@ fn normalize_marks(pre: Option<char>, post: &str) -> (Option<char>, String) {
 /// Replay physical keys into Bengali text.
 ///
 /// The composer keeps the current consonant cluster open so a following `g`
-/// can join it to another consonant. Pre-base signs typed before a consonant
-/// stay pending and render nothing until that consonant arrives. For
-/// compatibility with traditional typing, the same signs typed after an open
-/// consonant attach to that consonant immediately (`jd` and `dj` both render
-/// কি).
+/// can join it to another consonant. A pre-base sign is always held for the
+/// consonant that follows it, even when an earlier cluster is still open:
+/// `d` `n` must render স + ি, never ব + া + ি + স. When the run ends or a
+/// post-base mark arrives first, the pending sign falls back to the open
+/// consonant, so `n` `d` also renders সি.
 #[derive(Debug, Default)]
 struct Composer {
     output: String,
@@ -212,9 +212,23 @@ impl Composer {
         }
     }
 
+    /// Commit a pre-base sign that was waiting for a consonant but is no
+    /// longer followed by one. With an open cluster the sign belongs to that
+    /// cluster; otherwise it is emitted as literal text.
+    fn attach_pending_pre(&mut self) {
+        let Some(pre) = self.pending_pre.take() else {
+            return;
+        };
+        if let Some(cluster) = self.cluster.as_mut() {
+            cluster.post.push(pre);
+        } else {
+            self.output.push(pre);
+        }
+    }
+
     fn push_literal(&mut self, text: &str) {
+        self.attach_pending_pre();
         self.flush_cluster();
-        self.pending_pre = None;
         self.pending_hasant = false;
         self.output.push_str(text);
     }
@@ -259,32 +273,38 @@ impl Composer {
                 _ => unreachable!("only Bengali vowel signs reach push_prebase"),
             };
             self.independent_vowel(vowel);
-        } else if self.cluster.is_some() {
-            // Traditional order: the sign follows the already-open consonant.
-            self.cluster
-                .as_mut()
-                .expect("cluster checked above")
-                .post
-                .push(ch);
-        } else {
-            // Classic order: wait for the consonant that the sign precedes.
-            self.pending_pre = Some(ch);
+            return;
         }
+        // New UniBijoy is typed in visual order: the sign comes before the
+        // consonant it shapes. Keep it pending even if an earlier cluster is
+        // still open, otherwise `...f d n` corrupts into `...বািস`.
+        if self.pending_pre.is_some() {
+            self.attach_pending_pre();
+        }
+        self.pending_pre = Some(ch);
     }
 
     fn push_consonant(&mut self, text: &str) {
+        let pending_pre = self.pending_pre.take();
         let joins_previous = self.cluster.as_ref().is_some_and(Cluster::ends_with_hasant);
         if joins_previous {
-            self.cluster
+            let cluster = self
+                .cluster
                 .as_mut()
-                .expect("joining cluster checked above")
-                .base
-                .push_str(text);
+                .expect("joining cluster checked above");
+            cluster.base.push_str(text);
+            if let Some(pre) = pending_pre {
+                if cluster.pre.is_none() {
+                    cluster.pre = Some(pre);
+                } else {
+                    cluster.post.push(pre);
+                }
+            }
         } else {
             self.flush_cluster();
             self.cluster = Some(Cluster {
                 base: text.to_string(),
-                pre: self.pending_pre.take(),
+                pre: pending_pre,
                 ..Cluster::default()
             });
         }
@@ -292,6 +312,7 @@ impl Composer {
     }
 
     fn push_phala(&mut self, text: &str) {
+        self.attach_pending_pre();
         if let Some(cluster) = self.cluster.as_mut() {
             if !cluster.ends_with_hasant() {
                 cluster.base.push(HASANT);
@@ -308,6 +329,7 @@ impl Composer {
     }
 
     fn push_reph(&mut self) {
+        self.attach_pending_pre();
         if let Some(cluster) = self.cluster.as_mut() {
             cluster.reph = true;
             self.pending_hasant = false;
@@ -317,6 +339,7 @@ impl Composer {
     }
 
     fn push_post_mark(&mut self, text: &str) {
+        self.attach_pending_pre();
         if let Some(cluster) = self.cluster.as_mut() {
             cluster.post.push_str(text);
             self.pending_hasant = false;
@@ -370,9 +393,14 @@ impl Composer {
     }
 
     fn finish(mut self) -> String {
+        // A sign with no following consonant belongs to the open cluster, so
+        // `jd` at the end of a run still renders কি. A lone sign with no
+        // cluster deliberately renders nothing; its raw key still owns an
+        // active composition.
+        if self.cluster.is_some() {
+            self.attach_pending_pre();
+        }
         self.flush_cluster();
-        // Pending pre-base signs and a lone conversion key deliberately render
-        // nothing. Their raw keystrokes still own an active composition.
         self.output
     }
 }
@@ -382,7 +410,16 @@ fn is_consonant(text: &str) -> bool {
     let Some(ch) = chars.next() else {
         return false;
     };
-    chars.next().is_none() && matches!(ch, '\u{0995}'..='\u{09b9}' | '\u{09dc}'..='\u{09df}')
+    if !matches!(ch, '\u{0995}'..='\u{09b9}' | '\u{09dc}'..='\u{09df}') {
+        return false;
+    }
+    // The table may store a nukta letter either precomposed (য়) or as
+    // base + U+09BC (য + ়). Both are one consonant for composition.
+    match chars.next() {
+        None => true,
+        Some('\u{09bc}') => chars.next().is_none(),
+        Some(_) => false,
+    }
 }
 
 /// Replay physical `(US key, shift)` presses in order.
@@ -464,6 +501,267 @@ pub fn convert(text: &str) -> String {
         }
     }
     composer.finish()
+}
+
+/// The historical UniBijoy board, kept exactly as it shipped before the
+/// Bijoy Classic Unicode rewrite. This board is consonant-first: `j` `d` is
+/// ক + ি, and AltGr carries the independent vowel of the same family.
+///
+/// It is a separate module so the persisted `unibijoy` value keeps its
+/// sign-first Classic behavior while the floating bar can offer the original
+/// four-layer board as `unibijoy_old`.
+pub mod old {
+    /// One physical key: the Bengali text produced in each of the four layers.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Key {
+        pub normal: &'static str,
+        pub shift: &'static str,
+        pub altgr: &'static str,
+        pub altgr_shift: &'static str,
+    }
+
+    const fn key(normal: &'static str, shift: &'static str) -> Key {
+        Key {
+            normal,
+            shift,
+            altgr: "",
+            altgr_shift: "",
+        }
+    }
+
+    const fn key4(
+        normal: &'static str,
+        shift: &'static str,
+        altgr: &'static str,
+        altgr_shift: &'static str,
+    ) -> Key {
+        Key {
+            normal,
+            shift,
+            altgr,
+            altgr_shift,
+        }
+    }
+
+    /// The original UniBijoy chart on a US QWERTY keyboard. `x` is the o-kar,
+    /// not the independent ও; digits follow the printed chart.
+    pub fn lookup(key_ch: char) -> Option<Key> {
+        let key_ch = key_ch.to_ascii_lowercase();
+        Some(match key_ch {
+            '`' => key("\u{200c}", "\u{200d}"), // ZWNJ, ZWJ
+            '1' => key("১", "!"),
+            '2' => key("২", "ঁ"),
+            '3' => key("৩", "#"),
+            '4' => key("৪", "৳"),
+            '5' => key("৫", "%"),
+            '6' => key("৬", "ঃ"),
+            '7' => key("৭", "ৎ"),
+            '8' => key("৮", "*"),
+            '9' => key("৯", "("),
+            '0' => key("০", ")"),
+            '-' => key("-", "_"),
+            '=' => key("=", "+"),
+            'q' => key("ঙ", "ং"),
+            'w' => key("য", "য়"),
+            'e' => key("ড", "ঢ"),
+            'r' => key("প", "ফ"),
+            't' => key("ট", "ঠ"),
+            'y' => key("চ", "ছ"),
+            'u' => key("জ", "ঝ"),
+            'i' => key("হ", "ঞ"),
+            'o' => key("গ", "ঘ"),
+            'p' => key("ড়", "ঢ়"),
+            '[' => key("[", "{"),
+            ']' => key("]", "}"),
+            '\\' => key("ৎ", "ঃ"),
+            'a' => key4("ৃ", "র্", "ঋ", ""),
+            's' => key4("ু", "ূ", "উ", "ঊ"),
+            'd' => key4("ি", "ী", "ই", "ঈ"),
+            'f' => key4("া", "অ", "আ", "অ"),
+            'g' => key("্", "।"),
+            'h' => key("ব", "ভ"),
+            'j' => key("ক", "খ"),
+            'k' => key("ত", "থ"),
+            'l' => key("দ", "ধ"),
+            ';' => key(";", ":"),
+            '\'' => key("'", "\""),
+            'z' => key("্র", "্য"),
+            'x' => key4("ো", "ৌ", "ও", "ঔ"),
+            'c' => key4("ে", "ৈ", "এ", "ঐ"),
+            'v' => key("র", "ল"),
+            'b' => key("ন", "ণ"),
+            'n' => key("স", "ষ"),
+            'm' => key("ম", "শ"),
+            ',' => key(",", "<"),
+            '.' => key(".", ">"),
+            '/' => key("/", "?"),
+            _ => return None,
+        })
+    }
+
+    /// The text a single physical key produces. `altgr` is the Ctrl+Alt layer.
+    pub fn keystroke(key_ch: char, shift: bool, altgr: bool) -> Option<&'static str> {
+        let entry = lookup(key_ch)?;
+        let text = if altgr && shift {
+            entry.altgr_shift
+        } else if altgr {
+            entry.altgr
+        } else if shift {
+            entry.shift
+        } else {
+            entry.normal
+        };
+        if text.is_empty() {
+            None
+        } else {
+            Some(text)
+        }
+    }
+
+    /// Composition repairs, in the order the board applies them.
+    const COMPOSE: &[(&str, &str)] = &[
+        ("র\u{200d}্যো", "র্যো"),
+        ("র্য", "র\u{200d}্য"),
+        ("্া", "আ"),
+        ("্ি", "ই"),
+        ("্ী", "ঈ"),
+        ("্ু", "উ"),
+        ("্ূ", "ঊ"),
+        ("্ৃ", "ঋ"),
+        ("্ে", "এ"),
+        ("্ৈ", "ঐ"),
+        ("্ো", "ও"),
+        ("্ৌ", "ঔ"),
+        ("াো", "াও"),
+        ("াৌ", "াঔ"),
+        ("িো", "িও"),
+        ("িৌ", "িঔ"),
+        ("ীো", "ীও"),
+        ("ীৌ", "ীঔ"),
+        ("ুো", "ুও"),
+        ("ুৌ", "ুঔ"),
+        ("ূো", "ূও"),
+        ("ূৌ", "ূঔ"),
+        ("েো", "েও"),
+        ("েৌ", "েঔ"),
+        ("ৈো", "ৈও"),
+        ("ৈৌ", "ৈঔ"),
+    ];
+
+    pub fn compose_rules() -> &'static [(&'static str, &'static str)] {
+        COMPOSE
+    }
+
+    /// Apply the first composition rule that matches the end of `text`.
+    pub fn compose_tail(text: &mut String) -> bool {
+        for (sequence, replacement) in COMPOSE {
+            if text.ends_with(sequence) {
+                let keep = text.len() - sequence.len();
+                text.truncate(keep);
+                text.push_str(replacement);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Type US key characters in the historical board. Uppercase selects Shift;
+    /// characters the board does not carry pass through unchanged.
+    pub fn convert(text: &str) -> String {
+        let mut out = String::with_capacity(text.len() * 2);
+        for ch in text.chars() {
+            let shift = ch.is_ascii_uppercase();
+            match lookup(ch) {
+                Some(_) => {
+                    if let Some(mapped) = keystroke(ch, shift, false) {
+                        out.push_str(mapped);
+                    }
+                }
+                None => out.push(ch),
+            }
+            compose_tail(&mut out);
+        }
+        out
+    }
+
+    /// Replay raw `(key, shift, altgr)` presses. Unlike the sign-first Classic
+    /// composer, this board concatenates in typing order and only repairs the
+    /// documented vowel/conjunct tails, so `j` `d` is কি.
+    pub fn render_keystrokes<'a>(keys: impl IntoIterator<Item = (char, bool, bool)>) -> String {
+        let mut out = String::new();
+        for (key, shift, altgr) in keys {
+            if let Some(mapped) = keystroke(key, shift, altgr) {
+                out.push_str(mapped);
+            }
+            compose_tail(&mut out);
+        }
+        out
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn historical_keys_carry_bengali_letters() {
+            assert_eq!(keystroke('j', false, false), Some("ক"));
+            assert_eq!(keystroke('k', false, false), Some("ত"));
+            assert_eq!(keystroke('d', false, false), Some("ি"));
+            assert_eq!(keystroke('a', false, false), Some("ৃ"));
+            assert_eq!(keystroke('x', false, false), Some("ো"));
+            assert_eq!(keystroke('2', true, false), Some("ঁ"));
+            assert_eq!(keystroke('6', true, false), Some("ঃ"));
+        }
+
+        #[test]
+        fn shift_and_altgr_keep_their_layers() {
+            assert_eq!(keystroke('s', true, false), Some("ূ"));
+            assert_eq!(keystroke('d', true, false), Some("ী"));
+            assert_eq!(keystroke('d', false, true), Some("ই"));
+            assert_eq!(keystroke('d', true, true), Some("ঈ"));
+            assert_eq!(keystroke('x', false, true), Some("ও"));
+            assert_eq!(keystroke('x', true, true), Some("ঔ"));
+            assert_eq!(keystroke('j', false, true), None);
+        }
+
+        #[test]
+        fn consonant_first_word_and_phrase_render_exactly() {
+            assert_eq!(convert("jd"), "কি");
+            assert_eq!(convert("123"), "১২৩");
+            assert_eq!(convert("HfVhfnd iWcYc"), "ভালবাসি হয়েছে");
+        }
+
+        #[test]
+        fn hasant_plus_vowel_sign_composes_to_the_vowel() {
+            assert_eq!(convert("jgf"), "কআ");
+            assert_eq!(convert("gd"), "ই");
+        }
+
+        #[test]
+        fn ya_phala_keeps_its_joiner() {
+            assert_eq!(convert("vZ"), "র\u{200d}্য");
+            assert_eq!(keystroke('z', false, false), Some("্র"));
+        }
+
+        #[test]
+        fn raw_keys_use_shift_and_altgr() {
+            assert_eq!(
+                render_keystrokes([
+                    ('j', false, false),
+                    ('d', false, false),
+                    (' ', false, false),
+                ]),
+                "কি"
+            );
+            assert_eq!(render_keystrokes([('s', false, true)]), "উ");
+            assert_eq!(render_keystrokes([('h', true, false)]), "ভ");
+        }
+
+        #[test]
+        fn unlisted_characters_pass_through() {
+            assert_eq!(convert("hi!"), "বহ!");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -572,6 +870,18 @@ mod tests {
     }
 
     #[test]
+    fn prebase_signs_bind_to_the_next_consonant_mid_word() {
+        // Reported regression: a sign typed after an open vowel used to attach
+        // to the previous cluster, producing বািস / হেয়ছে instead of
+        // বাসি / হয়েছে.
+        assert_eq!(render("HfVhfdn"), "ভালবাসি");
+        assert_eq!(render("icWcY"), "হয়েছে");
+        assert_eq!(convert("HfVhfdn icWcY"), "ভালবাসি হয়েছে");
+        // At the end of a run the sign still belongs to the open consonant.
+        assert_eq!(render("nd"), "সি");
+    }
+
+    #[test]
     fn traditional_postbase_order_remains_compatible() {
         assert_eq!(render("jd"), "কি");
         assert_eq!(render("jc"), "কে");
@@ -653,6 +963,11 @@ mod tests {
         assert_eq!(value, "unibijoy");
         let scheme: BengaliScheme = serde_json::from_value(value).unwrap();
         assert_eq!(scheme, BengaliScheme::UniBijoy);
+
+        let old = serde_json::to_value(BengaliScheme::UniBijoyOld).unwrap();
+        assert_eq!(old, "unibijoy_old");
+        let scheme: BengaliScheme = serde_json::from_value(old).unwrap();
+        assert_eq!(scheme, BengaliScheme::UniBijoyOld);
     }
 
     #[test]

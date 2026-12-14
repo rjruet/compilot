@@ -2236,8 +2236,9 @@ fn phonetic_latin(app: &AppHandle, line: &str) -> bool {
     phonetic_active(app) && !line_has_bengali(line) && line_has_latin(line)
 }
 
-/// The Bengali input scheme the writer picked: "phonetic" (`ami` → আমি) or
-/// "unibijoy" (classic positional Bijoy, `dj` → কি).
+/// The Bengali input scheme the writer picked: "phonetic" (`ami` → আমি),
+/// "unibijoy" (sign-first Classic, `dj` → কি), or "unibijoy_old" (historical
+/// four-layer board, `jd` → কি).
 fn bengali_scheme(app: &AppHandle) -> String {
     app.try_state::<DesktopState>()
         .and_then(|state| {
@@ -2253,10 +2254,10 @@ fn bengali_scheme(app: &AppHandle) -> String {
 /// A finished Latin word as Bengali, under the chosen scheme. Split from the
 /// handle lookup so the conversion can be tested without a running app.
 fn bengali_word_with(scheme: &str, word: &str) -> String {
-    if scheme == "unibijoy" {
-        lekhok_core::layout::convert(word)
-    } else {
-        lekhok_core::transliterate(word)
+    match scheme {
+        "unibijoy" => lekhok_core::layout::convert(word),
+        "unibijoy_old" => lekhok_core::layout::old::convert(word),
+        _ => lekhok_core::transliterate(word),
     }
 }
 
@@ -6068,6 +6069,13 @@ mod tests {
         // Phonetic reads the same keys as sound, so it cannot give কি.
         let phonetic = finished_word_offer_with("phonetic", "dj ", true);
         assert!(phonetic.is_none_or(|offer| offer.replacement != "কি "));
+    }
+
+    #[test]
+    fn unibijoy_old_offer_reads_keys_consonant_first() {
+        let offer =
+            finished_word_offer_with("unibijoy_old", "jd ", true).expect("the word is finished");
+        assert_eq!(offer.replacement, "কি ");
     }
 
     #[test]
