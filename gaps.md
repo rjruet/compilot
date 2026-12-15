@@ -228,8 +228,19 @@ API for updates because anonymous quota is 60/h (observed 403); the Atom feed
 avoids that. No installed/named-app live UI acceptance was run: Tab-accept
 caret placement in the editor and Chrome/WhatsApp Desktop/OpenCode, the themed
 popup in a running installed app, and the end-to-end installed update/restart
-flow remain pending; Word/Excel untested; no workflow Verified. Public
-`v0.1.12-preview` release pending.
+flow remain pending; Word/Excel untested; no workflow Verified.
+
+**Public release (v0.1.12-preview, run 49451561958):** published at
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.12-preview. Every
+downloaded asset matched `SHA256SUMS.txt`: installer `d3b90d08…` (11,222,436
+bytes), portable ZIP `b42475ce…` (5,142,459 bytes), APK `0b340af0…`
+(19,722,839 bytes), standalone EXE `cc2cd7d3…` (14,920,192 bytes), with signing
+notes `Unsigned preview` / `Debug key (preview only)`. The standalone EXE is
+`NotSigned` and `--build-info` reports `version=0.1.12-preview` /
+`ghost_model=gpt-6-luna`; the portable ZIP contains that standalone EXE. Both
+live updater probes passed again against the published v0.1.12-preview feed and
+asset (3.3 s combined). Installed public UI and clean-profile checks remain
+pending; no workflow is Verified.
 
 **Revision 21 (2026-12-15, v0.1.11-preview desktop slice):** the caret popup is
 now a preview-and-commit surface instead of painting a ghost: one custom action

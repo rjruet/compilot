@@ -25,7 +25,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] Themed popup in a running installed app is not yet exercised; the headless render is not a named-app compatibility result.
 - [ ] End-to-end installed update flow (download → verify → replace exe → restart) and Auto-update from an older installed build are not yet exercised in a real UI session.
 - [ ] Word and Excel remain untested; no compatibility workflow becomes Verified.
-- [ ] Public `v0.1.12-preview` release and installed artifact check pending.
+- [x] Public `v0.1.12-preview` release run **49451561958** published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.12-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `d3b90d08…` 11,222,436 bytes, portable ZIP `b42475ce…` 5,142,459 bytes, APK `0b340af0…` 19,722,839 bytes, standalone EXE `cc2cd7d3…` 14,920,192 bytes). The portable ZIP contains the standalone EXE.
+- [x] Public standalone EXE `--build-info` reports `version=0.1.12-preview`, `ghost_model=gpt-6-luna`; Authenticode `NotSigned`; signing notes are `Unsigned preview` / `Debug key (preview only)`. Both live updater probes passed again against the published v0.1.12-preview feed/assets (3.3 s combined).
+- [ ] Installed public artifact UI check and clean-profile install for `v0.1.12-preview` remain pending.
 
 ## 2026-12-15 - v0.1.11-preview caret popup, Apply/Copy, selections and incremental learning
 

@@ -89,7 +89,23 @@ setup.
 - **Updater network evidence:** the ignored live tests passed locally:
   `live_release_feed_is_parseable` against the public Atom feed and
   `live_release_asset_matches_checksum`, which downloaded the public v0.1.11
-  standalone EXE (14,824,448 bytes) and matched its SHA-256 in 2.9 s.
+  standalone EXE (14,824,448 bytes) and matched its SHA-256 in 2.9 s. After
+  publication both probes passed again against v0.1.12-preview (3.3 s combined).
+- **Public release:** release run **49451561958** published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.12-preview
+  (verify, Windows, Android and publish jobs passed). Every downloaded asset
+  matched `SHA256SUMS.txt`: installer **11,222,436 bytes** SHA-256
+  `d3b90d08dce1bdfbc1cfa4a65536470fd588347847f01ca7aff7c06d82bac72d`;
+  portable ZIP **5,142,459 bytes** SHA-256
+  `b42475ce2a31a56a0e913d892abd5cbcd5ecbed8a8b79069cf150bc1c524b6de`;
+  APK **19,722,839 bytes** SHA-256
+  `0b340af0cbd3ac4a6cb0fbc3cad1af217facccb7e36ac433a5c418e0187cc6f2`;
+  standalone EXE **14,920,192 bytes** SHA-256
+  `cc2cd7d367b1333d970399ad1847baf0dfc27f7ade691d371b5362b66e3a999b`,
+  `NotSigned`, and `--build-info` reported `version=0.1.12-preview` /
+  `ghost_model=gpt-6-luna`. The portable ZIP contains that standalone EXE.
+  Signing notes: `Unsigned preview` (Windows) and `Debug key (preview only)`
+  (Android).
 - **Live status:** no installed/DevTools live UI acceptance was run for this
   slice. Tab-accept caret placement in the editor and in Chrome, WhatsApp
   Desktop and OpenCode, the themed popup in a running installed app, and the

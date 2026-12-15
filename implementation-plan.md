@@ -682,8 +682,12 @@ Release cuts are phase exits, not dates.
 | **v0.4 — Multilingual** | Phases 3–4 | 20 languages with published scores; LID ≥ 98%; grammar F0.5 and false-fix gates |
 | **v1.0 — Five platforms** | Phases 6–8 plus Phase 9 proof | Signed/notarized/rollback; 80+ languages; WCAG 2.2 AA; crash-free ≥ 99.7%; public scorecard |
 
-**Current release truth (2026-12-15):** `v0.1.11-preview` is the latest
-published preview. The `v0.1.12-preview` candidate adds the themed 368×436
+**Current release truth (2026-12-15):** `v0.1.12-preview` is published at
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.12-preview (run
+49451561958; verify, Windows, Android and publish jobs passed; all assets
+matched `SHA256SUMS.txt`; standalone EXE `cc2cd7d3…`, 14,920,192 bytes,
+`NotSigned`, `--build-info` `0.1.12-preview`/`gpt-6-luna`; signing notes
+`Unsigned preview` / `Debug key (preview only)`). It adds the themed 368×436
 caret popup, Tab-accept caret landing in the editor and through UIA-verified
 line-end correction in external apps, and in-app updates: **Update now**,
 opt-in **Auto-update: Off/On**, and an automatic non-activating notice when a
@@ -699,19 +703,21 @@ instrumented tests compile, web build + **10** npm tests PASS, fmt PASS, Android
 core sync PASS (version only; `.so` hashes and bindings unchanged), and
 `verify-version` reports `0.1.12-preview`/`version_code=112`. Live ignored
 probes parsed the public Atom feed and downloaded/hash-verified the public
-standalone EXE (14,824,448 bytes) in 2.9 s. No new installed/DevTools live
-acceptance was run for `v0.1.12-preview`: selection capture, popup Apply/Copy/
-Summarize/Expand and stale-target refusal in Chrome, WhatsApp Desktop and
-OpenCode, Tab-accept caret placement, the themed popup in a running app, and
-the end-to-end installed update/restart flow remain pending; Word and Excel
-are untested. The previously published `v0.1.11-preview` (run 49442125520)
-assets matched `SHA256SUMS.txt`; the public `v0.1.10-preview` installer's TSF
-hook hung, the installed IME DLL is `BF9ABAEF…`, and a clean TSF
-reinstall/registration check remains pending. Physical `Ctrl+Alt+B` is
-unverified. The five-device instrumented run, clean-profile install and
-installed public UI check are pending. The v0.2 gate remains unmet: no
-compatibility workflow is Verified; the installer is not publisher-signed;
-clean-profile install/rollback and three Verified workflows remain unproven.
+standalone EXE (14,824,448 bytes in 2.9 s before publication; both probes
+passed again against the published v0.1.12-preview feed/assets in 3.3 s). No
+new installed/DevTools live acceptance was run for `v0.1.12-preview`:
+selection capture, popup Apply/Copy/Summarize/Expand and stale-target refusal
+in Chrome, WhatsApp Desktop and OpenCode, Tab-accept caret placement, the
+themed popup in a running app, and the end-to-end installed update/restart flow
+remain pending; Word and Excel are untested. The previously published
+`v0.1.11-preview` (run 49442125520) assets matched `SHA256SUMS.txt`; the public
+`v0.1.10-preview` installer's TSF hook hung, the installed IME DLL is
+`BF9ABAEF…`, and a clean TSF reinstall/registration check remains pending.
+Physical `Ctrl+Alt+B` is unverified. The five-device instrumented run,
+clean-profile install and installed public UI check are pending. The v0.2 gate
+remains unmet: no compatibility workflow is Verified; the installer is not
+publisher-signed; clean-profile install/rollback and three Verified workflows
+remain unproven.
 
 ---
 
@@ -1049,7 +1055,8 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-12-12 | Ghost streaming + latency | SSE streaming for OpenAI-compatible endpoints, first-partial offer creation, 256-token/600-char/8 s ghost caps, 250 ms idle delay, shared HTTP agent, and `gpt-6-luna` ghost model; endpoint first token 832 ms vs 2,106 ms before; in-app first token 920–1,403 ms, total 1,204–1,493 ms; caret icon follows caret with busy dots, pinned panel + Ctrl+Shift+Space, theme-aware icon/bar; core 159/2, desktop 72/3; installed check pending |
 | 2026-12-12 | v0.1.6-preview release | Tag/version + Android + Windows build jobs PASS; `RELEASE_REPO_TOKEN` configured and workflow run 48980839657 published end to end; public assets matched `SHA256SUMS.txt`; installed public installer `0.1.6-preview` passed caret icon/panel/shortcut checks; installed first paint 2.8–2.9 s, so the 1 s target remains open |
 | 2026-12-12 | v0.1.7-preview published | Default-on eligible apps (policy B.1), one app gate, UIA caret-follow, empty-field panel, 28 px icon, build-info probe; release run 48992273548 published installer `3948dd79…`, portable ZIP `72131235…`, APK `49972e1b…`; public assets matched `SHA256SUMS.txt`; installed public build reports `gpt-6-luna`, OpenCode icon/panel PASS; public first token 1,606 ms; 1 s end-to-end target not met; signing and Verified workflows open |
-| 2026-12-15 | v0.1.12-preview candidate | Themed 368×436 caret popup for dark/light/colorful; Tab accept caret landing (editor focus/selection plus UIA-verified End once when inserted text sits after an unmoved caret); Settings → Updates **Update now**, opt-in **Auto-update: Off/On**, and automatic non-activating update notice from public Atom feed; HTTPS standalone EXE download, SHA-256 match against SHA256SUMS.txt, PowerShell replace-and-restart helper; core 170/2 (predict_bench p95 0.373 ms), desktop 101/5, caret 22/2, FFI 12+2 (1 ignored), IME 23, mobile 141, bench PASS (p95 0.009 ms, langpacks 100%, ablation 0.0), Android debug + JVM 29 + instrumented compile, web build + 10 npm tests, fmt/sync/version PASS; live ignored feed parse + 14,824,448-byte EXE SHA-256 download PASS; no installed/named-app live UI acceptance; public release pending |
+| 2026-12-15 | v0.1.12-preview published | Release run 49451561958 published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.12-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `d3b90d08…` 11,222,436 bytes, portable ZIP `b42475ce…` 5,142,459 bytes, APK `0b340af0…` 19,722,839 bytes, standalone EXE `cc2cd7d3…` 14,920,192 bytes); standalone EXE `--build-info` `0.1.12-preview`/`gpt-6-luna`, `NotSigned`; portable ZIP contains standalone EXE; both live updater probes passed again against published v0.1.12-preview feed/assets (3.3 s); installed public UI and clean-profile checks pending |
+| 2026-12-15 | v0.1.12-preview candidate | Themed 368×436 caret popup for dark/light/colorful; Tab accept caret landing (editor focus/selection plus UIA-verified End once when inserted text sits after an unmoved caret); Settings → Updates **Update now**, opt-in **Auto-update: Off/On**, and automatic non-activating update notice from public Atom feed; HTTPS standalone EXE download, SHA-256 match against SHA256SUMS.txt, PowerShell replace-and-restart helper; core 170/2 (predict_bench p95 0.373 ms), desktop 101/5, caret 22/2, FFI 12+2 (1 ignored), IME 23, mobile 141, bench PASS (p95 0.009 ms, langpacks 100%, ablation 0.0), Android debug + JVM 29 + instrumented compile, web build + 10 npm tests, fmt/sync/version PASS; live ignored feed parse + 14,824,448-byte EXE SHA-256 download PASS; no installed/named-app live UI acceptance; candidate gate passed, published in the next row |
 | 2026-12-15 | v0.1.11-preview candidate | Desktop-only caret popup preview/Apply/Copy, custom 9-action picker (incl. Summarize/Expand/Proofread), first-class selection surface and stale-target refusal; local-first correction/fix-chip preservation with AI origin guard; incremental word/phrase and accepted-local-suggestion learning with full-line secret/link/card/identifier and accepted-line guards; icon grace/backoff/deadband/bounds-cache/8 px drag threshold; core 170/2 (predict_bench p95 0.733 ms), desktop 93/3, caret 22/2, FFI 12+2 (1 ignored), IME 23, mobile 141, bench PASS (p95 0.015 ms, langpacks 100%, ablation 0.0), Android debug + JVM 29 + instrumented compile, web build + 3 tests, fmt/sync/version PASS; no new live UI acceptance (Chrome/WhatsApp/OpenCode selection/Apply/Copy/Summarize/Expand pending; Word/Excel untested); public release run 49442125520 published and every asset matched `SHA256SUMS.txt` (standalone EXE `3ddb4860…` `--build-info` `0.1.11-preview`/`gpt-6-luna`, `NotSigned`); clean-profile install/installed UI pending |
 | 2026-12-14 | v0.1.10-preview candidate | Sign-first UniBijoy composer fix (reported **ভালবািস হেয়ছে** → **ভালবাসি হয়েছে**), historical UniBijoy Old with AltGr, three-board floating-bar/Settings picker, `Ctrl+Alt+B` cycle, schema-3 migration, Android core rebuilt; core 170/2, desktop 84/3, caret 21/2, FFI 12+2, IME 23, mobile 141, bench PASS, Android debug + 29 JVM, web/fmt/sync PASS; installed EXE `1CB01D26…`/installer `C0BA39EB…` migrated, produced expected text in a DevTools UI check, and registered `Ctrl+Alt+B` (physical chord unverified); public release 49198992568 published and matched checksums, installed public EXE `7BD6C18A…` rechecked; public TSF hook hung (IME DLL `BF9ABAEF…`, clean reinstall pending); five-device instrumented pending |
 | 2026-12-14 | v0.1.9-preview candidate | Manual proxy (off by default), proxy-aware agent, Test proxy/AI, issue toast/list, settings window clamp/compact; local gate PASS; installed window 1136×711 in 1366×720, proxy default false, toast window created; stored proxy unreachable and AI returned empty messages; public pending |
