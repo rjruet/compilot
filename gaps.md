@@ -212,12 +212,17 @@ ignored, desktop 93/3, caret 22/2, FFI 12+2 (1 ignored), IME 23, mobile 141,
 bench PASS (p95 0.015 ms), Android debug BUILD SUCCESSFUL, Android JVM 29,
 instrumented compile PASS, web build + 3 tests PASS, fmt PASS, Android core
 sync PASS (version-only fingerprint update; `.so` hashes and bindings
-unchanged). No new installed/live UI acceptance was run: real selection capture,
-popup Apply/Copy/Summarize/Expand and stale-target refusal in Chrome, WhatsApp
-Desktop and OpenCode remain pending; Word and Excel are untested. The plaintext
-profile (A.2.1), PII detector breadth (A.2.2), signing, TSF hook/clean reinstall,
-physical Ctrl+Alt+B, and three Verified workflows remain open. No workflow
-becomes Verified.
+unchanged). The public release `v0.1.11-preview` (run 49442125520) published
+and every downloaded asset matched `SHA256SUMS.txt` (installer `a71f4795…`,
+portable ZIP `0835a62f…`, APK `c09ef834…`, standalone EXE `3ddb4860…`,
+`NotSigned`; public `--build-info` reports `0.1.11-preview`/`gpt-6-luna`).
+No new installed/live UI acceptance was run: real selection capture, popup
+Apply/Copy/Summarize/Expand and stale-target refusal in Chrome, WhatsApp Desktop
+and OpenCode remain pending; Word and Excel are untested; clean-profile install
+and installed public UI check remain pending. The plaintext profile (A.2.1),
+PII detector breadth (A.2.2), signing, TSF hook/clean reinstall, physical
+Ctrl+Alt+B, and three Verified workflows remain open. No workflow becomes
+Verified.
 
 **Revision 20 (2026-12-14, v0.1.10-preview candidate):** the sign-first
 UniBijoy composer no longer attaches a pre-base sign to the previous open

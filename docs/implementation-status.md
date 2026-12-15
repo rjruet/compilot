@@ -70,6 +70,21 @@ setup.
   ablation delta 0.0; Android debug **BUILD SUCCESSFUL**; Android JVM **29
   passed**; instrumented tests compile; web build and **3** paint tests PASS;
   fmt PASS; Android core sync PASS.
+- **Public release:** release run **49442125520** published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.11-preview
+  (verify, Windows, Android and publish jobs passed). Every downloaded asset
+  matched `SHA256SUMS.txt`: installer **11,185,244 bytes** SHA-256
+  `a71f4795591e9650fdade29bb36e4ab5c72e76101fcd5c9735c6474f8213d78e`;
+  portable ZIP **5,105,923 bytes** SHA-256
+  `0835a62fdab98817c3ef361a8b2f1767f2efccfdc4e58d3ecbbc15b248675fbf`;
+  Android APK **19,722,839 bytes** SHA-256
+  `c09ef83426e2b2ee4b814b31110a1c448d15957bccc88fb3d1ab7e8614e700d3`;
+  standalone EXE **14,824,448 bytes** SHA-256
+  `3ddb486025bd607b24c081d4a231c585c9ad87905d7064900482ab5ee7a286ad`,
+  `NotSigned`, and `--build-info` reported `version=0.1.11-preview` /
+  `ghost_model=gpt-6-luna`. Signing notes: `Unsigned preview` (Windows) and
+  `Debug key (preview only)` (Android). A clean-profile install and installed
+  public UI check were not run for this slice.
 - **Live status:** no new installed/DevTools live acceptance was run for this
   slice; selection capture, popup Apply/Copy/Summarize/Expand and the priority
   Chrome/WhatsApp/OpenCode checks remain pending. Unless explicitly listed as

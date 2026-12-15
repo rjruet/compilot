@@ -18,9 +18,11 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] New unit tests: `menu_actions_apply_only_when_target_contract_allows`, `pending_insert_and_selection_are_refused_when_target_changes`, `learning_guard_blocks_secrets_links_and_identifiers`, `accepted_text_keeps_its_line_out_of_learning`, `correction_chips_are_never_ghosts_or_learned`, `learning_delta_waits_for_a_completed_word_boundary`, `local_accept_learning_uses_the_completed_word_not_the_model`, `pending_result_validation_checks_selection_and_line_identity`, `caret_menu_has_summarize_and_expand_actions`, `click_jitter_does_not_start_a_drag`.
 - [x] Local gate: core **170 passed / 2 ignored** (predict_bench p95 0.7333 ms); desktop **93 passed / 3 ignored**; caret **22 passed / 2 ignored**; FFI **12 + 2** (1 ignored); Windows IME **23**; mobile core **141**; bench **PASS** (p95 0.015 ms), language-ID **100%** / coverage **100%**, Tier 1 ablation delta **0.0**.
 - [x] Web build PASS; npm paint tests **3 passed**; fmt checks PASS; Android debug **BUILD SUCCESSFUL**; Android JVM **29 passed**; Android instrumented tests compile; Android core sync PASS.
+- [x] Public `v0.1.11-preview` release run **49442125520** published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.11-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `a71f4795…`, portable ZIP `0835a62f…`, APK `c09ef834…`, standalone EXE `3ddb4860…`).
+- [x] Public standalone EXE `--build-info` reports `version=0.1.11-preview`, `ghost_model=gpt-6-luna`; Authenticode `NotSigned`; signing notes are `Unsigned preview` / `Debug key (preview only)`.
 - [ ] Live UIA selection capture, popup Apply/Copy/Summarize/Expand and stale-target refusal in Chrome, WhatsApp Desktop and OpenCode are not yet exercised in a real UI session.
 - [ ] Word and Excel remain untested; no compatibility workflow becomes Verified.
-- [ ] Installed/public `v0.1.11-preview` artifact check pending.
+- [ ] Clean-profile install and installed public UI check for `v0.1.11-preview` pending.
 
 ## 2026-12-14 - v0.1.10-preview UniBijoy fix and three Bengali boards
 
