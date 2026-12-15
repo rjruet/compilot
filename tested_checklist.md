@@ -4,6 +4,29 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-15 - v0.1.12-preview Tab caret landing and themed caret popup
+
+- [x] Editor Tab accept focuses the editor before setting selection, places the caret after the accepted text, and scrolls to the accepted end of line.
+- [x] OS-wide line-end accept verifies via UIA that the caret advanced; only positive stuck-caret detection (old base line + inserted suffix) sends End once, without changing text or weakening stale/privacy checks; same check runs after line-end caret-menu Apply.
+- [x] Unit tests `stuck_caret_is_detected_only_when_accepted_text_sits_after_the_caret` and `caret_menu_theme_matches_the_desktop_theme_names` pass.
+- [x] Caret popup receives the normalized desktop theme (`dark`/`light`/`colorful`) in both show payload and context fallback.
+- [x] Popup redesigned as a fixed 368×436 themed card: branded header, action button with description, 2-column 9-action picker, persistent preview card with empty/working/result states, status colors, empty-field-only clipboard option, equal Run/Apply/Copy buttons with filled primary, shortcut footer, focus-visible and reduced-motion styles, solid palette surfaces.
+- [x] Behavioral contract retained: Run previews only, Apply validates stale targets and commits exact preview, Copy copies preview, action switch does not close panel, temporary hook lifetime unchanged.
+- [x] Settings → Updates adds **Update now** (manual check/download/verify/install) and **Auto-update: Off/On** (opt-in automatic download and install); `autoUpdate` defaults off in desktop settings.
+- [x] Updater uses the public release Atom feed (no anonymous GitHub API quota), selects only newer compatible tags, never moves stable to preview, validates trusted release download URLs, enforces size caps, and requires exact 64-hex SHA-256 match in `SHA256SUMS.txt`.
+- [x] Updater runs a hidden PowerShell helper after exit to replace the exe and restart with `--updated`; startup honors `--updated` to show the main window even when Start minimized is on.
+- [x] Automatic update notice: launch and 6-hour background check emits status and shows one non-activating notice per version when an update is available; **Update** opens Settings → Updates; dismiss leaves the choice to the writer; automatic check failures are silent; auto-install failures report only when Auto-update is on.
+- [x] Updater unit tests pass: version/tag ordering, checksum parser, Atom tag extraction, stable-vs-preview selection and trusted URLs, PowerShell quoting, auto-update default off.
+- [x] Live updater probes passed locally: `live_release_feed_is_parseable` against `releases.atom`; `live_release_asset_matches_checksum` downloaded the public standalone EXE (14,824,448 bytes) and matched its SHA-256 in 2.9 s.
+- [x] npm tests **10 passed** (3 paint + 4 caret-menu + 3 updates UI/wiring); web build PASS.
+- [x] Headless Chrome static render at 368×436 checked for dark/light/colorful: panel 352×420, no horizontal overflow, 9-action menu 247 px within 252 px max; placeholder and result states checked in each theme.
+- [x] Local gate: core **170 passed / 2 ignored** (predict_bench p50 0.223 ms / p95 0.373 ms); desktop **101 passed / 5 ignored**; caret **22 passed / 2 ignored**; FFI **12 + 2** (1 ignored); IME **23**; mobile **141**; bench **PASS** (p95 0.009 ms), language-ID **100%**/**100%**, ablation delta **0.0**; Android debug **BUILD SUCCESSFUL**, JVM **29 passed**, instrumented compile; web build, fmt, Android core sync, `verify-version` `0.1.12-preview`/`112` PASS.
+- [ ] Live Tab accept caret placement in the editor and in Chrome, WhatsApp Desktop and OpenCode is not yet exercised in a real UI session.
+- [ ] Themed popup in a running installed app is not yet exercised; the headless render is not a named-app compatibility result.
+- [ ] End-to-end installed update flow (download → verify → replace exe → restart) and Auto-update from an older installed build are not yet exercised in a real UI session.
+- [ ] Word and Excel remain untested; no compatibility workflow becomes Verified.
+- [ ] Public `v0.1.12-preview` release and installed artifact check pending.
+
 ## 2026-12-15 - v0.1.11-preview caret popup, Apply/Copy, selections and incremental learning
 
 - [x] Non-activating caret panel pins the focused field/selection in memory; one custom mode picker offers Neutral, Friendly, Professional, Concise, Extend, Rephrase, Proofread, Summarize and Expand without closing the panel.

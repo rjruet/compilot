@@ -180,6 +180,17 @@ Ghost activity is session-only: shown/accepted/word-accepted/dismissed, per-app
 shown/accepted, model started/completed/cancelled/failed, and first-token p50/p95
 over the last 128 local samples. No text or titles are stored.
 
+Desktop updates live in `desktop/src-tauri/src/updater.rs`. A background check
+reads the public release Atom feed from `rjruet/compilot-release` shortly after
+launch and every six hours; it never sends user text. If a newer version exists
+it posts a non-activating notice that opens Settings → Updates. **Update now**
+and the opt-in **Auto-update** toggle download the standalone `lekhok-desktop.exe`
+over HTTPS, require its SHA-256 to match the release `SHA256SUMS.txt`, and run a
+short PowerShell helper that waits for the process to exit, replaces the exe
+and restarts with `--updated`. Preview builds are unsigned and the signing note
+is shown in the status/UI; a stable install is never offered a preview build.
+The manual HTTP proxy setting is respected through the shared core agent.
+
 ## Shells
 
 ### Desktop
@@ -198,9 +209,10 @@ separate native, non-activating caret icon (`desktop/caret-icon/`) uses only
 focused-surface metadata while deciding whether to appear; the metadata loop
 skips redundant Win32 moves for unchanged bounds and tolerates small pointer
 jitter. Clicking it (or `Ctrl+Shift+Space`) opens the caret action menu, which
-pins the focused field or a real text selection in memory (never persisted) and
-offers Neutral/Friendly/Professional/Concise/Extend/Rephrase/Proofread/
-Summarize/Expand in a custom picker. **Run** calls the configured local/cloud
+pins the focused field or a real text selection in memory (never persisted),
+follows the saved desktop theme (dark/light/colorful), and offers Neutral/
+Friendly/Professional/Concise/Extend/Rephrase/Proofread/Summarize/Expand in a
+custom picker. **Run** calls the configured local/cloud
 source against the pinned field or selection and shows the result inside the
 popup; nothing is written to the target until **Apply** commits that exact
 preview, while **Copy** copies it. Apply re-validates app/field/line/selection
@@ -209,7 +221,10 @@ the caret, and does not take focus. A temporary low-level hook, present only
 while the menu is visible, maps Left/Right to cycling actions, Enter to
 run/apply, Ctrl+C to copy and Esc to close; any other key dismisses the menu and
 passes through. The hook is suspended and the popup hidden before Apply injects
-text. An empty field can use the clipboard as the source through an explicit
+text. After a line-end accept, the native shell verifies through UIA that the
+target caret advanced with the inserted text and sends End once only when it
+positively sees the text sitting after an unmoved caret; it never changes text.
+An empty field can use the clipboard as the source through an explicit
 checkbox. The desktop CSP is restrictive
 rather than `null`. It is not a TSF/IME service:
 direct Bengali keystrokes in other apps still come from `windows-ime/`, and

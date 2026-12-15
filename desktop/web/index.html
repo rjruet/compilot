@@ -1006,6 +1006,24 @@
             </div>
           </section>
 
+          <section class="sheet-section" id="updatesSection">
+            <div class="sheet-section-head">
+              <h3>Updates</h3>
+              <span class="muted" id="updateVersion">Version 0.1.12-preview</span>
+            </div>
+            <p class="ai-note" id="updateNote">
+              Checks the public release page for a newer build and verifies its
+              SHA-256 against the release checksums before installing. Preview
+              updates are unsigned; signing status is shown in the release notes.
+              No personal text is sent.
+            </p>
+            <div class="row">
+              <button class="ghost" id="updateNow" type="button">Update now</button>
+              <button class="ghost" id="updateAuto" type="button" aria-pressed="false">Auto-update: Off</button>
+              <span class="muted" id="updateStatus" role="status" aria-live="polite">Not checked.</span>
+            </div>
+          </section>
+
           <section class="sheet-section" id="issuesSection">
             <div class="sheet-section-head">
               <h3>Issues</h3>

@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-15
+**Last revised:** 2026-12-15 (v0.1.12-preview)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -189,6 +189,47 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 `RELEASE_REPO_TOKEN` now publishes end to end; the installed first paint is
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
+
+**Revision 22 (2026-12-15, v0.1.12-preview caret/theme fix):** Tab accept now
+lands the caret at the end of the line: the desktop editor focuses before
+placing the caret and scrolls to the accepted text; the OS-wide assist path
+verifies through UIA after a line-end accept and sends End once only when it
+positively sees the inserted text sitting after an unmoved caret (never
+changing text; same check after line-end caret-menu Apply). The caret popup now
+follows the saved desktop `dark`/`light`/`colorful` theme through show payload
+and context fallback, and was rebuilt as a fixed 368×436 solid-surface card
+with branded header, action description, 2-column 9-action picker, persistent
+preview states, empty-field-only clipboard option, equal Run/Apply/Copy buttons
+with filled primary, status colors, focus-visible rings and reduced motion.
+Gates: core 170/2 ignored (predict_bench p95 0.373 ms), desktop 101/5, caret
+22/2, FFI 12+2 (1 ignored), IME 23, mobile 141, bench PASS (p95 0.009 ms;
+langpacks 100%, ablation 0.0), web build + 10 npm tests PASS, fmt PASS, Android
+debug BUILD SUCCESSFUL, JVM 29 passed, instrumented compile, core sync PASS
+(version-only fingerprint; `.so` hashes and bindings unchanged), version
+`0.1.12-preview`/112. Headless Chrome rendered the popup at 368×436 in all
+three themes with no horizontal overflow and all nine actions visible.
+
+**Updates and automatic notice (v0.1.12-preview):** Settings → Updates now has
+**Update now** (manual) and **Auto-update: Off/On** (opt-in automatic download
+and install). A background updater reads the public release Atom feed
+(`releases.atom`, avoiding anonymous GitHub API quota), never sends user text,
+checks shortly after launch and every six hours, and shows one non-activating
+notice per newer version; the notice's Update button opens Settings → Updates.
+Download uses the trusted GitHub release URL for the standalone
+`lekhok-desktop.exe`, enforces size bounds and requires an exact SHA-256 match
+from `SHA256SUMS.txt`; stable installs are never offered previews, development
+builds disable installation, and a hidden PowerShell helper replaces the exe
+after exit and restarts with `--updated`. Preview updates are unsigned and the
+signing note is shown. Unit tests cover version/tag ordering, checksum parsing,
+Atom extraction, selection and quoting; the ignored live probes passed locally
+(feed parse; downloaded public standalone EXE 14,824,448 bytes and matched
+SHA-256 in 2.9 s). A running process on a shared IP must not use the GitHub
+API for updates because anonymous quota is 60/h (observed 403); the Atom feed
+avoids that. No installed/named-app live UI acceptance was run: Tab-accept
+caret placement in the editor and Chrome/WhatsApp Desktop/OpenCode, the themed
+popup in a running installed app, and the end-to-end installed update/restart
+flow remain pending; Word/Excel untested; no workflow Verified. Public
+`v0.1.12-preview` release pending.
 
 **Revision 21 (2026-12-15, v0.1.11-preview desktop slice):** the caret popup is
 now a preview-and-commit surface instead of painting a ghost: one custom action
