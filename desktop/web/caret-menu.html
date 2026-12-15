@@ -1,331 +1,746 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Lekhok actions</title>
     <style>
-      :root {
+      :root,
+      :root[data-theme="dark"] {
         color-scheme: dark;
+        --panel: #171a21;
+        --panel-2: #1b1f27;
+        --surface: #12151b;
+        --surface-2: #1a1e26;
+        --line: #2a3140;
+        --line-soft: #20262f;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --faint: #7f8ca2;
+        --accent: #3b82f6;
+        --accent-text: #93c5fd;
+        --accent-2: #22d3ee;
+        --accent-soft: rgba(59, 130, 246, 0.16);
+        --primary: #2563eb;
+        --primary-hover: #1d4ed8;
+        --button-bg: #20252f;
+        --button-hover: #29303c;
+        --button-text: #cbd5e1;
+        --kbd-bg: #1f2430;
+        --kbd-border: #384152;
+        --kbd-text: #dbe3ee;
+        --ok: #34d399;
+        --danger: #f87171;
+        --focus: #60a5fa;
+        --shadow: 0 18px 42px rgba(0, 0, 0, 0.5);
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --panel: #ffffff;
+        --panel-2: #f4f7fb;
+        --surface: #f8fafc;
+        --surface-2: #eef2f7;
+        --line: #dbe3ee;
+        --line-soft: #e8eef6;
+        --text: #0f172a;
+        --muted: #5f6d82;
+        --faint: #5c6b80;
+        --accent: #2563eb;
+        --accent-text: #1d4ed8;
+        --accent-2: #0891b2;
+        --accent-soft: rgba(37, 99, 235, 0.12);
+        --primary: #2563eb;
+        --primary-hover: #1d4ed8;
+        --button-bg: #eff3f9;
+        --button-hover: #e2e8f2;
+        --button-text: #1e293b;
+        --kbd-bg: #eef2f7;
+        --kbd-border: #cfd8e5;
+        --kbd-text: #334155;
+        --ok: #059669;
+        --danger: #dc2626;
+        --focus: #2563eb;
+        --shadow: 0 18px 44px rgba(22, 28, 48, 0.14);
+      }
+      :root[data-theme="colorful"] {
+        color-scheme: dark;
+        --panel: #1f2937;
+        --panel-2: #243244;
+        --surface: #161f2e;
+        --surface-2: #233044;
+        --line: #36445c;
+        --line-soft: #2a3650;
+        --text: #f8fafc;
+        --muted: #c7d2fe;
+        --faint: #a5b4fc;
+        --accent: #a78bfa;
+        --accent-text: #ddd6fe;
+        --accent-2: #f472b6;
+        --accent-soft: rgba(167, 139, 250, 0.22);
+        --primary: #7c3aed;
+        --primary-hover: #6d28d9;
+        --button-bg: #2a3750;
+        --button-hover: #34445f;
+        --button-text: #e0e7ff;
+        --kbd-bg: #2a3750;
+        --kbd-border: #4c5f85;
+        --kbd-text: #e0e7ff;
+        --ok: #34d399;
+        --danger: #fb7185;
+        --focus: #c4b5fd;
+        --shadow: 0 24px 60px rgba(12, 0, 24, 0.55);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      * {
+        box-sizing: border-box;
       }
       html,
       body {
         margin: 0;
         padding: 0;
+        height: 100%;
         background: transparent;
         overflow: hidden;
         user-select: none;
         cursor: default;
-        font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        font-family: "Segoe UI Variable Text", "Segoe UI", "Noto Sans Bengali",
+          system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
       }
-      .panel {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        margin: 6px;
-        padding: 12px;
-        max-height: calc(100vh - 12px);
-        box-sizing: border-box;
-        border: 1px solid rgba(126, 162, 205, 0.34);
-        border-radius: 14px;
-        background:
-          radial-gradient(120% 90% at 100% 0%, rgba(95, 155, 212, 0.16), transparent 55%),
-          linear-gradient(160deg, #1a2432 0%, #101722 100%);
-        color: #e7edf5;
-        box-shadow:
-          0 16px 36px rgba(0, 0, 0, 0.42),
-          inset 0 1px 0 rgba(255, 255, 255, 0.06);
-        overflow: visible;
-      }
-      .panel::before {
-        content: "";
-        position: absolute;
-        inset: 0 14px auto;
-        height: 1px;
-        background: linear-gradient(90deg, transparent, #6fa8d8, transparent);
-        opacity: 0.7;
-      }
-      .head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        margin-bottom: 8px;
-        flex: 0 0 auto;
-      }
-      .head strong {
-        font-size: 12.5px;
-        font-weight: 650;
-        letter-spacing: 0.01em;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .head small {
-        display: block;
-        margin-top: 1px;
-        color: #8d9aa9;
-        font-size: 10px;
-      }
-      .mode-picker {
-        position: relative;
-        margin: 0 0 8px;
-        flex: 0 0 auto;
-      }
-      .mode-button {
-        width: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 6px 9px;
-        border: 1px solid rgba(140, 160, 190, 0.3);
-        border-radius: 8px;
-        background: #1d2632;
-        color: #e7edf5;
-        font-size: 11.5px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-      .mode-button:hover {
-        border-color: #4c7fb3;
-      }
-      .mode-button .caret {
-        color: #8d9aa9;
-        font-size: 10px;
-      }
-      .mode-menu {
-        position: absolute;
-        z-index: 5;
-        inset: calc(100% + 4px) 0 auto 0;
-        max-height: 190px;
-        overflow-y: auto;
-        padding: 4px;
-        border: 1px solid rgba(140, 160, 190, 0.34);
-        border-radius: 9px;
-        background: #141c28;
-        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
-      }
-      .mode-option {
-        display: block;
-        width: 100%;
-        padding: 6px 8px;
-        border: 0;
-        border-radius: 6px;
-        background: transparent;
-        color: #c6d0dc;
-        font-size: 11px;
-        text-align: left;
-        cursor: pointer;
-      }
-      .mode-option:hover,
-      .mode-option[aria-pressed="true"] {
-        background: #233a52;
-        color: #f2f7fd;
+      body {
+        color: var(--text);
       }
       button {
         font: inherit;
         color: inherit;
         cursor: pointer;
       }
-      .close {
-        border: 0;
-        border-radius: 7px;
-        background: transparent;
-        color: #8d9aa9;
-        font-size: 18px;
-        line-height: 1;
-        padding: 2px 6px;
+      button:focus-visible,
+      .clip input:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
       }
-      .close:hover {
-        background: rgba(255, 255, 255, 0.08);
-        color: #e7edf5;
+      .panel {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        height: calc(100vh - 16px);
+        margin: 8px;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--panel);
+        color: var(--text);
+        box-shadow: var(--shadow);
+        overflow: visible;
       }
-      .result {
-        margin: 0 0 8px;
-        padding: 7px 8px;
-        border: 1px solid rgba(111, 168, 216, 0.3);
-        border-radius: 8px;
-        background: rgba(95, 155, 212, 0.08);
-        flex: 1 1 auto;
-        min-height: 42px;
-        overflow-y: auto;
+      .panel::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 18px;
+        right: 18px;
+        height: 2px;
+        border-radius: 0 0 999px 999px;
+        background: var(--accent);
+        opacity: 0.7;
+        pointer-events: none;
       }
-      .result-label {
-        color: #8fb3d9;
-        font-size: 10px;
-        margin-bottom: 4px;
+      .head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        flex: 0 0 auto;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .brand-mark {
+        width: 32px;
+        height: 32px;
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        border: 1px solid var(--line-soft);
+        border-radius: 10px;
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .brand-mark svg {
+        width: 18px;
+        height: 18px;
+        display: block;
+      }
+      .brand-copy {
+        min-width: 0;
+      }
+      .brand-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .brand-title strong {
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      .result pre {
-        margin: 0;
-        color: #e7edf5;
-        font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+      .mode-badge {
+        flex: 0 0 auto;
+        padding: 1px 6px;
+        border: 1px solid var(--line-soft);
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent-text);
+        font-size: 8.5px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .head small {
+        display: block;
+        margin-top: 2px;
+        color: var(--muted);
+        font-size: 10.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .icon-button {
+        width: 28px;
+        height: 28px;
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        padding: 0;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--muted);
+      }
+      .icon-button:hover {
+        background: var(--button-hover);
+        color: var(--text);
+      }
+      .icon-button svg {
+        width: 14px;
+        height: 14px;
+        display: block;
+      }
+      .composer {
+        flex: 0 0 auto;
+      }
+      .field-label {
+        display: block;
+        margin: 0 0 5px 2px;
+        color: var(--faint);
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+      }
+      .mode-picker {
+        position: relative;
+      }
+      .mode-button {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--surface);
+        color: var(--text);
+        text-align: left;
+        transition: border-color 120ms ease, background 120ms ease;
+      }
+      .mode-button:hover:not(:disabled) {
+        border-color: var(--accent);
+        background: var(--surface-2);
+      }
+      .mode-button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .mode-leading {
+        width: 28px;
+        height: 28px;
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        border-radius: 9px;
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .mode-leading svg {
+        width: 15px;
+        height: 15px;
+        display: block;
+      }
+      .mode-copy {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+      .mode-copy #modeLabel {
+        font-size: 12.5px;
+        font-weight: 650;
+      }
+      .mode-copy small {
+        color: var(--muted);
+        font-size: 10px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .chevron {
+        width: 14px;
+        height: 14px;
+        flex: 0 0 auto;
+        color: var(--muted);
+        transition: transform 120ms ease;
+      }
+      .mode-button[aria-expanded="true"] .chevron {
+        transform: rotate(180deg);
+      }
+      .mode-menu {
+        position: absolute;
+        z-index: 20;
+        top: calc(100% + 6px);
+        left: 0;
+        right: 0;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        max-height: 252px;
+        overflow-y: auto;
+        padding: 6px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--panel-2);
+        box-shadow: var(--shadow);
+      }
+      .mode-option {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 1px;
+        padding: 7px 8px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text);
+        text-align: left;
+      }
+      .mode-option strong {
         font-size: 11.5px;
+        font-weight: 650;
+      }
+      .mode-option small {
+        color: var(--muted);
+        font-size: 9.5px;
+        line-height: 1.25;
+      }
+      .mode-option:hover {
+        background: var(--button-hover);
+      }
+      .mode-option[aria-pressed="true"] {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+      .result {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 112px;
+        display: flex;
+        flex-direction: column;
+        padding: 10px 11px;
+        border: 1px solid var(--line-soft);
+        border-radius: 12px;
+        background: var(--surface);
+        overflow: hidden;
+      }
+      .result-empty,
+      .result-running {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 6px;
+        color: var(--faint);
+        font-size: 10.5px;
+        line-height: 1.4;
+        text-align: center;
+      }
+      .result-empty svg {
+        width: 20px;
+        height: 20px;
+        color: var(--faint);
+        opacity: 0.75;
+      }
+      .result-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .result-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 5px;
+        flex: 0 0 auto;
+      }
+      .result-label {
+        color: var(--accent-text);
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .result-mode {
+        flex: 0 0 auto;
+        padding: 1px 6px;
+        border: 1px solid var(--line-soft);
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--muted);
+        font-size: 9.5px;
+        font-weight: 600;
+      }
+      .result pre {
+        flex: 1 1 auto;
+        min-height: 0;
+        margin: 0;
+        padding-right: 2px;
+        color: var(--text);
+        font-family: "Segoe UI Variable Text", "Segoe UI", "Noto Sans Bengali",
+          system-ui, sans-serif;
+        font-size: 12.5px;
         line-height: 1.45;
         white-space: pre-wrap;
         word-break: break-word;
+        overflow-y: auto;
         user-select: text;
         cursor: text;
+      }
+      .busy-dots {
+        display: flex;
+        gap: 4px;
+      }
+      .busy-dots i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+        animation: pulse 1s ease-in-out infinite;
+      }
+      .busy-dots i:nth-child(2) {
+        animation-delay: 0.15s;
+      }
+      .busy-dots i:nth-child(3) {
+        animation-delay: 0.3s;
+      }
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 0.25;
+          transform: translateY(0);
+        }
+        50% {
+          opacity: 1;
+          transform: translateY(-2px);
+        }
+      }
+      .status {
+        flex: 0 0 auto;
+        min-height: 15px;
+        color: var(--muted);
+        font-size: 10.5px;
+        line-height: 1.35;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .status[data-kind="error"] {
+        color: var(--danger);
+      }
+      .status[data-kind="success"] {
+        color: var(--ok);
+      }
+      .status[data-kind="accent"] {
+        color: var(--accent-text);
       }
       .clip {
         display: flex;
         align-items: center;
-        gap: 6px;
-        margin-top: 2px;
-        color: #a9b6c5;
-        font-size: 10.5px;
+        gap: 7px;
         flex: 0 0 auto;
+        color: var(--muted);
+        font-size: 10.5px;
+        cursor: pointer;
+      }
+      .clip small {
+        color: var(--faint);
       }
       .clip input {
-        accent-color: #5f9bd4;
+        width: 14px;
+        height: 14px;
         margin: 0;
+        accent-color: var(--accent);
+        cursor: pointer;
       }
-      .clip input:disabled + span {
-        opacity: 0.55;
-      }
-      .row {
+      .actions {
         display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-top: 9px;
+        gap: 7px;
         flex: 0 0 auto;
       }
-      .run {
-        border: 1px solid #547fae;
-        border-radius: 8px;
-        background: #24364a;
-        padding: 7px 12px;
-        font-size: 11.5px;
+      .btn {
+        flex: 1 1 0;
+        min-width: 0;
+        height: 34px;
+        padding: 0 10px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--button-bg);
+        color: var(--button-text);
+        font-size: 12px;
         font-weight: 650;
+        transition: background 120ms ease, border-color 120ms ease,
+          color 120ms ease, box-shadow 120ms ease;
       }
-      .run:hover {
-        background: #2d4864;
+      .btn:hover:not(:disabled) {
+        background: var(--button-hover);
       }
-      .run.primary {
-        border-color: #6fa8d8;
-        background: linear-gradient(180deg, #3b76a8 0%, #2b5f8f 100%);
-        box-shadow: 0 2px 8px rgba(43, 95, 143, 0.35);
+      .btn.primary {
+        border-color: transparent;
+        background: var(--primary);
+        color: #ffffff;
+        box-shadow: 0 4px 12px var(--accent-soft);
       }
-      .run.primary:hover {
-        background: linear-gradient(180deg, #4788be 0%, #316a9e 100%);
+      .btn.primary:hover:not(:disabled) {
+        background: var(--primary-hover);
       }
-      .run:disabled {
-        opacity: 0.45;
+      .btn:disabled {
+        opacity: 0.42;
         cursor: default;
       }
-      .status {
-        flex: 1 1 100%;
-        min-width: 0;
-        color: #8d9aa9;
-        font-size: 10px;
-        line-height: 1.35;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .hint {
-        margin-top: 7px;
-        color: #718096;
-        font-size: 9.5px;
-        text-align: right;
+      .foot {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        flex-wrap: wrap;
         flex: 0 0 auto;
+        color: var(--faint);
+        font-size: 9px;
+        line-height: 1.3;
       }
-      .progress {
-        height: 3px;
-        margin-top: 8px;
-        border-radius: 3px;
-        overflow: hidden;
-        background: #223040;
-        flex: 0 0 auto;
+      .foot span {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        white-space: nowrap;
       }
-      .progress span {
-        display: block;
-        width: 36%;
-        height: 100%;
-        border-radius: 3px;
-        background: #6fa8d8;
-        animation: slide 1.05s ease-in-out infinite;
+      kbd {
+        display: inline-block;
+        padding: 1px 4px;
+        border: 1px solid var(--kbd-border);
+        border-bottom-width: 2px;
+        border-radius: 4px;
+        background: var(--kbd-bg);
+        color: var(--kbd-text);
+        font: 600 8.5px/1.3 "Cascadia Code", "Consolas", monospace;
       }
-      @keyframes slide {
-        0% {
-          transform: translateX(-110%);
-        }
-        100% {
-          transform: translateX(390%);
-        }
+      *::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      *::-webkit-scrollbar-thumb {
+        border: 2px solid transparent;
+        border-radius: 999px;
+        background: var(--line);
+        background-clip: content-box;
+      }
+      *::-webkit-scrollbar-track {
+        background: transparent;
       }
       @media (prefers-reduced-motion: reduce) {
-        .progress span {
-          animation: none;
-          width: 100%;
-          opacity: 0.55;
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
         }
       }
     </style>
   </head>
   <body>
     <div class="panel">
-      <div class="head">
-        <div>
-          <strong id="appName">Lekhok actions</strong>
-          <small id="source">Choose an action, then Run</small>
+      <header class="head">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5z" />
+              <path d="M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z" opacity="0.7" />
+            </svg>
+          </span>
+          <div class="brand-copy">
+            <div class="brand-title">
+              <strong id="appName">Lekhok actions</strong>
+              <span class="mode-badge" id="modeBadge">Neutral</span>
+            </div>
+            <small id="source">Choose an action, then Run</small>
+          </div>
         </div>
-        <button class="close" id="close" type="button" aria-label="Close">×</button>
-      </div>
-      <div class="mode-picker">
-        <button class="mode-button" id="modeButton" type="button" aria-haspopup="listbox" aria-expanded="false">
-          <span id="modeLabel">Neutral</span><span class="caret" aria-hidden="true">▾</span>
+        <button class="icon-button" id="close" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
         </button>
-        <div class="mode-menu" id="modeMenu" role="listbox" aria-label="Action" hidden>
-          <button class="mode-option" type="button" data-mode="neutral" aria-pressed="true">Neutral</button>
-          <button class="mode-option" type="button" data-mode="friendly" aria-pressed="false">Friendly</button>
-          <button class="mode-option" type="button" data-mode="professional" aria-pressed="false">Professional</button>
-          <button class="mode-option" type="button" data-mode="concise" aria-pressed="false">Concise</button>
-          <button class="mode-option" type="button" data-mode="extend" aria-pressed="false">Extend</button>
-          <button class="mode-option" type="button" data-mode="rephrase" aria-pressed="false">Rephrase</button>
-          <button class="mode-option" type="button" data-mode="proofread" aria-pressed="false">Proofread</button>
-          <button class="mode-option" type="button" data-mode="summarize" aria-pressed="false">Summarize</button>
-          <button class="mode-option" type="button" data-mode="expand" aria-pressed="false">Expand</button>
+      </header>
+
+      <section class="composer">
+        <span class="field-label" id="modeFieldLabel">Action</span>
+        <div class="mode-picker">
+          <button
+            class="mode-button"
+            id="modeButton"
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            aria-labelledby="modeFieldLabel modeLabel modeHint"
+          >
+            <span class="mode-leading" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 3l1.7 4.9 4.9 1.7-4.9 1.7L12 16.2l-1.7-4.9-4.9-1.7 4.9-1.7L12 3z" />
+                <path d="M18.5 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z" opacity="0.65" />
+              </svg>
+            </span>
+            <span class="mode-copy">
+              <span id="modeLabel">Neutral</span>
+              <small id="modeHint">Plain, faithful wording</small>
+            </span>
+            <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+          <div class="mode-menu" id="modeMenu" role="listbox" aria-label="Action" hidden>
+            <button class="mode-option" type="button" data-mode="neutral" aria-pressed="true">
+              <strong>Neutral</strong><small>Plain, faithful wording</small>
+            </button>
+            <button class="mode-option" type="button" data-mode="friendly" aria-pressed="false">
+              <strong>Friendly</strong><small>Warm and approachable</small>
+            </button>
+            <button class="mode-option" type="button" data-mode="professional" aria-pressed="false">
+              <strong>Professional</strong><small>Polished and formal</small>
+            </button>
+            <button class="mode-option" type="button" data-mode="concise" aria-pressed="false">
+              <strong>Concise</strong><small>Shorter and sharper</small>
+            </button>
+            <button class="mode-option" type="button" data-mode="extend" aria-pressed="false">
+              <strong>Extend</strong><small>Continue the line naturally</small>
+            </button>
+            <button class="mode-option" type="button" data-mode="rephrase" aria-pressed="false">
+              <strong>Rephrase</strong><small>Same meaning, new wording</small>
+            </button>
+            <button class="mode-option" type="button" data-mode="proofread" aria-pressed="false">
+              <strong>Proofread</strong><small>Fix spelling and grammar</small>
+            </button>
+            <button class="mode-option" type="button" data-mode="summarize" aria-pressed="false">
+              <strong>Summarize</strong><small>Keep the key points</small>
+            </button>
+            <button class="mode-option" type="button" data-mode="expand" aria-pressed="false">
+              <strong>Expand</strong><small>Add useful detail</small>
+            </button>
+          </div>
         </div>
-      </div>
-      <div class="result" id="result" hidden>
-        <div class="result-label" id="resultLabel"></div>
-        <pre id="resultText"></pre>
-      </div>
-      <label class="clip">
+      </section>
+
+      <section class="result" id="result" aria-live="polite">
+        <div class="result-empty" id="resultEmpty">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l1.7 4.9 4.9 1.7-4.9 1.7L12 16.2l-1.7-4.9-4.9-1.7 4.9-1.7L12 3z" />
+          </svg>
+          <span>Your preview appears here.<br />Nothing changes in your app until you Apply.</span>
+        </div>
+        <div class="result-running" id="resultRunning" hidden>
+          <div class="busy-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span>Working on your text…</span>
+        </div>
+        <div class="result-body" id="resultBody" hidden>
+          <div class="result-meta">
+            <span class="result-label" id="resultLabel"></span>
+            <span class="result-mode" id="resultMode"></span>
+          </div>
+          <pre id="resultText"></pre>
+        </div>
+      </section>
+
+      <div class="status" id="status" role="status" aria-live="polite">Ready</div>
+
+      <label class="clip" id="clipRow" hidden>
         <input id="clipboard" type="checkbox" />
-        <span>Use clipboard as the source (empty field only)</span>
+        <span>Use clipboard as the source <small>(empty field only)</small></span>
       </label>
-      <div class="row">
-        <button class="run" id="run" type="button">Run</button>
-        <button class="run" id="apply" type="button" disabled>Apply</button>
-        <button class="run" id="copy" type="button" disabled>Copy</button>
-        <span class="status" id="status" role="status" aria-live="polite">Ready</span>
+
+      <div class="actions">
+        <button class="btn primary" id="run" type="button">Run</button>
+        <button class="btn" id="apply" type="button" disabled>Apply</button>
+        <button class="btn" id="copy" type="button" disabled>Copy</button>
       </div>
-      <div class="progress" id="progress" hidden><span></span></div>
-      <div class="hint">← → action · Enter run/apply · Ctrl+C copy · Esc close · Ctrl+Shift+Space toggle</div>
+
+      <footer class="foot">
+        <span><kbd>←</kbd><kbd>→</kbd> Action</span>
+        <span><kbd>Enter</kbd> Run / Apply</span>
+        <span><kbd>Ctrl</kbd><kbd>C</kbd> Copy</span>
+        <span><kbd>Esc</kbd> Close</span>
+      </footer>
     </div>
+
     <script>
       (function () {
         var bridge = window.__TAURI__;
+        var root = document.documentElement;
         var modeButton = document.getElementById("modeButton");
         var modeLabel = document.getElementById("modeLabel");
+        var modeHint = document.getElementById("modeHint");
+        var modeBadge = document.getElementById("modeBadge");
         var modeMenu = document.getElementById("modeMenu");
         var run = document.getElementById("run");
         var apply = document.getElementById("apply");
         var copy = document.getElementById("copy");
         var close = document.getElementById("close");
         var status = document.getElementById("status");
-        var progress = document.getElementById("progress");
-        var result = document.getElementById("result");
+        var resultEmpty = document.getElementById("resultEmpty");
+        var resultRunning = document.getElementById("resultRunning");
+        var resultBody = document.getElementById("resultBody");
         var resultLabel = document.getElementById("resultLabel");
+        var resultMode = document.getElementById("resultMode");
         var resultText = document.getElementById("resultText");
         var appName = document.getElementById("appName");
         var source = document.getElementById("source");
         var clipboard = document.getElementById("clipboard");
+        var clipRow = document.getElementById("clipRow");
         var menuAppId = "";
         var selected = "neutral";
         var running = false;
@@ -344,16 +759,16 @@
           "summarize",
           "expand",
         ];
-        var modeLabels = {
-          neutral: "Neutral",
-          friendly: "Friendly",
-          professional: "Professional",
-          concise: "Concise",
-          extend: "Extend",
-          rephrase: "Rephrase",
-          proofread: "Proofread",
-          summarize: "Summarize",
-          expand: "Expand",
+        var modeMeta = {
+          neutral: { label: "Neutral", hint: "Plain, faithful wording" },
+          friendly: { label: "Friendly", hint: "Warm and approachable" },
+          professional: { label: "Professional", hint: "Polished and formal" },
+          concise: { label: "Concise", hint: "Shorter and sharper" },
+          extend: { label: "Extend", hint: "Continue the line naturally" },
+          rephrase: { label: "Rephrase", hint: "Same meaning, new wording" },
+          proofread: { label: "Proofread", hint: "Fix spelling and grammar" },
+          summarize: { label: "Summarize", hint: "Keep the key points" },
+          expand: { label: "Expand", hint: "Add useful detail" },
         };
         var modeFromGhost = {
           formal: "professional",
@@ -362,39 +777,89 @@
           concise: "concise",
           neutral: "neutral",
         };
+        var themes = { dark: true, light: true, colorful: true };
+
+        function setTheme(theme) {
+          root.dataset.theme = themes[theme] ? theme : "dark";
+        }
+
+        function setStatus(text, kind) {
+          status.textContent = text;
+          if (kind) status.dataset.kind = kind;
+          else delete status.dataset.kind;
+        }
 
         function refreshButtons() {
           run.disabled = running;
           apply.disabled = running || !hasResult || !canApply;
           copy.disabled = running || !hasResult;
-          progress.hidden = !running;
           modeButton.disabled = running;
           run.classList.toggle("primary", !running && !hasResult);
-          apply.classList.toggle("primary", !running && hasResult && canApply && !preferCopy);
-          copy.classList.toggle("primary", !running && hasResult && (!canApply || preferCopy));
+          apply.classList.toggle(
+            "primary",
+            !running && hasResult && canApply && !preferCopy
+          );
+          copy.classList.toggle(
+            "primary",
+            !running && hasResult && (!canApply || preferCopy)
+          );
+        }
+
+        function showPlaceholder() {
+          resultEmpty.hidden = false;
+          resultRunning.hidden = true;
+          resultBody.hidden = true;
+        }
+
+        function clearResult() {
+          hasResult = false;
+          canApply = false;
+          resultText.textContent = "";
+          resultLabel.textContent = "";
+          resultMode.textContent = "";
+          showPlaceholder();
+          refreshButtons();
+        }
+
+        function setRunning(value) {
+          running = value;
+          if (value) {
+            resultEmpty.hidden = true;
+            resultBody.hidden = true;
+            resultRunning.hidden = false;
+          } else {
+            resultRunning.hidden = true;
+            if (!hasResult) showPlaceholder();
+          }
+          refreshButtons();
         }
 
         function setMode(mode, force) {
-          if (!modeLabels[mode]) return;
+          if (!modeMeta[mode]) return;
           if (running && !force) return;
           var changed = selected !== mode;
           selected = mode;
-          modeLabel.textContent = modeLabels[mode];
-          Array.prototype.forEach.call(modeMenu.querySelectorAll(".mode-option"), function (option) {
-            option.setAttribute(
-              "aria-pressed",
-              option.dataset.mode === mode ? "true" : "false"
-            );
-          });
+          modeLabel.textContent = modeMeta[mode].label;
+          modeHint.textContent = modeMeta[mode].hint;
+          modeBadge.textContent = modeMeta[mode].label;
+          Array.prototype.forEach.call(
+            modeMenu.querySelectorAll(".mode-option"),
+            function (option) {
+              option.setAttribute(
+                "aria-pressed",
+                option.dataset.mode === mode ? "true" : "false"
+              );
+            }
+          );
           modeMenu.hidden = true;
           modeButton.setAttribute("aria-expanded", "false");
           if (changed && !force) {
             // A result belongs to the action that produced it. Switching the
             // action clears the preview so Apply can never commit stale text.
             clearResult();
-            status.textContent = "Action: " + modeLabels[selected];
+            setStatus("Action: " + modeMeta[mode].label, "");
           } else if (!running && !hasResult) {
-            status.textContent = "Ready";
+            setStatus("Ready", "");
           }
           refreshButtons();
         }
@@ -409,6 +874,7 @@
 
         modeButton.addEventListener("click", function (event) {
           event.stopPropagation();
+          if (running) return;
           var open = modeMenu.hidden;
           modeMenu.hidden = !open;
           modeButton.setAttribute("aria-expanded", open ? "true" : "false");
@@ -418,7 +884,7 @@
           var option = event.target.closest(".mode-option");
           if (option && !running) {
             setMode(option.dataset.mode);
-            status.textContent = "Action: " + modeLabels[selected];
+            setStatus("Action: " + modeMeta[selected].label, "");
           }
         });
 
@@ -429,31 +895,20 @@
           }
         });
 
-        function setRunning(value) {
-          running = value;
-          refreshButtons();
-        }
-
-        function clearResult() {
-          hasResult = false;
-          canApply = false;
-          result.hidden = true;
-          resultText.textContent = "";
-          resultLabel.textContent = "";
-          refreshButtons();
-        }
-
         function runSelected() {
           if (running) return;
           clearResult();
           setRunning(true);
-          status.textContent = "Working…";
+          setStatus("Working…", "accent");
           if (bridge && bridge.core) {
             bridge.core
-              .invoke("caret_run", { mode: selected, useClipboard: clipboard.checked })
+              .invoke("caret_run", {
+                mode: selected,
+                useClipboard: clipboard.checked,
+              })
               .catch(function (error) {
                 setRunning(false);
-                status.textContent = String(error);
+                setStatus(String(error), "error");
               });
           }
         }
@@ -461,32 +916,32 @@
         function applySelected() {
           if (running || !hasResult || !canApply) return;
           setRunning(true);
-          status.textContent = "Applying…";
+          setStatus("Applying…", "accent");
           if (bridge && bridge.core) {
             bridge.core
               .invoke("caret_apply")
               .then(function () {
-                status.textContent = "Applied.";
+                setStatus("Applied.", "success");
                 setRunning(false);
               })
               .catch(function (error) {
                 setRunning(false);
-                status.textContent = String(error);
+                setStatus(String(error), "error");
               });
           }
         }
 
         function copySelected() {
           if (running || !hasResult) return;
-          status.textContent = "Copying…";
+          setStatus("Copying…", "");
           if (bridge && bridge.core) {
             bridge.core
               .invoke("caret_copy")
               .then(function () {
-                status.textContent = "Copied to clipboard.";
+                setStatus("Copied to clipboard.", "success");
               })
               .catch(function (error) {
-                status.textContent = String(error);
+                setStatus(String(error), "error");
               });
           }
         }
@@ -501,31 +956,44 @@
           copySelected();
         });
         close.addEventListener("click", function () {
-          if (bridge && bridge.core) bridge.core.invoke("caret_close").catch(function () {});
+          if (bridge && bridge.core) {
+            bridge.core.invoke("caret_close").catch(function () {});
+          }
         });
 
         function applyShowPayload(payload) {
           payload = payload || {};
           showSeen = true;
           menuAppId = payload.appId || "";
+          setTheme(payload.theme);
           appName.textContent = payload.appName || "Lekhok actions";
-          var origin = payload.openSource === "mouse" ? "Clicked with mouse" : "Opened with keyboard";
+          var origin =
+            payload.openSource === "mouse"
+              ? "Opened with mouse"
+              : "Opened with keyboard";
           if (payload.hasSelection) {
             origin =
-              "Selected text (" +
+              "Selection (" +
               (payload.selectionChars || 0) +
               " chars) · " +
               origin;
           }
           source.textContent = origin + " · " + (payload.source || "On-device");
+          preferCopy =
+            payload.openSource === "mouse" || Boolean(payload.hasSelection);
+          var empty = Boolean(payload.fieldEmpty);
           clipboard.checked = false;
-          clipboard.disabled = !payload.fieldEmpty;
-          preferCopy = payload.openSource === "mouse" || Boolean(payload.hasSelection);
+          clipboard.disabled = !empty;
+          clipRow.hidden = !empty;
           running = false;
-          clearResult();
-          var initialMode = modeFromGhost[payload.ghostMode] || "neutral";
-          setMode(initialMode, true);
-          status.textContent = "Ready";
+          hasResult = false;
+          canApply = false;
+          resultText.textContent = "";
+          resultLabel.textContent = "";
+          resultMode.textContent = "";
+          showPlaceholder();
+          setMode(modeFromGhost[payload.ghostMode] || "neutral", true);
+          setStatus("Ready", "");
           refreshButtons();
         }
 
@@ -535,11 +1003,19 @@
           canApply = payload.canApply !== false;
           resultText.textContent = payload.text || "";
           resultLabel.textContent = payload.label || "";
-          result.hidden = false;
+          var resultKey = modeMeta[payload.mode] ? payload.mode : selected;
+          resultMode.textContent = modeMeta[resultKey].label;
+          resultEmpty.hidden = true;
+          resultRunning.hidden = true;
+          resultBody.hidden = false;
           setRunning(false);
-          status.textContent = canApply
-            ? "Review the result, then Apply or Copy."
-            : "This field only supports Copy.";
+          setStatus(
+            canApply
+              ? "Review the result, then Apply or Copy."
+              : "This field only supports Copy.",
+            canApply ? "" : "error"
+          );
+          refreshButtons();
         }
 
         if (bridge && bridge.event) {
@@ -570,14 +1046,14 @@
             var payload = event.payload || {};
             if (payload.state === "running") {
               setRunning(true);
-              status.textContent = "Working…";
+              setStatus("Working…", "accent");
             } else if (payload.state === "done") {
               if (!hasResult) setRunning(false);
             } else if (payload.state === "copied") {
-              status.textContent = "Copied to clipboard.";
+              setStatus("Copied to clipboard.", "success");
             } else if (payload.state === "error") {
               setRunning(false);
-              status.textContent = payload.message || "Could not run.";
+              setStatus(payload.message || "Could not run.", "error");
             }
           });
         }
@@ -588,7 +1064,9 @@
               if (
                 !showSeen &&
                 payload &&
-                (payload.appName || typeof payload.fieldEmpty === "boolean")
+                (payload.appName ||
+                  typeof payload.fieldEmpty === "boolean" ||
+                  payload.theme)
               ) {
                 applyShowPayload(payload);
               }

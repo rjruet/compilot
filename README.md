@@ -124,10 +124,11 @@ repository:
   (Neutral, Professional, Friendly, Concise, Warm, Direct). Only non-neutral
   choices are stored; the ghost instruction gets one tone line.
 - **Caret action menu.** Click the caret icon or press `Ctrl+Shift+Space` in an
-  enabled app. The non-activating popup pins the focused field (or a real text
-  selection) in memory and offers Neutral/Friendly/Professional/Concise/Extend/
-  Rephrase/Proofread/Summarize/Expand in one custom picker; picking an action
-  never closes the popup. **Run** shows the suggestion inside the popup and
+  enabled app. The non-activating popup follows the app's dark, light or
+  colorful theme, pins the focused field (or a real text selection) in memory
+  and offers Neutral/Friendly/Professional/Concise/Extend/Rephrase/Proofread/
+  Summarize/Expand in one custom picker; picking an action never closes the
+  popup. **Run** shows the suggestion inside the popup and
   changes nothing in the target; **Apply** commits that exact preview and
   **Copy** puts it on the clipboard. Both buttons stay available; Copy is the
   primary button for mouse/selection focus and Apply for keyboard/caret focus.
@@ -149,8 +150,13 @@ repository:
   user-supplied and unsigned; catalog downloads are SHA-256 verified but not
   publisher-signed.
 - **Themes**: dark, light and colorful; the compact floating bar uses a neutral graphite strip.
-- No network access except an AI call you explicitly run, and the AI layer is
-  disabled by default.
+- No network access except an AI call you explicitly run and the update check:
+  Lekhok reads only public release metadata from the `rjruet/compilot-release`
+  GitHub repository to notify you of a newer build. That check sends no
+  personal text. **Update now** downloads and verifies the standalone app
+  against the release `SHA256SUMS.txt` before installing; **Auto-update** is
+  opt-in and performs the same verified download and install automatically.
+  Preview builds are unsigned.
 
 ### Floating bar — the system-wide soft keyboard
 
@@ -207,8 +213,11 @@ repository:
   only gets a change that replaces typed text, not an append.
 - **What you see is what Tab types.** A correction is shown as `old → new`, built
   from the same plan that is typed; grammar fixes are scoped to the edited word, not
-  the whole line. If the line or the text after the caret changes before you press
-  `Tab`, the offer is dropped rather than applied to the wrong place.
+  the whole line. Accepting lands the caret after the accepted text at the end of
+  the line in the editor and, when a host leaves the caret before synthetic text,
+  the assist path moves it there once without changing text. If the line or the
+  text after the caret changes before you press `Tab`, the offer is dropped rather
+  than applied to the wrong place.
 - Works where Windows exposes the text field: Word, Notepad, Gmail and other browser
   text boxes, WhatsApp Desktop, AI chat, Sheets' cell editor. Fields Windows does not
   expose (some canvas apps) are skipped rather than guessed. Compatibility is still
@@ -381,7 +390,10 @@ lines, so it measures generalization rather than phrase memorization. See
 These are product rules, not settings:
 
 1. Typing, learning, prediction and voice recognition are local. There is no
-   telemetry and no typing data or audio leaves the device.
+   telemetry and no typing data or audio leaves the device. The only background
+   network request is an update metadata check against the public release
+   repository; it contains no user text and can only show a notice or, when the
+   writer enabled Auto-update, install a SHA-256-verified update.
 2. Password fields, password managers, finance apps, card-like numbers and
    secret tokens are never suggested on and never learned.
 3. The AI key is stored in Windows Credential Manager (desktop), is never
@@ -403,8 +415,9 @@ The MVP slice is implemented at app level. Still open, in plan order:
   (opt-in), read-aloud.
 - **v2** — macOS system-wide, profile backup/restore, enterprise team features,
   localization of the UI, and broader model quality/resource evidence.
-- Auto-update (#45) is not built. There is no licensing or trial code: Lekhok is
-  free to use.
+- Update notifications and verified Windows updates are built (manual **Update
+  now**, opt-in **Auto-update**, and an automatic available-update notice).
+  There is no licensing or trial code: Lekhok is free to use.
 
 See [docs/mvp-scope.md](docs/mvp-scope.md) for the item-by-item status and
 [docs/android-core-bridge.md](docs/android-core-bridge.md) for moving Android

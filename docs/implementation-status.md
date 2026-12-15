@@ -1,10 +1,10 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-12-12 (Windows live app matrix); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
+**Snapshot date:** 2026-12-15 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-12):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in finished-sentence learning, and a configurable "Suggest now" global shortcut (Ctrl+Alt+G default). The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, and a non-activating caret action menu with an opt-in clipboard fallback and panel Enter/Esc. The floating bar now selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. A repeated cache-extraction defect is fixed. Named-app ghost checks now pass in Notepad, Notepad++ (including the installed Scintilla Unicode accept), Chrome, Gmail and Edge, and the caret menu and password block are live; line-end undo, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
-**Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, and the native caret AI icon), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.10-preview (Tauri v2, Windows), Android IME v0.1.10-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
+**Current desktop state (2026-12-15):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a themed non-activating caret action popup with preview/Apply/Copy and selection actions, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
+**Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon, themed caret popup and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
+**Build:** desktop v0.1.12-preview (Tauri v2, Windows), Android IME v0.1.12-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -22,6 +22,79 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-15 - v0.1.12-preview Tab caret landing and themed caret popup
+
+- **Tab accept caret placement (editor):** the editor focuses before placing the
+  caret so WebView2 does not reset the selection to the old position, then sets
+  the caret after the accepted text and scrolls to the accepted end of line.
+- **Tab accept caret placement (OS-wide assist):** after a line-end accept the
+  native shell verifies through UIA (up to six short attempts) that the target
+  caret advanced with the inserted text. Only when it positively sees the line
+  still equal to the old base with the inserted text sitting in the suffix does
+  it send End once. It never changes text, never learns from the move, and
+  keeps the existing stale-target and privacy gates. The same check runs after
+  a successful line-end caret-menu Apply. New unit test
+  `stuck_caret_is_detected_only_when_accepted_text_sits_after_the_caret`.
+- **Themed caret popup:** `show_caret_menu` and the `caret_menu_context`
+  fallback now send the normalized desktop `theme`
+  (`dark` / `light` / `colorful`; new unit test
+  `caret_menu_theme_matches_the_desktop_theme_names`). The popup was rebuilt as
+  a fixed 368×436 card that follows the app's palette tokens: branded header
+  with app name/action badge, one action button with description, a two-column
+  nine-action picker (all actions fit without scrolling), persistent preview
+  card with empty/working/result states, status line with error/success
+  colors, clipboard option shown only for an empty field, equal Run/Apply/Copy
+  buttons with the primary action filled, keyboard-shortcut footer,
+  focus-visible rings and reduced-motion handling. Solid palette surfaces only;
+  no gradients.
+- **Behavior preserved:** Run previews inside the popup and never writes to the
+  target; Apply re-validates app/field/line/suffix/selection and refuses stale
+  targets; Copy copies the preview; selecting an action never closes the panel;
+  the temporary menu hook is still present only while the panel is visible.
+- **Updates and automatic notice:** `desktop/src-tauri/src/updater.rs` checks
+  the public `rjruet/compilot-release/releases.atom` feed shortly after launch
+  and every six hours (Atom feed instead of GitHub API to avoid anonymous API
+  quota; no user text leaves the machine). When a newer compatible release
+  exists it emits status and shows one non-activating notice per version; the
+  notice's **Update** button opens Settings → Updates. Settings has **Update
+  now** (manual) and **Auto-update: Off/On** (opt-in automatic download and
+  install).
+- **Verified update install path:** the updater downloads the standalone
+  `lekhok-desktop.exe` over HTTPS from the trusted release URL, requires its
+  SHA-256 to match `SHA256SUMS.txt`, rejects oversized/short/incorrect files,
+  never offers previews to stable installs, disables install in development
+  builds, and runs a hidden PowerShell helper that waits for app exit, copies
+  the verified exe over the running one, and restarts with `--updated` so the
+  window shows even when Start minimized is on. The manual proxy applies via
+  the shared core HTTP agent. Preview updates remain unsigned and the signing
+  note is reported in the status.
+- **Visual check:** headless Chrome rendered the popup page at 368×436 in dark,
+  light and colorful themes. Bounding boxes confirmed 352×420 panels, no
+  horizontal overflow (`scrollWidth` 368 = client 368) and a 247 px action menu
+  inside its 252 px maximum in all three themes; result and placeholder states
+  were checked in each theme. This is a static WebView page render, not an
+  installed/named-app UI check.
+- **Local gate:** core **170 passed / 2 ignored** (predict_bench p50 0.223 ms /
+  p95 0.373 ms); desktop **101 passed / 5 ignored** (three local-model probes
+  plus two live release-feed probes); caret **22 passed / 2 ignored**; FFI
+  **12 + 2** conformance (1 ignored); Windows IME **23** and release DLL;
+  mobile core **141**; bench **PASS** (p50 0.004 ms, p95 0.009 ms, p99
+  0.020 ms), language-ID **100%** / coverage **100%**, Tier 1 ablation delta
+  **0.0**; web build PASS and npm tests **10 passed** (3 paint + 4 caret-menu +
+  3 updates UI/wiring); fmt PASS; Android debug **BUILD SUCCESSFUL**, Android
+  JVM **29 passed**, instrumented tests compile, Android core sync PASS
+  (version only; `.so` hashes and Kotlin bindings unchanged);
+  `verify-version` reports `0.1.12-preview` / `version_code=112`.
+- **Updater network evidence:** the ignored live tests passed locally:
+  `live_release_feed_is_parseable` against the public Atom feed and
+  `live_release_asset_matches_checksum`, which downloaded the public v0.1.11
+  standalone EXE (14,824,448 bytes) and matched its SHA-256 in 2.9 s.
+- **Live status:** no installed/DevTools live UI acceptance was run for this
+  slice. Tab-accept caret placement in the editor and in Chrome, WhatsApp
+  Desktop and OpenCode, the themed popup in a running installed app, and the
+  end-to-end replace-exe/restart update flow remain pending real UI checks.
+  Word and Excel remain untested; no workflow is Verified.
 
 ## 2026-12-15 - v0.1.11-preview desktop caret popup, Apply/Copy and incremental learning
 

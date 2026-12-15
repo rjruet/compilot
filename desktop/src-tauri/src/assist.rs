@@ -60,14 +60,14 @@ const LEARN_IDLE: Duration = Duration::from_millis(700);
 const AI_MIN_CHARS: usize = 6;
 const ASSIST_WIDTH: f64 = 450.0;
 const ASSIST_HEIGHT: f64 = 72.0;
-/// Compact caret menu: eight mode buttons, a Run row and a status line.
-const CARET_MENU_WIDTH: f64 = 332.0;
+/// Themed caret action popup: header, action picker, preview, and footer.
+const CARET_MENU_WIDTH: f64 = 368.0;
 /// The native AI entry icon sits a little above the caret so it does not sit on
 /// the writing baseline or cover the ghost.
 const CARET_ICON_LIFT_PX: u32 = 16;
 const CARET_ICON_DIAMETER_PX: u32 = 28;
 const CARET_ICON_GAP_PX: u32 = 18;
-const CARET_MENU_HEIGHT: f64 = 420.0;
+const CARET_MENU_HEIGHT: f64 = 436.0;
 /// How long the caret icon/menu stays pinned to its last valid surface while
 /// UIA reports a transient miss (focus handoff, our own panel, a repaint).
 const SURFACE_GRACE: Duration = Duration::from_millis(420);
@@ -708,6 +708,29 @@ fn ai_source_label(app: &AppHandle) -> String {
     format!("Cloud · {host}")
 }
 
+/// The selected desktop theme, normalized to the three values the webview
+/// styles understand. Used only for presentation; no document text is read.
+fn normalize_theme(theme: &str) -> &'static str {
+    match theme {
+        "light" => "light",
+        "colorful" => "colorful",
+        _ => "dark",
+    }
+}
+
+fn theme_name(app: &AppHandle) -> String {
+    app.try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| settings.theme.clone())
+        })
+        .map(|theme| normalize_theme(&theme).to_string())
+        .unwrap_or_else(|| "dark".to_string())
+}
+
 pub fn caret_menu_context(app: &AppHandle) -> serde_json::Value {
     if let Some(payload) = MENU_SHOW_PAYLOAD.lock().ok().and_then(|slot| slot.clone()) {
         return payload;
@@ -724,6 +747,7 @@ pub fn caret_menu_context(app: &AppHandle) -> serde_json::Value {
         "openSource": "keyboard",
         "selectionChars": 0,
         "ghostMode": "neutral",
+        "theme": theme_name(app),
     })
 }
 
@@ -1217,6 +1241,7 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField, open_source: &str) {
         "hasSelection": has_selection,
         "openSource": open_source,
         "selectionChars": field.selection.as_deref().map(|text| text.chars().count()).unwrap_or(0),
+        "theme": theme_name(app),
     });
     if let Ok(mut slot) = CARET_MENU_APP.lock() {
         *slot = app_name(&field.app_id);
@@ -3968,6 +3993,25 @@ pub fn caret_apply(app: &AppHandle) -> Result<String, String> {
     };
     match result {
         Ok(()) => {
+            if let PendingMenuAction::Line {
+                base,
+                replacement,
+                allow_replace,
+                suffix,
+            } = &pending.action
+            {
+                if *allow_replace && field.exact {
+                    let (_, inserted) = replacement_plan(base, replacement);
+                    settle_caret_after_insert(
+                        &app_id,
+                        field.target,
+                        base,
+                        replacement,
+                        suffix,
+                        &inserted,
+                    );
+                }
+            }
             clear_pending_result();
             if let Ok(mut slot) = MENU_FIELD.lock() {
                 *slot = None;
@@ -6526,8 +6570,79 @@ fn apply_offer(app: &AppHandle, offer: &Offer) -> bool {
             }
             return false;
         }
+        if offer.allow_replace && field.exact && offer.suffix.trim().is_empty() {
+            settle_caret_after_insert(
+                &offer.app_id,
+                offer.target,
+                &offer.base,
+                &offer.replacement,
+                &offer.suffix,
+                &insert,
+            );
+        }
     }
     true
+}
+
+/// True when the accepted text is present after the caret, but the caret
+/// itself is still at the old end of `base` (some hosts insert synthetic
+/// Unicode text without advancing the selection). Used only to place the
+/// caret at the end of the line after a verified line-end accept.
+fn caret_stuck_before_insert(field: &FocusedField, base: &str, inserted: &str) -> bool {
+    if !field.exact || inserted.trim().is_empty() {
+        return false;
+    }
+    if field.line.trim_end() != base.trim_end() {
+        return false;
+    }
+    let suffix = field.suffix.trim_end_matches(['\r', '\n']);
+    let inserted = inserted.trim_end_matches(['\r', '\n']);
+    !inserted.is_empty() && !inserted.trim().is_empty() && suffix.starts_with(inserted)
+}
+
+/// After a line-end accept, verify through UIA that the caret advanced with
+/// the inserted text. If the host left the caret before the inserted text,
+/// send End once so the focus point sits at the end of the line. This only
+/// moves the caret; it never changes text or learns anything.
+fn settle_caret_after_insert(
+    app_id: &str,
+    target: isize,
+    base: &str,
+    replacement: &str,
+    expected_suffix: &str,
+    inserted: &str,
+) {
+    if inserted.trim().is_empty()
+        || inserted.contains(['\r', '\n'])
+        || !expected_suffix.trim().is_empty()
+    {
+        return;
+    }
+    for attempt in 0..6 {
+        std::thread::sleep(Duration::from_millis(if attempt == 0 { 25 } else { 30 }));
+        let Some(fresh) = read_focused_field() else {
+            continue;
+        };
+        if !fresh.app_id.eq_ignore_ascii_case(app_id) {
+            return;
+        }
+        if target != 0 && fresh.target != 0 && fresh.target != target {
+            return;
+        }
+        if fresh.line.trim_end() == replacement.trim_end()
+            && fresh.suffix.trim_end_matches(['\r', '\n'])
+                == expected_suffix.trim_end_matches(['\r', '\n'])
+        {
+            return;
+        }
+        if caret_stuck_before_insert(&fresh, base, inserted) {
+            match send_line_end() {
+                Ok(()) => trace("caret moved to end of line after accept"),
+                Err(error) => trace(format!("caret line-end key failed: {error}")),
+            }
+            return;
+        }
+    }
 }
 
 fn replacement_plan(base: &str, replacement: &str) -> (usize, String) {
@@ -6604,6 +6719,48 @@ fn record_local_accept(app: &AppHandle, offer: &Offer) {
 }
 
 #[cfg(windows)]
+fn send_line_end() -> Result<(), String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_END,
+    };
+    let mut down: INPUT = unsafe { std::mem::zeroed() };
+    down.r#type = INPUT_KEYBOARD;
+    down.Anonymous.ki = KEYBDINPUT {
+        wVk: VK_END,
+        wScan: 0,
+        dwFlags: 0,
+        time: 0,
+        dwExtraInfo: 0,
+    };
+    let mut up: INPUT = unsafe { std::mem::zeroed() };
+    up.r#type = INPUT_KEYBOARD;
+    up.Anonymous.ki = KEYBDINPUT {
+        wVk: VK_END,
+        wScan: 0,
+        dwFlags: KEYEVENTF_KEYUP,
+        time: 0,
+        dwExtraInfo: 0,
+    };
+    let events = [down, up];
+    let sent = unsafe {
+        SendInput(
+            events.len() as u32,
+            events.as_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
+        )
+    } as usize;
+    if sent == 0 {
+        return Err("Windows refused the line-end key.".to_string());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn send_line_end() -> Result<(), String> {
+    Err("OS-wide assist is implemented on Windows only.".to_string())
+}
+
+#[cfg(windows)]
 fn send_backspaces(count: usize) -> Result<(), String> {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_BACK,
@@ -6662,16 +6819,17 @@ mod tests {
     use super::{
         accepted_chunk_skip, accepted_line_guard, accepted_line_matches, ai_reference,
         assist_instruction, binding_id, bound_clipboard_text, caret_icon_anchor, caret_instruction,
-        caret_is_continuation, change_label, clamp_continuation, classify_field_text,
-        clipboard_fallback_allowed, field_matches_pending, finished_word_offer_with,
-        first_word_offer, font_px_from_points, ghost_char_limit, ghost_mode_label, ghost_text,
-        is_learnable_text, language_from_name, last_finished_sentence, learning_candidate,
-        learning_delta, local_accept_learning_text, menu_action_can_apply, menu_target_lost,
-        merge_ai, normalize_key_choice, preceding_value_context, prose_has_sensitive_data,
-        replacement_plan, sanitize_font_family, sanitize_font_weight, style_for_app, tail_chars,
-        Dpi, FocusedField, FontStyle, GhostMetrics, KeyBinding, Offer, OfferOrigin,
-        PendingMenuAction, PendingMenuResult, Point, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS,
-        CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, RECT, WORD_KEY_CHOICES,
+        caret_is_continuation, caret_stuck_before_insert, change_label, clamp_continuation,
+        classify_field_text, clipboard_fallback_allowed, field_matches_pending,
+        finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
+        ghost_mode_label, ghost_text, is_learnable_text, language_from_name,
+        last_finished_sentence, learning_candidate, learning_delta, local_accept_learning_text,
+        menu_action_can_apply, menu_target_lost, merge_ai, normalize_key_choice, normalize_theme,
+        preceding_value_context, prose_has_sensitive_data, replacement_plan, sanitize_font_family,
+        sanitize_font_weight, style_for_app, tail_chars, Dpi, FocusedField, FontStyle,
+        GhostMetrics, KeyBinding, Offer, OfferOrigin, PendingMenuAction, PendingMenuResult, Point,
+        ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, RECT,
+        WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
     use std::collections::BTreeMap;
@@ -7535,6 +7693,52 @@ mod tests {
         if let Ok(mut slot) = super::LAST_ACCEPTED.lock() {
             *slot = None;
         }
+    }
+
+    #[test]
+    fn caret_menu_theme_matches_the_desktop_theme_names() {
+        assert_eq!(normalize_theme("dark"), "dark");
+        assert_eq!(normalize_theme("light"), "light");
+        assert_eq!(normalize_theme("colorful"), "colorful");
+        assert_eq!(normalize_theme("solarized"), "dark");
+    }
+
+    #[test]
+    fn stuck_caret_is_detected_only_when_accepted_text_sits_after_the_caret() {
+        let field = FocusedField {
+            line: "Hello".into(),
+            selection: None,
+            context: String::new(),
+            window_context: String::new(),
+            suffix: " world".into(),
+            caret: None,
+            target: 5,
+            app_id: "notepad".into(),
+            window_title: String::new(),
+            field_kind: FieldKind::Normal,
+            font_px: 15.0,
+            font_style: FontStyle::default(),
+            dark: false,
+            exact: true,
+        };
+        assert!(caret_stuck_before_insert(&field, "Hello", " world"));
+        let moved = FocusedField {
+            line: "Hello world".into(),
+            suffix: String::new(),
+            ..field.clone()
+        };
+        assert!(!caret_stuck_before_insert(&moved, "Hello", " world"));
+        let other_line = FocusedField {
+            line: "Other".into(),
+            ..field.clone()
+        };
+        assert!(!caret_stuck_before_insert(&other_line, "Hello", " world"));
+        let inexact = FocusedField {
+            exact: false,
+            ..field.clone()
+        };
+        assert!(!caret_stuck_before_insert(&inexact, "Hello", " world"));
+        assert!(!caret_stuck_before_insert(&field, "Hello", " "));
     }
 
     #[test]

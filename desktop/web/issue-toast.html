@@ -102,8 +102,13 @@
       if (!current) return;
       var dot = document.getElementById("dot");
       dot.dataset.severity = current.severity || "error";
-      document.getElementById("title").textContent =
-        current.severity === "warning" ? "Lekhok warning" : "Lekhok needs attention";
+      var isUpdate = current.action === "updates";
+      document.getElementById("title").textContent = isUpdate
+        ? "Lekhok update available"
+        : current.severity === "warning"
+          ? "Lekhok warning"
+          : "Lekhok needs attention";
+      document.getElementById("fix").textContent = isUpdate ? "Update" : "Fix";
       document.getElementById("message").textContent = current.message || "Something needs attention.";
     }
 

@@ -1247,6 +1247,8 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
 .app-status { margin-top: 10px; color: var(--muted); }
 .app-status[data-tone="ok"] { color: var(--green-text); }
 .app-status[data-tone="warn"] { color: var(--warning); }
+#updateStatus[data-tone="ok"] { color: var(--green-text); }
+#updateStatus[data-tone="warn"] { color: var(--warning); }
 
 .preset-groups { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
 .preset-label { display: block; font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); margin-bottom: 6px; }

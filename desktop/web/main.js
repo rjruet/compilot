@@ -102,6 +102,10 @@ const proxyTest = element("proxyTest");
 const proxyStatus = element("proxyStatus");
 const networkAiTest = element("networkAiTest");
 const networkAiTestStatus = element("networkAiTestStatus");
+const updateVersion = element("updateVersion");
+const updateNow = element("updateNow");
+const updateAuto = element("updateAuto");
+const updateStatusText = element("updateStatus");
 const issuesList = element("issuesList");
 const issuesRefresh = element("issuesRefresh");
 const issuesClear = element("issuesClear");
@@ -222,6 +226,7 @@ let desktopSettings = {
     suggestAllApps: true,
     disabledApps: [],
     floatingAiEnabled: false,
+    autoUpdate: false,
 };
 let recordingShortcut = false;
 let recordingLayoutShortcut = false;
@@ -316,9 +321,17 @@ function refreshAssistTuning() {
     });
     forceKeyReset.disabled = !assistOn;
 }
+function renderUpdateAuto() {
+    const on = Boolean(desktopSettings.autoUpdate);
+    updateAuto.textContent = on ? "Auto-update: On" : "Auto-update: Off";
+    updateAuto.setAttribute("aria-pressed", on ? "true" : "false");
+    updateAuto.classList.toggle("primary", on);
+}
 function renderDesktopSettings(settings) {
     desktopSettings = settings;
     applyTheme(settings.theme);
+    desktopSettings.autoUpdate = Boolean(settings.autoUpdate);
+    renderUpdateAuto();
     startWithWindows.checked = settings.startWithWindows;
     startMinimized.checked = settings.startMinimized;
     phoneticTyping.checked = settings.phoneticTyping;
@@ -478,6 +491,7 @@ function collectDesktopSettings() {
         // only persist opt-outs while all-apps mode is on.
         disabledApps: suggestAllApps ? [...disabledApps] : [],
         floatingAiEnabled: floatingAiEnabled.checked,
+        autoUpdate: Boolean(desktopSettings.autoUpdate),
     };
 }
 const APP_NAMES = {
@@ -732,6 +746,97 @@ function wireNetworkEvents() {
     });
     updateProxyFields();
 }
+let updateDevBuild = false;
+function setUpdateStatus(message, tone = "idle") {
+    updateStatusText.textContent = message;
+    updateStatusText.dataset.tone = tone;
+}
+function applyUpdateState(state) {
+    updateDevBuild = Boolean(state.devBuild);
+    updateVersion.textContent = `Version ${state.currentVersion}`;
+    desktopSettings.autoUpdate = Boolean(state.autoUpdate);
+    renderUpdateAuto();
+    updateAuto.disabled = updateDevBuild;
+    updateNow.disabled = Boolean(state.busy) || updateDevBuild;
+    if (updateDevBuild) {
+        setUpdateStatus("Development build: updates are off.", "idle");
+    }
+    else if (state.message) {
+        const tone = state.message.toLowerCase().includes("failed") ? "warn" : "ok";
+        setUpdateStatus(state.message, tone);
+    }
+}
+async function loadUpdateState() {
+    if (!window.__TAURI__)
+        return;
+    try {
+        applyUpdateState(await invoke("desktop_update_state"));
+    }
+    catch {
+        /* update status is best-effort */
+    }
+}
+async function runUpdateNow() {
+    if (!window.__TAURI__)
+        return;
+    updateNow.disabled = true;
+    setUpdateStatus("Checking for updates…", "idle");
+    try {
+        await invoke("desktop_update_now");
+    }
+    catch (error) {
+        updateNow.disabled = updateDevBuild;
+        setUpdateStatus(String(error).slice(0, 300), "warn");
+    }
+}
+async function toggleAutoUpdate() {
+    if (!window.__TAURI__)
+        return;
+    const enabled = !desktopSettings.autoUpdate;
+    updateAuto.disabled = true;
+    try {
+        const state = await invoke("desktop_update_auto", { enabled });
+        applyUpdateState(state);
+        if (state.devBuild)
+            return;
+        if (state.autoUpdate) {
+            setUpdateStatus("Automatic updates enabled. Checking now…", "ok");
+        }
+        else {
+            setUpdateStatus("Automatic updates off. You will still be notified when an update is available.", "idle");
+        }
+    }
+    catch (error) {
+        updateAuto.disabled = updateDevBuild;
+        setUpdateStatus(String(error).slice(0, 300), "warn");
+    }
+}
+function wireUpdateEvents() {
+    updateNow.addEventListener("click", () => {
+        void runUpdateNow();
+    });
+    updateAuto.addEventListener("click", () => {
+        void toggleAutoUpdate();
+    });
+    window.__TAURI__?.event?.listen("lekhok-update-status", (event) => {
+        const payload = event.payload;
+        if (!payload)
+            return;
+        let text = payload.message || "";
+        if (payload.state === "downloading" && typeof payload.percent === "number") {
+            text += ` ${payload.percent}%`;
+        }
+        const running = ["checking", "downloading", "verifying", "ready"].includes(payload.state);
+        updateNow.disabled = running || updateDevBuild;
+        updateAuto.disabled = updateDevBuild;
+        const tone = payload.state === "error"
+            ? "warn"
+            : payload.state === "up-to-date" || payload.state === "ready"
+                ? "ok"
+                : "idle";
+        setUpdateStatus(text, tone);
+    });
+}
 function renderIssues(issues) {
     issuesList.replaceChildren();
     if (issues.length === 0) {
@@ -787,6 +892,7 @@ function openSettingsSection(section) {
         apps: "appsSection",
         local: "localPackSection",
         details: "issuesSection",
+        updates: "updatesSection",
     };
     const id = ids[section] ?? "networkSection";
     window.setTimeout(() => {
@@ -1147,6 +1253,7 @@ function openSettings(focusAi = false) {
     settingsStatus.textContent = "";
     settingsSheet.hidden = false;
     void loadIssues();
+    void loadUpdateState();
     if (focusAi) {
         window.setTimeout(() => {
             element("aiSettingsSection").scrollIntoView({
@@ -1472,8 +1579,14 @@ async function acceptSuggestion(firstWordOnly) {
     const insertedWithSeparator = needsSeparator ? `${inserted} ` : inserted;
     editor.value = `${before}${insertedWithSeparator}${after}`;
     const nextCaret = before.length + insertedWithSeparator.length;
+    // Focus first, then place the caret, so WebView2 never resets the selection
+    // to the old position when the editor regains focus (for example after a
+    // suggestion chip click or a Tab accept).
+    editor.focus({ preventScroll: true });
     editor.setSelectionRange(nextCaret, nextCaret);
-    editor.focus();
+    if (nextCaret >= editor.value.length) {
+        editor.scrollTop = editor.scrollHeight;
+    }
     hideSuggestion();
     try {
         const status = await invoke("accept", {
@@ -3200,6 +3313,7 @@ async function init() {
     wireAppEvents();
     wireNetworkEvents();
     wireIssueEvents();
+    wireUpdateEvents();
     wireDragHandles();
     wireAiEvents();
     renderAssistContext(null);
@@ -3210,6 +3324,7 @@ async function init() {
         return;
     }
     await loadDesktopSettings();
+    await loadUpdateState();
     await loadBengaliLayout();
     await loadAssistContext();
     const shortcutWarning = await takeShortcutWarning();

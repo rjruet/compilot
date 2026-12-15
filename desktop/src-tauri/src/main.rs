@@ -4,6 +4,7 @@ mod ai_profiles;
 mod assist;
 mod local_model;
 mod site_rules;
+mod updater;
 mod voice;
 
 use std::collections::BTreeMap;
@@ -161,6 +162,9 @@ struct DesktopSettings {
     use_proxy: bool,
     proxy_host: String,
     proxy_port: u16,
+    /// Automatic download and install of verified preview updates. Off by
+    /// default; update metadata checks still notify when a newer build exists.
+    auto_update: bool,
 }
 
 impl Default for DesktopSettings {
@@ -205,6 +209,7 @@ impl Default for DesktopSettings {
             use_proxy: false,
             proxy_host: String::new(),
             proxy_port: 0,
+            auto_update: false,
         }
     }
 }
@@ -2777,6 +2782,7 @@ fn main() {
             }
             assist::start(app.handle());
             assist::start_caret_icon(app.handle());
+            updater::start_auto_update_loop(app.handle().clone());
 
             // Ctrl+Alt+K opens or hides the floating typing bar from anywhere.
             let toggle = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK);
@@ -2833,8 +2839,12 @@ fn main() {
                 );
             }
 
-            let started_minimized = settings.start_minimized
-                || std::env::args().any(|argument| argument == "--minimized");
+            // `--updated` is passed by the update helper so the restarted app
+            // shows its window even when Start minimized is enabled.
+            let updated_launch = std::env::args().any(|argument| argument == "--updated");
+            let started_minimized = !updated_launch
+                && (settings.start_minimized
+                    || std::env::args().any(|argument| argument == "--minimized"));
             if !started_minimized {
                 if let Some(window) = app.get_webview_window("main") {
                     window.show()?;
@@ -2901,6 +2911,9 @@ fn main() {
             desktop_save_settings,
             desktop_test_proxy,
             desktop_test_ai,
+            updater::desktop_update_state,
+            updater::desktop_update_now,
+            updater::desktop_update_auto,
             desktop_issues,
             desktop_clear_issues,
             issue_toast_close,
