@@ -23,6 +23,59 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-15 - v0.1.11-preview desktop caret popup, Apply/Copy and incremental learning
+
+- **Caret action popup:** the non-activating panel now pins the focused field or
+  real text selection in memory and uses one custom action picker: Neutral,
+  Friendly, Professional, Concise, Extend, Rephrase, Proofread, Summarize and
+  Expand. Picking an action never closes the panel.
+- **Run previews; Apply commits; Copy copies:** **Run** calls the configured
+  local/cloud source against the pinned field or selection and shows the result
+  inside the popup without touching the target. **Apply** re-checks the app,
+  field, line, suffix and selection, refuses a stale target, hides/suspends the
+  temporary hook, and commits the exact preview. **Copy** copies that preview.
+  Both buttons remain available; Copy is primary for mouse/selection focus and
+  Apply for keyboard/caret focus.
+- **Selections are a first-class surface:** a non-collapsed UIA text selection
+  is captured with its bounds and selected text only on menu open/click (the
+  background icon loop stays metadata-only). Summarize, Expand, Rephrase,
+  Proofread and tone rewrites operate on the selection when present, otherwise
+  the current line. Keyboard Left/Right cycle actions, Enter runs/applies,
+  Ctrl+C copies, Esc closes, and any other key dismisses through the temporary
+  hook, which is installed only while the panel is visible.
+- **Local-first suggestions and fix chips:** local correction offers are no
+  longer dropped and local offers are not deferred when AI is on; a finished
+  word's spelling fix chip is inserted first when the engine has no correction.
+  Automatic and forced AI passes refuse to replace a visible fix chip, and
+  streamed AI partials keep `OfferOrigin::Ai` so model text is never learned.
+- **Incremental learning from the writer's own words:** enabled external
+  learning observes newly completed words and short phrases on a 700 ms pause or
+  sentence punctuation; accepted local continuations feed only the newly
+  completed word/phrase. Model/AI text, incognito, sensitive fields, disabled
+  apps, links, emails, card numbers and long tokens are never learned; the
+  whole line is checked so split identifiers cannot slip across pauses, and a
+  recently accepted line stays out of learning for 30 s. The editor's `observe`
+  path and AI-inserted editor text got the same secret/link/incognito guards.
+- **Smoother icon:** the background icon loop uses a 420 ms surface grace,
+  260 ms unsupported-surface backoff, a >1 px placement deadband and a native
+  `last_bounds` move cache; the click drag threshold is 8 px. Chrome, WhatsApp
+  and OpenCode are the priority live targets; Word/Excel remain untested.
+- **UI copy:** the full-window AI card now states that it runs only on the
+  editor's text and points to the caret icon / Ctrl+Shift+Space for focused-app
+  actions.
+- **Local gate:** core **170 passed / 2 ignored** (predict_bench p95 0.7333 ms);
+  desktop **93 passed / 3 ignored**; caret **22 passed / 2 ignored**; FFI
+  **12 + 2** conformance (1 ignored); Windows IME **23**; mobile core **141**;
+  bench **PASS** (p95 0.015 ms), language-ID 100% / coverage 100%, Tier 1
+  ablation delta 0.0; Android debug **BUILD SUCCESSFUL**; Android JVM **29
+  passed**; instrumented tests compile; web build and **3** paint tests PASS;
+  fmt PASS; Android core sync PASS.
+- **Live status:** no new installed/DevTools live acceptance was run for this
+  slice; selection capture, popup Apply/Copy/Summarize/Expand and the priority
+  Chrome/WhatsApp/OpenCode checks remain pending. Unless explicitly listed as
+  tested, a unit/build pass is not a compatibility result; no workflow is
+  Verified and Word/Excel remain untested.
+
 ## 2026-12-14 - v0.1.10-preview candidate
 
 - **UniBijoy regression fixed:** a pre-base sign typed before a consonant now

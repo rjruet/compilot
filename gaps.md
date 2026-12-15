@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-14
+**Last revised:** 2026-12-15
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -189,6 +189,35 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 `RELEASE_REPO_TOKEN` now publishes end to end; the installed first paint is
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
+
+**Revision 21 (2026-12-15, v0.1.11-preview desktop slice):** the caret popup is
+now a preview-and-commit surface instead of painting a ghost: one custom action
+picker offers Neutral/Friendly/Professional/Concise/Extend/Rephrase/Proofread/
+Summarize/Expand without closing the panel; **Run** shows the result in the
+popup, **Apply** commits that exact preview after re-checking app/field/line/
+suffix/selection (stale targets refused) and suspending the temporary hook,
+and **Copy** copies the preview; Copy is primary for mouse/selection focus and
+Apply for keyboard/caret focus. Real text selections are captured only on menu
+open/click (background icon loop stays metadata-only) and drive Summarize/
+Expand/Rephrase/Proofread/tone rewrites, falling back to the current line.
+Local correction offers are retained and a spelling fix chip is offered first;
+AI (auto or forced) never replaces a visible fix chip, and streamed partials
+keep `OfferOrigin::Ai`. Opt-in learning now increments on completed words/short
+phrases (pause or punctuation) and locally accepted non-fix continuations, with
+whole-line secret/card/link/identifier guards, a 30 s accepted-line guard, and
+editor `observe`/AI-inserted-text guards. The caret icon loop gained a 420 ms
+surface grace, 260 ms unsupported-surface backoff, >1 px placement deadband, a
+native `last_bounds` cache, and an 8 px drag threshold. Gates: core 170/2
+ignored, desktop 93/3, caret 22/2, FFI 12+2 (1 ignored), IME 23, mobile 141,
+bench PASS (p95 0.015 ms), Android debug BUILD SUCCESSFUL, Android JVM 29,
+instrumented compile PASS, web build + 3 tests PASS, fmt PASS, Android core
+sync PASS (version-only fingerprint update; `.so` hashes and bindings
+unchanged). No new installed/live UI acceptance was run: real selection capture,
+popup Apply/Copy/Summarize/Expand and stale-target refusal in Chrome, WhatsApp
+Desktop and OpenCode remain pending; Word and Excel are untested. The plaintext
+profile (A.2.1), PII detector breadth (A.2.2), signing, TSF hook/clean reinstall,
+physical Ctrl+Alt+B, and three Verified workflows remain open. No workflow
+becomes Verified.
 
 **Revision 20 (2026-12-14, v0.1.10-preview candidate):** the sign-first
 UniBijoy composer no longer attaches a pre-base sign to the previous open
@@ -1071,7 +1100,7 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 | A.2.1 | **Encrypted-at-rest learning profile** | Keystroke uses DPAPI for secrets; TypeSeer publishes that its settings and learned data are plain files. Competitor practice is mixed, but `profile.rs` itself names SQLite + SQLCipher as the production target. | ✗ Desktop learning data is pretty-printed JSON (`profile.rs:10-11`, `59-69`); Android learning data is JSON in ordinary `SharedPreferences` (`BilingualEngine.kt:22`, `219-231`). Encryption, key rotation, migration and a documented threat model are absent. | P1 |
 | A.2.2 | **Broad PII/secret detector coverage** | Keystroke advertises 16 detectors: cards, SSNs, emails, phones, IPv4/6, JWTs, bearer tokens, API keys, AWS secrets, private keys, OAuth tokens, IBANs, passwords, street addresses and custom regex. | ◐ `contains_secret` detects only a 13+ digit run or a 28+ character mixed digit token (`privacy.rs:45-77`). It does not cover most of the list above, including email addresses, phone numbers, OTPs, SSNs, IBANs, JWTs, bearer/API/OAuth tokens and private-key blocks. | P1 |
 | A.2.3 | **Custom privacy rules and a live outbound-payload inspector** | Keystroke ships a user-editable `privacy-rules.json` plus a settings inspector showing exactly what would leave the machine. | ✗ Privacy patterns are fixed in source. The AI review panel shows the result, but there is no “show the exact prompt/request that would be sent” inspector or user-defined redaction rule editor. | P2 |
-| A.2.4 | **Temporary incognito / never-learn session** | SwiftKey has an explicit Incognito mode that turns learning off and changes the keyboard theme; Typeahead supports per-app learning controls. | ◐ Sensitive fields are blocked automatically and per-app learning is planned, but there is no user-controlled temporary “do not learn anything” mode on desktop or Android. | P1 |
+| A.2.4 | **Temporary incognito / never-learn session** | SwiftKey has an explicit Incognito mode that turns learning off and changes the keyboard theme; Typeahead supports per-app learning controls. | ◐ Desktop has an Incognito switch that stops ghost model calls and all assist learning (including accepted-line and editor guards); Android still lacks a temporary no-learning mode. | P1 |
 | A.2.5 | **Clear disclosure of plaintext profile consequences and encrypted export** | TypeSeer documents exactly where its local files live; Keystroke documents its local data path and DPAPI use. | ✗ The app does not explain that the learned profile is plaintext, nor whether a future backup/export will contain typed phrases in the clear. Any export feature should default to an encrypted archive or clearly warn before writing plaintext. | P1 |
 
 ### A.3 Reusable text, snippets and clipboard

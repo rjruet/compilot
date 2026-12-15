@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "note": "Recorded by scripts/check-android-core-sync.mjs --update on 2026-12-14 for 0.1.10-preview after rebuilding all three Android .so files for the UniBijoy layout fix. The Kotlin bindings are unchanged. FullCorpusInstrumentedTest was not rerun because no Android device or emulator was attached; rerun it when one is available.",
-  "recorded_at": "2026-12-14",
-  "core_version": "0.1.10-preview",
-  "source_sha256": "c2dde2c55f3aac0db22b20fdcc3ac1cd4227c4761998ba274964c23f67b023a3",
+  "note": "Recorded by scripts/check-android-core-sync.mjs --update on 2026-12-15 for 0.1.11-preview. This is a desktop-only slice: core sources and the UniFFI surface are unchanged, so all three .so hashes and the Kotlin bindings are byte-identical; only the package version and lockfile fingerprint moved. FullCorpusInstrumentedTest was not rerun because no Android-linked binary changed; rerun it when an artifact hash changes.",
+  "recorded_at": "2026-12-15",
+  "core_version": "0.1.11-preview",
+  "source_sha256": "e0fd06ca66b715ef9859b33be4c8d25160360bf342746790f1c639a1e41905ac",
   "source_files": 24,
   "bindings_sha256": "79173e82b96a75f27810d8a9bf3fadf3831cf5899f8ec93a5b293cbfdc1bd435",
   "artifacts": {

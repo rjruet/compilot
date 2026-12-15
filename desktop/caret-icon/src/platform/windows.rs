@@ -233,6 +233,15 @@ struct WindowState {
     drag_moved: Cell<bool>,
     user_moved: Cell<bool>,
     moved_position: Cell<(i32, i32)>,
+    last_bounds: Cell<Option<Rect>>,
+}
+
+/// Pointer movement in pixels below this is treated as a click jitter, not a
+/// deliberate drag of the caret icon.
+const DRAG_THRESHOLD_PX: i32 = 8;
+
+fn drag_exceeded_threshold(dx: i32, dy: i32) -> bool {
+    dx.abs() > DRAG_THRESHOLD_PX || dy.abs() > DRAG_THRESHOLD_PX
 }
 
 struct NativeWindow {
@@ -357,6 +366,7 @@ impl NativeWindow {
             drag_moved: Cell::new(false),
             user_moved: Cell::new(false),
             moved_position: Cell::new((0, 0)),
+            last_bounds: Cell::new(None),
         };
 
         // SAFETY: `state` lives on this worker stack until after the message loop
@@ -516,6 +526,11 @@ impl NativeWindow {
     }
 
     fn position_window(&mut self, bounds: Rect, state: &WindowState) -> Result<(), CaretIconError> {
+        // Skip redundant Win32 calls while the resolved bounds are unchanged;
+        // the UIA caret rect can jitter by a pixel between polls.
+        if state.visible.get() && state.last_bounds.get() == Some(bounds) {
+            return Ok(());
+        }
         // SAFETY: all coordinates came from the clamped physical-pixel geometry.
         if unsafe {
             SetWindowPos(
@@ -534,6 +549,7 @@ impl NativeWindow {
             return Err(error);
         }
         state.visible.set(true);
+        state.last_bounds.set(Some(bounds));
         set_circular_region(self.hwnd, bounds.width, bounds.height)
     }
 
@@ -545,6 +561,7 @@ impl NativeWindow {
         // SAFETY: hides only this worker's window.
         let result = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
         state.visible.set(false);
+        state.last_bounds.set(None);
         if result == 0 {
             Err(last_error("ShowWindow"))
         } else {
@@ -662,7 +679,10 @@ unsafe extern "system" fn window_proc(
                     let (wx, wy) = state.window_start.get();
                     let dx = cursor.x - sx;
                     let dy = cursor.y - sy;
-                    if dx.abs() > 3 || dy.abs() > 3 {
+                    // A click often moves the pointer a few pixels. Only a
+                    // deliberate drag should suppress the click event and move
+                    // the icon away from the caret.
+                    if drag_exceeded_threshold(dx, dy) {
                         state.drag_moved.set(true);
                     }
                     let _ = unsafe {
@@ -913,4 +933,19 @@ fn last_error(operation: &'static str) -> CaretIconError {
 
 fn to_wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::drag_exceeded_threshold;
+
+    #[test]
+    fn click_jitter_does_not_start_a_drag() {
+        assert!(!drag_exceeded_threshold(0, 0));
+        assert!(!drag_exceeded_threshold(3, -4));
+        assert!(!drag_exceeded_threshold(8, 8));
+        assert!(drag_exceeded_threshold(9, 0));
+        assert!(drag_exceeded_threshold(0, -9));
+        assert!(drag_exceeded_threshold(-12, 2));
+    }
 }

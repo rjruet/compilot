@@ -20,8 +20,12 @@
       }
       .panel {
         position: relative;
+        display: flex;
+        flex-direction: column;
         margin: 6px;
         padding: 12px;
+        max-height: calc(100vh - 12px);
+        box-sizing: border-box;
         border: 1px solid rgba(126, 162, 205, 0.34);
         border-radius: 14px;
         background:
@@ -31,6 +35,7 @@
         box-shadow:
           0 16px 36px rgba(0, 0, 0, 0.42),
           inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        overflow: visible;
       }
       .panel::before {
         content: "";
@@ -46,6 +51,7 @@
         justify-content: space-between;
         gap: 8px;
         margin-bottom: 8px;
+        flex: 0 0 auto;
       }
       .head strong {
         font-size: 12.5px;
@@ -61,30 +67,61 @@
         color: #8d9aa9;
         font-size: 10px;
       }
-      .suggest {
+      .mode-picker {
+        position: relative;
+        margin: 0 0 8px;
+        flex: 0 0 auto;
+      }
+      .mode-button {
+        width: 100%;
         display: flex;
         align-items: center;
+        justify-content: space-between;
         gap: 8px;
-        margin: 0 0 8px;
-        padding: 6px 8px;
-        border: 1px solid rgba(140, 160, 190, 0.22);
-        border-radius: 8px;
-        background: rgba(255, 255, 255, 0.03);
-      }
-      .suggest span {
-        color: #9fb0c4;
-        font-size: 10px;
-        white-space: nowrap;
-      }
-      .suggest select {
-        flex: 1;
-        min-width: 0;
-        padding: 4px 6px;
+        padding: 6px 9px;
         border: 1px solid rgba(140, 160, 190, 0.3);
-        border-radius: 6px;
+        border-radius: 8px;
         background: #1d2632;
         color: #e7edf5;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .mode-button:hover {
+        border-color: #4c7fb3;
+      }
+      .mode-button .caret {
+        color: #8d9aa9;
+        font-size: 10px;
+      }
+      .mode-menu {
+        position: absolute;
+        z-index: 5;
+        inset: calc(100% + 4px) 0 auto 0;
+        max-height: 190px;
+        overflow-y: auto;
+        padding: 4px;
+        border: 1px solid rgba(140, 160, 190, 0.34);
+        border-radius: 9px;
+        background: #141c28;
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+      }
+      .mode-option {
+        display: block;
+        width: 100%;
+        padding: 6px 8px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: #c6d0dc;
         font-size: 11px;
+        text-align: left;
+        cursor: pointer;
+      }
+      .mode-option:hover,
+      .mode-option[aria-pressed="true"] {
+        background: #233a52;
+        color: #f2f7fd;
       }
       button {
         font: inherit;
@@ -104,34 +141,43 @@
         background: rgba(255, 255, 255, 0.08);
         color: #e7edf5;
       }
-      .modes {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 5px;
+      .result {
+        margin: 0 0 8px;
+        padding: 7px 8px;
+        border: 1px solid rgba(111, 168, 216, 0.3);
+        border-radius: 8px;
+        background: rgba(95, 155, 212, 0.08);
+        flex: 1 1 auto;
+        min-height: 42px;
+        overflow-y: auto;
       }
-      .mode {
-        border: 1px solid rgba(140, 160, 190, 0.22);
-        border-radius: 7px;
-        background: #1d2530;
-        color: #c6d0dc;
-        padding: 6px 2px;
-        font-size: 10.5px;
+      .result-label {
+        color: #8fb3d9;
+        font-size: 10px;
+        margin-bottom: 4px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
-      .mode:hover {
-        border-color: #4c7fb3;
-      }
-      .mode[aria-pressed="true"] {
-        border-color: #5f9bd4;
-        background: #233a52;
-        color: #f2f7fd;
+      .result pre {
+        margin: 0;
+        color: #e7edf5;
+        font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        font-size: 11.5px;
+        line-height: 1.45;
+        white-space: pre-wrap;
+        word-break: break-word;
+        user-select: text;
+        cursor: text;
       }
       .clip {
         display: flex;
         align-items: center;
         gap: 6px;
-        margin-top: 8px;
+        margin-top: 2px;
         color: #a9b6c5;
         font-size: 10.5px;
+        flex: 0 0 auto;
       }
       .clip input {
         accent-color: #5f9bd4;
@@ -143,26 +189,36 @@
       .row {
         display: flex;
         align-items: center;
-        gap: 8px;
+        flex-wrap: wrap;
+        gap: 6px;
         margin-top: 9px;
+        flex: 0 0 auto;
       }
       .run {
-        border: 1px solid #6fa8d8;
+        border: 1px solid #547fae;
         border-radius: 8px;
-        background: linear-gradient(180deg, #3b76a8 0%, #2b5f8f 100%);
-        padding: 7px 18px;
+        background: #24364a;
+        padding: 7px 12px;
         font-size: 11.5px;
         font-weight: 650;
-        box-shadow: 0 2px 8px rgba(43, 95, 143, 0.35);
       }
       .run:hover {
+        background: #2d4864;
+      }
+      .run.primary {
+        border-color: #6fa8d8;
+        background: linear-gradient(180deg, #3b76a8 0%, #2b5f8f 100%);
+        box-shadow: 0 2px 8px rgba(43, 95, 143, 0.35);
+      }
+      .run.primary:hover {
         background: linear-gradient(180deg, #4788be 0%, #316a9e 100%);
       }
       .run:disabled {
-        opacity: 0.55;
+        opacity: 0.45;
         cursor: default;
       }
       .status {
+        flex: 1 1 100%;
         min-width: 0;
         color: #8d9aa9;
         font-size: 10px;
@@ -175,6 +231,7 @@
         color: #718096;
         font-size: 9.5px;
         text-align: right;
+        flex: 0 0 auto;
       }
       .progress {
         height: 3px;
@@ -182,6 +239,7 @@
         border-radius: 3px;
         overflow: hidden;
         background: #223040;
+        flex: 0 0 auto;
       }
       .progress span {
         display: block;
@@ -213,29 +271,29 @@
       <div class="head">
         <div>
           <strong id="appName">Lekhok actions</strong>
-          <small id="source">Pick a suggestion style or a rewrite mode</small>
+          <small id="source">Choose an action, then Run</small>
         </div>
         <button class="close" id="close" type="button" aria-label="Close">×</button>
       </div>
-      <label class="suggest">
-        <span>Suggestion</span>
-        <select id="ghostMode">
-          <option value="neutral">Neutral</option>
-          <option value="formal">Formal</option>
-          <option value="friendly">Friendly</option>
-          <option value="extended">Extended (paragraph)</option>
-          <option value="concise">Concise</option>
-        </select>
-      </label>
-      <div class="modes" id="modes">
-        <button class="mode" type="button" data-mode="neutral" aria-pressed="true">Neutral</button>
-        <button class="mode" type="button" data-mode="friendly" aria-pressed="false">Friendly</button>
-        <button class="mode" type="button" data-mode="professional" aria-pressed="false">Professional</button>
-        <button class="mode" type="button" data-mode="extend" aria-pressed="false">Extend</button>
-        <button class="mode" type="button" data-mode="concise" aria-pressed="false">Concise</button>
-        <button class="mode" type="button" data-mode="warm" aria-pressed="false">Warm</button>
-        <button class="mode" type="button" data-mode="direct" aria-pressed="false">Direct</button>
-        <button class="mode" type="button" data-mode="rephrase" aria-pressed="false">Rephrase</button>
+      <div class="mode-picker">
+        <button class="mode-button" id="modeButton" type="button" aria-haspopup="listbox" aria-expanded="false">
+          <span id="modeLabel">Neutral</span><span class="caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="mode-menu" id="modeMenu" role="listbox" aria-label="Action" hidden>
+          <button class="mode-option" type="button" data-mode="neutral" aria-pressed="true">Neutral</button>
+          <button class="mode-option" type="button" data-mode="friendly" aria-pressed="false">Friendly</button>
+          <button class="mode-option" type="button" data-mode="professional" aria-pressed="false">Professional</button>
+          <button class="mode-option" type="button" data-mode="concise" aria-pressed="false">Concise</button>
+          <button class="mode-option" type="button" data-mode="extend" aria-pressed="false">Extend</button>
+          <button class="mode-option" type="button" data-mode="rephrase" aria-pressed="false">Rephrase</button>
+          <button class="mode-option" type="button" data-mode="proofread" aria-pressed="false">Proofread</button>
+          <button class="mode-option" type="button" data-mode="summarize" aria-pressed="false">Summarize</button>
+          <button class="mode-option" type="button" data-mode="expand" aria-pressed="false">Expand</button>
+        </div>
+      </div>
+      <div class="result" id="result" hidden>
+        <div class="result-label" id="resultLabel"></div>
+        <pre id="resultText"></pre>
       </div>
       <label class="clip">
         <input id="clipboard" type="checkbox" />
@@ -243,72 +301,153 @@
       </label>
       <div class="row">
         <button class="run" id="run" type="button">Run</button>
+        <button class="run" id="apply" type="button" disabled>Apply</button>
+        <button class="run" id="copy" type="button" disabled>Copy</button>
         <span class="status" id="status" role="status" aria-live="polite">Ready</span>
       </div>
       <div class="progress" id="progress" hidden><span></span></div>
-      <div class="hint">Ctrl+Shift+Space toggles this panel</div>
+      <div class="hint">← → action · Enter run/apply · Ctrl+C copy · Esc close · Ctrl+Shift+Space toggle</div>
     </div>
     <script>
       (function () {
         var bridge = window.__TAURI__;
-        var modes = document.getElementById("modes");
+        var modeButton = document.getElementById("modeButton");
+        var modeLabel = document.getElementById("modeLabel");
+        var modeMenu = document.getElementById("modeMenu");
         var run = document.getElementById("run");
+        var apply = document.getElementById("apply");
+        var copy = document.getElementById("copy");
         var close = document.getElementById("close");
         var status = document.getElementById("status");
         var progress = document.getElementById("progress");
+        var result = document.getElementById("result");
+        var resultLabel = document.getElementById("resultLabel");
+        var resultText = document.getElementById("resultText");
         var appName = document.getElementById("appName");
         var source = document.getElementById("source");
         var clipboard = document.getElementById("clipboard");
-        var ghostMode = document.getElementById("ghostMode");
         var menuAppId = "";
         var selected = "neutral";
         var running = false;
+        var hasResult = false;
+        var canApply = false;
+        var preferCopy = false;
+        var showSeen = false;
+        var modeOrder = [
+          "neutral",
+          "friendly",
+          "professional",
+          "concise",
+          "extend",
+          "rephrase",
+          "proofread",
+          "summarize",
+          "expand",
+        ];
+        var modeLabels = {
+          neutral: "Neutral",
+          friendly: "Friendly",
+          professional: "Professional",
+          concise: "Concise",
+          extend: "Extend",
+          rephrase: "Rephrase",
+          proofread: "Proofread",
+          summarize: "Summarize",
+          expand: "Expand",
+        };
+        var modeFromGhost = {
+          formal: "professional",
+          extended: "extend",
+          friendly: "friendly",
+          concise: "concise",
+          neutral: "neutral",
+        };
 
-        function select(mode) {
-          selected = mode;
-          Array.prototype.forEach.call(modes.querySelectorAll(".mode"), function (button) {
-            button.setAttribute(
-              "aria-pressed",
-              button.dataset.mode === mode ? "true" : "false"
-            );
-          });
-          if (!running) status.textContent = "Ready";
+        function refreshButtons() {
+          run.disabled = running;
+          apply.disabled = running || !hasResult || !canApply;
+          copy.disabled = running || !hasResult;
+          progress.hidden = !running;
+          modeButton.disabled = running;
+          run.classList.toggle("primary", !running && !hasResult);
+          apply.classList.toggle("primary", !running && hasResult && canApply && !preferCopy);
+          copy.classList.toggle("primary", !running && hasResult && (!canApply || preferCopy));
         }
 
-        modes.addEventListener("click", function (event) {
-          var button = event.target.closest(".mode");
-          if (button) select(button.dataset.mode);
+        function setMode(mode, force) {
+          if (!modeLabels[mode]) return;
+          if (running && !force) return;
+          var changed = selected !== mode;
+          selected = mode;
+          modeLabel.textContent = modeLabels[mode];
+          Array.prototype.forEach.call(modeMenu.querySelectorAll(".mode-option"), function (option) {
+            option.setAttribute(
+              "aria-pressed",
+              option.dataset.mode === mode ? "true" : "false"
+            );
+          });
+          modeMenu.hidden = true;
+          modeButton.setAttribute("aria-expanded", "false");
+          if (changed && !force) {
+            // A result belongs to the action that produced it. Switching the
+            // action clears the preview so Apply can never commit stale text.
+            clearResult();
+            status.textContent = "Action: " + modeLabels[selected];
+          } else if (!running && !hasResult) {
+            status.textContent = "Ready";
+          }
+          refreshButtons();
+        }
+
+        function cycleMode(step) {
+          if (running) return;
+          var index = modeOrder.indexOf(selected);
+          if (index < 0) index = 0;
+          index = (index + step + modeOrder.length) % modeOrder.length;
+          setMode(modeOrder[index]);
+        }
+
+        modeButton.addEventListener("click", function (event) {
+          event.stopPropagation();
+          var open = modeMenu.hidden;
+          modeMenu.hidden = !open;
+          modeButton.setAttribute("aria-expanded", open ? "true" : "false");
         });
 
-        ghostMode.addEventListener("change", function () {
-          if (!bridge || !bridge.core) return;
-          bridge.core
-            .invoke("set_ghost_mode", { appId: menuAppId, mode: ghostMode.value })
-            .then(function () {
-              status.textContent =
-                "Suggestion style: " +
-                ghostMode.options[ghostMode.selectedIndex].text;
-              close.click();
-            })
-            .catch(function (error) {
-              status.textContent = String(error);
-            });
+        modeMenu.addEventListener("click", function (event) {
+          var option = event.target.closest(".mode-option");
+          if (option && !running) {
+            setMode(option.dataset.mode);
+            status.textContent = "Action: " + modeLabels[selected];
+          }
+        });
+
+        document.addEventListener("click", function (event) {
+          if (!modeMenu.hidden && !event.target.closest(".mode-picker")) {
+            modeMenu.hidden = true;
+            modeButton.setAttribute("aria-expanded", "false");
+          }
         });
 
         function setRunning(value) {
           running = value;
-          run.disabled = value;
-          progress.hidden = !value;
+          refreshButtons();
         }
 
-        run.addEventListener("click", function () {
-          runSelected();
-        });
+        function clearResult() {
+          hasResult = false;
+          canApply = false;
+          result.hidden = true;
+          resultText.textContent = "";
+          resultLabel.textContent = "";
+          refreshButtons();
+        }
 
         function runSelected() {
           if (running) return;
+          clearResult();
           setRunning(true);
-          status.textContent = "Writing…";
+          status.textContent = "Working…";
           if (bridge && bridge.core) {
             bridge.core
               .invoke("caret_run", { mode: selected, useClipboard: clipboard.checked })
@@ -319,39 +458,123 @@
           }
         }
 
+        function applySelected() {
+          if (running || !hasResult || !canApply) return;
+          setRunning(true);
+          status.textContent = "Applying…";
+          if (bridge && bridge.core) {
+            bridge.core
+              .invoke("caret_apply")
+              .then(function () {
+                status.textContent = "Applied.";
+                setRunning(false);
+              })
+              .catch(function (error) {
+                setRunning(false);
+                status.textContent = String(error);
+              });
+          }
+        }
+
+        function copySelected() {
+          if (running || !hasResult) return;
+          status.textContent = "Copying…";
+          if (bridge && bridge.core) {
+            bridge.core
+              .invoke("caret_copy")
+              .then(function () {
+                status.textContent = "Copied to clipboard.";
+              })
+              .catch(function (error) {
+                status.textContent = String(error);
+              });
+          }
+        }
+
+        run.addEventListener("click", function () {
+          runSelected();
+        });
+        apply.addEventListener("click", function () {
+          applySelected();
+        });
+        copy.addEventListener("click", function () {
+          copySelected();
+        });
         close.addEventListener("click", function () {
           if (bridge && bridge.core) bridge.core.invoke("caret_close").catch(function () {});
         });
 
+        function applyShowPayload(payload) {
+          payload = payload || {};
+          showSeen = true;
+          menuAppId = payload.appId || "";
+          appName.textContent = payload.appName || "Lekhok actions";
+          var origin = payload.openSource === "mouse" ? "Clicked with mouse" : "Opened with keyboard";
+          if (payload.hasSelection) {
+            origin =
+              "Selected text (" +
+              (payload.selectionChars || 0) +
+              " chars) · " +
+              origin;
+          }
+          source.textContent = origin + " · " + (payload.source || "On-device");
+          clipboard.checked = false;
+          clipboard.disabled = !payload.fieldEmpty;
+          preferCopy = payload.openSource === "mouse" || Boolean(payload.hasSelection);
+          running = false;
+          clearResult();
+          var initialMode = modeFromGhost[payload.ghostMode] || "neutral";
+          setMode(initialMode, true);
+          status.textContent = "Ready";
+          refreshButtons();
+        }
+
+        function applyResult(payload) {
+          payload = payload || {};
+          hasResult = true;
+          canApply = payload.canApply !== false;
+          resultText.textContent = payload.text || "";
+          resultLabel.textContent = payload.label || "";
+          result.hidden = false;
+          setRunning(false);
+          status.textContent = canApply
+            ? "Review the result, then Apply or Copy."
+            : "This field only supports Copy.";
+        }
+
         if (bridge && bridge.event) {
           bridge.event.listen("lekhok-caret-menu-show", function (event) {
-            var payload = event.payload || {};
-            menuAppId = payload.appId || "";
-            ghostMode.value = payload.ghostMode || "neutral";
-            appName.textContent = payload.appName || "Lekhok actions";
-            source.textContent =
-              payload.source ||
-              (payload.fieldEmpty
-                ? "Empty field — clipboard fallback available"
-                : "Choose a mode, then Run");
-            clipboard.checked = false;
-            clipboard.disabled = !payload.fieldEmpty;
-            select("neutral");
-            setRunning(false);
-            status.textContent = "Ready";
+            applyShowPayload(event.payload || {});
+          });
+          bridge.event.listen("lekhok-caret-menu-result", function (event) {
+            applyResult(event.payload || {});
           });
           bridge.event.listen("lekhok-caret-menu-key", function (event) {
             var key = (event.payload || {}).key;
-            if (key === "run") runSelected();
+            if (key === "enter") {
+              if (running) return;
+              if (hasResult && canApply) applySelected();
+              else if (hasResult) copySelected();
+              else runSelected();
+            } else if (key === "prev") {
+              if (!running) cycleMode(-1);
+            } else if (key === "next") {
+              if (!running) cycleMode(1);
+            } else if (key === "copy") {
+              copySelected();
+            } else if (key === "run") {
+              runSelected();
+            }
           });
           bridge.event.listen("lekhok-caret-menu-state", function (event) {
             var payload = event.payload || {};
             if (payload.state === "running") {
               setRunning(true);
-              status.textContent = "Writing…";
+              status.textContent = "Working…";
             } else if (payload.state === "done") {
-              setRunning(false);
-              status.textContent = "Suggestion ready";
+              if (!hasResult) setRunning(false);
+            } else if (payload.state === "copied") {
+              status.textContent = "Copied to clipboard.";
             } else if (payload.state === "error") {
               setRunning(false);
               status.textContent = payload.message || "Could not run.";
@@ -362,10 +585,12 @@
           bridge.core
             .invoke("caret_menu_context")
             .then(function (payload) {
-              if (payload && payload.appName) appName.textContent = payload.appName;
-              if (payload && payload.source) source.textContent = payload.source;
-              if (payload && typeof payload.fieldEmpty === "boolean") {
-                clipboard.disabled = !payload.fieldEmpty;
+              if (
+                !showSeen &&
+                payload &&
+                (payload.appName || typeof payload.fieldEmpty === "boolean")
+              ) {
+                applyShowPayload(payload);
               }
             })
             .catch(function () {});
