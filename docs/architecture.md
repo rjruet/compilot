@@ -131,9 +131,12 @@ The desktop shell also enforces an explicit app allow-list: an app is silent
 unless enabled in Settings, regardless of the engine's legacy blocklist. A
 per-app tone preset (professional, friendly, concise, warm, direct; neutral by
 default) is appended to the model instruction. Opt-in learning from enabled
-external apps stores only finished sentences (4–60 words, ≤300 chars) into the
-same local profile, with incognito, sensitive-field, link, email, card and
-long-token exclusions. A separate opt-in reads the focused text control's
+external apps observes newly completed words and short phrases (up to 300
+chars per chunk, pausing or at sentence punctuation) plus locally accepted
+suggestion continuations into the same local profile; model/AI text,
+incognito, sensitive fields, disabled apps, links, emails, card numbers and
+long-token exclusions apply on every path, including the whole line for
+split identifiers. A separate opt-in reads the focused text control's
 visible UIA ranges (1,200 chars, ~900 ms cache) as read-only context; the exact
 reference block is previewable and the read is skipped in incognito, sensitive
 fields and disabled apps. The profile remains plaintext JSON.
@@ -192,14 +195,22 @@ the compose body and blocks Search/To/Cc/Bcc/Subject before a field is read. App
 are silent until enabled in Settings; discovery is local and stores only id and
 display name (cap 64). A
 separate native, non-activating caret icon (`desktop/caret-icon/`) uses only
-focused-surface metadata while deciding whether to appear. Clicking it opens the
-caret action menu, which reads the focused field without requiring a selection,
-offers eight rewrite or continuation modes, runs the configured local/cloud
-source, and paints the result through the same ghost/fix path. The menu window is
-`WS_EX_NOACTIVATE`, anchored below the caret, and does not take focus. A
-temporary low-level hook, present only while the menu is visible, maps Enter to
-Run and Esc to close and passes other keys through; an empty field can use the
-clipboard as the source through an explicit checkbox. The desktop CSP is restrictive
+focused-surface metadata while deciding whether to appear; the metadata loop
+skips redundant Win32 moves for unchanged bounds and tolerates small pointer
+jitter. Clicking it (or `Ctrl+Shift+Space`) opens the caret action menu, which
+pins the focused field or a real text selection in memory (never persisted) and
+offers Neutral/Friendly/Professional/Concise/Extend/Rephrase/Proofread/
+Summarize/Expand in a custom picker. **Run** calls the configured local/cloud
+source against the pinned field or selection and shows the result inside the
+popup; nothing is written to the target until **Apply** commits that exact
+preview, while **Copy** copies it. Apply re-validates app/field/line/selection
+and refuses stale targets. The menu window is `WS_EX_NOACTIVATE`, anchored below
+the caret, and does not take focus. A temporary low-level hook, present only
+while the menu is visible, maps Left/Right to cycling actions, Enter to
+run/apply, Ctrl+C to copy and Esc to close; any other key dismisses the menu and
+passes through. The hook is suspended and the popup hidden before Apply injects
+text. An empty field can use the clipboard as the source through an explicit
+checkbox. The desktop CSP is restrictive
 rather than `null`. It is not a TSF/IME service:
 direct Bengali keystrokes in other apps still come from `windows-ime/`, and
 browser-host scoping beyond Gmail plus text-change events instead of polling

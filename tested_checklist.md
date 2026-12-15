@@ -4,6 +4,24 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-15 - v0.1.11-preview caret popup, Apply/Copy, selections and incremental learning
+
+- [x] Non-activating caret panel pins the focused field/selection in memory; one custom mode picker offers Neutral, Friendly, Professional, Concise, Extend, Rephrase, Proofread, Summarize and Expand without closing the panel.
+- [x] Run shows the suggestion inside the popup and writes nothing to the target; Apply commits the exact preview; Copy copies the preview; both buttons remain available and the primary follows mouse/selection vs keyboard/caret focus.
+- [x] `caret_apply` re-validates app, field, line, suffix and selection, refuses stale targets, hides/suspends the temporary menu hook and restores it on error; `caret_copy` copies only the memory-only preview.
+- [x] Selection branch in `read_caret_surface` captures selected text and bounds only on menu open/click; background icon loop stays metadata-only; Summarize/Expand/Rephrase/Proofread/tone modes use selection when present, else current line.
+- [x] Keyboard mapping: Left/Right cycle, Enter run/apply, Ctrl+C copy, Esc closes, Ctrl+Shift+Space toggles; other keys dismiss and pass through; hook is present only while the panel is visible.
+- [x] Local-first offers: correction offers are retained; local offers are painted even when AI is on; finished-word spelling fix chip is offered first; AI (automatic or forced) never replaces a visible fix chip; streamed AI partials carry `OfferOrigin::Ai`.
+- [x] Incremental learning: completed words/phrases are observed on pause/sentence punctuation; local accepted continuations learn only their new word/phrase; fix chips are not learned.
+- [x] Learning guards unit-tested: model/AI text, incognito, disabled apps, sensitive fields, links, emails, card numbers, long tokens and split identifiers across pauses are excluded; accepted lines stay out of learning for 30 s; editor `observe` and AI-inserted editor text guard secrets/links/incognito.
+- [x] Icon smoothness: 420 ms surface grace, 260 ms unsupported-surface backoff, >1 px placement deadband, native `last_bounds` cache, and 8 px click-drag threshold (caret-icon unit test).
+- [x] New unit tests: `menu_actions_apply_only_when_target_contract_allows`, `pending_insert_and_selection_are_refused_when_target_changes`, `learning_guard_blocks_secrets_links_and_identifiers`, `accepted_text_keeps_its_line_out_of_learning`, `correction_chips_are_never_ghosts_or_learned`, `learning_delta_waits_for_a_completed_word_boundary`, `local_accept_learning_uses_the_completed_word_not_the_model`, `pending_result_validation_checks_selection_and_line_identity`, `caret_menu_has_summarize_and_expand_actions`, `click_jitter_does_not_start_a_drag`.
+- [x] Local gate: core **170 passed / 2 ignored** (predict_bench p95 0.7333 ms); desktop **93 passed / 3 ignored**; caret **22 passed / 2 ignored**; FFI **12 + 2** (1 ignored); Windows IME **23**; mobile core **141**; bench **PASS** (p95 0.015 ms), language-ID **100%** / coverage **100%**, Tier 1 ablation delta **0.0**.
+- [x] Web build PASS; npm paint tests **3 passed**; fmt checks PASS; Android debug **BUILD SUCCESSFUL**; Android JVM **29 passed**; Android instrumented tests compile; Android core sync PASS.
+- [ ] Live UIA selection capture, popup Apply/Copy/Summarize/Expand and stale-target refusal in Chrome, WhatsApp Desktop and OpenCode are not yet exercised in a real UI session.
+- [ ] Word and Excel remain untested; no compatibility workflow becomes Verified.
+- [ ] Installed/public `v0.1.11-preview` artifact check pending.
+
 ## 2026-12-14 - v0.1.10-preview UniBijoy fix and three Bengali boards
 
 - [x] Sign-first UniBijoy binds a pre-base sign to the next consonant mid-word; exact `ভালবাসি হয়েছে` test passes.

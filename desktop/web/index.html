@@ -183,8 +183,10 @@
               <span class="muted" id="aiSummary">Not configured</span>
             </div>
             <p class="ai-note ai-intro">
-              Rewrites are an explicit action, never part of the typing path. Use a
-              local model (Ollama, LM Studio) or bring your own key for any provider.
+              These explicit actions run only on this window's editor text (the selection,
+              or the whole editor). They never read another app. For the focused app, use
+              the caret icon or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>. Use a
+              local model or bring your own key for any provider.
             </p>
             <div class="ai-actions">
               <label class="field">
@@ -213,7 +215,7 @@
               <button class="ghost primary" id="aiRun">Run on selection</button>
             </div>
             <p class="ai-note" id="aiNote">
-              Runs on the selected text, or the whole playground when nothing is selected.
+              Runs on the editor selection, or the whole editor when nothing is selected.
               Requests go only to the endpoint you configure — the typing model stays offline.
             </p>
             <div class="ai-output" id="aiOutputWrap" hidden>

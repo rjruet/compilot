@@ -89,8 +89,10 @@ repository:
 - Saving settings never fails because a global shortcut is taken: the other
   settings are still saved, and a warning names the shortcut that stayed active.
 - **AI actions** (rewrite, expand, shorten, grammar, translate EN↔BN, custom
-  instruction) run on the selected text only, never in the autocomplete path.
-  Bring your own base URL + key — see [docs/ai-byok.md](docs/ai-byok.md).
+  instruction) in this window run only on the editor's selection (or the whole
+  editor when nothing is selected), never in the autocomplete path or on another
+  app. For the focused app, use the caret icon or `Ctrl+Shift+Space`. Bring your
+  own base URL + key — see [docs/ai-byok.md](docs/ai-byok.md).
 - **Easy model setup.** Preset chips for Ollama, LM Studio, llama.cpp and the
   other cloud providers. **OpenCode** is one provider with **Zen** and **Go**
   lanes: separate base URLs and models, one shared Console key, and the required
@@ -121,12 +123,21 @@ repository:
 - **A tone for each app.** Settings → Apps has a per-app tone menu
   (Neutral, Professional, Friendly, Concise, Warm, Direct). Only non-neutral
   choices are stored; the ghost instruction gets one tone line.
-- **Caret action menu.** Click the caret icon in any enabled app: no selection
-  required. It opens a non-activating menu with Neutral/Friendly/Professional/
-  Extend/Concise/Warm/Direct/Rephrase, a Run action and a progress shimmer; the
-  result is painted as the normal ghost or fix chip. Enter runs the selected
-  mode, Esc closes the menu, and an empty field can use the clipboard as the
-  source through an explicit checkbox (bounded and filtered, never stored).
+- **Caret action menu.** Click the caret icon or press `Ctrl+Shift+Space` in an
+  enabled app. The non-activating popup pins the focused field (or a real text
+  selection) in memory and offers Neutral/Friendly/Professional/Concise/Extend/
+  Rephrase/Proofread/Summarize/Expand in one custom picker; picking an action
+  never closes the popup. **Run** shows the suggestion inside the popup and
+  changes nothing in the target; **Apply** commits that exact preview and
+  **Copy** puts it on the clipboard. Both buttons stay available; Copy is the
+  primary button for mouse/selection focus and Apply for keyboard/caret focus.
+  Summarize, Expand, Rephrase, Proofread and the tone rewrites use the selected
+  text when there is one, otherwise the current line. `←`/`→` cycle actions,
+  Enter runs or applies, `Ctrl+C` copies, Esc closes, and any other key dismisses
+  the popup before reaching the app. Apply re-checks the app, field, line and
+  selection and refuses a stale target instead of pasting into changed text. An
+  empty field can use the clipboard as the source through an explicit checkbox
+  (bounded and filtered, never stored).
 - **Ghost activity, not telemetry.** Settings shows this session’s ghosts shown,
   accepted, dismissed, acceptance rate, model outcomes, and first-token p50/p95
   for local calls. Counters stay in memory and never leave the PC.
@@ -185,11 +196,12 @@ repository:
   enable the ones you trust. Password managers and finance apps stay blocked by
   policy whatever the switch says.
 - **Learns only what you opt into.** **Learn my finished sentences here** is off
-  by default. When on, a sentence you finish in an enabled app joins the same
-  local profile as the editor, so Tier 0 can suggest your own phrasing there.
-  Incognito, sensitive fields, links, emails, card numbers and long tokens are
-  never learned. The profile is a plain JSON file on this PC; review or forget
-  learned phrases in the editor's “Learned here” list.
+  by default. When on, your own completed words and short phrases are learned
+  incrementally as you pause or finish a sentence in an enabled app, and locally
+  accepted suggestions add only the new word/phrase they inserted. Model text,
+  incognito, sensitive fields, disabled apps, links, emails, card numbers and
+  long tokens are never learned. The profile is a plain JSON file on this PC;
+  review or forget learned phrases in the editor's “Learned here” list.
 - **Works mid-sentence.** The text after the caret is preserved: accepting at
   `hel| world` produces `hello world`, never `hellolo world`. A caret inside a word
   only gets a change that replaces typed text, not an append.

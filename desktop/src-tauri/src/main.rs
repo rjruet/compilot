@@ -367,7 +367,23 @@ fn accept(
 }
 
 #[tauri::command]
-fn observe(state: State<'_, AppState>, text: String) {
+fn observe(state: State<'_, AppState>, desktop: State<'_, DesktopState>, text: String) {
+    // The editor's learning path must apply the same secret/link/identifier
+    // and incognito guards as the external assist path before persisting
+    // anything to the profile.
+    let incognito = desktop
+        .settings
+        .lock()
+        .ok()
+        .map(|settings| settings.assist_incognito)
+        .unwrap_or(true);
+    if incognito
+        || text.trim().is_empty()
+        || text.chars().count() > 2000
+        || !assist::is_learnable_text(&text)
+    {
+        return;
+    }
     state.engine.lock().unwrap().observe(&text);
 }
 
@@ -1495,6 +1511,16 @@ fn assist_metrics_reset() -> assist::GhostMetricsView {
 fn caret_run(app: tauri::AppHandle, mode: String, use_clipboard: bool) -> Result<(), String> {
     assist::caret_run(app, mode, use_clipboard);
     Ok(())
+}
+
+#[tauri::command]
+fn caret_apply(app: tauri::AppHandle) -> Result<String, String> {
+    assist::caret_apply(&app)
+}
+
+#[tauri::command]
+fn caret_copy() -> Result<String, String> {
+    assist::caret_copy()
 }
 
 #[tauri::command]
@@ -2867,6 +2893,8 @@ fn main() {
             assist_metrics,
             assist_metrics_reset,
             caret_run,
+            caret_apply,
+            caret_copy,
             caret_menu_context,
             caret_close,
             desktop_get_settings,

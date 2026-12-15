@@ -2144,7 +2144,11 @@ function wireEvents(): void {
       // search or number field. Prediction was already blocked there; learning
       // is a separate path and needs the same rule.
       const learnable = demoFieldKind === "normal" || demoFieldKind === "chat";
-      if (line.length > 0 && learnable) {
+      // Never learn model output that was inserted into the editor.
+      const containsAiText = aiInsertedTexts.some((snippet) =>
+        line.includes(snippet),
+      );
+      if (line.length > 0 && learnable && !containsAiText) {
         window.setTimeout(() => {
           void invoke("observe", { text: line })
             .then(() => updateStatus())
@@ -2593,6 +2597,7 @@ function isLocalBase(baseUrl: string): boolean {
 
 let aiConfig: AiConfig = defaultAiConfig();
 let lastAiOutput = "";
+let aiInsertedTexts: string[] = [];
 let lastAiRange = { start: 0, end: 0 };
 
 function defaultAiConfig(): AiConfig {
@@ -3550,6 +3555,11 @@ function replaceWithAiOutput(): void {
     editor.value.slice(0, start) +
     lastAiOutput +
     editor.value.slice(end);
+  const snippet = lastAiOutput.trim();
+  if (snippet) {
+    aiInsertedTexts.push(snippet);
+    if (aiInsertedTexts.length > 20) aiInsertedTexts.shift();
+  }
   const caret = start + lastAiOutput.length;
   editor.setSelectionRange(caret, caret);
   editor.focus();
@@ -3728,7 +3738,7 @@ async function wireTauriEvents(): Promise<void> {
         card.scrollIntoView({ behavior: "smooth", block: "center" });
       }
       aiStatus.textContent =
-        "AI Assist opened. Paste or select text, choose an action, then run. Nothing is sent until you run it.";
+        "AI Assist opened. This panel runs only on the editor's text; for the focused app use the caret icon or Ctrl+Shift+Space. Nothing is sent until you run it.";
       aiAction.focus();
     });
     await event.listen<VoiceStateEvent>("lekhok-voice-state", (message) => {
