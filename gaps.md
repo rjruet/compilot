@@ -221,14 +221,22 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
-**Revision 32 (2026-12-16, v0.1.19-preview release prep):**
+**Revision 32 (2026-12-16, v0.1.19-preview release prep and publication):**
 PR #77 merged (`c9702cc`) with the Offline Dictionary online pack catalog and
 verified download slice. Version bumped to `0.1.19-preview`
 (`version_code=119`) across core/desktop/Android manifests, lockfiles and
 Android/desktop config; Android native core rebuilt 3 ABIs and
 `android/core-artifacts.json` synced; release notes
-`docs/release-notes/0.1.19-preview.md` added. Preview only (no signing
-secrets, no Verified workflows); tag/publish pending the release run.
+`docs/release-notes/0.1.19-preview.md` added. PR #78 merged (`482e423`), tag
+`v0.1.19-preview` pushed, release run **49862637589** succeeded and published
+pre-release
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.19-preview; all
+downloaded assets matched `SHA256SUMS.txt` (installer `b5b02ea1…` 11,425,191
+bytes, portable ZIP `ae3792fb…` 5,430,532 bytes, APK `b9e05c28…` 20,099,671
+bytes, standalone EXE `5ed8266d…` 15,742,464 bytes; `--build-info`
+`0.1.19-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` /
+`Debug key (preview only)`). Installed public-artifact UI/clean-profile checks
+remain pending; preview only (unsigned/debug, no Verified workflows).
 
 **Revision 31 (2026-12-16, Offline Dictionary online pack catalog and verified download):**
 The Settings → Offline Dictionary panel now shows an **Available packs to
