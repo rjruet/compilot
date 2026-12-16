@@ -4,6 +4,11 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-17 - v0.1.20-preview release prep
+
+- [x] Feature PR #80 merged (`75e0e82`); `node scripts/verify-version.mjs v0.1.20-preview` PASS (`version=0.1.20-preview`, `version_code=120`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.20-preview) + core sync PASS; release notes `docs/release-notes/0.1.20-preview.md` written. Hosted CI on PR #80 green (Core, Bench, Desktop, FFI, Windows IME, caret icon, Android core sync, Android debug APK).
+- [ ] Tag `v0.1.20-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, installed public-artifact UI check and clean-profile install pending; no workflow Verified.
+
 ## 2026-12-17 - Meaning shortcut fixes, Learned Data menu and Developer card
 
 - [x] Meaning shortcut: `DesktopSettings.meaning_shortcut` default ``Ctrl+Shift+` ``, empty-value migration, `MEANING_SHORTCUT` registration at startup/Save with collision checks and visible warnings, `desktop_shortcut_state` includes `meaning=`; desktop tests 120 passed / 5 ignored (`parse_meaning_shortcut`, migration, developer URLs, plus earlier shortcut tests).

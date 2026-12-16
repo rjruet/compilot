@@ -6,7 +6,7 @@
 **Latest desktop slice (v0.1.15-preview, 2026-12-16):** learned prefix buckets bound completion lookup in the shared core; local offers paint on the first observed line change and completed words are also learned at word boundaries (chat Send capture). The overlay shows `Local` / `AI` / `AI fix` source badges and a visible secondary AI lane (drafting placeholder, streamed continuation, then ready alternate) while a local suggestion stays primary. A separate opt-in **Proofread with AI** pass aligns corrected text into exact single-token `old → new` fix chips (`OfferOrigin::AiFix`, never learned, never replacing local/fix chips; multi-token/word-count rewrites rejected). Metadata-only diagnostics (`assist_diagnostics`) report app, reader, gate, counts, timing and hide reasons with no text/titles/URLs/keys/paths; text-bearing traces were scrubbed. Notepad++ Scintilla reads text before the caret and its suffix for span-safe mid-line fixes; Chromium contenteditables (WhatsApp Web) gain a bounded raw-view fallback and Chat classification. No live named-app UI acceptance was run for this slice.
 
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.19-preview (Tauri v2, Windows), Android IME v0.1.19-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
+**Build:** desktop v0.1.20-preview (Tauri v2, Windows), Android IME v0.1.20-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -24,6 +24,21 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-17 - v0.1.20-preview release prep
+
+- **Release prep:** PR #80 merged (`75e0e82`, feat(desktop): fix meaning
+  shortcut, add Learned Data menu and developer card). Version bumped to
+  `0.1.20-preview` (`version_code=120`) across `core/Cargo.toml`,
+  core/desktop/core-ffi/bench/windows-ime lockfiles, `desktop/package.json`,
+  `desktop/src-tauri/Cargo.toml`, `desktop/src-tauri/tauri.conf.json` and
+  `android/app/build.gradle.kts`; `scripts/verify-version.mjs v0.1.20-preview`
+  reported version 0.1.20-preview / version_code 120. Android native core
+  rebuilt for all three ABIs with `-SkipBindings`, `android/core-artifacts.json`
+  synced (core 0.1.20-preview, 3 ABIs) and `check-android-core-sync.mjs` PASS.
+  Release notes added at `docs/release-notes/0.1.20-preview.md`; preview only
+  (no signing secrets; no Verified workflows); tag/publish recorded after the
+  release run.
 
 ## 2026-12-17 - Meaning shortcut fixes, Learned Data menu and Developer card
 
