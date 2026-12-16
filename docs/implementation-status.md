@@ -114,6 +114,23 @@ setup.
   `android/core-artifacts.json` synced; release notes added at
   `docs/release-notes/0.1.17-preview.md`. Preview release only (no signing
   secrets; no Verified workflows).
+- **Preview release published (v0.1.17-preview, 2026-12-16):** release run
+  **49842544865** succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.17-preview as a
+  pre-release from commit `fd11355`. Every downloaded asset matched
+  `SHA256SUMS.txt`: installer **11,423,939 bytes** SHA-256
+  `8ba1c886babb69bacc56e55fad345fd18fe05b054ca57ae10002aaa907aa1dc0`;
+  portable ZIP **5,420,447 bytes** SHA-256
+  `44358e69c90b80c46291d62c928adea7d3a43214eec57c41b08ce0dedf51a6a9`; APK
+  **20,099,671 bytes** SHA-256
+  `cc1a06d1752fb72321bbe25d4b2f4b855e0c937aff5d1c3d158b94b7b597ab57`;
+  standalone EXE **15,732,224 bytes** SHA-256
+  `74c811c99085718fe6a63cca136e84a8a0fb7479da54bec15109e34be93ac36b`.
+  Standalone EXE `--build-info` reports `version=0.1.17-preview` /
+  `ghost_model=gpt-6-luna`, Authenticode `NotSigned`; signing notes are
+  `Unsigned preview` / `Debug key (preview only)`; portable ZIP contains the
+  standalone EXE. Installed public UI and clean-profile checks remain pending;
+  no workflow is Verified.
 
 ## 2026-12-16 - Structured settings sidebar and global search (frontend-only)
 
