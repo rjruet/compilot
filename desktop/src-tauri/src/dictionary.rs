@@ -6,18 +6,121 @@
 //! in-memory index. No user text is stored or logged.
 
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lekhok_core::digest::sha256_hex;
 use lekhok_core::lexicon::{
     DictionaryEntry, DictionaryLexicon, DictionaryPackData, DictionaryTypoFix,
 };
 use serde::Serialize;
-use tauri::Manager;
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter, Manager};
 
 const PACK_FILE_NAME: &str = "dictionary-pack.lekhokdict";
 const MAX_PACK_BYTES: u64 = 64 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
+const DOWNLOAD_EVENT: &str = "lekhok-dictionary-download";
+
+/// One downloadable open-license pack. URLs, byte size and SHA-256 are pinned
+/// here; a download is installed only after exact size and SHA-256 match.
+#[derive(Debug, Clone)]
+pub struct DictionaryCatalogPack {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub version: &'static str,
+    pub description: &'static str,
+    pub languages: &'static str,
+    pub entry_count: u64,
+    pub valid_word_count: u64,
+    pub license: &'static str,
+    pub attribution: &'static str,
+    pub source: &'static str,
+    pub release_url: &'static str,
+    pub url: &'static str,
+    pub bytes: u64,
+    pub sha256: &'static str,
+}
+
+/// Open offline EN<->BN dictionary pack published as a data release. The app
+/// UI lists this entry in Settings -> Offline Dictionary; nothing downloads
+/// until the user clicks Download & install.
+pub const CATALOG: &[DictionaryCatalogPack] = &[DictionaryCatalogPack {
+    id: "lekhok-open-bn-en",
+    name: "Open English and Bengali dictionary",
+    version: "2026.12.16",
+    description:
+        "Offline meanings and typo dictionary for English and Bengali from open Wiktionary, Wikidata and AOSP data.",
+    languages: "English <-> Bengali",
+    entry_count: 79_993,
+    valid_word_count: 398_000,
+    license: "CC-BY-SA-4.0 AND CC-BY-SA-3.0 AND CC-BY-4.0 AND CC0-1.0 AND Apache-2.0",
+    attribution: "Wiktionary contributors (CC BY-SA 4.0/3.0, GFDL); Wikidata contributors (CC0); Bengal Bird/bn-en-dictionary (CC BY-SA 3.0); AOSP LatinIME word list (Apache-2.0); tahmid02016/bangla-wordlist (public domain); Leipzig Corpora Collection (CC BY 4.0); bangla-english-banglish-pairs (CC BY 4.0)",
+    source: "https://kaikki.org/dictionary/Bengali/; https://kaikki.org/dictionary/English/; https://www.npmjs.com/package/bn-en-dictionary; https://github.com/open-dict-data/wikidict-en; https://github.com/wasi-master/wmkeyboard-data",
+    release_url: "https://github.com/rjruet/compilot-release/releases/tag/dictionary-2026.12.16",
+    url: "https://github.com/rjruet/compilot-release/releases/download/dictionary-2026.12.16/lekhok-open-bn-en-2026.12.16.lekhokdict",
+    bytes: 20_664_261,
+    sha256: "e58f204c7510c8bc7019420fb998e32f898a814ad642f8f9b525765b32424cfe",
+}];
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DictionaryCatalogEntry {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub languages: String,
+    pub entry_count: u64,
+    pub valid_word_count: u64,
+    pub license: String,
+    pub attribution: String,
+    pub source: String,
+    pub release_url: String,
+    pub download_url: String,
+    pub bytes: u64,
+    pub sha256: String,
+    pub installed: bool,
+    pub installed_version: String,
+}
+
+pub fn catalog_entry(id: &str) -> Option<&'static DictionaryCatalogPack> {
+    CATALOG.iter().find(|entry| entry.id == id)
+}
+
+pub fn catalog_with_status(status: &DictionaryStatus) -> Vec<DictionaryCatalogEntry> {
+    CATALOG
+        .iter()
+        .map(|pack| {
+            let installed = status.installed && status.id == pack.id;
+            DictionaryCatalogEntry {
+                id: pack.id.to_string(),
+                name: pack.name.to_string(),
+                version: pack.version.to_string(),
+                description: pack.description.to_string(),
+                languages: pack.languages.to_string(),
+                entry_count: pack.entry_count,
+                valid_word_count: pack.valid_word_count,
+                license: pack.license.to_string(),
+                attribution: pack.attribution.to_string(),
+                source: pack.source.to_string(),
+                release_url: pack.release_url.to_string(),
+                download_url: pack.url.to_string(),
+                bytes: pack.bytes,
+                sha256: pack.sha256.to_string(),
+                installed,
+                installed_version: if installed {
+                    status.version.clone()
+                } else {
+                    String::new()
+                },
+            }
+        })
+        .collect()
+}
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -43,12 +146,14 @@ struct DictionaryCache {
 
 pub struct DictionaryState {
     cache: Mutex<DictionaryCache>,
+    downloading: AtomicBool,
 }
 
 impl DictionaryState {
     pub fn new() -> Self {
         Self {
             cache: Mutex::new(DictionaryCache::default()),
+            downloading: AtomicBool::new(false),
         }
     }
 
@@ -72,6 +177,15 @@ impl DictionaryState {
         app: &tauri::AppHandle,
         source_path: &Path,
     ) -> Result<DictionaryStatus, String> {
+        self.install_from_path_checked(app, source_path, None)
+    }
+
+    fn install_from_path_checked(
+        &self,
+        app: &tauri::AppHandle,
+        source_path: &Path,
+        expected: Option<(&str, &str)>,
+    ) -> Result<DictionaryStatus, String> {
         let metadata = fs::metadata(source_path)
             .map_err(|error| format!("Could not read dictionary pack: {error}"))?;
         if !metadata.is_file() {
@@ -90,6 +204,13 @@ impl DictionaryState {
         let destination = app_data.join(PACK_FILE_NAME);
         // Validate before replacing anything on disk.
         let (data, lexicon, mut status) = parse_and_build(bytes.clone(), &destination)?;
+        if let Some((expected_id, expected_version)) = expected {
+            if data.id != expected_id || data.version != expected_version {
+                return Err(
+                    "The downloaded dictionary pack does not match the catalog entry.".into(),
+                );
+            }
+        }
         let tmp = destination.with_extension("lekhokdict.tmp");
         fs::write(&tmp, &bytes).map_err(|error| error.to_string())?;
         fs::rename(&tmp, &destination).map_err(|error| {
@@ -102,6 +223,161 @@ impl DictionaryState {
             cache.data = Some(Arc::new(data));
             cache.lexicon = Some(Arc::new(lexicon));
         }
+        Ok(status)
+    }
+
+    pub fn catalog(&self) -> Vec<DictionaryCatalogEntry> {
+        catalog_with_status(&self.status())
+    }
+
+    /// Explicit user-triggered online download: HTTPS fetch with progress
+    /// events, exact byte-count and SHA-256 verification, then the same atomic
+    /// install path as a local `.lekhokdict` file. Never called from typing.
+    pub fn download_and_install(
+        &self,
+        app: &AppHandle,
+        id: &str,
+    ) -> Result<DictionaryStatus, String> {
+        if self.downloading.swap(true, Ordering::SeqCst) {
+            return Err("A dictionary pack download is already in progress.".into());
+        }
+        let result = self.download_and_install_inner(app, id);
+        self.downloading.store(false, Ordering::SeqCst);
+        result
+    }
+
+    fn download_and_install_inner(
+        &self,
+        app: &AppHandle,
+        id: &str,
+    ) -> Result<DictionaryStatus, String> {
+        let entry = catalog_entry(id)
+            .ok_or_else(|| "That dictionary pack is not in the available list.".to_string())?;
+        if !entry.url.starts_with("https://")
+            || entry.bytes == 0
+            || entry.bytes > MAX_PACK_BYTES
+            || entry.sha256.len() != 64
+            || !entry.sha256.chars().all(|ch| ch.is_ascii_hexdigit())
+        {
+            return Err("That dictionary pack entry is not downloadable.".into());
+        }
+        let app_data = app
+            .path()
+            .app_data_dir()
+            .map_err(|error| format!("No app data folder: {error}"))?;
+        fs::create_dir_all(&app_data).map_err(|error| error.to_string())?;
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let temp_path = app_data.join(format!(
+            "dictionary-pack-{}-{nonce}.download.tmp",
+            std::process::id()
+        ));
+        let result = self.download_verified(app, entry, &temp_path);
+        let _ = fs::remove_file(&temp_path);
+        result
+    }
+
+    fn download_verified(
+        &self,
+        app: &AppHandle,
+        entry: &DictionaryCatalogPack,
+        temp_path: &Path,
+    ) -> Result<DictionaryStatus, String> {
+        let agent = lekhok_core::ai::http_agent();
+        let response = agent
+            .get(entry.url)
+            .timeout(DOWNLOAD_TIMEOUT)
+            .set(
+                "User-Agent",
+                &format!("Lekhok/{}", env!("CARGO_PKG_VERSION")),
+            )
+            .call()
+            .map_err(|error| format!("Could not download the dictionary pack: {error}"))?;
+        if let Some(length) = response
+            .header("Content-Length")
+            .and_then(|value| value.trim().parse::<u64>().ok())
+        {
+            if length > entry.bytes || length > MAX_PACK_BYTES {
+                return Err("The dictionary download is larger than expected.".into());
+            }
+        }
+        let mut reader = response.into_reader();
+        let mut file = fs::File::create(temp_path)
+            .map_err(|error| format!("Could not create the dictionary download: {error}"))?;
+        let mut hasher = Sha256::new();
+        let mut buffer = [0u8; 64 * 1024];
+        let mut downloaded = 0u64;
+        let mut last_emit: Option<Instant> = None;
+        loop {
+            let read = reader
+                .read(&mut buffer)
+                .map_err(|error| format!("Dictionary download failed: {error}"))?;
+            if read == 0 {
+                break;
+            }
+            downloaded = downloaded
+                .checked_add(read as u64)
+                .ok_or_else(|| "Dictionary download size overflow.".to_string())?;
+            if downloaded > entry.bytes || downloaded > MAX_PACK_BYTES {
+                return Err("The dictionary download exceeded the expected size.".into());
+            }
+            file.write_all(&buffer[..read])
+                .map_err(|error| format!("Could not write the dictionary download: {error}"))?;
+            hasher.update(&buffer[..read]);
+            let should_emit = last_emit
+                .map(|instant| instant.elapsed() >= Duration::from_millis(200))
+                .unwrap_or(true);
+            if should_emit {
+                let _ = app.emit(
+                    DOWNLOAD_EVENT,
+                    serde_json::json!({
+                        "id": entry.id,
+                        "phase": "downloading",
+                        "downloaded": downloaded,
+                        "total": entry.bytes,
+                    }),
+                );
+                last_emit = Some(Instant::now());
+            }
+        }
+        file.flush()
+            .map_err(|error| format!("Could not finish the dictionary download: {error}"))?;
+        let _ = file.sync_all();
+        drop(file);
+        if downloaded != entry.bytes {
+            return Err(format!(
+                "The dictionary download is {downloaded} bytes, expected {}.",
+                entry.bytes
+            ));
+        }
+        let actual: String = hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        if !actual.eq_ignore_ascii_case(entry.sha256) {
+            return Err("The dictionary download failed SHA-256 verification.".into());
+        }
+        let _ = app.emit(
+            DOWNLOAD_EVENT,
+            serde_json::json!({
+                "id": entry.id,
+                "phase": "verified",
+                "downloaded": downloaded,
+                "total": entry.bytes,
+            }),
+        );
+        let status =
+            self.install_from_path_checked(app, temp_path, Some((entry.id, entry.version)))?;
+        let _ = app.emit(
+            DOWNLOAD_EVENT,
+            serde_json::json!({
+                "id": entry.id,
+                "phase": "installed",
+            }),
+        );
         Ok(status)
     }
 
@@ -247,5 +523,66 @@ mod tests {
         bad["license"] = serde_json::Value::String(String::new());
         assert!(parse_and_build(serde_json::to_vec(&bad).unwrap(), path).is_err());
         assert!(parse_and_build(b"not json".to_vec(), path).is_err());
+    }
+
+    #[test]
+    fn catalog_entries_are_pinned_and_downloadable() {
+        assert!(!CATALOG.is_empty());
+        let mut ids = std::collections::HashSet::new();
+        for entry in CATALOG {
+            assert!(ids.insert(entry.id), "duplicate catalog id {}", entry.id);
+            assert!(entry.url.starts_with("https://"));
+            assert!(entry.release_url.starts_with("https://"));
+            assert!(entry.bytes > 0 && entry.bytes <= MAX_PACK_BYTES);
+            assert_eq!(entry.sha256.len(), 64);
+            assert!(entry.sha256.chars().all(|ch| ch.is_ascii_hexdigit()));
+            assert!(entry
+                .id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'));
+            assert!(!entry.name.is_empty());
+            assert!(!entry.version.is_empty());
+            assert!(!entry.license.is_empty());
+            assert!(!entry.attribution.is_empty());
+            assert!(!entry.source.is_empty());
+            assert!(entry.entry_count > 0);
+            assert!(entry.valid_word_count > 0);
+        }
+        let sample = catalog_entry("lekhok-open-bn-en").expect("published pack listed");
+        assert_eq!(sample.version, "2026.12.16");
+        assert_eq!(sample.bytes, 20_664_261);
+        assert_eq!(
+            sample.sha256,
+            "e58f204c7510c8bc7019420fb998e32f898a814ad642f8f9b525765b32424cfe"
+        );
+    }
+
+    #[test]
+    fn catalog_status_marks_installed_id_and_version() {
+        let empty = catalog_with_status(&DictionaryStatus::default());
+        assert!(empty.iter().all(|entry| !entry.installed));
+        let installed = DictionaryStatus {
+            installed: true,
+            id: "lekhok-open-bn-en".into(),
+            version: "2026.12.16".into(),
+            ..Default::default()
+        };
+        let listed = catalog_with_status(&installed);
+        let item = listed
+            .iter()
+            .find(|entry| entry.id == "lekhok-open-bn-en")
+            .expect("catalog entry");
+        assert!(item.installed);
+        assert_eq!(item.installed_version, "2026.12.16");
+        assert!(catalog_entry("missing-pack").is_none());
+        let other = DictionaryStatus {
+            installed: true,
+            id: "some-other-pack".into(),
+            version: "1".into(),
+            ..Default::default()
+        };
+        assert!(catalog_with_status(&other)
+            .iter()
+            .all(|entry| !entry.installed));
     }
 }

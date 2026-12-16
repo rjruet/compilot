@@ -23,6 +23,11 @@ test("settings has an Offline Dictionary panel with both opt-in toggles", () => 
     "dictionaryMeanings",
     "dictionaryTypos",
     "dictionaryHint",
+    "dictionaryCatalogList",
+    "dictionaryDownloadProgress",
+    "dictionaryDownloadBar",
+    "dictionaryDownloadText",
+    "dictionaryCatalogStatus",
   ]) {
     assert.match(index, new RegExp(`id="${id}"`));
   }
@@ -30,6 +35,8 @@ test("settings has an Offline Dictionary panel with both opt-in toggles", () => 
   assert.match(index, /id="dictionaryMeanings" type="checkbox" \/>/);
   assert.match(index, /id="dictionaryTypos" type="checkbox" \/>/);
   assert.match(index, /Ctrl<\/kbd>\+<kbd>Shift<\/kbd>\+<kbd>`<\/kbd>/);
+  assert.match(index, /Available packs to download/);
+  assert.match(index, /id="dictionaryCatalogStatus" role="status" aria-live="polite"/);
 });
 
 test("dictionary settings are persisted and opt-in by default", () => {
@@ -46,6 +53,9 @@ test("dictionary settings are persisted and opt-in by default", () => {
   assert.match(main, /"dictionary_remove"/);
   assert.match(main, /"dictionary_status"/);
   assert.match(main, /"dictionary_pick"/);
+  assert.match(main, /"dictionary_catalog"/);
+  assert.match(main, /"dictionary_download_install"/);
+  assert.match(main, /"dictionary_open_release"/);
 });
 
 test("meaning shortcut popup is explicit, local-first and supports AI fallback on miss", () => {
@@ -78,6 +88,46 @@ test("meaning shortcut popup is explicit, local-first and supports AI fallback o
   assert.match(styles, /\.meaning-popup\s*\{/);
   assert.match(styles, /\.meaning-entry\s*\{/);
   assert.match(styles, /\.meaning-ai-text\s*\{/);
+});
+
+test("Offline Dictionary shows an online downloadable catalog with verified install", () => {
+  assert.match(main, /interface DictionaryCatalogEntryView/);
+  assert.match(main, /async function loadDictionaryCatalog/);
+  assert.match(main, /async function downloadDictionaryFromCatalog/);
+  assert.match(main, /async function openDictionaryRelease/);
+  assert.match(main, /function renderDictionaryCatalog/);
+  assert.match(main, /invoke<DictionaryCatalogEntryView\[\]>\("dictionary_catalog"\)/);
+  assert.match(main, /invoke<DictionaryStatusView>\("dictionary_download_install"/);
+  assert.match(main, /invoke\("dictionary_open_release"/);
+  assert.match(main, /lekhok-dictionary-download/);
+  assert.match(main, /Download & install/);
+  assert.match(main, /Download update/);
+  assert.match(main, /Release page/);
+  assert.match(main, /dictionaryDownloadBar\.style\.width/);
+  assert.match(main, /dictionaryDownloading !== ""/);
+  assert.match(main, /entry\.installedVersion === entry\.version/);
+  assert.match(styles, /\.dictionary-pack\s*\{/);
+  // Catalog loading and downloading are explicit UI actions, never on input.
+  const inputStart = main.indexOf('editor.addEventListener("input"');
+  const inputHandler = main.slice(inputStart, main.indexOf('editor.addEventListener("scroll"', inputStart));
+  assert.doesNotMatch(inputHandler, /dictionary_catalog|dictionary_download_install/);
+
+  assert.match(dictionary, /pub const CATALOG: &\[DictionaryCatalogPack\]/);
+  assert.match(dictionary, /lekhok-open-bn-en/);
+  assert.match(dictionary, /dictionary-2026\.12\.16\/lekhok-open-bn-en-2026\.12\.16\.lekhokdict/);
+  assert.match(dictionary, /e58f204c7510c8bc7019420fb998e32f898a814ad642f8f9b525765b32424cfe/);
+  assert.match(dictionary, /20_664_261/);
+  assert.match(dictionary, /pub fn catalog_with_status/);
+  assert.match(dictionary, /pub fn download_and_install/);
+  assert.match(dictionary, /DOWNLOAD_TIMEOUT/);
+  assert.match(dictionary, /Could not download the dictionary pack/);
+  assert.match(dictionary, /failed SHA-256 verification/);
+  assert.match(dictionary, /does not match the catalog entry/);
+  assert.match(dictionary, /dictionary-pack-\{/);
+  assert.match(rustMain, /fn dictionary_catalog\(/);
+  assert.match(rustMain, /async fn dictionary_download_install\(/);
+  assert.match(rustMain, /fn dictionary_open_release\(/);
+  assert.match(rustMain, /spawn_blocking\(move \|\|/);
 });
 
 test("backend registers the shortcut and verifies/handles dictionary packs", () => {

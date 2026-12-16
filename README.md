@@ -672,14 +672,22 @@ repository:
   never learned). Maintainers can build deterministic packs with
   `scripts/build-dictionary-pack.mjs` from normalized entries, valid words and
   frequency data.
-  - **Download the open EN↔BN pack:**
-    [dictionary-2026.12.16](https://github.com/rjruet/compilot-release/releases/tag/dictionary-2026.12.16)
+  - **Download from the built-in online list:** open **Settings → Offline
+    Dictionary → Available packs to download** and click **Download & install**
+    for *Open English and Bengali dictionary* (`lekhok-open-bn-en` 2026.12.16).
+    The list shows direction, entry/valid-form counts, size, license,
+    attribution, source and pinned SHA-256; nothing is downloaded until you
+    click. The app fetches the fixed HTTPS asset
     (`lekhok-open-bn-en-2026.12.16.lekhokdict`, 20,664,261 bytes; SHA-256
-    `e58f204c7510c8bc7019420fb998e32f898a814ad642f8f9b525765b32424cfe`;
-    verify against `SHA256SUMS.txt`). Open **Settings → Offline Dictionary →
-    Install**, pick the `.lekhokdict` file, then enable the toggles you want;
-    installing it makes no network call. This is an open data pack, not an app
-    update; no app release/version changed.
+    `e58f204c7510c8bc7019420fb998e32f898a814ad642f8f9b525765b32424cfe`), shows
+    progress, verifies exact size and SHA-256, and installs atomically; partial
+    or mismatched files are never installed and temp files are removed. The
+    **Release page** button opens
+    [dictionary-2026.12.16](https://github.com/rjruet/compilot-release/releases/tag/dictionary-2026.12.16).
+    **Install from file…** remains available for a `.lekhokdict` you downloaded
+    yourself. Enable the toggles below only when you want them; installing or
+    looking up locally makes no AI call and no download runs on the typing path.
+    This is an open data pack, not an app update.
   - **Pack contents and licenses:** 79,993 entries (40,748 Bengali→English /
     39,245 English→Bengali), 398,000 valid forms and 40,000 frequency rows
     (20,000 per language) built from English Wiktionary's Bengali and English
@@ -1044,16 +1052,17 @@ without default features). `desktop` covers the assist offer/apply plans, ghost
 key bindings and continuation clamping, ghost punctuation/space preview parity,
 local-first primary with visible secondary AI streaming, editor inline bracket
 correction chips, typo-first acceptance priority, typing responsiveness and
-idle scheduling, offline dictionary pack loading/lookup, meaning shortcut
-local/AI fallback, automatic AI grammar/typo, metadata-only diagnostics, stable
-caret-popup keys and read-only selection surfaces, Scintilla mid-line
-splitting, OpenCode lane migration and shared-key handling, verified
-model-pack storage and fail-closed runtime, host font sanitising, the prose
-PII guard and the caret-popup whole-field/selection contracts (115 tests, plus
-five ignored local-model/live-release probes). Web/npm tests cover settings
-search/layout, inline chips, typing responsiveness, dictionary meaning and the
-open dictionary pack builder/normalizers (41 tests). The standalone caret-icon
-crate has 23 unit tests and a manually exercised Windows native-window contract.
+idle scheduling, offline dictionary pack loading/lookup, online dictionary
+catalog download/verification, meaning shortcut local/AI fallback, automatic AI
+grammar/typo, metadata-only diagnostics, stable caret-popup keys and read-only
+selection surfaces, Scintilla mid-line splitting, OpenCode lane migration and
+shared-key handling, verified model-pack storage and fail-closed runtime, host
+font sanitising, the prose PII guard and the caret-popup whole-field/selection
+contracts (117 tests, plus five ignored local-model/live-release probes).
+Web/npm tests cover settings search/layout, inline chips, typing
+responsiveness, dictionary meaning and the open dictionary pack builder/
+normalizers (42 tests). The standalone caret-icon crate has 23 unit tests and
+a manually exercised Windows native-window contract.
 
 `bench` is the accuracy and latency gate: it runs the real core over JSONL
 corpora, reports top-1/top-3/MRR, keystroke savings, spelling and grammar

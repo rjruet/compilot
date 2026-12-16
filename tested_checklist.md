@@ -4,6 +4,15 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-16 - Offline Dictionary online pack catalog and verified download
+
+- [x] Settings → Offline Dictionary lists **Available packs to download** from `dictionary_catalog` with `lekhok-open-bn-en` 2026.12.16 metadata, license/attribution/source/SHA-256, Installed/update badges, Download & install / Download update, Release page, progress bar/text, Refresh and `role="status"` status (`dictionary-meaning.test.mjs`, `settings-layout.test.mjs`).
+- [x] Backend `dictionary_download_install`: single-flight guard, fixed pinned HTTPS URL, proxy-aware HTTP agent, 180 s timeout, 64 MB cap, progress events, exact byte + SHA-256 verification, temp cleanup, manifest id/version match, atomic install; unknown id and invalid catalog entry rejected; `dictionary_open_release` opens only the static catalog release URL (`dictionary.rs` catalog tests pass).
+- [x] No network on typing path: catalog/download commands are explicit UI actions only; both offline dictionary toggles remain off by default; no user text sent.
+- [x] Local gate: desktop Rust **117 passed / 5 ignored**; npm build + **42 tests** PASS; core **184 passed / 2 ignored** and **152 passed** (`--no-default-features`); bench PASS (175 samples; p95 0.005 ms; typos/grammar 100%; LID 99.1%); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed** + release DLL; caret **23 passed / 2 ignored**; Android **29 JVM tests**, debug APK BUILD SUCCESSFUL, privacy/core-sync PASS; fmt PASS.
+- [ ] Live named-app UI check (open Settings → Offline Dictionary → click Download & install → progress → Installed badge → meaning shortcut/typo chip) and installed public artifact check pending; no workflow Verified.
+- [ ] ≥500 EN/BN typo benchmark and external-app meaning popup remain pending.
+
 ## 2026-12-16 - v0.1.18-preview release prep
 
 - [x] Release prep: PR #74 merged (`3962479`); version `0.1.18-preview` / `118` verified (`scripts/verify-version.mjs`); Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced + core sync PASS; release notes `docs/release-notes/0.1.18-preview.md` written.
