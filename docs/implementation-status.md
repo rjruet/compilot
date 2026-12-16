@@ -100,6 +100,23 @@ setup.
   rebuilt for all three ABIs and `android/core-artifacts.json` synced; release
   notes added at `docs/release-notes/0.1.16-preview.md`. Preview release only
   (no signing secrets; no Verified workflows).
+- **Preview release published (v0.1.16-preview, 2026-12-16):** release run
+  **49816031946** (verify, Windows, Android, publish) succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.16-preview as a
+  pre-release from commit `8fbb7e3`. Every downloaded asset matched
+  `SHA256SUMS.txt`: installer **11,347,304 bytes** SHA-256
+  `9c5314b8e872feab081d0fa766da5cff91b8b1a162ff55eff38f47c84758d3b7`;
+  portable ZIP **5,303,256 bytes** SHA-256
+  `2de34269e06c9d77f4a7b144e3608ccf121d9cf70d663fde0328666bc6814281`; APK
+  **20,099,671 bytes** SHA-256
+  `6c5b6a72e8d2f0581b9dcd0bb4698a1aae53ad5890ee4c986e6432dd26cf7a6c`;
+  standalone EXE **15,362,048 bytes** SHA-256
+  `80b26ca11a5b159c59c586c1309905be73c1a44d029dd9e36697c5bcd03f4e6d`.
+  Standalone EXE `--build-info` reports `version=0.1.16-preview` /
+  `ghost_model=gpt-6-luna`, Authenticode `NotSigned`; signing notes are
+  `Unsigned preview` / `Debug key (preview only)`; the portable ZIP contains
+  that standalone EXE. Installed public UI and clean-profile checks remain
+  pending; no workflow is Verified.
 - **Remaining gaps:** external-app correction chips are shown in the ghost
   overlay at the caret, not independently anchored above each word/span;
   non-editable selection-only surface is implemented but not live-tested; no

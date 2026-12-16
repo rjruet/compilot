@@ -685,7 +685,38 @@ Release cuts are phase exits, not dates.
 | **v0.4 — Multilingual** | Phases 3–4 | 20 languages with published scores; LID ≥ 98%; grammar F0.5 and false-fix gates |
 | **v1.0 — Five platforms** | Phases 6–8 plus Phase 9 proof | Signed/notarized/rollback; 80+ languages; WCAG 2.2 AA; crash-free ≥ 99.7%; public scorecard |
 
-**Current release truth (2026-12-16):** `v0.1.15-preview` is published at
+**Current release truth (2026-12-16):** `v0.1.16-preview` is published as a
+pre-release at
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.16-preview
+(release run **49816031946**; verify, Windows, Android and publish jobs passed)
+from commit `8fbb7e3`. Every downloaded asset matched `SHA256SUMS.txt`:
+installer **11,347,304 bytes** SHA-256
+`9c5314b8e872feab081d0fa766da5cff91b8b1a162ff55eff38f47c84758d3b7`; portable
+ZIP **5,303,256 bytes** SHA-256
+`2de34269e06c9d77f4a7b144e3608ccf121d9cf70d663fde0328666bc6814281`; APK
+**20,099,671 bytes** SHA-256
+`6c5b6a72e8d2f0581b9dcd0bb4698a1aae53ad5890ee4c986e6432dd26cf7a6c`;
+standalone EXE **15,362,048 bytes** SHA-256
+`80b26ca11a5b159c59c586c1309905be73c1a44d029dd9e36697c5bcd03f4e6d`. The
+standalone EXE `--build-info` reports `version=0.1.16-preview` /
+`ghost_model=gpt-6-luna`, Authenticode `NotSigned`; signing notes are
+`Unsigned preview` / `Debug key (preview only)`. The portable ZIP contains that
+EXE. It ships inline square-bracket correction chips, local-first learned →
+grammar/typo → AI correction hierarchy, automatic local and opt-in AI
+grammar/typos, ghost punctuation/space preview=accept parity, structured AI
+empty-response retry, stable eight-action caret popup keys with visible
+8,000-char limit and read-only selection surfaces, correction memory/recency/
+bounded pruning, debounced learning flush, adaptive UIA read timing and synced
+Android native libraries. Local gate: core 179/2 ignored (+147 no-default) with
+predict_bench p50 0.1449 ms / p95 0.1834 ms, bench PASS (175 samples; p50 0.002
+/ p95 0.005 / p99 0.013 ms, typo/grammar 100%, LID 99.1%), desktop 114/5
+ignored, caret 23/2 ignored, FFI 12/1 + 2 conformance, IME 23 + release DLL,
+mobile core 147, Android debug + JVM 29 + core sync PASS, npm build + 20
+tests, fmt/sync/version `0.1.16-preview`/116 PASS. Installed public UI,
+clean-profile install and named-app live UI checks remain pending; no workflow
+Verified.
+
+**Previous release truth (v0.1.15-preview, 2026-12-16):** `v0.1.15-preview` is published at
 https://github.com/rjruet/compilot-release/releases/tag/v0.1.15-preview (release
 run **49774928768**; verify, Windows, Android and publish jobs passed). Every
 downloaded asset matched `SHA256SUMS.txt`: installer **11,266,617 bytes** SHA-256
@@ -1068,6 +1099,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 
 | Date | Item | Status |
 |---|---|---|
+| 2026-12-16 | v0.1.16-preview published | Release run 49816031946 published pre-release https://github.com/rjruet/compilot-release/releases/tag/v0.1.16-preview from commit `8fbb7e3`; every downloaded asset matched `SHA256SUMS.txt` (installer `9c5314b8…` 11,347,304 bytes, portable ZIP `2de34269…` 5,303,256 bytes, APK `6c5b6a72…` 20,099,671 bytes, standalone EXE `80b26ca1…` 15,362,048 bytes); standalone EXE `--build-info` `0.1.16-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` / `Debug key (preview only)`; portable ZIP contains standalone EXE; installed public UI and clean-profile checks pending; no workflow Verified |
 | 2026-12-16 | v0.1.16-preview release prep | Feature PR #67 merged (`d7892bf`); version bumped to `0.1.16-preview` (`version_code=116`) across manifests/lockfiles/Android; Android native libs rebuilt 3 ABIs + artifacts synced + sync PASS; release notes `docs/release-notes/0.1.16-preview.md` added; preview only (no signing secrets, no Verified workflow); tag/publish to be recorded after release run |
 | 2026-12-16 | v4 corrections/UX slice (commit `56e3073`, CI 49811955023 success) | Inline bracket chips (editor mirror overlay above spans; learned/grammar/typo/AI labels), local-first correction hierarchy with persisted correction memory/recency/pruning, automatic local (180 ms) and opt-in AI (1300 ms idle) grammar/typo, ghost punctuation+space preview/accept parity, structured AI empty-response errors + retry, stable caret popup (`Ctrl+Shift+Space`, `Alt+Down`/`F4`, arrows/Home/End/1–8, Enter Run/Apply, Esc list→popup, Ctrl+C), visible 8,000-char limit, non-editable selection-only Copy-only surfaces, Proofread action/toggle removed, `Ctrl+Shift+G/T`; gates core 179/2 (+147 no-default; predict_bench p50 0.1449 ms / p95 0.1834 ms), bench PASS (175 samples; p95 0.005 ms; typos/grammar 100%; LID 99.1%), desktop 114/5, caret 23/2, FFI 12/1+2 conformance, IME 23, Android libs rebuilt 3 ABIs + sync PASS + debug APK + JVM 29 (UP-TO-DATE), npm build+20 tests, fmt PASS; pending: live named-app checks, per-word external chip anchoring, licensed EN/BN lexicon, DPAPI, instrumented device test, PR merge/release |
 | 2026-12-11 | Configurable Suggest now key | New global `forceKey` (default `Ctrl+Alt+G`), Settings capture/reset, collision fallback, immediate local ghost with AI fallback; forced paint passes but Tab after force failed in the installed release (normal auto ghost accepts); hook lifecycle fix open; desktop 64 passed/3 ignored (+2), web build + 3 tests, fmt PASS |
