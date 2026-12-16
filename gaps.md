@@ -221,6 +221,14 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
+**Revision 30 (2026-12-16, v0.1.18-preview release prep):**
+PR #74 merged (`3962479`) with the open EN↔BN dictionary pack builder/core
+fixes. Version bumped to `0.1.18-preview` (`version_code=118`) across
+core/desktop/Android manifests, lockfiles and Android/desktop config; Android
+native core rebuilt 3 ABIs and `android/core-artifacts.json` synced; release
+notes `docs/release-notes/0.1.18-preview.md` added. Preview only (no signing
+secrets, no Verified workflows); tag/publish pending the release run.
+
 **Revision 29 (2026-12-16, open offline EN↔BN dictionary pack built, verified and published):**
 The open dictionary data gap is now closed at pack level: `scripts/build-open-dictionary-pack.mjs`
 builds a real, deterministic, SHA-256-pinned pack `lekhok-open-bn-en` version

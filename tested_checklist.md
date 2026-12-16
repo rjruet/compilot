@@ -4,6 +4,11 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-16 - v0.1.18-preview release prep
+
+- [x] Release prep: PR #74 merged (`3962479`); version `0.1.18-preview` / `118` verified (`scripts/verify-version.mjs`); Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced + core sync PASS; release notes `docs/release-notes/0.1.18-preview.md` written.
+- [ ] Public `v0.1.18-preview` release tag/publish evidence pending the release run.
+
 ## 2026-12-16 - Open offline EN↔BN dictionary pack built, verified and published
 
 - [x] Reproducible pack builder `scripts/build-open-dictionary-pack.mjs`: pinned HTTPS sources + SHA-256 fail-closed cache/download; normalizes Kaikki Bengali/English, `bn-en-dictionary` 1.0.2, CC0 `wikidict-en`, wmkeyboard-data Bengali frequency/AOSP English/Banglish guard lists, then invokes `build-dictionary-pack.mjs`; `desktop/test/dictionary-pack-build.test.mjs` covers source pins, normalization helpers and tar/gzip parsing.
