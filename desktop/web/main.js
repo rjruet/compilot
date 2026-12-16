@@ -63,6 +63,27 @@ const dictionaryDownloadProgress = element("dictionaryDownloadProgress");
 const dictionaryDownloadBar = element("dictionaryDownloadBar");
 const dictionaryDownloadText = element("dictionaryDownloadText");
 const dictionaryCatalogStatus = element("dictionaryCatalogStatus");
+const learnedDataSummary = element("learnedDataSummary");
+const learnedDataProfilePath = element("learnedDataProfilePath");
+const learnedDataSearch = element("learnedDataSearch");
+const learnedDataRefresh = element("learnedDataRefresh");
+const learnedDataList = element("learnedDataList");
+const learnedDataStatus = element("learnedDataStatus");
+const learnedTabWords = element("learnedTabWords");
+const learnedTabPhrases = element("learnedTabPhrases");
+const learnedTabCorrections = element("learnedTabCorrections");
+const learnedDataClearWords = element("learnedDataClearWords");
+const learnedDataClearPhrases = element("learnedDataClearPhrases");
+const learnedDataClearCorrections = element("learnedDataClearCorrections");
+const learnedDataClearAll = element("learnedDataClearAll");
+const learnedDataSelectAll = element("learnedDataSelectAll");
+const learnedDataRemoveSelected = element("learnedDataRemoveSelected");
+const openDeveloperWebsite = element("openDeveloperWebsite");
+const openDeveloperGithub = element("openDeveloperGithub");
+const openDeveloperLinkedin = element("openDeveloperLinkedin");
+const meaningShortcut = element("meaningShortcut");
+const meaningShortcutReset = element("meaningShortcutReset");
+const meaningShortcutHint = element("meaningShortcutHint");
 const meaningPopup = element("meaningPopup");
 const meaningWord = element("meaningWord");
 const meaningSource = element("meaningSource");
@@ -249,6 +270,7 @@ const THEME_KEY = "lekhok-theme";
 const DEFAULT_LANGUAGE_SHORTCUT = "Ctrl+Alt+L";
 const DEFAULT_LAYOUT_SHORTCUT = "Ctrl+Alt+B";
 const DEFAULT_FORCE_SHORTCUT = "Ctrl+Space";
+const DEFAULT_MEANING_SHORTCUT = "Ctrl+Shift+`";
 const SHORTCUT_PROMPT = "Press keys…";
 let desktopSettings = {
     startWithWindows: false,
@@ -281,6 +303,7 @@ let desktopSettings = {
     dismissKey: "esc",
     cycleKey: "alt+right",
     forceKey: DEFAULT_FORCE_SHORTCUT,
+    meaningShortcut: DEFAULT_MEANING_SHORTCUT,
     enabledApps: [],
     settingsVersion: 3,
     suggestAllApps: true,
@@ -293,6 +316,7 @@ let desktopSettings = {
 let recordingShortcut = false;
 let recordingLayoutShortcut = false;
 let recordingForceShortcut = false;
+let recordingMeaningShortcut = false;
 let downloadingModel = "";
 function radioValue(name) {
     return (document.querySelector(`input[name="${name}"]:checked`)?.value ?? null);
@@ -354,6 +378,11 @@ function setForceShortcutField(value) {
     const next = value.trim() || DEFAULT_FORCE_SHORTCUT;
     forceKey.value = next;
     forceKey.dataset.value = next;
+}
+function setMeaningShortcutField(value) {
+    const next = value.trim() || DEFAULT_MEANING_SHORTCUT;
+    meaningShortcut.value = next;
+    meaningShortcut.dataset.value = next;
 }
 /**
  * Write anywhere settings stay visible but inert until the ghost line is on,
@@ -429,6 +458,9 @@ function renderDesktopSettings(settings) {
     dismissKey.value = settings.dismissKey || "esc";
     cycleKey.value = settings.cycleKey || "alt+right";
     setForceShortcutField(settings.forceKey || DEFAULT_FORCE_SHORTCUT);
+    if (!recordingMeaningShortcut) {
+        setMeaningShortcutField(settings.meaningShortcut || DEFAULT_MEANING_SHORTCUT);
+    }
     refreshAssistTuning();
     floatingAiEnabled.checked = settings.floatingAiEnabled;
     dictionaryMeanings.checked = Boolean(settings.dictionaryMeanings);
@@ -546,6 +578,7 @@ function collectDesktopSettings() {
         dismissKey: dismissKey.value,
         cycleKey: cycleKey.value,
         forceKey: forceKey.dataset.value || DEFAULT_FORCE_SHORTCUT,
+        meaningShortcut: meaningShortcut.dataset.value || DEFAULT_MEANING_SHORTCUT,
         // The app toggles update the live set; do not let a later Save sheet
         // round-trip an older allow-list back over them.
         enabledApps: [...enabledApps],
@@ -968,6 +1001,10 @@ const SETTINGS_PANELS = {
         title: "Offline Dictionary",
         description: "Download or install an open-license dictionary pack for local meanings and typo fixes.",
     },
+    "learned-data": {
+        title: "Learned Data",
+        description: "Review, edit and remove words, phrases and corrections learned on this computer.",
+    },
     shortcuts: {
         title: "Keyboard shortcuts",
         description: "Rebind global shortcuts and ghost-line keys.",
@@ -1022,7 +1059,11 @@ const SETTINGS_DEEP_LINKS = {
     "ghost-appearance": "ghost-appearance",
     "writing-language": "writing-language",
     dictionary: "dictionary",
+    "learned-data": "learned-data",
+    learned: "learned-data",
     shortcuts: "shortcuts",
+    shortcut: "shortcuts",
+    start: "startup",
     startup: "startup",
     "lekhok-ai": "lekhok-ai",
     "local-ai": "local-ai",
@@ -1037,6 +1078,7 @@ const SETTINGS_DEEP_LINKS = {
     issues: "issues",
     details: "issues",
     about: "about",
+    developer: "about",
     help: "help",
 };
 let activeSettingsPanel = "appearance";
@@ -1240,6 +1282,9 @@ function activateSettingsPanel(key, scrollTarget) {
     const info = SETTINGS_PANELS[panelKey];
     settingsPanelTitle.textContent = info.title;
     settingsPanelDescription.textContent = info.description;
+    if (panelKey === "learned-data") {
+        void loadLearnedData();
+    }
     if (!scrollTarget) {
         settingsBody.scrollTop = 0;
         return;
@@ -1430,7 +1475,8 @@ async function downloadDictionaryFromCatalog(id) {
         renderDictionaryStatus(status);
         dictionaryHint.textContent = `Downloaded and installed ${status.id} ${status.version}.`;
         await loadDictionaryCatalog();
-        dictionaryCatalogStatus.textContent = `Installed ${status.id} ${status.version}. Enable the offline features below when you want them.`;
+        dictionaryCatalogStatus.textContent = `Installed ${status.id} ${status.version}. Offline dictionary meanings are now on; dictionary typo suggestions stay off until you enable them.`;
+        await loadDesktopSettings();
     }
     catch (error) {
         dictionaryDownloading = "";
@@ -1496,8 +1542,9 @@ async function installDictionaryPack() {
         dictionaryHint.textContent = "Installing and verifying dictionary pack…";
         const status = await invoke("dictionary_install", { path });
         renderDictionaryStatus(status);
-        dictionaryHint.textContent = `Installed ${status.id} ${status.version}.`;
+        dictionaryHint.textContent = `Installed ${status.id} ${status.version}. Offline dictionary meanings are now on; dictionary typo suggestions stay off until you enable them.`;
         void loadDictionaryCatalog();
+        void loadDesktopSettings();
     }
     catch (error) {
         dictionaryHint.textContent = String(error);
@@ -1531,8 +1578,412 @@ async function removeDictionaryPack() {
         dictionaryHint.textContent = String(error);
     }
 }
+let learnedData = {
+    summary: { words: 0, phrases: 0, bigrams: 0, trigrams: 0, corrections: 0, forgotten: 0, profileBytes: 0 },
+    words: [],
+    phrases: [],
+    corrections: [],
+    profilePath: "",
+    truncated: false,
+};
+let learnedKind = "words";
+let learnedQuery = "";
+let learnedSearchTimer = null;
+let editingLearned = null;
+let learnedVisibleKeys = [];
+const selectedLearned = new Set();
+async function loadLearnedData() {
+    if (!window.__TAURI__)
+        return;
+    try {
+        learnedData = await invoke("learned_data_snapshot", {
+            query: learnedQuery,
+            limit: 200,
+        });
+        renderLearnedData();
+    }
+    catch (error) {
+        learnedDataStatus.textContent = String(error);
+    }
+}
+function learnedEmptyText() {
+    return learnedQuery.trim()
+        ? "No learned entries match that search."
+        : "No learned entries in this category yet.";
+}
+function makeLearnedButton(label, onClick) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ghost";
+    button.textContent = label;
+    button.addEventListener("click", onClick);
+    return button;
+}
+function learnedItemKey(kind, value) {
+    return `${kind}:${value}`;
+}
+function learnedSelectionBox(kind, value, label) {
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.className = "learned-select";
+    const key = learnedItemKey(kind, value);
+    box.checked = selectedLearned.has(key);
+    box.setAttribute("aria-label", `Select ${label}`);
+    box.addEventListener("change", () => {
+        if (box.checked)
+            selectedLearned.add(key);
+        else
+            selectedLearned.delete(key);
+        updateLearnedBulkControls();
+    });
+    return box;
+}
+function updateLearnedBulkControls() {
+    const selectedVisible = learnedVisibleKeys.filter((key) => selectedLearned.has(key));
+    const allSelected = learnedVisibleKeys.length > 0 &&
+        selectedVisible.length === learnedVisibleKeys.length;
+    learnedDataSelectAll.disabled = learnedVisibleKeys.length === 0;
+    learnedDataSelectAll.textContent = allSelected
+        ? "Clear selection"
+        : "Select all shown";
+    learnedDataRemoveSelected.disabled = selectedVisible.length === 0;
+    learnedDataRemoveSelected.textContent = `Remove selected (${selectedVisible.length})`;
+}
+function renderLearnedData() {
+    learnedDataSummary.textContent = `${learnedData.summary.words} words · ${learnedData.summary.phrases} phrases · ${learnedData.summary.corrections} corrections`;
+    learnedDataProfilePath.textContent = learnedData.profilePath
+        ? `${learnedData.profilePath}${learnedData.summary.profileBytes > 0 ? ` · ${formatBytes(learnedData.summary.profileBytes)}` : ""}`
+        : "profile not configured";
+    learnedTabWords.classList.toggle("active", learnedKind === "words");
+    learnedTabPhrases.classList.toggle("active", learnedKind === "phrases");
+    learnedTabCorrections.classList.toggle("active", learnedKind === "corrections");
+    learnedDataList.replaceChildren();
+    learnedVisibleKeys = [];
+    const addRow = (build) => {
+        const row = document.createElement("div");
+        row.className = "learned-data-row";
+        build(row);
+        learnedDataList.append(row);
+    };
+    const addEditActions = (row, valueInputs, countInput, save) => {
+        const actions = document.createElement("div");
+        actions.className = "pause-group";
+        const saveBtn = makeLearnedButton("Save", () => {
+            void (async () => {
+                try {
+                    await save();
+                    editingLearned = null;
+                    await loadLearnedData();
+                    await updateStatus();
+                    learnedDataStatus.textContent = "Learned entry updated.";
+                }
+                catch (error) {
+                    learnedDataStatus.textContent = String(error);
+                }
+            })();
+        });
+        const cancelBtn = makeLearnedButton("Cancel", () => {
+            editingLearned = null;
+            renderLearnedData();
+        });
+        for (const input of valueInputs)
+            input.addEventListener("keydown", (event) => {
+                if (event.key === "Enter")
+                    saveBtn.click();
+                if (event.key === "Escape")
+                    cancelBtn.click();
+            });
+        if (countInput)
+            countInput.addEventListener("keydown", (event) => {
+                if (event.key === "Enter")
+                    saveBtn.click();
+                if (event.key === "Escape")
+                    cancelBtn.click();
+            });
+        actions.append(saveBtn, cancelBtn);
+        row.append(actions);
+    };
+    if (learnedKind === "words") {
+        if (learnedData.words.length === 0) {
+            learnedDataList.textContent = learnedEmptyText();
+        }
+        for (const item of learnedData.words) {
+            const key = learnedItemKey("words", item.word);
+            learnedVisibleKeys.push(key);
+            const editing = editingLearned?.kind === "words" && editingLearned.original === item.word;
+            addRow((row) => {
+                if (editing) {
+                    const input = document.createElement("input");
+                    input.className = "learned-edit-input";
+                    input.value = item.word;
+                    input.setAttribute("aria-label", "Learned word");
+                    const count = document.createElement("input");
+                    count.className = "learned-count-input";
+                    count.type = "number";
+                    count.min = "1";
+                    count.max = "1000000000";
+                    count.value = String(item.count);
+                    count.setAttribute("aria-label", "Word count");
+                    row.append(input, count);
+                    addEditActions(row, [input], count, async () => {
+                        await invoke("learned_word_update", {
+                            original: item.word,
+                            word: input.value,
+                            count: Number(count.value),
+                        });
+                    });
+                    return;
+                }
+                const value = document.createElement("span");
+                value.className = "learned-value";
+                value.textContent = item.word;
+                const meta = document.createElement("span");
+                meta.className = "learned-meta";
+                meta.textContent = `${item.count}\u00d7`;
+                row.append(learnedSelectionBox("words", item.word, item.word), value, meta, makeLearnedButton("Edit", () => {
+                    editingLearned = { kind: "words", original: item.word };
+                    renderLearnedData();
+                }), makeLearnedButton("Remove", () => {
+                    void (async () => {
+                        try {
+                            await invoke("learned_word_remove", {
+                                word: item.word,
+                                forgetPermanently: false,
+                            });
+                            await loadLearnedData();
+                            await updateStatus();
+                            learnedDataStatus.textContent = "Learned word removed.";
+                        }
+                        catch (error) {
+                            learnedDataStatus.textContent = String(error);
+                        }
+                    })();
+                }), makeLearnedButton("Forget", () => {
+                    void (async () => {
+                        try {
+                            await invoke("learned_word_remove", {
+                                word: item.word,
+                                forgetPermanently: true,
+                            });
+                            await loadLearnedData();
+                            await updateStatus();
+                            learnedDataStatus.textContent = "Word removed and marked never to relearn.";
+                        }
+                        catch (error) {
+                            learnedDataStatus.textContent = String(error);
+                        }
+                    })();
+                }));
+            });
+        }
+    }
+    else if (learnedKind === "phrases") {
+        if (learnedData.phrases.length === 0) {
+            learnedDataList.textContent = learnedEmptyText();
+        }
+        for (const item of learnedData.phrases) {
+            const key = learnedItemKey("phrases", item.phrase);
+            learnedVisibleKeys.push(key);
+            const editing = editingLearned?.kind === "phrases" && editingLearned.original === item.phrase;
+            addRow((row) => {
+                if (editing) {
+                    const input = document.createElement("input");
+                    input.className = "learned-edit-input";
+                    input.value = item.phrase;
+                    input.setAttribute("aria-label", "Learned phrase");
+                    const count = document.createElement("input");
+                    count.className = "learned-count-input";
+                    count.type = "number";
+                    count.min = "1";
+                    count.max = "1000000000";
+                    count.value = String(item.count);
+                    count.setAttribute("aria-label", "Phrase count");
+                    row.append(input, count);
+                    addEditActions(row, [input], count, async () => {
+                        await invoke("learned_phrase_update", {
+                            original: item.phrase,
+                            phrase: input.value,
+                            count: Number(count.value),
+                        });
+                    });
+                    return;
+                }
+                const value = document.createElement("span");
+                value.className = "learned-value";
+                value.textContent = item.phrase;
+                const meta = document.createElement("span");
+                meta.className = "learned-meta";
+                meta.textContent = `${item.count}\u00d7 \u00b7 ${item.wordCount} words`;
+                row.append(learnedSelectionBox("phrases", item.phrase, item.phrase), value, meta, makeLearnedButton("Edit", () => {
+                    editingLearned = { kind: "phrases", original: item.phrase };
+                    renderLearnedData();
+                }), makeLearnedButton("Remove", () => {
+                    void (async () => {
+                        try {
+                            await invoke("learned_phrase_remove", { phrase: item.phrase });
+                            await loadLearnedData();
+                            await updateStatus();
+                            learnedDataStatus.textContent = "Learned phrase removed.";
+                        }
+                        catch (error) {
+                            learnedDataStatus.textContent = String(error);
+                        }
+                    })();
+                }));
+            });
+        }
+    }
+    else {
+        if (learnedData.corrections.length === 0) {
+            learnedDataList.textContent = learnedEmptyText();
+        }
+        for (const item of learnedData.corrections) {
+            const key = learnedItemKey("corrections", item.typed);
+            learnedVisibleKeys.push(key);
+            const editing = editingLearned?.kind === "corrections" && editingLearned.original === item.typed;
+            addRow((row) => {
+                if (editing) {
+                    const typed = document.createElement("input");
+                    typed.className = "learned-edit-input";
+                    typed.value = item.typed;
+                    typed.setAttribute("aria-label", "Typed word");
+                    const replacement = document.createElement("input");
+                    replacement.className = "learned-edit-input";
+                    replacement.value = item.replacement;
+                    replacement.setAttribute("aria-label", "Replacement word");
+                    row.append(typed, replacement);
+                    addEditActions(row, [typed, replacement], null, async () => {
+                        await invoke("learned_correction_update", {
+                            original: item.typed,
+                            typed: typed.value,
+                            replacement: replacement.value,
+                        });
+                    });
+                    return;
+                }
+                const value = document.createElement("span");
+                value.className = "learned-value";
+                value.textContent = `${item.typed} \u2192 ${item.replacement}`;
+                row.append(learnedSelectionBox("corrections", item.typed, `${item.typed} to ${item.replacement}`), value, makeLearnedButton("Edit", () => {
+                    editingLearned = { kind: "corrections", original: item.typed };
+                    renderLearnedData();
+                }), makeLearnedButton("Remove", () => {
+                    void (async () => {
+                        try {
+                            await invoke("learned_correction_remove", { typed: item.typed });
+                            await loadLearnedData();
+                            await updateStatus();
+                            learnedDataStatus.textContent = "Learned correction removed.";
+                        }
+                        catch (error) {
+                            learnedDataStatus.textContent = String(error);
+                        }
+                    })();
+                }));
+            });
+        }
+    }
+    updateLearnedBulkControls();
+    learnedDataStatus.textContent = learnedData.truncated
+        ? "Showing the first 200 matching entries per category. Search to narrow the list."
+        : `${learnedData.summary.words} words \u00b7 ${learnedData.summary.bigrams} bigrams \u00b7 ${learnedData.summary.trigrams} trigrams \u00b7 ${learnedData.summary.phrases} phrases \u00b7 ${learnedData.summary.corrections} corrections \u00b7 ${learnedData.summary.forgotten} forgotten`;
+}
+async function clearLearnedCategory(kind) {
+    const labels = {
+        words: "all learned words and related n-grams/phrases",
+        phrases: "all learned phrases",
+        corrections: "all learned corrections",
+        all: "all learned words, phrases, n-grams, corrections and forgotten list",
+    };
+    if (!window.confirm(`Clear ${labels[kind]}? Settings, enabled apps, dictionary packs and the AI key stay.`)) {
+        return;
+    }
+    try {
+        await invoke("learned_data_clear", { kind });
+        editingLearned = null;
+        if (kind === "all")
+            selectedLearned.clear();
+        else {
+            for (const key of [...selectedLearned]) {
+                if (key.startsWith(`${kind === "words" ? "words" : kind}:`)) {
+                    selectedLearned.delete(key);
+                }
+            }
+        }
+        await loadLearnedData();
+        await updateStatus();
+        learnedDataStatus.textContent = "Learned data cleared.";
+    }
+    catch (error) {
+        learnedDataStatus.textContent = String(error);
+    }
+}
+function toggleLearnedSelectAll() {
+    const selectedVisible = learnedVisibleKeys.filter((key) => selectedLearned.has(key));
+    const allSelected = learnedVisibleKeys.length > 0 &&
+        selectedVisible.length === learnedVisibleKeys.length;
+    for (const key of learnedVisibleKeys) {
+        if (allSelected)
+            selectedLearned.delete(key);
+        else
+            selectedLearned.add(key);
+    }
+    renderLearnedData();
+}
+async function removeSelectedLearned() {
+    const selectedVisible = learnedVisibleKeys.filter((key) => selectedLearned.has(key));
+    if (selectedVisible.length === 0)
+        return;
+    const kind = learnedKind;
+    const label = kind === "words" ? "words" : kind === "phrases" ? "phrases" : "corrections";
+    const forgetNote = kind === "words"
+        ? " Use Forget on a single word when you never want it learned again."
+        : "";
+    if (!window.confirm(`Remove ${selectedVisible.length} selected learned ${label}? Settings, enabled apps, dictionary packs and the AI key stay.${forgetNote}`)) {
+        return;
+    }
+    try {
+        for (const key of selectedVisible) {
+            const value = key.slice(kind.length + 1);
+            if (kind === "words") {
+                await invoke("learned_word_remove", {
+                    word: value,
+                    forgetPermanently: false,
+                });
+            }
+            else if (kind === "phrases") {
+                await invoke("learned_phrase_remove", { phrase: value });
+            }
+            else {
+                await invoke("learned_correction_remove", { typed: value });
+            }
+            selectedLearned.delete(key);
+        }
+        editingLearned = null;
+        await loadLearnedData();
+        await updateStatus();
+        learnedDataStatus.textContent = `Removed ${selectedVisible.length} selected learned ${label}.`;
+    }
+    catch (error) {
+        learnedDataStatus.textContent = String(error);
+        await loadLearnedData();
+        await updateStatus();
+    }
+}
+async function openDeveloperLink(kind) {
+    if (!window.__TAURI__)
+        return;
+    try {
+        await invoke("open_developer_link", { kind });
+    }
+    catch (error) {
+        showSettingsStatus(String(error), true);
+    }
+}
 let meaningSeq = 0;
 let lastMeaningText = "";
+let meaningOpenedAt = 0;
+let meaningShortcutGuardUntil = 0;
 function hideMeaningPopup() {
     meaningSeq += 1;
     meaningPopup.hidden = true;
@@ -1635,6 +2086,7 @@ async function lookupMeaningFromEditor() {
     }
     const query = currentMeaningQuery();
     meaningPopup.hidden = false;
+    meaningOpenedAt = performance.now();
     meaningWord.textContent = query || "Word meaning";
     meaningSource.hidden = true;
     meaningAttribution.textContent = "";
@@ -1719,6 +2171,8 @@ function shortcutKeyName(event) {
         return code.slice(5);
     if (/^F([1-9]|1[0-2])$/.test(code))
         return code;
+    if (code === "Backquote")
+        return "`";
     if ([
         "Space",
         "ArrowUp",
@@ -1734,7 +2188,6 @@ function shortcutKeyName(event) {
         "PageUp",
         "PageDown",
         "Insert",
-        "Backquote",
         "Backslash",
         "BracketLeft",
         "BracketRight",
@@ -1779,6 +2232,16 @@ function finishForceShortcutRecording(accept) {
     }
     forceKeyHint.textContent =
         "Click the field, then press the keys you want - for example Ctrl+Space.";
+}
+function finishMeaningShortcutRecording(accept) {
+    recordingMeaningShortcut = false;
+    meaningShortcut.classList.remove("recording");
+    meaningShortcut.blur();
+    if (!accept) {
+        setMeaningShortcutField(desktopSettings.meaningShortcut);
+    }
+    meaningShortcutHint.textContent =
+        "Click the field, then press the keys you want - default Ctrl+Shift+`.";
 }
 async function loadDesktopSettings() {
     if (!window.__TAURI__)
@@ -2012,6 +2475,8 @@ async function saveDesktopSettings(announce = false) {
     const warning = await takeShortcutWarning();
     if (warning) {
         languageShortcutHint.textContent = warning;
+        if (/meaning/i.test(warning))
+            meaningShortcutHint.textContent = warning;
         if (announce) {
             showSettingsStatus(`Saved. ${warning}`, true);
         }
@@ -2027,9 +2492,11 @@ function openSettings(focusAi = false) {
     settingsSheet.hidden = false;
     void loadIssues();
     void loadUpdateState();
+    void loadDesktopSettings();
     clearSettingsSearch(false);
     buildSettingsSearchIndex();
     void loadDictionaryStatus();
+    void loadLearnedData();
     activateSettingsPanel(focusAi ? "cloud-ai" : activeSettingsPanel);
     element("settingsClose").focus();
 }
@@ -3084,10 +3551,15 @@ function wireEvents() {
         }
     });
     window.__TAURI__?.event?.listen("lekhok-meaning-shortcut", () => {
+        const now = performance.now();
+        if (now < meaningShortcutGuardUntil)
+            return;
+        meaningShortcutGuardUntil = now + 250;
         void lookupMeaningFromEditor();
     });
     void loadDictionaryStatus();
     void loadDictionaryCatalog();
+    void loadLearnedData();
     window.addEventListener("resize", () => renderInlineChips());
     window.__TAURI__?.event?.listen("lekhok-inline-shortcut", (event) => {
         const mode = event.payload?.mode === "typo" ? "typo" : "grammar";
@@ -3130,8 +3602,12 @@ function wireEvents() {
         const before = caret > 0 ? value[caret - 1] : "";
         const inserted = input.data ?? "";
         // Typing priority: hide stale ghost/chips at once without layout work.
-        if (!meaningPopup.hidden)
+        // Keep a freshly opened meaning popup through the shortcut's own
+        // key/input echo, but hide it for any real typing after that.
+        if (!meaningPopup.hidden &&
+            performance.now() - meaningOpenedAt > 120) {
             hideMeaningPopup();
+        }
         dismissSuggestionImmediately();
         clearInlineChips();
         inlineLocalSeq += 1;
@@ -3517,6 +3993,96 @@ function wireEvents() {
         setLayoutShortcutField(DEFAULT_LAYOUT_SHORTCUT);
         layoutShortcutHint.textContent =
             "Default restored. Press Save settings to register it.";
+    });
+    meaningShortcut.addEventListener("focus", () => {
+        recordingMeaningShortcut = true;
+        meaningShortcut.classList.add("recording");
+        meaningShortcut.value = SHORTCUT_PROMPT;
+        meaningShortcutHint.textContent =
+            "Press a key combination with Ctrl, Alt, Shift or Win. Esc cancels.";
+    });
+    meaningShortcut.addEventListener("keydown", (event) => {
+        if (!recordingMeaningShortcut)
+            return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === "Escape") {
+            finishMeaningShortcutRecording(false);
+            return;
+        }
+        const mods = modifierNames(event);
+        const key = shortcutKeyName(event);
+        if (!key) {
+            meaningShortcut.value = `${mods.length ? `${mods.join("+")}+` : ""}…`;
+            return;
+        }
+        if (mods.length === 0) {
+            meaningShortcutHint.textContent =
+                "Add Ctrl, Alt, Shift or Win so normal typing is not captured.";
+            return;
+        }
+        setMeaningShortcutField([...mods, key].join("+"));
+        recordingMeaningShortcut = false;
+        meaningShortcut.classList.remove("recording");
+        meaningShortcut.blur();
+        meaningShortcutHint.textContent =
+            "Press Save settings to register this shortcut.";
+    });
+    meaningShortcut.addEventListener("blur", () => {
+        if (recordingMeaningShortcut)
+            finishMeaningShortcutRecording(false);
+    });
+    meaningShortcutReset.addEventListener("click", () => {
+        finishMeaningShortcutRecording(false);
+        setMeaningShortcutField(DEFAULT_MEANING_SHORTCUT);
+        meaningShortcutHint.textContent =
+            "Default restored. Press Save settings to register it.";
+    });
+    openDeveloperWebsite.addEventListener("click", () => {
+        void openDeveloperLink("website");
+    });
+    openDeveloperGithub.addEventListener("click", () => {
+        void openDeveloperLink("github");
+    });
+    openDeveloperLinkedin.addEventListener("click", () => {
+        void openDeveloperLink("linkedin");
+    });
+    learnedDataRefresh.addEventListener("click", () => {
+        void loadLearnedData();
+    });
+    learnedDataSearch.addEventListener("input", () => {
+        learnedQuery = learnedDataSearch.value;
+        selectedLearned.clear();
+        if (learnedSearchTimer !== null)
+            window.clearTimeout(learnedSearchTimer);
+        learnedSearchTimer = window.setTimeout(() => {
+            learnedSearchTimer = null;
+            void loadLearnedData();
+        }, 120);
+    });
+    [learnedTabWords, learnedTabPhrases, learnedTabCorrections].forEach((tab) => {
+        tab.addEventListener("click", () => {
+            learnedKind = tab.dataset.learnedKind ?? "words";
+            editingLearned = null;
+            selectedLearned.clear();
+            renderLearnedData();
+        });
+    });
+    learnedDataSelectAll.addEventListener("click", toggleLearnedSelectAll);
+    learnedDataRemoveSelected.addEventListener("click", () => {
+        void removeSelectedLearned();
+    });
+    learnedDataClearWords.addEventListener("click", () => {
+        void clearLearnedCategory("words");
+    });
+    learnedDataClearPhrases.addEventListener("click", () => {
+        void clearLearnedCategory("phrases");
+    });
+    learnedDataClearCorrections.addEventListener("click", () => {
+        void clearLearnedCategory("corrections");
+    });
+    learnedDataClearAll.addEventListener("click", () => {
+        void clearLearnedCategory("all");
     });
     forceKey.addEventListener("focus", () => {
         recordingForceShortcut = true;
@@ -4845,6 +5411,9 @@ async function init() {
     if (shortcutWarning) {
         showSettingsStatus(shortcutWarning, true);
         languageShortcutHint.textContent = shortcutWarning;
+        if (/meaning/i.test(shortcutWarning)) {
+            meaningShortcutHint.textContent = shortcutWarning;
+        }
     }
     await updateStatus();
     await loadAiConfig();

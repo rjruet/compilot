@@ -149,6 +149,134 @@ test("backend registers the shortcut and verifies/handles dictionary packs", () 
   assert.match(coreLexicon, /tied/);
 });
 
+test("Settings has a Learned Data menu with view, edit, remove and clear wiring", () => {
+  assert.match(index, /data-settings-target="learned-data"/);
+  assert.match(index, /data-settings-panel="learned-data"/);
+  assert.match(index, /<span>Learned Data<\/span>/);
+  for (const token of [
+    "loadLearnedData",
+    "renderLearnedData",
+    "clearLearnedCategory",
+    "removeSelectedLearned",
+    "toggleLearnedSelectAll",
+    "learnedSelectionBox",
+    "selectedLearned",
+    "learned_data_snapshot",
+    "learned_word_update",
+    "learned_word_remove",
+    "learned_phrase_update",
+    "learned_phrase_remove",
+    "learned_correction_update",
+    "learned_correction_remove",
+    "learned_data_clear",
+    "editingLearned",
+    "forgetPermanently",
+    "Forget",
+    "profileBytes",
+  ]) {
+    assert.match(main, new RegExp(token));
+  }
+  assert.match(index, /Clear all learned data/);
+  assert.match(index, /id="learnedDataSelectAll"/);
+  assert.match(index, /id="learnedDataRemoveSelected"/);
+  assert.match(main, /profileBytes: number/);
+  assert.match(main, /selectedVisible\.length/);
+  assert.match(main, /window\.confirm\(/);
+  for (const token of [
+    "learned_data_snapshot",
+    "learned_word_update",
+    "learned_word_remove",
+    "learned_phrase_update",
+    "learned_phrase_remove",
+    "learned_correction_update",
+    "learned_correction_remove",
+    "learned_data_clear",
+    "fn learned_data_snapshot",
+    "fn learned_word_update",
+  ]) {
+    assert.match(rustMain, new RegExp(`fn ${token.replace("fn ", "")}`));
+  }
+  assert.match(rustMain, /fn learned_data_snapshot/);
+  assert.match(rustMain, /fn learned_word_update/);
+  assert.match(rustMain, /fn learned_word_remove/);
+  assert.match(rustMain, /fn learned_phrase_update/);
+  assert.match(rustMain, /fn learned_phrase_remove/);
+  assert.match(rustMain, /fn learned_correction_update/);
+  assert.match(rustMain, /fn learned_correction_remove/);
+  assert.match(rustMain, /fn learned_data_clear/);
+  const coreEngine = readFileSync(new URL("../../core/src/engine.rs", import.meta.url), "utf8");
+  const corePredictor = readFileSync(new URL("../../core/src/predictor.rs", import.meta.url), "utf8");
+  assert.match(coreEngine, /pub fn learned_data/);
+  assert.match(coreEngine, /pub fn update_learned_word/);
+  assert.match(coreEngine, /profile_bytes: u64/);
+  assert.match(coreEngine, /pub fn remove_learned_word/);
+  assert.match(coreEngine, /pub fn clear_learned_data/);
+  assert.match(corePredictor, /pub fn update_word/);
+  assert.match(corePredictor, /pub fn update_phrase/);
+  assert.match(corePredictor, /pub fn update_correction/);
+  assert.match(corePredictor, /pub fn clear_learned/);
+  // Learned data mutations never run from the editor typing input handler.
+  const inputStart = main.indexOf('editor.addEventListener("input"');
+  const inputHandler = main.slice(inputStart, main.indexOf('editor.addEventListener("scroll"', inputStart));
+  assert.doesNotMatch(inputHandler, /learned_word_update|learned_data_clear|learned_word_remove/);
+});
+
+test("Settings About contains developer details from rjruet.github.io", () => {
+  const aboutStart = index.indexOf('data-settings-panel="about"');
+  const aboutEnd = index.indexOf('data-settings-panel="help"', aboutStart);
+  const about = index.slice(aboutStart, aboutEnd);
+  assert.match(about, /id="aboutDeveloperCard"/);
+  assert.match(about, /Md\. Rabiul Alam/);
+  assert.match(about, /Software Engineer at Islami Bank Bangladesh PLC/);
+  assert.match(about, /Creator of Lekhok and BirdsEye/);
+  assert.match(about, /rjruet\.github\.io/);
+  assert.match(about, /id="openDeveloperWebsite"/);
+  assert.match(about, /id="openDeveloperGithub"/);
+  assert.match(about, /id="openDeveloperLinkedin"/);
+  assert.match(about, /https:\/\/rjruet\.github\.io\//);
+  assert.match(about, /github\.com\/rjruet/);
+  assert.match(about, /linkedin\.com\/in\/md-rabiul-alam-6382a833\//);
+  assert.match(about, /Based in Bangladesh/);
+  assert.match(about, /Rust, Dart and Go/);
+  assert.match(main, /open_developer_link/);
+  assert.match(main, /openDeveloperLink\("website"\)/);
+  assert.match(rustMain, /fn open_developer_link/);
+  assert.match(rustMain, /https:\/\/rjruet\.github\.io\//);
+  assert.match(rustMain, /https:\/\/github\.com\/rjruet/);
+  assert.match(rustMain, /https:\/\/www\.linkedin\.com\/in\/md-rabiul-alam-6382a833\//);
+  assert.match(rustMain, /Unknown developer link/);
+});
+
+test("Keyboard shortcuts panel exposes configurable meaning shortcut and registration", () => {
+  assert.match(index, /id="meaningShortcut"/);
+  assert.match(index, /id="meaningShortcutReset"/);
+  assert.match(index, /id="meaningShortcutHint"/);
+  assert.match(index, /Meaning lookup shortcut/);
+  assert.match(main, /const DEFAULT_MEANING_SHORTCUT = "Ctrl\+Shift\+`"/);
+  assert.match(main, /meaningShortcut: string/);
+  assert.match(main, /meaningShortcut: meaningShortcut\.dataset\.value \|\| DEFAULT_MEANING_SHORTCUT/);
+  assert.match(main, /setMeaningShortcutField/);
+  assert.match(main, /recordingMeaningShortcut/);
+  assert.match(rustMain, /DEFAULT_MEANING_SHORTCUT/);
+  assert.match(rustMain, /MEANING_SHORTCUT/);
+  assert.match(rustMain, /fn register_meaning_shortcut/);
+  assert.match(rustMain, /meaning_shortcut: String/);
+  assert.match(rustMain, /meaning_shortcut: DEFAULT_MEANING_SHORTCUT/);
+  assert.match(rustMain, /register_meaning_shortcut\(&app, &settings\.meaning_shortcut\)/);
+  // Catalog install enables local dictionary meanings.
+  assert.match(rustMain, /fn enable_dictionary_meanings/);
+  assert.match(rustMain, /enable_dictionary_meanings\(&app\)/);
+  // Opening Settings reloads saved settings; popup stays usable through the
+  // shortcut's own key/input echo and hides for real typing after that.
+  assert.match(main, /void loadDesktopSettings\(\);\s*clearSettingsSearch\(false\)/);
+  assert.match(main, /meaningOpenedAt/);
+  assert.match(main, /meaningShortcutGuardUntil/);
+  assert.match(main, /performance\.now\(\) - meaningOpenedAt > 120/);
+  assert.match(rustMain, /MEANING_SHORTCUT\.lock\(\)/);
+  assert.match(main, /developer: "about"/);
+  assert.match(main, /Offline dictionary meanings are now on; dictionary typo suggestions stay off/);
+});
+
 test("dictionary typo fixes are accepted at typo priority and labeled", () => {
   assert.match(main, /fix\.source === "dictionary"/);
   assert.match(main, /if \(source === "dictionary"\) return "dictionary";/);

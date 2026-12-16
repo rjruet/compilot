@@ -11,6 +11,7 @@ const NAV_ORDER = [
   ["ghost-appearance", "Ghost appearance"],
   ["writing-language", "Writing language"],
   ["dictionary", "Offline Dictionary"],
+  ["learned-data", "Learned Data"],
   ["shortcuts", "Keyboard shortcuts"],
   ["startup", "Startup &amp; window"],
   ["lekhok-ai", "Lekhok AI settings"],
@@ -86,11 +87,33 @@ test("existing controls stay in their mapped panels and ids remain unique", () =
     shortcuts: [
       "languageShortcut",
       "layoutShortcut",
+      "meaningShortcut",
+      "meaningShortcutReset",
+      "meaningShortcutHint",
       "forceKey",
       "acceptKey",
       "wordKey",
       "dismissKey",
       "cycleKey",
+    ],
+    "learned-data": [
+      "learnedDataSection",
+      "learnedDataSummary",
+      "learnedDataProfilePath",
+      "learnedDataSearch",
+      "learnedDataRefresh",
+      "learnedDataTabs",
+      "learnedTabWords",
+      "learnedTabPhrases",
+      "learnedTabCorrections",
+      "learnedDataList",
+      "learnedDataSelectAll",
+      "learnedDataRemoveSelected",
+      "learnedDataStatus",
+      "learnedDataClearWords",
+      "learnedDataClearPhrases",
+      "learnedDataClearCorrections",
+      "learnedDataClearAll",
     ],
     startup: ["startWithWindows", "startMinimized", "settingsOpenBar"],
     "lekhok-ai": ["aiEnabled", "assistAi", "assistAiSource", "assistDelay", "assistLength"],
@@ -101,7 +124,7 @@ test("existing controls stay in their mapped panels and ids remain unique", () =
     update: ["updatesSection", "updateNow", "updateAuto", "updateStatus"],
     diagnostics: ["ghostStatsSection", "ghostShown", "assistDiagnosticsRefresh", "assistDiagnostics"],
     issues: ["issuesSection", "issuesList", "issuesRefresh", "issuesClear"],
-    about: ["aboutVersion", "aboutProfilePath"],
+    about: ["aboutVersion", "aboutProfilePath", "aboutDeveloperCard", "openDeveloperWebsite", "openDeveloperGithub", "openDeveloperLinkedin"],
     help: ["helpSection"],
   };
   for (const [key, ids] of Object.entries(expectations)) {
@@ -152,4 +175,7 @@ test("settings navigation and global search are wired without backend changes", 
   assert.match(main, /details: "issues"/);
   assert.match(main, /aboutVersion\.textContent/);
   assert.match(main, /aboutProfilePath\.textContent/);
+  assert.match(main, /"learned-data"/);
+  assert.match(main, /learned: "learned-data"/);
+  assert.match(main, /learned_data_snapshot/);
 });

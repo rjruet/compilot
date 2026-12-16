@@ -753,6 +753,154 @@ impl Predictor {
         map.into_iter().collect()
     }
 
+    pub fn update_word(
+        &mut self,
+        original: &str,
+        new_word: &str,
+        count: u32,
+    ) -> Result<(), String> {
+        if count == 0 {
+            return Err("Count must be at least 1.".into());
+        }
+        let old = original.trim().to_string();
+        let new = normalize_learned_word(new_word)?;
+        if !self.counts.words.contains_key(&old) {
+            return Err("That learned word no longer exists.".into());
+        }
+        if new != old && self.counts.words.contains_key(&new) {
+            return Err("That word already exists in learned data.".into());
+        }
+        let retained_recency = self.recency.get(&old).copied().unwrap_or(0);
+        if new != old {
+            self.remove_word_internal(&old);
+            self.recency.insert(new.clone(), retained_recency);
+        }
+        self.counts.words.insert(new, count);
+        self.rebuild_prefix_index();
+        self.prune();
+        Ok(())
+    }
+
+    pub fn remove_word(&mut self, word: &str) -> Result<(), String> {
+        let word = word.trim().to_string();
+        if !self.counts.words.contains_key(&word) {
+            return Err("That learned word no longer exists.".into());
+        }
+        self.remove_word_internal(&word);
+        Ok(())
+    }
+
+    fn remove_word_internal(&mut self, word: &str) {
+        self.counts.words.remove(word);
+        self.corrections
+            .retain(|typed, fixed| typed != word && fixed.to_lowercase() != word);
+        self.recency.remove(word);
+        if let Some(key) = prefix_bucket_key(word) {
+            if let Some(bucket) = self.prefix_buckets.get_mut(&key) {
+                bucket.retain(|existing| existing != word);
+            }
+        }
+        self.counts
+            .bigrams
+            .retain(|(a, b), _| a != word && b != word);
+        self.counts
+            .trigrams
+            .retain(|(a, b, c), _| a != word && b != word && c != word);
+        self.counts
+            .phrases
+            .retain(|phrase, _| !phrase.split(' ').any(|part| part == word));
+    }
+
+    pub fn update_phrase(
+        &mut self,
+        original: &str,
+        new_phrase: &str,
+        count: u32,
+    ) -> Result<(), String> {
+        if count == 0 {
+            return Err("Count must be at least 1.".into());
+        }
+        let old = original.trim().to_string();
+        let new = normalize_learned_phrase(new_phrase)?;
+        if !self.counts.phrases.contains_key(&old) {
+            return Err("That learned phrase no longer exists.".into());
+        }
+        if new != old && self.counts.phrases.contains_key(&new) {
+            return Err("That phrase already exists in learned data.".into());
+        }
+        self.counts.phrases.remove(&old);
+        self.counts.phrases.insert(new, count);
+        self.prune();
+        Ok(())
+    }
+
+    pub fn remove_phrase(&mut self, phrase: &str) -> Result<(), String> {
+        let phrase = phrase.trim().to_string();
+        if self.counts.phrases.remove(&phrase).is_none() {
+            return Err("That learned phrase no longer exists.".into());
+        }
+        Ok(())
+    }
+
+    pub fn update_correction(
+        &mut self,
+        original: &str,
+        typed: &str,
+        replacement: &str,
+    ) -> Result<(), String> {
+        let old = original.trim().to_lowercase();
+        let new_typed = normalize_learned_word(typed)?.to_lowercase();
+        let new_fixed = normalize_learned_word(replacement)?;
+        if new_typed == new_fixed.to_lowercase() {
+            return Err("Typed word and replacement must differ.".into());
+        }
+        if !self.corrections.contains_key(&old) {
+            return Err("That learned correction no longer exists.".into());
+        }
+        if new_typed != old && self.corrections.contains_key(&new_typed) {
+            return Err("That typed word already has a learned correction.".into());
+        }
+        if new_typed != old {
+            self.corrections.remove(&old);
+        }
+        self.corrections.insert(new_typed, new_fixed);
+        Ok(())
+    }
+
+    pub fn remove_correction(&mut self, typed: &str) -> Result<(), String> {
+        let typed = typed.trim().to_lowercase();
+        if self.corrections.remove(&typed).is_none() {
+            return Err("That learned correction no longer exists.".into());
+        }
+        Ok(())
+    }
+
+    pub fn clear_learned(&mut self, kind: &str) -> Result<(), String> {
+        match kind {
+            "words" => {
+                self.counts.words.clear();
+                self.counts.bigrams.clear();
+                self.counts.trigrams.clear();
+                self.counts.phrases.clear();
+                self.recency.clear();
+                self.prefix_buckets.clear();
+            }
+            "phrases" => self.counts.phrases.clear(),
+            "corrections" => self.corrections.clear(),
+            "all" => {
+                self.counts = Counts::default();
+                self.corrections.clear();
+                self.recency.clear();
+                self.clock = 0;
+                self.prefix_buckets.clear();
+                self.index_ready = true;
+            }
+            _ => return Err("Unknown learned-data category.".into()),
+        }
+        self.prune();
+        Ok(())
+    }
+
     pub fn forget(&mut self, word: &str) {
         let word = word.to_lowercase();
         self.counts.words.remove(&word);
@@ -793,6 +941,33 @@ impl Predictor {
 
 fn script_compatible(word: &str, target: Script) -> bool {
     target == Script::Other || tokenizer::script_of(word) == target
+}
+
+fn normalize_learned_word(value: &str) -> Result<String, String> {
+    let word = value.trim();
+    if word.is_empty() {
+        return Err("Word cannot be empty.".into());
+    }
+    if word.chars().count() > 64
+        || word.split_whitespace().count() != 1
+        || word.chars().any(|ch| ch.is_control())
+    {
+        return Err("Word must be a single token up to 64 characters.".into());
+    }
+    Ok(word.to_lowercase())
+}
+
+fn normalize_learned_phrase(value: &str) -> Result<String, String> {
+    let phrase = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = phrase.split(' ').filter(|part| !part.is_empty()).count();
+    if phrase.is_empty()
+        || !(2..=24).contains(&words)
+        || phrase.chars().count() > 512
+        || phrase.chars().any(|ch| ch.is_control())
+    {
+        return Err("Phrase must be 2-24 words and at most 512 characters.".into());
+    }
+    Ok(phrase.to_lowercase())
 }
 
 fn apply_case(typed: &str, word: &str) -> String {
@@ -1095,6 +1270,75 @@ mod tests {
             predictor.record_correction(&from, &to);
         }
         assert!(predictor.corrections().len() <= MAX_CORRECTIONS);
+    }
+
+    #[test]
+    fn learned_data_edits_update_buckets_corrections_and_categories() {
+        let mut predictor = Predictor::new();
+        predictor.observe("alpha beta gamma", &HashSet::new());
+        let phrase = predictor
+            .counts()
+            .phrases
+            .keys()
+            .next()
+            .cloned()
+            .expect("observed phrase");
+        assert!(predictor.update_phrase(&phrase, "one two three", 5).is_ok());
+        assert_eq!(predictor.counts().phrases.get("one two three"), Some(&5));
+        assert!(!predictor.counts().phrases.contains_key(&phrase));
+        assert!(predictor
+            .update_phrase("one two three", "single", 2)
+            .is_err());
+        assert!(predictor
+            .update_phrase("one two three", "one two three", 0)
+            .is_err());
+
+        predictor.record_correction("beta", "better");
+        assert!(predictor.update_word("beta", "delta", 8).is_ok());
+        assert!(predictor.counts().words.contains_key("delta"));
+        assert!(!predictor.counts().words.contains_key("beta"));
+        assert!(predictor
+            .complete("de", &[], 4)
+            .iter()
+            .any(|c| c.text == "delta"));
+        assert!(!predictor.corrections().contains_key("beta"));
+        assert!(predictor.update_word("delta", "alpha", 2).is_err());
+        assert!(predictor.update_word("delta", "", 2).is_err());
+        assert!(predictor.update_word("delta", "bad word", 2).is_err());
+        assert!(predictor.remove_word("missing").is_err());
+
+        predictor.observe("gamma helper", &HashSet::new());
+        assert!(predictor.counts().phrases.contains_key("gamma helper"));
+        assert!(predictor.remove_word("gamma").is_ok());
+        assert!(!predictor.counts().words.contains_key("gamma"));
+        assert!(!predictor.counts().phrases.contains_key("gamma helper"));
+        assert!(predictor.counts().phrases.contains_key("one two three"));
+        assert!(predictor.remove_phrase("gamma helper").is_err());
+
+        predictor.record_correction("teh", "the");
+        assert!(predictor
+            .update_correction("teh", "recieve", "receive")
+            .is_ok());
+        assert_eq!(
+            predictor.corrections().get("recieve").map(String::as_str),
+            Some("receive")
+        );
+        assert!(predictor
+            .update_correction("recieve", "same", "same")
+            .is_err());
+        assert!(predictor.remove_correction("teh").is_err());
+        assert!(predictor.remove_correction("recieve").is_ok());
+
+        predictor.observe("hello world", &HashSet::new());
+        predictor.clear_learned("phrases").unwrap();
+        assert!(predictor.counts().phrases.is_empty());
+        assert!(!predictor.counts().words.is_empty());
+        predictor.clear_learned("words").unwrap();
+        assert!(predictor.counts().words.is_empty());
+        assert!(predictor.counts().bigrams.is_empty());
+        predictor.clear_learned("corrections").unwrap();
+        assert!(predictor.corrections().is_empty());
+        assert!(predictor.clear_learned("unknown").is_err());
     }
 
     #[test]

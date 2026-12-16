@@ -639,11 +639,11 @@ repository:
   local profile file.
 - Stats: words saved, keystrokes saved, acceptance rate, typos fixed, WPM.
 - **Structured Settings with global search.** Settings opens as a two-pane dialog:
-  a left sidebar with Search and sixteen sections (Appearance, Ghost appearance,
-  Writing language, Offline Dictionary, Keyboard shortcuts, Startup & window,
-  Lekhok AI settings, Local AI Model, Cloud AI Model and BYOK, Network & Proxy,
-  Apps accession permission, Update, Ghost activity & diagnostics, Issues,
-  About, Help) and the selected section on the right. Search matches section
+  a left sidebar with Search and seventeen sections (Appearance, Ghost appearance,
+  Writing language, Offline Dictionary, Learned Data, Keyboard shortcuts,
+  Startup & window, Lekhok AI settings, Local AI Model, Cloud AI Model and BYOK,
+  Network & Proxy, Apps accession permission, Update, Ghost activity &
+  diagnostics, Issues, About, Help) and the selected section on the right. Search matches section
   names, control labels, helper text and options, highlights matches in the
   sidebar, and jumps to and briefly highlights the control; `Ctrl+F` focuses
   search and `Esc` clears it before closing Settings. All controls keep their
@@ -663,13 +663,18 @@ repository:
   Dictionary** installs and verifies openly licensed `.lekhokdict` packs
   (Wiktionary/Kaikki CC BY-SA or CC0/CC BY 4.0 open data; license, source and
   attribution are required and shown). Two toggles are off by default:
-  **Offline dictionary meanings** and **Dictionary typo suggestions**.
-  `Ctrl+Shift+\`` looks up the selected word(s) or the word at the caret in the
-  editor: local dictionary meanings appear first in a non-activating popup with
-  headword/POS/translations and attribution; only on a local miss, when AI is
-  explicitly configured and the field is not sensitive/incognito, it asks the
-  configured model for a concise meaning (labeled with the model, memory-only,
-  never learned). Maintainers can build deterministic packs with
+  **Offline dictionary meanings** and **Dictionary typo suggestions**. Explicitly
+  installing or downloading a dictionary pack turns **Offline dictionary
+  meanings** on; **Dictionary typo suggestions** stays off until you enable it.
+  ``Ctrl+Shift+` `` (configurable under **Settings → Keyboard shortcuts → Meaning
+  lookup shortcut**, with Reset and collision handling) looks up the selected
+  word(s) or the word at the caret in the editor: local dictionary meanings
+  appear first in a non-activating popup with headword/POS/translations and
+  attribution; only on a local miss, when AI is explicitly configured and the
+  field is not sensitive/incognito, it asks the configured model for a concise
+  meaning (labeled with the model, memory-only, never learned). From another app
+  the shortcut currently shows a clear info notice; the external-app selection
+  popup remains unimplemented. Maintainers can build deterministic packs with
   `scripts/build-dictionary-pack.mjs` from normalized entries, valid words and
   frequency data.
   - **Download from the built-in online list:** open **Settings → Offline
@@ -702,6 +707,20 @@ repository:
     words, keep the first character, skip valid words and skip unranked guard
     words (so Banglish input is not rewritten); suggestions remain off by
     default and require an explicit `Tab`/click accept.
+- **Learned Data menu (Settings → Learned Data).** A separate sidebar panel
+  shows the live profile's learned words, phrases and correction memory with
+  profile path and file size, search, Words/Phrases/Corrections tabs, Edit
+  (rename/count or typed→replacement), Remove, Forget (words never relearn),
+  per-row selection with Select all shown / Remove selected, and Clear
+  words/phrases/corrections/all confirmations. Every change updates the
+  in-memory `Predictor`, saves `lekhok-profile.json` atomically, refreshes ghost
+  suggestions without restart and preserves settings, enabled apps, dictionary
+  packs and the AI key. The profile remains plaintext JSON (encryption pending).
+- **About → Developer card.** Settings → About shows Md. Rabiul Alam, Software
+  Engineer at Islami Bank Bangladesh PLC, Bangladesh, creator of Lekhok and
+  BirdsEye, with visible fixed HTTPS links to `https://rjruet.github.io/`,
+  `github.com/rjruet` and `linkedin.com/in/md-rabiul-alam-6382a833/`. Links open
+  only on explicit click in the system browser; unknown targets are rejected.
 - Settings: suggestion length (1–18 words), suggestions shown (1–3), timing,
   pause 30 min / 1 hour.
 - Saving settings never fails because a global shortcut is taken: the other

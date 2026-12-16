@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-16 (v0.1.15-preview)
+**Last revised:** 2026-12-17 (pre-meaning-shortcut, Learned Data and Developer card slice)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,41 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 33 (2026-12-17, meaning shortcut fixes, Learned Data menu and Developer card):**
+Settings -> Keyboard shortcuts now exposes a configurable **Meaning lookup
+shortcut** row (default ``Ctrl+Shift+` ``, recording, Reset, hint) persisted as
+`DesktopSettings.meaning_shortcut` with migration and collision handling
+against active language/layout/suggest-now and fixed global shortcuts;
+registration failures report metadata-only warnings at startup/Save instead of
+being ignored. Meaning lookup stays local dictionary first with AI fallback only
+on a local miss when meanings are enabled, AI is configured and the field is
+not incognito/sensitive/secret/URL/email; editor selection/caret popup adds a
+shortcut-event debounce and open-input guard so the hotkey echo cannot close it,
+Settings reloads saved state on open, and explicit pack install/download now
+turns Offline dictionary meanings on while typo suggestions stay off by
+default. New **Settings -> Learned Data** (17th sidebar item/panel) provides
+search, Words/Phrases/Corrections tabs, profile path/size, bounded snapshot
+(`learned_data_snapshot`), inline edit/save/cancel, single Remove, Forget
+(never relearn), row selection with Select all shown / Remove selected, and
+Clear words/phrases/corrections/all confirmations. Core `Predictor`/`Engine`
+update/remove/clear methods validate single tokens/phrases/correction pairs and
+sensitive-looking text, clean buckets/n-grams/phrases, persist atomically,
+refresh assist and preserve settings/apps/packs/AI key; profile remains
+plaintext JSON. **Settings -> About** now has a Developer card (Md. Rabiul Alam,
+Software Engineer at Islami Bank Bangladesh PLC, Bangladesh; creator of Lekhok
+and BirdsEye) with visible fixed HTTPS website/GitHub/LinkedIn links opened only
+by an explicit click through `open_developer_link` (unknown targets rejected).
+Gate: desktop 120/5 ignored (+3), npm build + 45 tests (+3), core 187/2 ignored
+(+5; 155 no-default-features), `predict_bench` 640 calls p50 0.3291 ms / p95
+1.0000 ms, bench PASS (175 samples, p50 0.002 / p95 0.005 / p99 0.012 ms; typos
+and grammar 100%, LID 99.1%), langpacks PASS 100%, ablation PASS 0.0, FFI 12/
+1+2, IME 23 + release DLL, caret 23/2, Android JVM 29 + debug APK +
+3-ABI core rebuild/sync + privacy PASS, fmt PASS. Still open: live named-app UI
+validation of the shortcut/panels/links (no workflow Verified), external-app
+selection popup remains an info notice and is explicitly documented as
+unsupported, plaintext profile encryption, installed public-artifact check,
+>=500 EN/BN typo benchmark and Android instrumented rerun.
 
 **Revision 32 (2026-12-16, v0.1.19-preview release prep and publication):**
 PR #77 merged (`c9702cc`) with the Offline Dictionary online pack catalog and
@@ -1139,7 +1174,7 @@ These remain real gaps versus the competitors, but they come after the niche-fir
 | Styles | Built-in styles (Professional, Friendly, Concise) | ✗ | ✅ | ✗ | P1 |
 | Styles | Plain-English custom styles | ✗ | ✅ | ◐ custom AI instruction on selection | P1 |
 | Styles | Per-app style and instructions | ✗ | ✅ | ✗ | P2 |
-| Learning | Search/filter/forget-all | ✅ | ✅ | ◐ one list, one-word Forget | P1 |
+| Learning | Search/filter/forget-all | ✅ | ✅ | ◐ Settings -> Learned Data now searches/edits/removes/clears words, phrases and corrections with selection; vocabulary import/export, encrypted profile and backup/restore still open | P1 |
 | Learning | Vocabulary import | ✅ | ✗ | ✗ | P1 |
 | Learning | Profile backup/restore/transfer | ✅ | ◐ | ✗ | P1 |
 | Learning | Per-app learning toggle and clear | ✗ | ✅ | ✗ backend exists but is dead | P1 |
@@ -1151,7 +1186,7 @@ These remain real gaps versus the competitors, but they come after the niche-fir
 
 **Styles:** because Lekhok keeps AI out of the keystroke path, implement a **local rule-based style layer** (tone substitutions, greeting/closing templates, brevity rules) for the typing path, or an explicit **assisted mode** with a local model. Do not pretend the existing AI-actions card is a style feature.
 
-**Learning:** finish the dead per-app controls, add search/filter/forget-all, import/export, backup/restore, and per-language profiles. The engine already has atomic JSON writes, bounded maps, and a persisted `forgotten` set; the missing piece is the management UI and the seed-word bug below.
+**Learning:** Settings -> Learned Data now reviews, searches, edits, removes, forgets and clears learned words, phrases and correction memory (with atomic profile saves and live predictor/assist refresh); import/export, backup/restore, encrypted profile storage and per-language profiles remain open. The engine already has atomic JSON writes, bounded maps, and a persisted `forgotten` set.
 
 **Insights:** the data is mostly in `Stats`; add weekly, per-app, per-language, and time-saved views, all local and exportable. Free to use means no telemetry — keep it that way.
 
