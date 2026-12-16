@@ -130,20 +130,22 @@ flowchart LR
 
 **Goal:** Fix a detected spelling or grammar mistake without rewriting the whole line.
 
-1. Type a mistake detected by the local high-confidence typo table or grammar rules.
-2. The core returns a span-scoped correction; the UI shows an `old → new` fix chip.
-3. Review the exact change.
-4. Press **Tab** or click the chip to accept only that span.
-5. Only the wrong span is replaced; surrounding words and sentence structure stay intact. Nothing is silently auto-corrected.
+1. Type a mistake. Lekhok checks the four-tier hierarchy: your learned correction memory, deterministic grammar and high-confidence typo rules, the bundled rules table (no licensed general lexicon is bundled yet), and only then — when AI is explicitly enabled and you pause — the model for unresolved spans.
+2. The editor shows the correction as a square-bracket chip `[ old → new ]` above the affected word/span; Write anywhere shows bracket fix chips in the ghost overlay. No popup is opened for grammar or typos.
+3. Review the exact change. Labeled badges show `learned`, `grammar`, `typo` or `AI`; AI spans are only added where local fixes did not resolve the text.
+4. Press **Tab** (or click a chip) to accept corrections one by one. Tab checks pending correction chips before accepting a ghost suggestion.
+5. Only the wrong span is replaced; surrounding words and sentence structure stay intact. Nothing is silently auto-corrected. Accepted local/learned/grammar/typo chips feed correction memory; AI chips are never learned.
 
 ```mermaid
 flowchart LR
-  A["Typed mistake"] --> B["Local core returns span correction"]
-  B --> C["Show fix chip: old → new"]
-  C --> D{"Accept?"}
-  D -->|Tab / click| E["Replace only that span"]
-  D -->|Ignore / keep typing| F["Leave text unchanged"]
-  E --> G["Stats: correction accepted"]
+  A["Typed mistake"] --> B["Learned memory → deterministic grammar/typo"]
+  B --> C{"Unresolved span?"}
+  C -->|No| D["Show bracket chip above span"]
+  C -->|Yes and AI enabled| E["AI check after idle pause; label AI"]
+  E --> D
+  D --> F{"Accept?"}
+  F -->|Tab / click| G["Replace only that span; Tab one by one"]
+  F -->|Ignore / keep typing| H["Leave text unchanged"]
 ```
 
 </details>
@@ -308,18 +310,19 @@ flowchart LR
 
 **Goal:** Run an AI action on the focused app's selected text or whole field without stealing focus.
 
-1. Focus an enabled editable field in another app.
+1. Focus an enabled editable field in another app (a non-editable surface requires a real selection and is Copy-only).
 2. Click the native **caret AI icon** or press `Ctrl+Shift+Space`.
-3. The non-activating themed popup opens pinned to the target and reads the selection or the whole focused field up to 8,000 characters.
-4. Choose one of nine actions: Neutral, Friendly, Professional, Concise, Extend, Rephrase, Proofread, Summarize or Expand.
-5. Press **Run** to preview the result in the popup; the target text is untouched.
-6. **Apply** re-validates app, target and exact selection/field text, then replaces only that exact preview. **Copy** copies it. Stale or sensitive targets and over-limit fields are refused.
+3. The non-activating themed popup opens pinned to the target and reads the selection or the whole focused field up to 8,000 characters. The popup always shows the current character count against the 8,000 limit and marks read-only surfaces.
+4. Choose one of eight actions: Neutral, Friendly, Professional, Concise, Extend, Rephrase, Summarize or Expand. There is no Proofread action; grammar and typo fixes are automatic inline bracket chips.
+5. Press **Run** (or Enter) to preview the result in the popup; nothing runs automatically on caret movement, popup open, selection change or typing, and the target text is untouched.
+6. **Apply** re-validates app, target and exact selection/field text, then replaces only that exact preview. **Copy** copies it. Stale or sensitive targets, over-limit fields and read-only surfaces (Apply disabled) are refused.
+7. Stable keys: `Ctrl+Shift+Space` toggles the popup, `Alt+Down` or `F4` opens the action list, `↑/↓/Home/End` and `1–8` select an option, `Enter` confirms/runs/applies, `Esc` closes the list then the popup, and `Ctrl+C` copies the preview.
 
 ```mermaid
 flowchart LR
   A["Focus field in another app"] --> B["Click caret icon or Ctrl+Shift+Space"]
   B --> C["Pinned popup reads selection / whole field"]
-  C --> D["Choose one of 9 actions"]
+  C --> D["Choose one of 8 actions"]
   D --> E["Run"]
   E --> F["Show preview in popup"]
   F --> G{"Decision"}
@@ -387,27 +390,29 @@ flowchart LR
 </details>
 
 <details>
-<summary><strong>UC-14 — Enable and use opt-in AI proofreading in another app</strong></summary>
+<summary><strong>UC-14 — Use automatic AI grammar and typo chips in another app</strong></summary>
 
-**Goal:** Get AI spelling/grammar corrections without automatic rewriting.
+**Goal:** Get AI spelling/grammar help without a popup or automatic rewriting.
 
-1. Enable **Proofread with AI** in Write anywhere settings and configure a model source.
+1. Enable **Use AI for continuations, grammar and typos** in Write anywhere settings and configure a model source. There is no separate proofread toggle.
 2. Focus an exact-caret editable field (value-only fields are excluded) and type.
-3. After the longer idle pause, while no continuation request is busy, the focused line and context are sent for proofreading.
-4. The response is aligned into exact single-token `old → new` AI fix chips. Token-count changes, no-ops, cross-script rewrites, sensitive content and stale results are rejected.
-5. Cycle to an **AI fix** chip and press the accept key. Only that exact span is replaced; local primary/fix chips are never overwritten and AI fixes are never learned.
+3. Local learned correction memory and deterministic grammar/typo rules run first. Only when no local correction is pending, after the longer idle pause and while no continuation request is busy, the focused line and context are sent for grammar/typo correction.
+4. The response is aligned into exact bracket `[ old → new ]` fix chips in the ghost overlay (never the action popup), labeled AI. Token-count changes, no-ops, cross-script rewrites, sensitive content and stale results are rejected.
+5. Cycle to an **AI fix** chip and press the accept key. Only that exact span is replaced; local primary/fix chips are never overwritten and AI fixes are never learned. In the Lekhok editor the same AI fixes appear as bracket chips anchored above the affected spans after a 1300 ms idle pause, and `Ctrl+Shift+G` / `Ctrl+Shift+T` run explicit checks.
 
 ```mermaid
 flowchart LR
-  A["Enable Proofread with AI + type"] --> B["Longer pause"]
-  B --> C{"Continuation busy / sensitive / incognito?"}
-  C -->|Yes| D["Skip this pass"]
-  C -->|No| E["Request corrected text"]
-  E --> F["Align single-token edits"]
-  F --> G{"Safe exact edits?"}
-  G -->|No| H["Reject / no AI fix chip"]
-  G -->|Yes| I["Append AI fix chips"]
-  I --> J["Cycle to chip + accept exact span"]
+  A["Enable AI + type"] --> B["Local corrections first"]
+  B --> C{"Local correction pending?"}
+  C -->|Yes| D["Show local bracket chip; skip AI"]
+  C -->|No| E{"Longer idle / sensitive / incognito?"}
+  E -->|Yes| F["Skip this pass"]
+  E -->|No| G["Request corrected text"]
+  G --> H["Align span edits"]
+  H --> I{"Safe exact edits?"}
+  I -->|No| J["Reject / no AI fix chip"]
+  I -->|Yes| K["Append labeled AI bracket chips"]
+  K --> L["Cycle to chip + accept exact span"]
 ```
 
 </details>
@@ -444,7 +449,7 @@ flowchart LR
 
 1. Open Settings → **Ghost activity**.
 2. Refresh **Ghost activity** metrics: shown/accepted/dismissed, acceptance rate, model outcomes, first-token p50/p95.
-3. Refresh **Write-anywhere diagnostics**: app id/name, field kind, reader path (`uia-text`, `uia-value`, `scintilla`), gate/failure reason, line flags, offer counts, source, AI/proofreading state, latency and learned-word count.
+3. Refresh **Write-anywhere diagnostics**: app id/name, field kind, reader path (`uia-text`, `uia-value`, `scintilla`), gate/failure reason, line flags, offer counts, source, AI fix state, UIA read/local timing (`lastUiaReadUs`, `lastLocalUs`) and learned-word count.
 4. If an operation fails, check Settings → **Issues** and adjust app access, settings or model config.
 5. Diagnostics never contain field text, titles, URLs, keys or paths.
 
@@ -454,7 +459,7 @@ flowchart LR
   B --> C["Read app, reader, gate, source, timing"]
   C --> D{"Problem?"}
   D -->|Reader unsupported / blocked| E["Check Apps / privacy / field type"]
-  D -->|AI or proofread failed| F["Check model source, config, Issues"]
+  D -->|AI fix failed| F["Check model source, config, Issues"]
   D -->|No problem| G["Use selected app"]
   E --> H["Change setting + retest"]
   F --> H
@@ -678,15 +683,20 @@ repository:
   the opening shortcut cannot be closed by key auto-repeat. It works on the
   selected text when there is one, otherwise on the entire focused field (up to
   8,000 characters; longer fields ask for a shorter selection instead of
-  truncating). It offers Neutral/Friendly/Professional/Concise/Extend/Rephrase/
-  Proofread/Summarize/Expand in one custom picker, and picking an action never
-  closes the popup. **Run** shows the generated result in the popup with a
-  working animation and changes nothing in the target; **Apply** commits that
-  exact preview (replacing the whole field, or only the selection) and **Copy**
-  puts it on the clipboard for reading elsewhere. Both buttons stay available;
-  Copy is the primary button for mouse/selection focus and Apply for keyboard/
-  caret focus. `←`/`→` cycle actions, Enter runs or applies, `Ctrl+C` copies,
-  Esc closes, and any other key dismisses the popup before reaching the app.
+  truncating). The popup shows the character count against the 8,000-character
+  limit and marks read-only surfaces. It offers Neutral/Friendly/Professional/
+  Concise/Extend/Rephrase/Summarize/Expand in one custom picker, and picking an
+  action never closes the popup. **Run** (or Enter) shows the generated result in
+  the popup with a working animation and changes nothing in the target; nothing
+  runs automatically on icon movement, popup open, selection change or typing.
+  **Apply** commits that exact preview (replacing the whole field, or only the
+  selection) and **Copy** puts it on the clipboard for reading elsewhere.
+  Non-editable surfaces require a real selection and are Copy-only (Apply
+  disabled). Both buttons stay available; Copy is the primary button for
+  mouse/selection focus and Apply for keyboard/caret focus. `Alt+Down`/`F4`
+  opens the action list, `↑/↓`/`Home`/`End`/`1–8` select, Enter confirms/runs/
+  applies, `Ctrl+C` copies, `Esc` closes the list then the popup, and any other
+  key dismisses the popup before reaching the app.
   Apply re-checks the app, foreground target, and full field text or selection
   and refuses a stale target instead of pasting into changed text; sensitive
   or blocked fields close the popup and are never changed. The caret icon
@@ -766,19 +776,31 @@ repository:
   "Learned here" list.
 - **Metadata-only diagnostics.** Settings -> Ghost activity includes a
   Write-anywhere diagnostics panel showing app, reader path, gate, field kind,
-  local/alternate counts, active source, AI/proofreading state, timing and the
-  last no-offer reason. It never displays or stores field text, titles, URLs,
-  keys or paths.
+  counts, active source, AI/fix state, timing and the last no-offer reason. It
+  never displays or stores field text, titles, URLs, keys or paths.
 - **Works mid-sentence.** The text after the caret is preserved: accepting at
   `hel| world` produces `hello world`, never `hellolo world`. A caret inside a word
   only gets a change that replaces typed text, not an append.
-- **What you see is what Tab types.** A correction is shown as `old → new`, built
-  from the same plan that is typed; grammar fixes are scoped to the edited word, not
-  the whole line. Accepting lands the caret after the accepted text at the end of
-  the line in the editor and, when a host leaves the caret before synthetic text,
-  the assist path moves it there once without changing text. If the line or the
-  text after the caret changes before you press `Tab`, the offer is dropped rather
-  than applied to the wrong place.
+- **What you see is what Tab types.** A correction is shown as a bracket
+  `[ old → new ]` chip, built from the same plan that is typed; grammar fixes are
+  scoped to the edited word, not the whole line. Sentence ghosts end with the
+  appropriate `.`, `?` or Bengali `।` when needed, or with one separator space
+  when there is no punctuation, and the preview keeps that exact trailing
+  separator so accepting types exactly what was drawn. Accepting lands the
+  caret after the accepted text at the end of the line in the editor and, when
+  a host leaves the caret before synthetic text, the assist path moves it
+  there once without changing text. If the line or the text after the caret
+  changes before you press `Tab`, the offer is dropped rather than applied to
+  the wrong place.
+- **Editor inline chips.** Lekhok's own editor runs a local check after a short
+  typing pause and shows `[ old → new ]` chips above the affected spans with
+  `learned` / `grammar` / `typo` / `AI` labels. `Tab` accepts one chip at a
+  time (before ghost acceptance); `Esc` dismisses chips. AI chips appear after
+  a longer idle pause only when AI is explicitly enabled, never in sensitive
+  fields or incognito, and never replace local chips on the same span.
+  Diagnostics expose the UIA read and local prediction timing (`lastUiaReadUs` /
+  `lastLocalUs`); the profile uses in-memory prefix buckets and correction
+  memory rather than a disk database.
 - Works where Windows exposes the text field: Word, Notepad, Gmail and other browser
   text boxes, WhatsApp Desktop, AI chat, Sheets' cell editor. Fields Windows does not
   expose (some canvas apps) are skipped rather than guessed. Compatibility is still
@@ -805,12 +827,19 @@ repository:
   explicit opt-in. Choose **Local model pack** to run a verified
   `.lekhokmodel` download entirely offline, or **Cloud endpoint** for the BYOK
   configuration. Off by default.
-- **Proofread with AI (opt-in).** A separate toggle sends the focused line to
-  the selected model source after a longer pause for spelling, grammar and
-  punctuation. Non-streaming responses are aligned into exact single-token
-  `old → new` AI fix chips; multi-token rewrites, no-op, cross-script, value-only
-  fields, sensitive content, incognito and disabled apps are rejected. AI fixes
-  never replace a local primary or visible fix chip and are never learned.
+- **Automatic AI grammar/typo (opt-in via AI).** When **Use AI for continuations,
+  grammar and typos** is on, the focused line is sent after a longer idle pause
+  for spelling, grammar and punctuation, but only when no local correction is
+  pending. Local learned correction memory and deterministic grammar/typo rules
+  run first; the model only adds unresolved spans. Results appear as exact
+  bracket fix chips (in the ghost overlay for Write anywhere; anchored above the
+  affected word/span in the Lekhok editor), labeled AI — never in the action
+  popup. Token-count changes, no-op, cross-script, value-only fields, sensitive
+  content, incognito and disabled apps are rejected. AI fixes never replace a
+  local fix or primary ghost and are never learned. `Ctrl+Shift+G` checks
+  grammar and `Ctrl+Shift+T` checks typos; the editor runs local and (when
+  enabled) AI checks, while another app shows local bracket fix chips in the
+  overlay and its AI pass waits for the idle trigger.
 - **Notepad++ and WhatsApp Web.** The Scintilla reader now reads the text before
   the caret and the suffix after it, allowing span-safe mid-line fixes while
   suppressing append ghosts where real text follows the caret. Chromium
@@ -953,15 +982,18 @@ cargo run --release -- --check
 `core` covers the predictor (including learned prefix buckets), bilingual
 ranking, transliteration, the sign-first UniBijoy and historical UniBijoy Old
 composers, privacy gates, caret-scoped grammar edits, disabled-app blocking and
-the forgotten-word profile rule (172 tests, plus two ignored live OpenCode
-catalogue tests). `desktop` covers the assist offer/apply plans, ghost key
-bindings and continuation clamping, local-first primary with visible secondary
-AI streaming, AI proofreading span alignment, metadata-only diagnostics,
-Scintilla mid-line splitting, OpenCode lane migration and shared-key handling,
-verified model-pack storage and fail-closed runtime, host font sanitising, the
-prose PII guard and the caret-popup whole-field/selection contracts (112 tests,
-plus five ignored local-model/live-release probes). The standalone caret-icon
-crate has 23 unit tests and a manually exercised Windows native-window contract.
+the forgotten-word profile rule (179 tests with the AI feature, plus two ignored
+live OpenCode catalogue tests; 147 without default features). `desktop` covers
+the assist offer/apply plans, ghost key bindings and continuation clamping,
+ghost punctuation/space preview parity, local-first primary with visible
+secondary AI streaming, editor inline bracket correction chips, automatic
+AI grammar/typo, metadata-only diagnostics, stable caret-popup keys and
+read-only selection surfaces, Scintilla mid-line splitting, OpenCode lane
+migration and shared-key handling, verified model-pack storage and fail-closed
+runtime, host font sanitising, the prose PII guard and the caret-popup
+whole-field/selection contracts (114 tests, plus five ignored local-model/
+live-release probes). The standalone caret-icon crate has 23 unit tests and a
+manually exercised Windows native-window contract.
 
 `bench` is the accuracy and latency gate: it runs the real core over JSONL
 corpora, reports top-1/top-3/MRR, keystroke savings, spelling and grammar

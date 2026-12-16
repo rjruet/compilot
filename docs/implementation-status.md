@@ -25,6 +25,84 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-16 - v4 Windows correction/UX slice (branch `feat/windows-ai-errors-popup-inline`, commit `56e3073`, pushed; CI run 49811955023 success)
+
+- **Inline square-bracket correction chips:** `Engine::inline_corrections`
+  returns span-scoped character offsets with `source` values `learned`,
+  `grammar`, `typo`; the editor renders `[ old → new ]` buttons in a mirror
+  layer anchored above the affected word/span (`chipsLayer`/`chipsMirror`),
+  with learned/grammar/typo/AI badges and a dashed AI border. `Tab` accepts one
+  correction chip before any ghost suggestion; `Esc` dismisses chips; `Tab` on
+  the ghost still accepts the whole suggestion when no chip is pending.
+- **Local-first/AI grammar:** local learned correction memory → deterministic
+  grammar → high-confidence typo table runs automatically after a 180 ms typing
+  pause. When AI is explicitly enabled (editor `aiEnabled` + config, or Write
+  anywhere `assist_ai`), AI grammar runs only after a 1300 ms idle pause (editor)
+  or the longer external idle (`PROOFREAD_IDLE`), only with a non-sensitive
+  field, not incognito, and only adds spans not covered by local fixes; AI chips
+  are labeled `AI` and never learned. External AI fixes still use exact
+  single-token mismatch alignment in the ghost overlay (overlay `[ old → new ]`
+  fix chips; not the action popup). `Ctrl+Shift+G` / `Ctrl+Shift+T` trigger
+  grammar / typo checks globally: in the main window they reach the editor
+  chips, in another app local matching spans appear as bracket fix chips in the
+  ghost overlay.
+- **Ghost punctuation/space parity:** sentence suggestions and multi-word AI
+  merges receive a deterministic terminal `.`, `?` (question openers) or `।`
+  (Bengali last word) when missing; non-fix ghosts get one trailing space only
+  when they do not already end with whitespace or punctuation. `ghost_text`
+  keeps the trailing separator, so preview and accepted text are the same
+  string; backend and editor JS apply the same rule (`decorate_ghost_spacing`,
+  `ensure_sentence_punctuation`, `withGhostTrailingSpace`, `acceptSuggestion`).
+- **Caret action popup:** removed the Proofread action and the separate
+  Proofread with AI setting (auto AI grammar is covered by the AI opt-in);
+  stable keys: `Ctrl+Shift+Space` toggle, explicit **Run/Enter** only, list
+  toggle `Alt+Down`/`F4`, list navigation `↑/↓`, `Home/End`, `1–8`, `Esc`
+  closes list then popup, `Ctrl+C` copies preview. Temporary hook waits for
+  installation before show, swallows key repeat/hold while visible, and syncs
+  the list-open flag (`caret_menu_list_open`). Payload/UI show the 8,000-char
+  limit (`charLimit`) and read-only state; non-editable surfaces with a real
+  selection use `read_selection_field` (`scope=selection`, `writable=false`),
+  Run works on the selection, Apply is refused, Copy stays available.
+- **Core/profile:** correction memory persisted (`corrections`) with
+  backward-compatible serde defaults, recency logical clock persisted
+  (`recency`) for frequency/recency ties, bounded profile pruning (20,000 words,
+  50,000 bigrams, 50,000 trigrams, 2,000 phrases, 500 corrections), explicit
+  `record_correction` (single-token, local/learned/grammar/typo accepts only).
+  Structured AI empty-response errors (`TokenLimit`/`Refusal`/`Empty`) skip
+  reasoning/thinking parts, include actionability, and retry once with a larger
+  token budget when retryable; AI issue toast throttle is 900 s.
+- **Learning/UIA timing:** incremental learning updates memory per chunk and
+  flushes atomically on idle/app switch/disable/field loss (not per word);
+  diagnostics expose `lastUiaReadUs`; the assist loop adapts its read cadence
+  to the measured UIA cost. Correction memory and learned words are plaintext
+  on disk; DPAPI at-rest protection is still not implemented (learning remains
+  opt-in/off by default).
+- **Local gate run (2026-12-16):** core **179 passed / 2 ignored** with `ai`
+  feature and **147 passed** with `--no-default-features`; `predict_bench` p50
+  0.1449 ms / p95 0.1834 ms (640 calls, 0 blocked, 210 non-empty); bench
+  `--check` **PASS** (175 samples, p50 0.002 ms / p95 0.005 ms / p99 0.013 ms; typos
+  100%/100%, grammar F0.5 1.000, LID 99.1%, Bengali typos/grammar 100%,
+  next-word floor still 0% after seed removal); desktop **114 passed / 5
+  ignored**; caret icon **23 passed / 2 ignored**; FFI **12 passed / 1 ignored
+  + 2 conformance**; Windows IME **23 passed**; Android native core rebuilt for
+  all 3 ABIs (`scripts/build-android-core.ps1 -SkipBindings`), artifact sync
+  **PASS**, Android debug APK **BUILD SUCCESSFUL**, JVM tests **29** (report
+  read; task UP-TO-DATE); npm build + **20 tests** PASS; `cargo fmt --check`
+  PASS for core and desktop. `FullCorpusInstrumentedTest` on a device/emulator
+  was **not** run; no live named-app UI checks were run; version remains
+  `0.1.15-preview`; committed as `56e3073` and pushed to
+  `feat/windows-ai-errors-popup-inline`; hosted CI run **49811955023** succeeded
+  (core, bench, desktop, caret, FFI, IME, Android debug + core sync, mobile).
+  No release/PR merge yet; docs follow-up commit records this CI result.
+- **Remaining gaps:** external-app correction chips are shown in the ghost
+  overlay at the caret, not independently anchored above each word/span;
+  non-editable selection-only surface is implemented but not live-tested; no
+  licensed compact EN/BN lexicon is bundled (no license-reviewed data yet), so
+  the hierarchy is learned → deterministic → high-confidence table → AI; DPAPI
+  is pending; external shortcut `Ctrl+Shift+G/T` currently runs local
+  corrections only (AI grammar for external apps runs automatically after the
+  idle pause when AI is enabled).
+
 ## 2026-12-16 - v0.1.15-preview local-first streaming, proofreading diagnostics and surface fixes
 
 - **Shared core:** learned-word prefix buckets maintain completion lookup in

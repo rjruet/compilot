@@ -189,6 +189,7 @@
         };
         var SOURCES = {
           local: "Local",
+          "local-fix": "Local fix",
           ai: "AI",
           "ai-fix": "AI fix",
           phonetic: "Phonetic",
@@ -228,8 +229,8 @@
           var accept = payload.acceptLabel || "Tab";
           if (payload.fix) {
             // The label is built from the same base/replacement pair that
-            // accepting types, so what is shown here is exactly the change.
-            text.textContent = payload.label || "Fix this word";
+            // accepting types, and displayed as a square-bracket chip.
+            text.textContent = payload.label ? "[" + payload.label + "]" : "[Fix this word]";
             ghost.dataset.fix = "true";
             key.textContent = accept + " to fix";
             key.hidden = false;
@@ -258,8 +259,8 @@
             secondary.dataset.state = state;
             if (next.fix) {
               secondary.dataset.fix = "true";
-              secondarySource.textContent = "AI fix";
-              secondaryText.textContent = next.label || next.text || "Fix";
+              secondarySource.textContent = next.source === "local-fix" ? "Local fix" : "AI fix";
+              secondaryText.textContent = "[" + (next.label || next.text || "Fix") + "]";
             } else {
               delete secondary.dataset.fix;
               secondarySource.textContent = "AI";

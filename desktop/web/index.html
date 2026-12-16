@@ -42,7 +42,7 @@
             <div class="editor-head">
               <span class="eyebrow">Prediction playground</span>
               <div class="hints">
-                <kbd>Tab</kbd> accept all
+                <kbd>Tab</kbd> fix chip / accept
                 <kbd>→</kbd> one word
                 <kbd>Esc</kbd> dismiss
               </div>
@@ -50,6 +50,9 @@
             <div class="editor-wrap">
               <div class="ghost-clip" aria-hidden="true">
                 <div class="ghost-content" id="ghostContent"></div>
+              </div>
+              <div class="chips-layer" id="chipsLayer">
+                <div class="chips-mirror" id="chipsMirror" aria-hidden="true"></div>
               </div>
               <textarea
                 id="editor"
@@ -436,30 +439,19 @@
             <label class="toggle-row">
               <input id="assistAi" type="checkbox" />
               <span>
-                <strong>Use AI for uncommon continuations</strong>
+                <strong>Use AI for continuations, grammar and typos</strong>
                 <small>
                   Off unless you turn it on. Learned words and phrases from your
                   local profile paint immediately and stay the primary suggestion.
                   When a local suggestion exists, AI streams its full-sentence draft
                   into a visible secondary slot you can cycle to; when no local
                   suggestion exists, AI supplies the primary continuation after the
-                  delay below. The focused text and read-only context are sent to
-                  the model source selected below. A downloaded local model keeps it
-                  on this computer; a cloud key sends it to your endpoint.
-                </small>
-              </span>
-            </label>
-            <label class="toggle-row">
-              <input id="assistProofread" type="checkbox" />
-              <span>
-                <strong>Proofread with AI</strong>
-                <small>
-                  Off unless you turn it on. After a longer pause, sends the
-                  current line to the selected model for spelling, grammar and
-                  punctuation fixes. Results appear only as exact
-                  <code>old → new</code> fix chips beside the local suggestion;
-                  nothing is replaced until you accept one. Incognito, sensitive
-                  fields, blocked apps and link/secret lines stay silent.
+                  delay below. When on, it also checks grammar and typos after a
+                  longer pause and shows inline <code>[old → new]</code> fix chips
+                  only after local learned and deterministic fixes. The focused text
+                  and read-only context are sent to the model source selected below.
+                  A downloaded local model keeps it on this computer; a cloud key
+                  sends it to your endpoint.
                 </small>
               </span>
             </label>

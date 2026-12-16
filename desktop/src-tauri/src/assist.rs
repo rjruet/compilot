@@ -298,7 +298,6 @@ fn ai_min_interval(name: &str) -> Duration {
 #[derive(Clone)]
 struct AssistPrefs {
     ai_on: bool,
-    proofread_on: bool,
     incognito: bool,
     learning_on: bool,
     ai_source: String,
@@ -315,7 +314,6 @@ fn prefs(app: &AppHandle) -> AssistPrefs {
         .and_then(|desktop| {
             desktop.settings.lock().ok().map(|settings| AssistPrefs {
                 ai_on: settings.assist_ai,
-                proofread_on: settings.assist_proofread,
                 incognito: settings.assist_incognito,
                 learning_on: settings.assist_learning,
                 ai_source: settings.assist_ai_source.clone(),
@@ -329,7 +327,6 @@ fn prefs(app: &AppHandle) -> AssistPrefs {
         })
         .unwrap_or(AssistPrefs {
             ai_on: false,
-            proofread_on: false,
             incognito: false,
             learning_on: false,
             ai_source: "remote".into(),
@@ -345,6 +342,7 @@ fn prefs(app: &AppHandle) -> AssistPrefs {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OfferOrigin {
     Local,
+    LocalFix,
     Ai,
     AiFix,
     Phonetic,
@@ -354,6 +352,7 @@ enum OfferOrigin {
 fn source_label(origin: OfferOrigin) -> &'static str {
     match origin {
         OfferOrigin::Local => "local",
+        OfferOrigin::LocalFix => "local-fix",
         OfferOrigin::Ai => "ai",
         OfferOrigin::AiFix => "ai-fix",
         OfferOrigin::Phonetic => "phonetic",
@@ -368,8 +367,8 @@ struct Offer {
     /// Text after the caret when the offer was built. Accepting must leave it
     /// untouched, so a changed suffix makes the offer stale.
     suffix: String,
-    /// True when the caret index is known (UI Automation Text pattern) and the
-    /// suggestion may replace the line. Value-only fields are append-only.
+    /// True when the value can replace an earlier span. Value-only fields are
+    /// append-only.
     allow_replace: bool,
     /// The surface the offer was built for. Accepting re-checks this so a
     /// preview cannot land in another application with identical text.
@@ -714,6 +713,7 @@ pub struct WriteAnywhereDiagnostics {
     pub ai_state: String,
     pub proofread_state: String,
     pub last_local_us: u64,
+    pub last_uia_read_us: u64,
     pub last_ai_first_token_ms: u64,
     pub last_hide_reason: String,
 }
@@ -785,6 +785,7 @@ static CARET_MENU_APP: Mutex<String> = Mutex::new(String::new());
 static CARET_MENU_APP_ID: Mutex<String> = Mutex::new(String::new());
 static CARET_MENU_FIELD_EMPTY: AtomicBool = AtomicBool::new(false);
 static CARET_MENU_VISIBLE: AtomicBool = AtomicBool::new(false);
+static CARET_MENU_LIST_OPEN: AtomicBool = AtomicBool::new(false);
 static CARET_MENU_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// The app and caret that opened the action panel. While the panel is visible,
 /// transient UIA failures must not close it; only a real foreground change does.
@@ -918,9 +919,18 @@ pub fn caret_menu_context(app: &AppHandle) -> serde_json::Value {
         "openSource": "keyboard",
         "scope": if empty { "empty" } else { "field" },
         "selectionChars": 0,
+        "charLimit": ai::MAX_INPUT_CHARS,
+        "writable": true,
         "ghostMode": "neutral",
         "theme": theme_name(app),
     })
+}
+
+/// Frontend notification for whether the action listbox currently owns
+/// digits/up/down/escape. The temporary menu hook reads this so an open list
+/// can consume those keys without closing the popup.
+pub fn set_caret_menu_list_open(open: bool) {
+    CARET_MENU_LIST_OPEN.store(open, Ordering::SeqCst);
 }
 
 pub fn metrics_snapshot() -> GhostMetricsView {
@@ -1353,6 +1363,8 @@ fn place_caret_menu(window: &tauri::WebviewWindow, caret: RECT) {
 
 fn hide_caret_menu(app: &AppHandle) {
     CARET_MENU_VISIBLE.store(false, Ordering::SeqCst);
+    CARET_MENU_LIST_OPEN.store(false, Ordering::SeqCst);
+    MENU_KEYS_DOWN.store(0, Ordering::SeqCst);
     MENU_CHORD_ARMED.store(true, Ordering::SeqCst);
     if let Ok(mut slot) = MENU_TARGET.lock() {
         *slot = None;
@@ -1396,7 +1408,10 @@ pub fn toggle_caret_menu(app: &AppHandle) {
             return;
         }
     }
-    let Some(field) = read_menu_field().or_else(last_surface_field) else {
+    let Some(field) = read_menu_field()
+        .or_else(read_selection_field)
+        .or_else(last_surface_field)
+    else {
         trace("caret menu toggle: no focused field");
         crate::report_issue(
             app,
@@ -1464,6 +1479,17 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField, open_source: &str) {
         });
     }
     CARET_MENU_VISIBLE.store(true, Ordering::SeqCst);
+    CARET_MENU_LIST_OPEN.store(false, Ordering::SeqCst);
+    // Install the temporary key hook before showing the non-activating panel.
+    // If Enter/digits arrive immediately after the opening chord, the hook must
+    // already be live or the first key is lost to the host app.
+    install_menu_hook(app.clone());
+    let hook_started = Instant::now();
+    while MENU_HOOK.load(Ordering::SeqCst) == 0
+        && hook_started.elapsed() < Duration::from_millis(150)
+    {
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let payload = serde_json::json!({
         "appName": app_name(&field.app_id),
         "appId": field.app_id.clone(),
@@ -1477,6 +1503,8 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField, open_source: &str) {
         "openSource": open_source,
         "scope": scope,
         "selectionChars": selection_chars.unwrap_or(0),
+        "charLimit": ai::MAX_INPUT_CHARS,
+        "writable": field.writable,
         "theme": theme_name(app),
     });
     if let Ok(mut slot) = CARET_MENU_APP.lock() {
@@ -1497,7 +1525,6 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField, open_source: &str) {
     trace(format!(
         "caret menu shown source={open_source} scope={scope} chars={field_chars} selection={has_selection}"
     ));
-    install_menu_hook(app.clone());
 }
 
 /// Warm the endpoint on launch when the writer already enabled cloud ghosts.
@@ -1562,9 +1589,17 @@ pub fn start(app: &AppHandle) {
         let mut learn_target: isize = -1;
         let mut learn_app = String::new();
         let mut learn_changed_at = Instant::now();
+        let mut learn_dirty = false;
+        // Adaptive read cadence: keep the whole loop near TICK when UIA is
+        // cheap, and avoid piling a fixed sleep on top of a slow UIA read.
+        let mut adaptive_tick = TICK;
         loop {
-            std::thread::sleep(TICK);
+            std::thread::sleep(adaptive_tick);
             if !assist_enabled(&handle) {
+                if learn_dirty {
+                    flush_learned_profile(&handle);
+                    learn_dirty = false;
+                }
                 state().ai_cancel.store(true, Ordering::SeqCst);
                 state().proofread_cancel.store(true, Ordering::SeqCst);
                 if current_offer().is_some() {
@@ -1600,7 +1635,20 @@ pub fn start(app: &AppHandle) {
                 });
                 continue;
             }
-            let Some(field) = read_focused_field() else {
+            let read_started = Instant::now();
+            let field_result = read_focused_field();
+            let read_us = read_started.elapsed().as_micros().min(u64::MAX as u128) as u64;
+            let busy = Duration::from_micros(read_us);
+            adaptive_tick = if busy >= TICK {
+                Duration::from_millis(8)
+            } else {
+                TICK.saturating_sub(busy).max(Duration::from_millis(12))
+            };
+            let Some(field) = field_result else {
+                if learn_dirty {
+                    flush_learned_profile(&handle);
+                    learn_dirty = false;
+                }
                 state().ai_cancel.store(true, Ordering::SeqCst);
                 state().proofread_cancel.store(true, Ordering::SeqCst);
                 if current_offer().is_some() {
@@ -1636,6 +1684,7 @@ pub fn start(app: &AppHandle) {
                     value.alternatives = 0;
                     value.active_source.clear();
                     value.last_hide_reason = "no-field".into();
+                    value.last_uia_read_us = read_us;
                 });
                 continue;
             };
@@ -1667,6 +1716,7 @@ pub fn start(app: &AppHandle) {
                 value.line_chars = field.line.chars().count();
                 value.has_caret = field.caret.is_some();
                 value.exact = field.exact;
+                value.last_uia_read_us = read_us;
             });
             // Keep trailing spaces: they are what tell the engine the writer
             // finished a word and wants the next one. Trimming them turned
@@ -1678,6 +1728,10 @@ pub fn start(app: &AppHandle) {
             // short phrases on a pause or sentence punctuation, not only full
             // 4–60 word sentences at the end of a field.
             if field.target != learn_target || field.app_id != learn_app {
+                if learn_dirty {
+                    flush_learned_profile(&handle);
+                    learn_dirty = false;
+                }
                 learn_target = field.target;
                 learn_app = field.app_id.clone();
                 learn_prefix = line.clone();
@@ -1705,8 +1759,17 @@ pub fn start(app: &AppHandle) {
                 if due {
                     if let Some((candidate, new_prefix)) = learning_delta(&learn_prefix, &line) {
                         learn_prefix = new_prefix;
-                        learn_typed_chunk(&handle, &candidate, &field, &line);
+                        if learn_typed_chunk(&handle, &candidate, &field, &line) {
+                            learn_dirty = true;
+                        }
                     }
+                }
+                if learn_dirty
+                    && (learn_changed_at.elapsed() >= LEARN_IDLE
+                        || line.ends_with(['.', '!', '?', '।']))
+                {
+                    flush_learned_profile(&handle);
+                    learn_dirty = false;
                 }
             }
             // A phonetic word is worth converting even when the whole line is
@@ -1792,7 +1855,7 @@ pub fn start(app: &AppHandle) {
                     // Leaving the local slot empty is expected while the model
                     // builds the continuation. Hiding here would bump the
                     // generation and discard the result that is about to paint.
-                    if !prefs(&handle).ai_on && !prefs(&handle).proofread_on {
+                    if !prefs(&handle).ai_on {
                         diag_update(|value| {
                             value.last_hide_reason = "no-local-offer-ai-off".into()
                         });
@@ -1881,7 +1944,10 @@ pub fn start_caret_icon(app: &AppHandle) {
                 // A selection is a first-class action surface. If UIA briefly
                 // reports our own window or no focused element, fall back to
                 // the last surface the icon observed for the same popup.
-                let Some(field) = read_menu_field().or_else(last_surface_field) else {
+                let Some(field) = read_menu_field()
+                    .or_else(read_selection_field)
+                    .or_else(last_surface_field)
+                else {
                     hide_caret_icon();
                     crate::report_issue(
                         &event_app,
@@ -2215,7 +2281,9 @@ fn ghost_text(offer: &Offer) -> (String, bool) {
         return (String::new(), true);
     }
     let base = offer.base.trim_end();
-    let replacement = offer.replacement.trim_end();
+    // Keep the trailing separator space that accepting types; the preview and
+    // accepted text must be identical strings.
+    let replacement = offer.replacement.as_str();
     let base_chars = base.chars().count();
     let replaced: Vec<char> = replacement.chars().collect();
     if replaced.len() > base_chars {
@@ -2388,9 +2456,15 @@ fn show_offers(
     let limit = ghost_char_limit(&assist.length);
     let offers: Vec<Offer> = offers
         .into_iter()
-        .map(|offer| Offer {
-            replacement: clamp_continuation(&offer.base, &offer.replacement, limit),
-            ..offer
+        .map(|offer| {
+            let mut offer = Offer {
+                replacement: clamp_continuation(&offer.base, &offer.replacement, limit),
+                ..offer
+            };
+            if offer.replacement != offer.base {
+                decorate_ghost_spacing(&mut offer);
+            }
+            offer
         })
         .filter(|offer| {
             if offer.replacement == offer.base {
@@ -2673,12 +2747,13 @@ fn merge_ai_offer(offers: &mut Vec<Offer>, current_index: usize, offer: &Offer) 
 /// the AI alternate that is already streaming in place).
 fn show_ai_offer(
     app: &AppHandle,
-    offer: Offer,
+    mut offer: Offer,
     caret: Option<RECT>,
     font_px: f64,
     font_style: FontStyle,
     dark: bool,
 ) -> bool {
+    decorate_ghost_spacing(&mut offer);
     let assist = prefs(app);
     let mut emit: Option<(AssistPayload, RECT)> = None;
     let mut create_primary = false;
@@ -3077,6 +3152,98 @@ pub fn force_review(app: &AppHandle) {
 /// True when the writer chose বাংলা and phonetic typing. In that mode the
 /// Latin line is a transliteration in progress, so no Latin word may be shown
 /// at the caret: only the Bengali spelling of the finished word is offered.
+/// Explicit grammar/typo shortcut on the focused external field. Local work
+/// runs first (learned correction memory, deterministic grammar, typo table)
+/// and every matching span becomes an inline `[ old → new ]` fix chip in the
+/// ghost overlay, never the caret action popup. The nearest correction is the
+/// primary chip; others are reachable with the cycle key.
+pub fn force_check(app: &AppHandle, mode: &str) {
+    let (enabled, _, _) = settings_snapshot(app);
+    if !enabled {
+        trace("force check ignored: assist is off");
+        return;
+    }
+    let Some(field) = read_focused_field() else {
+        trace("force check ignored: no focused text field");
+        return;
+    };
+    if app_disabled(app, &field.app_id) {
+        trace(format!(
+            "force check ignored: app not enabled for Write anywhere ({})",
+            field.app_id
+        ));
+        return;
+    }
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let corrections = {
+        let Ok(engine) = state.engine.lock() else {
+            return;
+        };
+        engine.inline_corrections(
+            &field.line,
+            Some(&field.context),
+            field.field_kind,
+            Some(&field.app_id),
+        )
+    };
+    let filtered: Vec<_> = corrections
+        .into_iter()
+        .filter(|fix| match mode {
+            "grammar" => fix.source == "grammar",
+            "typo" => fix.source == "typo" || fix.source == "learned",
+            _ => true,
+        })
+        .collect();
+    if filtered.is_empty() {
+        trace(format!(
+            "force check found nothing app={} mode={mode}",
+            field.app_id
+        ));
+        return;
+    }
+    let line_chars: Vec<char> = field.line.chars().collect();
+    let mut offers = Vec::new();
+    for fix in filtered.iter().rev() {
+        if fix.start >= fix.end || fix.end > line_chars.len() {
+            continue;
+        }
+        let mut chars = line_chars.clone();
+        let replacement_chars: Vec<char> = fix.replacement.chars().collect();
+        chars.splice(fix.start..fix.end, replacement_chars);
+        let replacement: String = chars.into_iter().collect();
+        if replacement == field.line {
+            continue;
+        }
+        offers.push(Offer {
+            base: field.line.clone(),
+            replacement,
+            suffix: field.suffix.clone(),
+            allow_replace: field.exact,
+            app_id: field.app_id.clone(),
+            target: field.target,
+            origin: OfferOrigin::LocalFix,
+        });
+    }
+    if offers.is_empty() {
+        return;
+    }
+    trace(format!(
+        "force check app={} mode={mode} fixes={}",
+        field.app_id,
+        offers.len()
+    ));
+    show_offers(
+        app,
+        offers,
+        field.caret,
+        field.font_px,
+        field.font_style.clone(),
+        field.dark,
+    );
+}
+
 fn phonetic_active(app: &AppHandle) -> bool {
     let Some(state) = app.try_state::<DesktopState>() else {
         return false;
@@ -3290,6 +3457,98 @@ fn build_local_offers(
     offers
 }
 
+/// True when a continuation starts with punctuation that must attach to the
+/// previous word without a separating space.
+fn starts_with_attached_punctuation(text: &str) -> bool {
+    text.trim_start().chars().next().is_some_and(|ch| {
+        matches!(
+            ch,
+            '.' | ',' | '!' | '?' | ';' | ':' | ')' | ']' | '}' | '%' | '…' | '।'
+        )
+    })
+}
+
+fn ends_with_punctuation(text: &str) -> bool {
+    text.trim_end().chars().last().is_some_and(|ch| {
+        matches!(
+            ch,
+            '.' | ',' | '!' | '?' | ';' | ':' | ')' | ']' | '}' | '…' | '।' | '"' | '\''
+        )
+    })
+}
+
+fn uses_bengali_last_word(text: &str) -> bool {
+    text.trim_end()
+        .split_whitespace()
+        .last()
+        .is_some_and(|word| {
+            word.chars()
+                .any(|ch| ('\u{0980}'..='\u{09FF}').contains(&ch))
+        })
+}
+
+fn looks_like_question_sentence(sentence: &str) -> bool {
+    const EN: &[&str] = &[
+        "what", "how", "why", "when", "where", "who", "which", "do", "does", "did", "can", "could",
+        "will", "would", "should", "is", "are", "am", "was", "were",
+    ];
+    let lower = sentence.trim_start().to_lowercase();
+    let first = lower
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches(|ch: char| !ch.is_alphanumeric());
+    EN.contains(&first)
+        || ["কী", "কি", "কেন", "কোথায়", "কখন", "কে", "কিভাবে", "কেমন"]
+            .iter()
+            .any(|word| sentence.trim_start().starts_with(word))
+}
+
+fn ensure_sentence_punctuation(mut replacement: String, tail: &str) -> String {
+    if tail.trim().is_empty() {
+        return replacement;
+    }
+    let trailing_start = replacement
+        .char_indices()
+        .rev()
+        .find(|(_, ch)| !ch.is_whitespace())
+        .map(|(index, ch)| (index, ch));
+    let Some((index, last)) = trailing_start else {
+        return replacement;
+    };
+    if !last.is_alphanumeric() {
+        return replacement;
+    }
+    let sentence_start = replacement[..index + last.len_utf8()]
+        .rfind(['.', '!', '?', '।'])
+        .map(|pos| pos + replacement[pos..].chars().next().map_or(1, char::len_utf8))
+        .unwrap_or(0);
+    let sentence = &replacement[sentence_start..index + last.len_utf8()];
+    let terminal = if looks_like_question_sentence(sentence) {
+        '?'
+    } else if uses_bengali_last_word(sentence) {
+        '।'
+    } else {
+        '.'
+    };
+    replacement.insert(index + last.len_utf8(), terminal);
+    replacement
+}
+
+/// Offer a completed ghost with the same separator/space preview that accepting
+/// will type. Fix chips are never touched.
+fn decorate_ghost_spacing(offer: &mut Offer) {
+    let (text, fix) = ghost_text(offer);
+    if fix || text.is_empty() || !offer.suffix.trim().is_empty() {
+        return;
+    }
+    if !offer.replacement.ends_with(char::is_whitespace)
+        && !ends_with_punctuation(&offer.replacement)
+    {
+        offer.replacement.push(' ');
+    }
+}
+
 /// Turn one ranked engine suggestion into an offer. Returns `None` for an
 /// empty text or for a rewrite that a value-only field cannot apply safely.
 fn offer_from_suggestion(
@@ -3311,13 +3570,16 @@ fn offer_from_suggestion(
     let mut replacement = line[..keep_bytes].to_string();
     if suggestion.replace_chars == 0
         && !replacement.is_empty()
-        && !replacement.ends_with(' ')
-        && !replacement.ends_with('\t')
+        && !replacement.ends_with([' ', '\t'])
         && !text.starts_with(' ')
+        && !starts_with_attached_punctuation(text)
     {
         replacement.push(' ');
     }
     replacement.push_str(text);
+    if suggestion.kind == lekhok_core::SuggestionKind::Sentence {
+        replacement = ensure_sentence_punctuation(replacement, text);
+    }
     if !exact && !replacement.starts_with(line) {
         // Value-only fields do not expose a caret index. Never offer anything
         // that would need deleting text there.
@@ -3525,13 +3787,26 @@ fn learning_delta(prefix: &str, line: &str) -> Option<(String, String)> {
 /// Observe a short user-authored chunk. This is the incremental path for
 /// words/phrases as the writer pauses; no model or injected text may pass the
 /// accepted-line guard, and sensitive fields/content stay silent.
-fn learn_typed_chunk(app: &AppHandle, candidate: &str, field: &FocusedField, full_line: &str) {
+fn flush_learned_profile(app: &AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(engine) = state.engine.lock() {
+            let _ = engine.save();
+        }
+    }
+}
+
+fn learn_typed_chunk(
+    app: &AppHandle,
+    candidate: &str,
+    field: &FocusedField,
+    full_line: &str,
+) -> bool {
     let assist = prefs(app);
     if !assist.learning_on || assist.incognito || app_disabled(app, &field.app_id) {
-        return;
+        return false;
     }
     if accepted_chunk_skip(&field.app_id) || accepted_line_guard(&field.app_id, full_line) {
-        return;
+        return false;
     }
     let candidate = candidate.trim();
     // Guard the whole line as well as the chunk: a card number or identifier
@@ -3544,17 +3819,20 @@ fn learn_typed_chunk(app: &AppHandle, candidate: &str, field: &FocusedField, ful
         || PrivacyPolicy::default().contains_secret(full_line)
         || prose_has_sensitive_data(full_line)
     {
-        return;
+        return false;
     }
     if PrivacyPolicy::default()
         .check(field.field_kind, Some(&field.app_id), full_line, true)
         .is_some()
     {
-        return;
+        return false;
     }
     if let Some(state) = app.try_state::<AppState>() {
         if let Ok(mut engine) = state.engine.lock() {
-            engine.observe(candidate);
+            // Update the in-memory index immediately; the assist loop flushes
+            // the profile after an idle beat (or on focus loss) instead of
+            // writing the JSON file on every typed word.
+            engine.observe_quiet(candidate);
         }
     }
     trace(format!(
@@ -3562,6 +3840,7 @@ fn learn_typed_chunk(app: &AppHandle, candidate: &str, field: &FocusedField, ful
         field.app_id,
         candidate.chars().count()
     ));
+    true
 }
 
 /// The old sentence-only learning candidate, kept for compatibility tests.
@@ -4090,18 +4369,40 @@ fn proofread_offers(
         .collect()
 }
 
-/// Separate opt-in proofreading lane. It runs after a longer idle pause, asks
-/// the configured model for corrected text only, and appends exact span fixes
-/// as AI alternates. Local offers and visible fix chips remain untouched.
+/// Automatic model grammar/typo fixes. Runs only when the writer explicitly
+/// enabled the AI pass, after a longer idle pause, and only when no local
+/// deterministic/learned correction is already pending (local-first hierarchy).
+/// The result is shown as inline `old → new` fix chips in the ghost overlay,
+/// never in the caret action popup.
 fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
     let assist = prefs(app);
-    if !assist.proofread_on || assist.incognito {
+    if !assist.ai_on || assist.incognito {
         return;
     }
     if idle < PROOFREAD_IDLE || !field.exact {
         return;
     }
     if current_offer().is_some_and(|offer| ghost_text(&offer).1) {
+        return;
+    }
+    let local_pending = app
+        .try_state::<AppState>()
+        .and_then(|state| {
+            let engine = state.engine.lock().ok()?;
+            Some(
+                !engine
+                    .inline_corrections(
+                        &field.line,
+                        Some(&field.context),
+                        field.field_kind,
+                        Some(&field.app_id),
+                    )
+                    .is_empty(),
+            )
+        })
+        .unwrap_or(true);
+    if local_pending {
+        diag_update(|value| value.proofread_state = "local-pending".into());
         return;
     }
     let focus_chars = field.line.chars().count() + field.context.chars().count();
@@ -4174,7 +4475,7 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
             context: (!prompt_reference.trim().is_empty()).then_some(prompt_reference),
             instruction: None,
         };
-        let result = run_caret_ai(&app, &request);
+        let result = run_caret_ai(&app, &request).ok();
         state().proofread_busy.store(false, Ordering::SeqCst);
         if state().proofread_cancel.load(Ordering::SeqCst) {
             diag_update(|value| value.proofread_state = "cancelled".into());
@@ -4742,18 +5043,25 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
             return;
         }
         let request = AiActionRequest {
-            action: AiAction::Assist,
+            action: AiAction::Custom,
             text: input.clone(),
             context: (!reference.trim().is_empty()).then_some(reference),
             instruction: Some(caret_instruction(&mode).to_string()),
         };
-        let Some(output) = run_caret_ai(&handle, &request) else {
-            emit_caret_error(&handle, generation, "The model returned no text.");
-            return;
+        let output = match run_caret_ai(&handle, &request) {
+            Ok(output) => output,
+            Err(error) => {
+                emit_caret_error(&handle, generation, &error.to_string());
+                return;
+            }
         };
         let model_text = output.trim().trim_matches('"').trim().to_string();
         if model_text.is_empty() {
-            emit_caret_error(&handle, generation, "The model returned no text.");
+            emit_caret_error(
+                &handle,
+                generation,
+                "The model returned no usable text. Retry or choose another model.",
+            );
             return;
         }
         let (action, preview, label) = match scope {
@@ -4850,7 +5158,7 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
             // The menu was closed or re-shown while the model was running.
             return;
         }
-        let can_apply = menu_action_can_apply(&action);
+        let can_apply = field.writable && menu_action_can_apply(&action);
         let has_selection = matches!(action, PendingMenuAction::Selection { .. });
         let pending = PendingMenuResult {
             field: field.clone(),
@@ -5135,6 +5443,11 @@ pub fn caret_apply(app: &AppHandle) -> Result<String, String> {
     else {
         return Err("Nothing to apply. Run an action first.".to_string());
     };
+    if !pending.field.writable {
+        return Err(
+            "This surface is read-only. Copy the result instead of applying it here.".to_string(),
+        );
+    }
     if !menu_action_can_apply(&pending.action) {
         return Err("Nothing to apply. Run an action first.".to_string());
     }
@@ -5263,7 +5576,10 @@ pub fn caret_copy() -> Result<String, String> {
     Ok("Copied".to_string())
 }
 
-fn run_caret_ai(app: &AppHandle, request: &AiActionRequest) -> Option<String> {
+pub(crate) fn run_caret_ai(
+    app: &AppHandle,
+    request: &AiActionRequest,
+) -> Result<String, ai::AiError> {
     let local = app
         .try_state::<DesktopState>()
         .and_then(|desktop| {
@@ -5275,21 +5591,37 @@ fn run_caret_ai(app: &AppHandle, request: &AiActionRequest) -> Option<String> {
         })
         .unwrap_or(false);
     if local {
-        let runtime = app.try_state::<std::sync::Arc<crate::local_model::LocalModelRuntime>>()?;
-        let result = runtime.run(request).ok()?;
-        return Some(crate::local_model::clean_local_output(&result.text));
+        let runtime = app
+            .try_state::<std::sync::Arc<crate::local_model::LocalModelRuntime>>()
+            .ok_or_else(|| {
+                ai::AiError::InvalidConfig("Local model runtime is unavailable.".into())
+            })?;
+        let result = runtime
+            .run(request)
+            .map_err(|error| ai::AiError::Upstream(format!("Local model: {error}")))?;
+        let text = crate::local_model::clean_local_output(&result.text);
+        if text.trim().is_empty() {
+            return Err(ai::AiError::EmptyResponse {
+                reason: ai::EmptyReason::Empty,
+                message: "The local model returned no text. Try again or use a smaller model."
+                    .into(),
+            });
+        }
+        return Ok(text);
     }
     let mut config = crate::load_ai_config(app);
-    if !config.enabled || config.active_model().trim().is_empty() {
-        return None;
+    if !config.enabled {
+        return Err(ai::AiError::Disabled);
+    }
+    if config.active_model().trim().is_empty() {
+        return Err(ai::AiError::MissingModel);
     }
     let key = read_ai_key().unwrap_or_default();
-    ai::prepare(&config, &key, request).ok()?;
-    config.begin_request(unix_now()).ok()?;
-    let config_for_call = config.clone();
-    let result = ai::execute(&config_for_call, &key, request).ok()?;
+    ai::prepare(&config, &key, request)?;
+    config.begin_request(unix_now())?;
+    let result = ai::execute(&config, &key, request)?;
     let _ = save_ai_config(app, &config);
-    Some(result.text)
+    Ok(result.text)
 }
 
 fn run_ai(
@@ -5554,17 +5886,17 @@ fn merge_ai(base: &str, output: &str) -> Option<String> {
         }
     }
 
-    let base_ends_space = base.chars().last().is_some_and(char::is_whitespace);
-    let starts_punctuation = continuation
-        .chars()
-        .next()
-        .is_some_and(|ch| matches!(ch, ',' | '.' | '!' | '?' | ';' | ':'));
-    let separator = if base_ends_space || starts_punctuation {
+    let starts_punctuation = starts_with_attached_punctuation(continuation);
+    let separator = if base_trim.is_empty() || starts_punctuation {
         ""
     } else {
         " "
     };
-    Some(format!("{base_trim}{separator}{continuation}"))
+    let merged = format!("{base_trim}{separator}{continuation}");
+    if continuation.split_whitespace().count() >= 2 {
+        return Some(ensure_sentence_punctuation(merged, continuation));
+    }
+    Some(merged)
 }
 
 /// Merge a continuation returned for the action popup's whole-field or
@@ -5692,6 +6024,7 @@ fn menu_field_from_surface(surface: &CaretSurface) -> FocusedField {
         font_style: FontStyle::default(),
         dark: surface.dark,
         exact: surface.selection.is_some(),
+        writable: true,
     }
 }
 
@@ -5719,6 +6052,94 @@ fn read_menu_field() -> Option<FocusedField> {
     field.whole_text = whole_text;
     field.whole_text_too_long = whole_text_too_long;
     Some(field)
+}
+
+#[cfg(windows)]
+fn read_selection_field() -> Option<FocusedField> {
+    use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, UIA_TextPatternId};
+    let automation = automation()?;
+    let element = unsafe { automation.GetFocusedElement().ok() }?;
+    let pid = unsafe { element.CurrentProcessId().ok() }? as u32;
+    if pid == std::process::id() {
+        return None;
+    }
+    let app_id = process_name(pid).unwrap_or_else(|| format!("pid:{pid}"));
+    let name = unsafe { element.CurrentName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let automation_id = unsafe { element.CurrentAutomationId() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let class_name = unsafe { element.CurrentClassName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
+    if field_kind.is_sensitive()
+        || unsafe { element.CurrentIsPassword().ok() }
+            .map(|value| value.as_bool())
+            .unwrap_or(true)
+    {
+        return None;
+    }
+    let target = unsafe { element.CurrentNativeWindowHandle().ok() }
+        .map(|hwnd| hwnd.0 as isize)
+        .filter(|hwnd| *hwnd != 0)
+        .unwrap_or(pid as isize);
+    let title = window_title(target);
+    if crate::site_rules::classify(&app_id, &title, &name, field_kind).blocked {
+        return None;
+    }
+    let pattern = unsafe {
+        element
+            .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+            .ok()?
+    };
+    let selection = unsafe { pattern.GetSelection().ok()? };
+    if unsafe { selection.Length().ok()? } < 1 {
+        return None;
+    }
+    let range = unsafe { selection.GetElement(0).ok()? };
+    let order = unsafe {
+        range.CompareEndpoints(
+            windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_Start,
+            &range,
+            windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_End,
+        )
+    }
+    .ok()?;
+    if order == 0 {
+        return None;
+    }
+    let rect = unsafe { range_rect(&range) }?;
+    let text = unsafe { range.GetText(ai::MAX_INPUT_CHARS as i32 + 1).ok()? }.to_string();
+    if text.trim().is_empty() {
+        return None;
+    }
+    let (_, dark) = text_metrics(rect);
+    Some(FocusedField {
+        line: String::new(),
+        selection: Some(text),
+        context: String::new(),
+        window_context: String::new(),
+        suffix: String::new(),
+        whole_text: None,
+        whole_text_too_long: false,
+        caret: Some(rect),
+        target,
+        app_id,
+        window_title: title,
+        field_kind,
+        font_px: 15.0,
+        font_style: FontStyle::default(),
+        dark,
+        writable: false,
+        exact: false,
+    })
+}
+
+#[cfg(not(windows))]
+fn read_selection_field() -> Option<FocusedField> {
+    None
 }
 
 #[cfg(not(windows))]
@@ -6421,6 +6842,9 @@ struct FocusedField {
     font_style: FontStyle,
     /// True when the surface behind the caret is dark, so the ghost is light.
     dark: bool,
+    /// True when the surface is an editable field. A selection captured from a
+    /// read-only view can be checked/copied, but Apply is refused.
+    writable: bool,
     /// Text pattern gives an exact caret index; Value pattern does not.
     exact: bool,
 }
@@ -7065,6 +7489,7 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
         font_px,
         font_style,
         dark,
+        writable: true,
         exact,
     })
 }
@@ -7569,6 +7994,7 @@ fn read_scintilla_field(
             font_px,
             font_style: FontStyle::default(),
             dark,
+            writable: true,
             exact: true,
         })
     }
@@ -7870,6 +8296,10 @@ static MENU_HOOK: AtomicIsize = AtomicIsize::new(0);
 #[cfg(windows)]
 static MENU_HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 static MENU_HOOK_STARTING: AtomicBool = AtomicBool::new(false);
+/// Bit per virtual key currently held while the popup is visible. Low-level
+/// key-down repeats are swallowed so Enter cannot run twice and a held action
+/// key cannot skip several options.
+static MENU_KEYS_DOWN: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(windows)]
 fn install_menu_hook(app: AppHandle) {
@@ -7936,38 +8366,46 @@ unsafe extern "system" fn caret_menu_hook(
     wparam: windows::Win32::Foundation::WPARAM,
     lparam: windows::Win32::Foundation::LPARAM,
 ) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN,
+        CallNextHookEx, KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
-    if code < 0 || (wparam.0 as u32 != WM_KEYDOWN && wparam.0 as u32 != WM_SYSKEYDOWN) {
+    if code < 0 {
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+    let event = wparam.0 as u32;
+    let is_down = event == WM_KEYDOWN || event == WM_SYSKEYDOWN;
+    let is_up = event == WM_KEYUP || event == WM_SYSKEYUP;
+    if !is_down && !is_up {
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+    let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+    let vk = info.vkCode;
+    if is_up {
+        if vk < 64 {
+            MENU_KEYS_DOWN.fetch_and(!(1u64 << vk), Ordering::SeqCst);
+        }
         return CallNextHookEx(None, code, wparam, lparam);
     }
     if !CARET_MENU_VISIBLE.load(Ordering::SeqCst) {
         uninstall_menu_hook();
         return CallNextHookEx(None, code, wparam, lparam);
     }
-    let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
     // Modifier-only key-downs must not close the menu.
-    if matches!(info.vkCode, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C) {
+    if matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C) {
         return CallNextHookEx(None, code, wparam, lparam);
     }
     let app = APP.get().cloned();
-    if info.vkCode == 0x20 {
-        use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-        let ctrl = (unsafe { GetAsyncKeyState(0x11) } as u16 & 0x8000) != 0;
-        let shift = (unsafe { GetAsyncKeyState(0x10) } as u16 & 0x8000) != 0;
-        if ctrl && shift {
-            if !MENU_CHORD_ARMED.load(Ordering::SeqCst) {
-                // The opening chord auto-repeated while the panel was still
-                // coming up (or the keys are still held). Swallow the repeat
-                // without closing the popup or reaching the global shortcut.
-                return windows::Win32::Foundation::LRESULT(1);
-            }
-            // The panel toggle must close here and swallow the key; otherwise
-            // the global shortcut would immediately reopen the panel.
-            if let Some(app) = app.as_ref() {
-                close_caret_menu(app);
-            }
+    let ctrl = (GetAsyncKeyState(0x11) as u16 & 0x8000) != 0;
+    let shift = (GetAsyncKeyState(0x10) as u16 & 0x8000) != 0;
+    let alt = (GetAsyncKeyState(0x12) as u16 & 0x8000) != 0;
+    let handled = matches!(
+        vk,
+        0x0D | 0x1B | 0x23 | 0x24 | 0x25 | 0x26 | 0x27 | 0x28 | 0x73 | 0x31..=0x39 | 0x43 | 0x20
+    );
+    if is_down && handled && vk < 64 {
+        let bit = 1u64 << vk;
+        if MENU_KEYS_DOWN.fetch_or(bit, Ordering::SeqCst) & bit != 0 {
             return windows::Win32::Foundation::LRESULT(1);
         }
     }
@@ -7978,30 +8416,66 @@ unsafe extern "system" fn caret_menu_hook(
             }
         }
     };
-    match info.vkCode {
+    if vk == 0x20 && ctrl && shift {
+        if !MENU_CHORD_ARMED.load(Ordering::SeqCst) {
+            // The opening chord auto-repeated while the panel was still
+            // coming up (or the keys are still held). Swallow the repeat
+            // without closing the popup or reaching the global shortcut.
+            return windows::Win32::Foundation::LRESULT(1);
+        }
+        // The panel toggle must close here and swallow the key; otherwise
+        // the global shortcut would immediately reopen the panel.
+        if let Some(app) = app.as_ref() {
+            close_caret_menu(app);
+        }
+        return windows::Win32::Foundation::LRESULT(1);
+    }
+    match vk {
         0x0D => {
-            // Enter: run the selected mode, or apply once a result is shown.
+            // Enter: select the highlighted action when the list is open, else
+            // run the selected action or apply a preview.
             emit_key("enter");
             windows::Win32::Foundation::LRESULT(1)
         }
         0x1B => {
-            // Esc: close the menu without touching the document.
-            if let Some(app) = app.as_ref() {
+            if CARET_MENU_LIST_OPEN.load(Ordering::SeqCst) {
+                emit_key("escape");
+            } else if let Some(app) = app.as_ref() {
                 close_caret_menu(app);
             }
             windows::Win32::Foundation::LRESULT(1)
         }
         0x25 | 0x27 => {
-            // Left/Right cycle the action while the panel is open. The target
-            // document does not move while the action menu owns the keys.
-            emit_key(if info.vkCode == 0x25 { "prev" } else { "next" });
+            emit_key(if vk == 0x25 { "prev" } else { "next" });
             windows::Win32::Foundation::LRESULT(1)
         }
-        0x43 => {
-            use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-            let ctrl = (unsafe { GetAsyncKeyState(0x11) } as u16 & 0x8000) != 0;
-            if ctrl {
-                emit_key("copy");
+        0x26 => {
+            emit_key("up");
+            windows::Win32::Foundation::LRESULT(1)
+        }
+        0x24 => {
+            emit_key("home");
+            windows::Win32::Foundation::LRESULT(1)
+        }
+        0x23 => {
+            emit_key("end");
+            windows::Win32::Foundation::LRESULT(1)
+        }
+        0x28 => {
+            if alt {
+                emit_key("menu");
+            } else {
+                emit_key("down");
+            }
+            windows::Win32::Foundation::LRESULT(1)
+        }
+        0x73 => {
+            emit_key("menu");
+            windows::Win32::Foundation::LRESULT(1)
+        }
+        0x31..=0x39 => {
+            if CARET_MENU_LIST_OPEN.load(Ordering::SeqCst) {
+                emit_key(&format!("digit:{}", vk - 0x30));
                 windows::Win32::Foundation::LRESULT(1)
             } else {
                 if let Some(app) = app.as_ref() {
@@ -8009,6 +8483,10 @@ unsafe extern "system" fn caret_menu_hook(
                 }
                 CallNextHookEx(None, code, wparam, lparam)
             }
+        }
+        0x43 if ctrl => {
+            emit_key("copy");
+            windows::Win32::Foundation::LRESULT(1)
         }
         _ => {
             // Any other key continues into the target app and dismisses the
@@ -8878,6 +9356,7 @@ mod tests {
             font_px: 15.0,
             font_style: FontStyle::default(),
             dark: false,
+            writable: true,
             exact: true,
         };
         let reference = ai_reference(&field);
@@ -9260,6 +9739,7 @@ mod tests {
             font_px: 15.0,
             font_style: FontStyle::default(),
             dark: false,
+            writable: true,
             exact: true,
         };
         let pending = PendingMenuResult {
@@ -9546,6 +10026,7 @@ mod tests {
             font_px: 15.0,
             font_style: FontStyle::default(),
             dark: false,
+            writable: true,
             exact: true,
         };
         let selection_pending = PendingMenuResult {
@@ -9667,6 +10148,7 @@ mod tests {
             font_px: 15.0,
             font_style: FontStyle::default(),
             dark: false,
+            writable: true,
             exact: true,
         };
         assert!(caret_stuck_before_insert(&field, "Hello", " world"));
@@ -9842,6 +10324,7 @@ mod tests {
             ai_state: "streaming".into(),
             proofread_state: "idle".into(),
             last_local_us: 120,
+            last_uia_read_us: 64,
             last_ai_first_token_ms: 842,
             last_hide_reason: String::new(),
         })
@@ -9866,6 +10349,74 @@ mod tests {
         }
         assert_eq!(object["appId"], "notepad++");
         assert_eq!(object["reader"], "scintilla");
+    }
+
+    #[test]
+    fn sentence_punctuation_and_space_preview_matches_accept_text() {
+        assert_eq!(
+            super::ensure_sentence_punctuation("Hello world".into(), "world"),
+            "Hello world."
+        );
+        assert_eq!(
+            super::ensure_sentence_punctuation("What time is it".into(), "is it"),
+            "What time is it?"
+        );
+        assert_eq!(
+            super::ensure_sentence_punctuation("He said hi. What time is it".into(), "is it"),
+            "He said hi. What time is it?"
+        );
+        let bengali =
+            "\u{0986}\u{09AE}\u{09BF} \u{09AD}\u{09BE}\u{09B2}\u{09CB} \u{0986}\u{099B}\u{09BF}";
+        let fixed = super::ensure_sentence_punctuation(bengali.into(), "\u{0986}\u{099B}\u{09BF}");
+        assert!(fixed.ends_with('\u{0964}'), "got {fixed}");
+        assert_eq!(
+            super::ensure_sentence_punctuation("Hello world.".into(), "world."),
+            "Hello world."
+        );
+
+        let make = |replacement: &str, suffix: &str| Offer {
+            base: "Hello".into(),
+            replacement: replacement.into(),
+            suffix: suffix.into(),
+            allow_replace: true,
+            app_id: "notepad".into(),
+            target: 1,
+            origin: OfferOrigin::Local,
+        };
+        let mut plain = make("Hello there", "");
+        super::decorate_ghost_spacing(&mut plain);
+        assert_eq!(plain.replacement, "Hello there ");
+        assert_eq!(super::ghost_text(&plain), (" there ".to_string(), false));
+
+        let mut punctuated = make("Hello there.", "");
+        super::decorate_ghost_spacing(&mut punctuated);
+        assert_eq!(punctuated.replacement, "Hello there.");
+        assert_eq!(
+            super::ghost_text(&punctuated),
+            (" there.".to_string(), false)
+        );
+
+        // Mid-line ghosts show a fix chip and never gain a trailing space.
+        let mut mid = make("Hello there", "friend");
+        super::decorate_ghost_spacing(&mut mid);
+        assert_eq!(mid.replacement, "Hello there");
+        assert!(super::ghost_text(&mid).1);
+    }
+
+    #[test]
+    fn merge_ai_adds_punctuation_to_a_multi_word_continuation() {
+        assert_eq!(
+            super::merge_ai("I will send", "you the file"),
+            Some("I will send you the file.".into())
+        );
+        assert_eq!(
+            super::merge_ai("What time", "is the meeting"),
+            Some("What time is the meeting?".into())
+        );
+        assert_eq!(
+            super::merge_ai("I will send", "the file."),
+            Some("I will send the file.".into())
+        );
     }
 
     #[test]

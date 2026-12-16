@@ -34,6 +34,13 @@ pub struct ProfileFile {
     pub phrases: Vec<(String, u32)>,
     #[serde(default)]
     pub forgotten: Vec<String>,
+    /// User correction memory (typed form → accepted replacement), the first
+    /// tier of the correction hierarchy. Only explicit accepts are recorded.
+    #[serde(default)]
+    pub corrections: Vec<(String, String)>,
+    /// Last-seen logical clock per word for recency tie-breaking.
+    #[serde(default)]
+    pub recency: Vec<(String, u64)>,
     #[serde(default)]
     pub disabled_apps: Vec<String>,
     #[serde(default)]
@@ -62,6 +69,8 @@ impl Default for ProfileFile {
             trigrams: Vec::new(),
             phrases: Vec::new(),
             forgotten: Vec::new(),
+            corrections: Vec::new(),
+            recency: Vec::new(),
             disabled_apps: Vec::new(),
             preferences: Preferences::default(),
             stats: Stats::default(),

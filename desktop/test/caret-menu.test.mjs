@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 const html = readFileSync(new URL("../web/caret-menu.html", import.meta.url), "utf8");
 
-test("caret menu offers the single custom nine-action picker", () => {
+test("caret menu offers the single custom eight-action picker without proofread", () => {
   const modes = [
     "neutral",
     "friendly",
@@ -12,16 +12,27 @@ test("caret menu offers the single custom nine-action picker", () => {
     "concise",
     "extend",
     "rephrase",
-    "proofread",
     "summarize",
     "expand",
   ];
   for (const mode of modes) {
     assert.match(html, new RegExp(`data-mode="${mode}"`));
   }
+  assert.doesNotMatch(html, /data-mode="proofread"/);
   assert.doesNotMatch(html, /<select\b/i);
   assert.match(html, /aria-haspopup="listbox"/);
   assert.match(html, /id="modeMenu"/);
+});
+
+test("caret menu exposes stable keyboard shortcuts and the character limit", () => {
+  assert.match(html, /data-key="1"/);
+  assert.match(html, /data-key="8"/);
+  assert.match(html, /Alt<\/kbd><kbd>↓<\/kbd> Action list/);
+  assert.match(html, /highlightMenuItem/);
+  assert.match(html, /caret_menu_list_open/);
+  assert.match(html, /charLimit/);
+  assert.match(html, /payload\.writable !== false/);
+  assert.match(html, /read-only/);
 });
 
 test("caret menu previews before Apply and exposes Copy", () => {

@@ -30,7 +30,7 @@ pub mod translit;
 
 #[cfg(feature = "ai")]
 pub use ai::{AiAction, AiActionRequest, AiConfig, AiResult, ApiFormat};
-pub use engine::{Engine, Status};
+pub use engine::{Engine, Status, TextCorrection};
 pub use langpack::{LanguagePack, PackToken, ScriptClass};
 pub use language::{classify_text, classify_token, summarise, DetectedLanguage, LanguageSummary};
 pub use metrics::{

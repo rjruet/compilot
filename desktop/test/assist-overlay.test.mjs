@@ -30,14 +30,15 @@ test("assist overlay avoids gradients and respects reduced motion", () => {
   assert.match(overlay, /prefers-reduced-motion: reduce/);
 });
 
-test("settings exposes AI proofreading and metadata-only diagnostics", () => {
-  assert.match(index, /id="assistProofread"/);
-  assert.match(index, /Proofread with AI/);
+test("settings exposes auto AI grammar/typos and metadata-only diagnostics", () => {
+  assert.doesNotMatch(index, /id="assistProofread"/);
+  assert.match(index, /Use AI for continuations, grammar and typos/);
   assert.match(index, /id="assistDiagnosticsRefresh"/);
   assert.match(index, /id="assistDiagnostics"/);
   assert.match(main, /"assist_diagnostics"/);
-  assert.match(main, /assistProofread\.checked/);
-  assert.match(main, /assistProofread\.disabled = !assistOn/);
+  assert.doesNotMatch(main, /assistProofread/);
+  assert.match(overlay, /"local-fix"/);
+  assert.match(overlay, /\[" \+ payload\.label/);
 });
 
 test("assist overlay inline script parses", () => {

@@ -406,6 +406,63 @@ textarea#editor::placeholder { color: var(--placeholder); }
 
 .ghost-suffix { color: var(--ghost); }
 
+.chips-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  border-radius: 14px;
+  pointer-events: none;
+}
+
+.chips-mirror {
+  padding: var(--editor-pad-y) calc(var(--editor-pad-x) + 15px) 18px var(--editor-pad-x);
+  font: 400 var(--editor-size)/var(--editor-line) "Segoe UI Variable", "Segoe UI", "Noto Sans Bengali", system-ui, sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.correction-chip {
+  position: absolute;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--text);
+  font: 600 10.5px/1.35 "Cascadia Code", "Consolas", "Segoe UI", system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+.correction-chip:hover,
+.correction-chip:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.correction-chip[data-source="ai"] {
+  border-style: dashed;
+}
+
+.correction-chip[data-source="learned"] {
+  border-color: var(--focus-border);
+}
+
+.correction-chip small {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 .suggestion {
   display: flex;
   align-items: center;
