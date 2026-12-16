@@ -285,795 +285,1021 @@
     </div>
 
     <div class="sheet-backdrop" id="settingsSheet" hidden>
-      <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-        <header class="sheet-head">
-          <div>
+      <section class="sheet settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+        <aside class="settings-sidebar">
+          <div class="settings-sidebar-head">
             <h2 id="settingsTitle">Settings</h2>
-            <p class="muted">Appearance, writing language, startup and AI — all on this computer.</p>
+            <p class="muted">Preferences and controls on this computer.</p>
           </div>
-          <button class="icon-button" id="settingsClose" type="button" aria-label="Close settings">✕</button>
-        </header>
 
-        <div class="sheet-body">
-          <section class="sheet-section">
-            <div class="sheet-section-head">
-              <h3>Appearance</h3>
-              <span class="muted">Pick the theme you want to write in.</span>
-            </div>
-            <div class="theme-options">
-              <label class="theme-option">
-                <input type="radio" name="theme" value="dark" />
-                <span class="theme-swatch swatch-dark" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span><strong>Dark</strong><small>Low light, electric blue</small></span>
-              </label>
-              <label class="theme-option">
-                <input type="radio" name="theme" value="light" />
-                <span class="theme-swatch swatch-light" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span><strong>Light</strong><small>Paper, daylight, crisp blue</small></span>
-              </label>
-              <label class="theme-option">
-                <input type="radio" name="theme" value="colorful" />
-                <span class="theme-swatch swatch-colorful" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span><strong>Colorful</strong><small>Indigo, violet, mint</small></span>
-              </label>
-            </div>
-          </section>
+          <div class="settings-search">
+            <svg class="settings-search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="M16 16l4.2 4.2" />
+            </svg>
+            <input
+              id="settingsSearch"
+              type="search"
+              placeholder="Search settings…"
+              aria-label="Search settings"
+              aria-controls="settingsNav settingsSearchResults"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button class="settings-search-clear" id="settingsSearchClear" type="button" aria-label="Clear search" hidden>✕</button>
+          </div>
 
-          <section class="sheet-section">
-            <div class="sheet-section-head">
-              <h3>Writing language</h3>
-              <span class="muted">Autocomplete follows this choice.</span>
-            </div>
-            <div class="choice-row">
-              <label class="choice">
-                <input type="radio" name="language" value="auto" />
-                <span><strong>Auto</strong><small>Follow the script you are typing — English or Bengali.</small></span>
-              </label>
-              <label class="choice">
-                <input type="radio" name="language" value="english" />
-                <span><strong>English</strong><small>Suggestions stay in Latin script.</small></span>
-              </label>
-              <label class="choice">
-                <input type="radio" name="language" value="bengali" />
-                <span><strong>বাংলা</strong><small>Suggestions stay in Bengali script.</small></span>
-              </label>
-            </div>
-            <label class="toggle-row">
-              <input id="phoneticTyping" type="checkbox" />
-              <span>
-                <strong>Type Bengali phonetically</strong>
-                <small>
-                  With বাংলা selected, <kbd>ami</kbd> <kbd>bhalo</kbd>
-                  <kbd>achhi</kbd> becomes <strong lang="bn">আমি ভালো আছি</strong>
-                  as you finish each word, in Lekhok's editor and floating bar.
-                  A <kbd>+</kbd> types a hasant (<kbd>k+sh</kbd> → ক্শ).
-                  Conversion runs on this PC only.
-                </small>
-              </span>
-            </label>
-            <div class="shortcut-row">
-              <div class="shortcut-label">
-                <strong>Bengali keyboard</strong>
-                <small>
-                  How Latin keys become Bengali. <strong>UniBijoy</strong> types
-                  the vowel sign first (<kbd>d</kbd> <kbd>j</kbd> →
-                  <strong lang="bn">কি</strong>). <strong>UniBijoy Old</strong>
-                  is the historical four-layer board: type the consonant first
-                  (<kbd>j</kbd> <kbd>d</kbd> → <strong lang="bn">কি</strong>)
-                  and use <kbd>AltGr</kbd> for independent vowels.
-                  <strong>Avro</strong> is phonetic (<kbd>ami</kbd> →
-                  <strong lang="bn">আমি</strong>).
-                </small>
-              </div>
-              <div class="shortcut-input">
-                <select id="bengaliInput" class="bar-select" aria-label="Bengali keyboard layout">
-                  <option value="phonetic">Avro</option>
-                  <option value="unibijoy">UniBijoy</option>
-                  <option value="unibijoy_old">UniBijoy Old</option>
-                </select>
-              </div>
-            </div>
-            <div class="shortcut-row">
-              <div class="shortcut-label">
-                <strong>Change language shortcut</strong>
-                <small>Cycles Auto → English → বাংলা anywhere in Windows.</small>
-              </div>
-              <div class="shortcut-input">
-                <input
-                  id="languageShortcut"
-                  type="text"
-                  readonly
-                  spellcheck="false"
-                  aria-label="Change-language shortcut"
-                />
-                <button class="ghost" id="languageShortcutReset" type="button">Reset</button>
-              </div>
-            </div>
-            <p class="ai-note" id="languageShortcutHint">
-              Click the field, then press the keys you want — for example Ctrl+Alt+L.
-            </p>
-            <div class="shortcut-row">
-              <div class="shortcut-label">
-                <strong>Bengali layout shortcut</strong>
-                <small>
-                  Switches to বাংলা and cycles UniBijoy → UniBijoy Old → Avro
-                  anywhere in Windows.
-                </small>
-              </div>
-              <div class="shortcut-input">
-                <input
-                  id="layoutShortcut"
-                  type="text"
-                  readonly
-                  spellcheck="false"
-                  aria-label="Bengali layout shortcut"
-                />
-                <button class="ghost" id="layoutShortcutReset" type="button">Reset</button>
-              </div>
-            </div>
-            <p class="ai-note" id="layoutShortcutHint">
-              Click the field, then press the keys you want — for example Ctrl+Alt+B.
-            </p>
-          </section>
+          <nav class="settings-nav" id="settingsNav" aria-label="Settings sections">
+            <p class="settings-nav-group">General</p>
+            <button class="settings-nav-item" type="button" data-settings-target="appearance" aria-current="true">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.2M12 18.3v2.2M4.9 7.4l1.9 1.1M17.2 15.5l1.9 1.1M4.9 16.6l1.9-1.1M17.2 8.5l1.9-1.1"/></svg>
+              <span>Appearance</span>
+            </button>
+            <button class="settings-nav-item" type="button" data-settings-target="ghost-appearance">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l1.5 4.1 4.1 1.5-4.1 1.5L12 14.7l-1.5-4.1L6.4 9.1l4.1-1.5L12 3.5z"/><path d="M18.5 15l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8.8-2.1z"/></svg>
+              <span>Ghost appearance</span>
+            </button>
+            <button class="settings-nav-item" type="button" data-settings-target="writing-language">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.7 12h16.6M12 3.5c2.4 2.3 3.7 5.1 3.7 8.5s-1.3 6.2-3.7 8.5c-2.4-2.3-3.7-5.1-3.7-8.5S9.6 5.8 12 3.5z"/></svg>
+              <span>Writing language</span>
+            </button>
+            <button class="settings-nav-item" type="button" data-settings-target="shortcuts">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.2"/><path d="M7 10h1M11 10h2M15 10h2M7 14h10"/></svg>
+              <span>Keyboard shortcuts</span>
+            </button>
+            <button class="settings-nav-item" type="button" data-settings-target="startup">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><path d="M3.5 9h17M7 6.7h.01M10 6.7h.01"/></svg>
+              <span>Startup &amp; window</span>
+            </button>
 
-          <section class="sheet-section" id="assistSection">
-            <div class="sheet-section-head">
-              <h3>Write anywhere</h3>
-              <span class="muted">A grey ghost line at the caret in Word, Gmail, WhatsApp, Sheets, AI chat and other text boxes.</span>
-            </div>
-            <label class="toggle-row">
-              <input id="assistEnabled" type="checkbox" />
-              <span>
-                <strong>Assist outside Lekhok</strong>
-                <small>
-                  When you pause, Lekhok reads the focused text and nearby context
-                  through Windows Accessibility and offers an English or Bengali
-                  completion. Off by default. Password, email, URL, code and number
-                  fields and Lekhok's own windows are skipped; keystrokes are never recorded.
-                  Press <strong>Ctrl+Alt+F</strong> to check the focused line now —
-                  spelling and grammar even mid-word, plus an AI continuation when
-                  that is switched on.
-                </small>
-              </span>
-            </label>
-            <label class="toggle-row">
-              <input id="assistAi" type="checkbox" />
-              <span>
-                <strong>Use AI for continuations, grammar and typos</strong>
-                <small>
-                  Off unless you turn it on. Learned words and phrases from your
-                  local profile paint immediately and stay the primary suggestion.
-                  When a local suggestion exists, AI streams its full-sentence draft
-                  into a visible secondary slot you can cycle to; when no local
-                  suggestion exists, AI supplies the primary continuation after the
-                  delay below. When on, it also checks grammar and typos after a
-                  longer pause and shows inline <code>[old → new]</code> fix chips
-                  only after local learned and deterministic fixes. The focused text
-                  and read-only context are sent to the model source selected below.
-                  A downloaded local model keeps it on this computer; a cloud key
-                  sends it to your endpoint.
-                </small>
-              </span>
-            </label>
-            <div class="shortcut-row">
-              <div class="shortcut-label">
-                <strong>AI model source</strong>
-                <small>
-                  <strong>Local pack</strong> runs the verified model downloaded in
-                  Local models — no socket is opened. <strong>Cloud endpoint</strong>
-                  uses the AI configuration above. Learned local suggestions and
-                  Tier 0 completions never depend on either.
-                </small>
-              </div>
-              <div class="shortcut-input">
-                <select id="assistAiSource" class="bar-select" aria-label="Ghost model source">
-                  <option value="remote">Cloud endpoint</option>
-                  <option value="local">Local model pack</option>
-                </select>
-              </div>
-            </div>
-            <div class="shortcut-row">
-              <div class="shortcut-label">
-                <strong>When to ask a model</strong>
-                <small>
-                  <strong>Instant</strong> asks as soon as the line settles,
-                  <strong>Balanced</strong> waits a short beat, and
-                  <strong>On pause</strong> waits for a longer pause. Learned local
-                  suggestions always paint immediately; AI adds a cycle alternate
-                  beside a local suggestion or fills the ghost when none exists.
-                </small>
-              </div>
-              <div class="shortcut-input">
-                <select id="assistDelay" class="bar-select" aria-label="Model timing">
-                  <option value="instant">Instant</option>
-                  <option value="balanced">Balanced</option>
-                  <option value="pause">On pause</option>
-                </select>
-                <select id="assistLength" class="bar-select" aria-label="Suggestion length">
-                  <option value="short">Short</option>
-                  <option value="medium">Medium</option>
-                  <option value="long">Long</option>
-                </select>
-              </div>
-            </div>
-            <div class="shortcut-row">
-              <div class="shortcut-label">
-                <strong>Ghost strength</strong>
-                <small>The grey line is drawn at this opacity over the real text.</small>
-              </div>
-              <div class="shortcut-input">
-                <input
-                  id="assistOpacity"
-                  type="range"
-                  min="35"
-                  max="100"
-                  step="5"
-                  aria-label="Ghost opacity"
-                />
-                <output id="assistOpacityValue" for="assistOpacity">100%</output>
-              </div>
-            </div>
-            <div class="shortcut-row">
-              <div class="shortcut-label">
-                <strong>Ghost color</strong>
-                <small>
-                  Auto follows the theme. The other seven are color-blind-safe
-                  palettes, each with a light and dark value.
-                </small>
-              </div>
-              <div class="shortcut-input">
-                <select id="assistGhostColor" class="bar-select" aria-label="Ghost color">
-                  <option value="auto">Auto</option>
-                  <option value="slate">Slate</option>
-                  <option value="blue">Blue</option>
-                  <option value="teal">Teal</option>
-                  <option value="green">Green</option>
-                  <option value="amber">Amber</option>
-                  <option value="violet">Violet</option>
-                  <option value="rose">Rose</option>
-                </select>
-              </div>
-            </div>
-            <label class="toggle-row">
-              <input id="assistBold" type="checkbox" />
-              <span>
-                <strong>Bold ghost</strong>
-                <small>Draw the completion a little heavier, matching bold body text.</small>
-              </span>
-            </label>
-            <label class="toggle-row">
-              <input id="assistIncognito" type="checkbox" />
-              <span>
-                <strong>Incognito</strong>
-                <small>
-                  Tier 0 completions keep working, but no model — local or cloud —
-                  is called for the ghost line while this is on. Explicit AI Assist
-                  still runs only when you open it.
-                </small>
-              </span>
-            </label>
-            <label class="toggle-row">
-              <input id="assistLearning" type="checkbox" />
-              <span>
-                <strong>Learn my finished sentences here</strong>
-                <small>
-                  Off by default. When on, a finished sentence you type in an
-                  enabled app is added to the same local profile as the editor's
-                  “Learned here” list, so Tier 0 can suggest your own phrasing.
-                  Incognito, sensitive fields, disabled apps, links, addresses and
-                  long tokens are never learned. Nothing is sent anywhere.
-                </small>
-              </span>
-            </label>
-            <label class="toggle-row">
-              <input id="assistWindowContext" type="checkbox" />
-              <span>
-                <strong>Use the window around the caret</strong>
-                <small>
-                  Off by default. When on, the visible text of the focused control
-                  (up to 1,200 characters) is sent as read-only context to the
-                  model. It is never read in incognito, sensitive fields or apps
-                  that are off, and never stored. Preview the exact block below.
-                </small>
-              </span>
-            </label>
-            <div class="shortcut-row">
-              <div class="shortcut-label">
-                <strong>Preview context</strong>
-                <small>The exact reference block the next model call would receive.</small>
-              </div>
-              <div class="shortcut-input">
-                <button class="ghost" id="assistContextPreviewButton" type="button">
-                  Preview
-                </button>
-              </div>
-            </div>
-            <pre class="ai-note context-preview" id="assistContextPreview" hidden></pre>
-            <div class="shortcut-row">
-              <div class="shortcut-label">
-                <strong>Ghost keys</strong>
-                <small>
-                  Work only while a suggestion is visible. Accept takes the whole
-                  suggestion; Next word takes one word at a time; Next suggestion
-                  cycles the best three. A conflicting pair falls back to
-                  Tab / → / Esc / Alt+→ on save.
-                </small>
-              </div>
-              <div class="shortcut-input assist-key-grid">
-                <label>
-                  Accept
-                  <select id="acceptKey" class="bar-select">
-                    <option value="tab">Tab</option>
-                    <option value="enter">Enter</option>
-                    <option value="shift+tab">Shift+Tab</option>
-                    <option value="ctrl+enter">Ctrl+Enter</option>
-                    <option value="backtick">`</option>
-                  </select>
-                </label>
-                <label>
-                  Next word
-                  <select id="wordKey" class="bar-select">
-                    <option value="right">→</option>
-                    <option value="ctrl+right">Ctrl+→</option>
-                    <option value="backtick">`</option>
-                    <option value="none">None</option>
-                  </select>
-                </label>
-                <label>
-                  Dismiss
-                  <select id="dismissKey" class="bar-select">
-                    <option value="esc">Esc</option>
-                    <option value="shift+esc">Shift+Esc</option>
-                    <option value="backtick">`</option>
-                    <option value="none">None</option>
-                  </select>
-                </label>
-                <label>
-                  Next suggestion
-                  <select id="cycleKey" class="bar-select">
-                    <option value="alt+right">Alt+→</option>
-                    <option value="ctrl+right">Ctrl+→</option>
-                    <option value="backtick">`</option>
-                    <option value="none">None</option>
-                  </select>
-                </label>
-              </div>
-            </div>
-            <div class="shortcut-row">
-              <div class="shortcut-label">
-                <strong>Suggest now</strong>
-                <small>
-                  A global shortcut that paints the inline ghost immediately,
-                  without waiting for the pause. Defaults to Ctrl+Alt+G.
-                </small>
-              </div>
-              <div class="shortcut-input">
-                <input
-                  id="forceKey"
-                  class="bar-select"
-                  type="text"
-                  readonly
-                  spellcheck="false"
-                  aria-label="Suggest-now shortcut"
-                />
-                <button class="ghost" id="forceKeyReset" type="button">Reset</button>
-              </div>
-            </div>
-            <p class="ai-note" id="forceKeyHint">
-              Click the field, then press the keys you want - for example Ctrl+Alt+G.
-            </p>
-            <label class="toggle-row">
-              <input id="floatingAiEnabled" type="checkbox" />
-              <span>
-                <strong>Show AI icon beside the text caret</strong>
-                <small>
-                  A small local icon appears only in editable text fields. It reads
-                  no text and sends nothing; click it to open the same AI Assist panel
-                  as <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>A</kbd>. Hidden in password,
-                  email, URL, code, number and finance fields.
-                </small>
-              </span>
-            </label>
-            <p class="ai-note" id="assistHint">
-              Rest the caret anywhere in the focused text. A grey ghost line grows from
-              the caret when appending is safe; otherwise Lekhok shows the exact fix.
-              Accept, next-word, dismiss and cycle keys are the ones chosen above —
-              Tab, →, Esc and Alt+→ by default.
-              Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd> anywhere to force
-              the ghost now, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> to
-              review the line.
-              Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> anywhere to pause or
-              resume. Suggestions never appear in password fields.
-            </p>
-          </section>
+            <p class="settings-nav-group">AI</p>
+            <button class="settings-nav-item" type="button" data-settings-target="lekhok-ai">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l1.8 4.9 4.9 1.8-4.9 1.8L12 16.9l-1.8-4.9-4.9-1.8 4.9-1.8L12 3.5z"/><path d="M18.5 15.5l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8.8-2.1z"/></svg>
+              <span>Lekhok AI settings</span>
+            </button>
+            <button class="settings-nav-item" type="button" data-settings-target="local-ai">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/></svg>
+              <span>Local AI Model</span>
+            </button>
+            <button class="settings-nav-item" type="button" data-settings-target="cloud-ai">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 18h9.2a3.8 3.8 0 0 0 .5-7.6A5.7 5.7 0 0 0 6.2 9.7 4.2 4.2 0 0 0 7.5 18z"/><circle cx="12" cy="12.5" r="1.6"/><path d="M12 14.1v2.2"/></svg>
+              <span>Cloud AI Model and BYOK</span>
+            </button>
+            <button class="settings-nav-item" type="button" data-settings-target="network">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.7 12h16.6M12 3.5c2.4 2.3 3.7 5.1 3.7 8.5s-1.3 6.2-3.7 8.5c-2.4-2.3-3.7-5.1-3.7-8.5S9.6 5.8 12 3.5z"/></svg>
+              <span>Network &amp; Proxy</span>
+            </button>
 
-          <section class="sheet-section" id="appsSection">
-            <div class="sheet-section-head">
-              <h3>Apps</h3>
-              <span class="muted">All eligible apps are on; switch one off to exclude it.</span>
-            </div>
-            <p class="ai-note apps-intro">
-              This preview suggests in every eligible app by default. Switch an app
-              off below to exclude it. Password managers, finance apps and sensitive
-              fields are always blocked by policy, whatever these switches say. None
-              of the launch workflows is Verified yet.
-            </p>
-            <label class="app-master" for="suggestAllApps">
-              <input type="checkbox" id="suggestAllApps" checked />
-              <span class="app-toggle-text">
-                <strong>Enable suggestions in all eligible apps</strong>
-                <small>On by default. Turn it off to use only the apps you enable individually.</small>
-              </span>
-            </label>
-            <div class="app-grid" id="appsList"></div>
-            <div class="row apps-refresh">
-              <span class="muted">Apps appear here after you focus a text field with Write anywhere on.</span>
-              <button class="ghost" id="appsRefresh" type="button">Refresh apps</button>
-            </div>
-            <p class="ai-note app-status" id="appsStatus" data-tone="idle" role="status" aria-live="polite">
-              Loading app controls…
-            </p>
-          </section>
+            <p class="settings-nav-group">Apps</p>
+            <button class="settings-nav-item" type="button" data-settings-target="apps">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>
+              <span>Apps accession permission</span>
+            </button>
 
-          <section class="sheet-section" id="ghostStatsSection">
-            <div class="sheet-section-head">
-              <h3>Ghost activity</h3>
-              <span class="muted">This session · local only</span>
-            </div>
-            <div class="stat-grid">
-              <div class="stat"><strong id="ghostShown">0</strong><span>ghosts shown</span></div>
-              <div class="stat"><strong id="ghostAccepted">0</strong><span>accepted</span></div>
-              <div class="stat"><strong id="ghostDismissed">0</strong><span>dismissed</span></div>
-              <div class="stat"><strong id="ghostAcceptRate">0%</strong><span>accept rate</span></div>
-            </div>
-            <p class="ai-note" id="ghostLatency">No local model first-token samples yet.</p>
-            <p class="ai-note" id="ghostModelCounts">No model requests yet.</p>
-            <div class="row">
-              <button class="ghost" id="ghostStatsRefresh" type="button">Refresh</button>
-              <button class="ghost" id="ghostStatsReset" type="button">Reset</button>
-            </div>
-            <p class="ai-note" id="ghostStatsStatus" role="status" aria-live="polite"></p>
-            <div class="shortcut-row">
-              <div class="shortcut-label">
-                <strong>Write-anywhere diagnostics</strong>
-                <small>
-                  Metadata only: app, reader path, gate, counts, timing and the
-                  last reason no suggestion was shown. Field text, titles, links
-                  and keys are never included.
-                </small>
-              </div>
-              <div class="shortcut-input">
-                <button class="ghost" id="assistDiagnosticsRefresh" type="button">
-                  Refresh diagnostics
-                </button>
-              </div>
-            </div>
-            <pre class="ai-note context-preview" id="assistDiagnostics" hidden></pre>
-            <p class="ai-note" id="assistDiagnosticsStatus" role="status" aria-live="polite"></p>
-          </section>
+            <p class="settings-nav-group">System &amp; support</p>
+            <button class="settings-nav-item" type="button" data-settings-target="update">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10M8 10l4 4 4-4M4.5 18.5h15"/></svg>
+              <span>Update</span>
+            </button>
+            <button class="settings-nav-item" type="button" data-settings-target="diagnostics">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2-5 4 10 2-5h5"/></svg>
+              <span>Ghost activity &amp; diagnostics</span>
+            </button>
+            <button class="settings-nav-item" type="button" data-settings-target="issues">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8.5 15h-17L12 4z"/><path d="M12 9.5v4.5M12 16.8h.01"/></svg>
+              <span>Issues</span>
+            </button>
+            <button class="settings-nav-item" type="button" data-settings-target="about">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 10.5v5M12 7.5h.01"/></svg>
+              <span>About</span>
+            </button>
+            <button class="settings-nav-item" type="button" data-settings-target="help">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.4a2.4 2.4 0 1 1 3.7 2c-.9.6-1.4 1-1.4 2M12 16.8h.01"/></svg>
+              <span>Help</span>
+            </button>
+          </nav>
 
-          <section class="sheet-section" id="catalogSection">
-            <div class="sheet-section-head">
-              <h3>Recommended on-device model</h3>
-              <span class="muted">One click · SHA-256 verified · runs on this PC</span>
-            </div>
-            <p class="ai-note">
-              The same Qwen-family models the competitors ship. The recommended
-              row fits this PC's RAM. Nothing is downloaded until you click Install.
-            </p>
-            <div class="local-model-list" id="catalogList"></div>
-            <div class="download-progress" id="catalogProgressWrap" hidden>
-              <div class="download-bar"><span id="catalogProgressBar"></span></div>
-              <span class="muted" id="catalogProgressText">Starting…</span>
-            </div>
-            <p class="ai-note" id="catalogStatus" role="status" aria-live="polite">
-              Checking this PC…
-            </p>
-            <label class="toggle-row">
-              <input id="gpuOffload" type="checkbox" />
-              <span>
-                <strong>Use GPU when available</strong>
-                <small>
-                  Off by default. Requires the Vulkan llama.cpp runtime next to
-                  the bundled CPU runtime; if it is missing or the model cannot
-                  load on the GPU, Lekhok retries on the CPU.
-                </small>
-              </span>
-            </label>
-          </section>
+          <div class="settings-search-results" id="settingsSearchResults" hidden aria-live="polite"></div>
+        </aside>
 
-          <section class="sheet-section" id="localPackSection">
-            <div class="sheet-section-head">
-              <h3>Verified local model packs</h3>
-              <span class="muted">`.lekhokmodel` · SHA-256 verified · user-supplied and unsigned</span>
+        <div class="settings-main">
+          <header class="settings-main-head">
+            <div>
+              <h3 id="settingsPanelTitle">Appearance</h3>
+              <p class="muted" id="settingsPanelDescription">Choose the theme you write in.</p>
             </div>
-            <p class="ai-note">
-              Install one or more Android-compatible model packs. The ZIP must contain exactly
-              <code>manifest.json</code> and <code>model.bin</code>. Ollama below remains a separate option.
-            </p>
-            <div class="local-runtime">
-              <span id="localPackRuntimeState">Checking pinned llama.cpp runtime…</span>
-              <div class="pause-group">
-                <button class="ghost" id="localPackInstall" type="button">Install pack…</button>
-                <button class="ghost" id="localPackRefresh" type="button">Refresh</button>
-                <button class="ghost" id="localPackUnload" type="button">Unload now</button>
-              </div>
-            </div>
-            <div class="local-model-list" id="localPackList"></div>
-            <p class="ai-note" id="localPackStatus" role="status" aria-live="polite">
-              No model is loaded until you run an explicit action.
-            </p>
-          </section>
+            <button class="icon-button" id="settingsClose" type="button" aria-label="Close settings">✕</button>
+          </header>
 
-          <section class="sheet-section" id="localModelSection">
-            <div class="sheet-section-head">
-              <h3>Free on-device model</h3>
-              <span class="muted">Download once; it runs on your CPU. No key, no cloud.</span>
-            </div>
-            <div class="local-runtime">
-              <span id="localRuntimeState">Checking for Ollama…</span>
-              <div class="pause-group">
-                <button class="ghost" id="localCheck" type="button">Check again</button>
-                <button class="ghost" id="localGetRuntime" type="button">Get Ollama</button>
-              </div>
-            </div>
-            <div class="local-model-list" id="localModelList"></div>
-            <div class="download-progress" id="localProgressWrap" hidden>
-              <div class="download-bar"><span id="localProgressBar"></span></div>
-              <span class="muted" id="localProgressText">Starting…</span>
-            </div>
-            <p class="ai-note" id="localModelStatus">
-              Ollama is the free runtime that serves these models on localhost.
-              Lekhok downloads only the model you pick; nothing is uploaded.
-            </p>
-          </section>
-
-          <section class="sheet-section">
-            <div class="sheet-section-head">
-              <h3>Startup &amp; window</h3>
-              <span class="muted">Close hides to the tray; the tray menu quits.</span>
-            </div>
-            <label class="toggle-row">
-              <input id="startWithWindows" type="checkbox" />
-              <span><strong>Start with Windows</strong><small>Registers Lekhok to launch at sign-in, hidden in the tray.</small></span>
-            </label>
-            <label class="toggle-row">
-              <input id="startMinimized" type="checkbox" />
-              <span><strong>Start hidden in the tray</strong><small>When you open Lekhok yourself, keep it out of the way until you need it.</small></span>
-            </label>
-            <div class="row">
-              <span class="muted">Floating bar anywhere <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>K</kbd></span>
-              <button class="ghost" id="settingsOpenBar" type="button">Open floating bar</button>
-            </div>
-          </section>
-
-          <section class="sheet-section" id="aiSettingsSection">
-            <div class="sheet-section-head">
-              <h3>AI model &amp; key</h3>
-              <span class="muted">Local server or BYOK — nothing runs on the keystroke path.</span>
-            </div>
-
-            <div class="preset-groups">
-              <div class="preset-group">
-                <span class="preset-label">Local · no key needed</span>
-                <div class="preset-row">
-                  <button class="chip" type="button" data-preset="ollama">Ollama</button>
-                  <button class="chip" type="button" data-preset="lmstudio">LM Studio</button>
-                  <button class="chip" type="button" data-preset="llamacpp">llama.cpp</button>
+          <div class="sheet-body settings-body" id="settingsBody">
+            <section class="settings-panel" data-settings-panel="appearance" role="region" aria-label="Appearance">
+              <section class="sheet-section">
+                <div class="sheet-section-head">
+                  <h3>Theme</h3>
+                  <span class="muted">Pick the theme you want to write in.</span>
                 </div>
-              </div>
-              <div class="preset-group">
-                <span class="preset-label">Cloud · bring your own key</span>
-                <div class="preset-row">
-                  <button class="chip" type="button" data-preset="opencode">OpenCode</button>
-                  <button class="chip" type="button" data-preset="openrouter">OpenRouter</button>
-                  <button class="chip" type="button" data-preset="openai">OpenAI</button>
-                  <button class="chip" type="button" data-preset="anthropic">Anthropic</button>
-                  <button class="chip" type="button" data-preset="google">Gemini</button>
-                  <button class="chip" type="button" data-preset="groq">Groq</button>
-                  <button class="chip" type="button" data-preset="deepseek">DeepSeek</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="opencode-panel" id="aiOpenCodePanel" hidden>
-              <div class="opencode-head">
-                <div>
-                  <strong>OpenCode lanes</strong>
-                  <small>One Console API key. Zen and Go keep separate URLs and models.</small>
-                </div>
-                <div class="lane-switch" role="group" aria-label="Active OpenCode lane">
-                  <button class="chip" id="aiLaneZen" type="button" data-lane="zen" aria-pressed="true">Zen</button>
-                  <button class="chip" id="aiLaneGo" type="button" data-lane="go" aria-pressed="false">Go</button>
-                </div>
-              </div>
-              <div class="lane-grid">
-                <div class="lane-card">
-                  <span class="preset-label">Zen</span>
-                  <label class="field">
-                    <span>Base URL</span>
-                    <input id="aiZenBaseUrl" type="text" spellcheck="false" placeholder="https://opencode.ai/inference/openai/v1" />
+                <div class="theme-options">
+                  <label class="theme-option">
+                    <input type="radio" name="theme" value="dark" />
+                    <span class="theme-swatch swatch-dark" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span><strong>Dark</strong><small>Low light, electric blue</small></span>
                   </label>
+                  <label class="theme-option">
+                    <input type="radio" name="theme" value="light" />
+                    <span class="theme-swatch swatch-light" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span><strong>Light</strong><small>Paper, daylight, crisp blue</small></span>
+                  </label>
+                  <label class="theme-option">
+                    <input type="radio" name="theme" value="colorful" />
+                    <span class="theme-swatch swatch-colorful" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span><strong>Colorful</strong><small>Indigo, violet, mint</small></span>
+                  </label>
+                </div>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="ghost-appearance" id="ghostAppearanceSection" role="region" aria-label="Ghost appearance" hidden>
+              <section class="sheet-section">
+                <div class="sheet-section-head">
+                  <h3>Ghost line</h3>
+                  <span class="muted">How the inline completion at the caret looks.</span>
+                </div>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>Ghost strength</strong>
+                    <small>The grey line is drawn at this opacity over the real text.</small>
+                  </div>
+                  <div class="shortcut-input">
+                    <input
+                      id="assistOpacity"
+                      type="range"
+                      min="35"
+                      max="100"
+                      step="5"
+                      aria-label="Ghost opacity"
+                    />
+                    <output id="assistOpacityValue" for="assistOpacity">100%</output>
+                  </div>
+                </div>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>Ghost color</strong>
+                    <small>
+                      Auto follows the theme. The other seven are color-blind-safe
+                      palettes, each with a light and dark value.
+                    </small>
+                  </div>
+                  <div class="shortcut-input">
+                    <select id="assistGhostColor" class="bar-select" aria-label="Ghost color">
+                      <option value="auto">Auto</option>
+                      <option value="slate">Slate</option>
+                      <option value="blue">Blue</option>
+                      <option value="teal">Teal</option>
+                      <option value="green">Green</option>
+                      <option value="amber">Amber</option>
+                      <option value="violet">Violet</option>
+                      <option value="rose">Rose</option>
+                    </select>
+                  </div>
+                </div>
+                <label class="toggle-row">
+                  <input id="assistBold" type="checkbox" />
+                  <span>
+                    <strong>Bold ghost</strong>
+                    <small>Draw the completion a little heavier, matching bold body text.</small>
+                  </span>
+                </label>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="writing-language" role="region" aria-label="Writing language" hidden>
+              <section class="sheet-section">
+                <div class="sheet-section-head">
+                  <h3>Language &amp; script</h3>
+                  <span class="muted">Autocomplete follows this choice.</span>
+                </div>
+                <div class="choice-row">
+                  <label class="choice">
+                    <input type="radio" name="language" value="auto" />
+                    <span><strong>Auto</strong><small>Follow the script you are typing — English or Bengali.</small></span>
+                  </label>
+                  <label class="choice">
+                    <input type="radio" name="language" value="english" />
+                    <span><strong>English</strong><small>Suggestions stay in Latin script.</small></span>
+                  </label>
+                  <label class="choice">
+                    <input type="radio" name="language" value="bengali" />
+                    <span><strong>বাংলা</strong><small>Suggestions stay in Bengali script.</small></span>
+                  </label>
+                </div>
+                <label class="toggle-row">
+                  <input id="phoneticTyping" type="checkbox" />
+                  <span>
+                    <strong>Type Bengali phonetically</strong>
+                    <small>
+                      With বাংলা selected, <kbd>ami</kbd> <kbd>bhalo</kbd>
+                      <kbd>achhi</kbd> becomes <strong lang="bn">আমি ভালো আছি</strong>
+                      as you finish each word, in Lekhok's editor and floating bar.
+                      A <kbd>+</kbd> types a hasant (<kbd>k+sh</kbd> → ক্শ).
+                      Conversion runs on this PC only.
+                    </small>
+                  </span>
+                </label>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>Bengali keyboard</strong>
+                    <small>
+                      How Latin keys become Bengali. <strong>UniBijoy</strong> types
+                      the vowel sign first (<kbd>d</kbd> <kbd>j</kbd> →
+                      <strong lang="bn">কি</strong>). <strong>UniBijoy Old</strong>
+                      is the historical four-layer board: type the consonant first
+                      (<kbd>j</kbd> <kbd>d</kbd> → <strong lang="bn">কি</strong>)
+                      and use <kbd>AltGr</kbd> for independent vowels.
+                      <strong>Avro</strong> is phonetic (<kbd>ami</kbd> →
+                      <strong lang="bn">আমি</strong>).
+                    </small>
+                  </div>
+                  <div class="shortcut-input">
+                    <select id="bengaliInput" class="bar-select" aria-label="Bengali keyboard layout">
+                      <option value="phonetic">Avro</option>
+                      <option value="unibijoy">UniBijoy</option>
+                      <option value="unibijoy_old">UniBijoy Old</option>
+                    </select>
+                  </div>
+                </div>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="shortcuts" role="region" aria-label="Keyboard shortcuts" hidden>
+              <section class="sheet-section">
+                <div class="sheet-section-head">
+                  <h3>Language &amp; layout</h3>
+                  <span class="muted">Global shortcuts that work anywhere in Windows.</span>
+                </div>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>Change language shortcut</strong>
+                    <small>Cycles Auto → English → বাংলা anywhere in Windows.</small>
+                  </div>
+                  <div class="shortcut-input">
+                    <input
+                      id="languageShortcut"
+                      type="text"
+                      readonly
+                      spellcheck="false"
+                      aria-label="Change-language shortcut"
+                    />
+                    <button class="ghost" id="languageShortcutReset" type="button">Reset</button>
+                  </div>
+                </div>
+                <p class="ai-note" id="languageShortcutHint">
+                  Click the field, then press the keys you want — for example Ctrl+Alt+L.
+                </p>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>Bengali layout shortcut</strong>
+                    <small>
+                      Switches to বাংলা and cycles UniBijoy → UniBijoy Old → Avro
+                      anywhere in Windows.
+                    </small>
+                  </div>
+                  <div class="shortcut-input">
+                    <input
+                      id="layoutShortcut"
+                      type="text"
+                      readonly
+                      spellcheck="false"
+                      aria-label="Bengali layout shortcut"
+                    />
+                    <button class="ghost" id="layoutShortcutReset" type="button">Reset</button>
+                  </div>
+                </div>
+                <p class="ai-note" id="layoutShortcutHint">
+                  Click the field, then press the keys you want — for example Ctrl+Alt+B.
+                </p>
+              </section>
+
+              <section class="sheet-section">
+                <div class="sheet-section-head">
+                  <h3>Ghost keys</h3>
+                  <span class="muted">Work only while a suggestion is visible.</span>
+                </div>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>Key bindings</strong>
+                    <small>
+                      Accept takes the whole suggestion; Next word takes one word
+                      at a time; Next suggestion cycles the best three. A
+                      conflicting pair falls back to Tab / → / Esc / Alt+→ on save.
+                    </small>
+                  </div>
+                  <div class="shortcut-input assist-key-grid">
+                    <label>
+                      Accept
+                      <select id="acceptKey" class="bar-select">
+                        <option value="tab">Tab</option>
+                        <option value="enter">Enter</option>
+                        <option value="shift+tab">Shift+Tab</option>
+                        <option value="ctrl+enter">Ctrl+Enter</option>
+                        <option value="backtick">`</option>
+                      </select>
+                    </label>
+                    <label>
+                      Next word
+                      <select id="wordKey" class="bar-select">
+                        <option value="right">→</option>
+                        <option value="ctrl+right">Ctrl+→</option>
+                        <option value="backtick">`</option>
+                        <option value="none">None</option>
+                      </select>
+                    </label>
+                    <label>
+                      Dismiss
+                      <select id="dismissKey" class="bar-select">
+                        <option value="esc">Esc</option>
+                        <option value="shift+esc">Shift+Esc</option>
+                        <option value="backtick">`</option>
+                        <option value="none">None</option>
+                      </select>
+                    </label>
+                    <label>
+                      Next suggestion
+                      <select id="cycleKey" class="bar-select">
+                        <option value="alt+right">Alt+→</option>
+                        <option value="ctrl+right">Ctrl+→</option>
+                        <option value="backtick">`</option>
+                        <option value="none">None</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              </section>
+
+              <section class="sheet-section">
+                <div class="sheet-section-head">
+                  <h3>Suggest now</h3>
+                  <span class="muted">One global shortcut to paint the ghost immediately.</span>
+                </div>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>Suggest now shortcut</strong>
+                    <small>
+                      A global shortcut that paints the inline ghost immediately,
+                      without waiting for the pause. Defaults to Ctrl+Space.
+                    </small>
+                  </div>
+                  <div class="shortcut-input">
+                    <input
+                      id="forceKey"
+                      class="bar-select"
+                      type="text"
+                      readonly
+                      spellcheck="false"
+                      aria-label="Suggest-now shortcut"
+                    />
+                    <button class="ghost" id="forceKeyReset" type="button">Reset</button>
+                  </div>
+                </div>
+                <p class="ai-note" id="forceKeyHint">
+                  Click the field, then press the keys you want - for example Ctrl+Space.
+                </p>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="startup" role="region" aria-label="Startup &amp; window" hidden>
+              <section class="sheet-section">
+                <div class="sheet-section-head">
+                  <h3>Window &amp; startup</h3>
+                  <span class="muted">Close hides to the tray; the tray menu quits.</span>
+                </div>
+                <label class="toggle-row">
+                  <input id="startWithWindows" type="checkbox" />
+                  <span><strong>Start with Windows</strong><small>Registers Lekhok to launch at sign-in, hidden in the tray.</small></span>
+                </label>
+                <label class="toggle-row">
+                  <input id="startMinimized" type="checkbox" />
+                  <span><strong>Start hidden in the tray</strong><small>When you open Lekhok yourself, keep it out of the way until you need it.</small></span>
+                </label>
+                <div class="row">
+                  <span class="muted">Floating bar anywhere <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>K</kbd></span>
+                  <button class="ghost" id="settingsOpenBar" type="button">Open floating bar</button>
+                </div>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="lekhok-ai" role="region" aria-label="Lekhok AI settings" hidden>
+              <section class="sheet-section">
+                <div class="sheet-section-head">
+                  <h3>AI features</h3>
+                  <span class="muted">Explicit and opt-in; Tier 0 local suggestions never depend on a model.</span>
+                </div>
+                <label class="toggle-row">
+                  <input id="aiEnabled" type="checkbox" />
+                  <span>
+                    <strong>Enable AI actions</strong>
+                    <small>
+                      Master switch for configured AI actions. Off by default;
+                      keys stay in Windows Credential Manager.
+                    </small>
+                  </span>
+                </label>
+                <label class="toggle-row">
+                  <input id="assistAi" type="checkbox" />
+                  <span>
+                    <strong>Use AI for continuations, grammar and typos</strong>
+                    <small>
+                      Off unless you turn it on. Learned words and phrases from your
+                      local profile paint immediately and stay the primary suggestion.
+                      When a local suggestion exists, AI streams its full-sentence draft
+                      into a visible secondary slot you can cycle to; when no local
+                      suggestion exists, AI supplies the primary continuation after the
+                      delay below. When on, it also checks grammar and typos after a
+                      longer pause and shows inline <code>[old → new]</code> fix chips
+                      only after local learned and deterministic fixes. The focused text
+                      and read-only context are sent to the model source selected below.
+                      A downloaded local model keeps it on this computer; a cloud key
+                      sends it to your endpoint.
+                    </small>
+                  </span>
+                </label>
+              </section>
+
+              <section class="sheet-section">
+                <div class="sheet-section-head">
+                  <h3>Model source &amp; timing</h3>
+                  <span class="muted">Local packs stay offline; cloud endpoints use the configured key.</span>
+                </div>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>AI model source</strong>
+                    <small>
+                      <strong>Local pack</strong> runs the verified model downloaded in
+                      Local AI Model — no socket is opened. <strong>Cloud endpoint</strong>
+                      uses the AI configuration in Cloud AI Model and BYOK. Learned local
+                      suggestions and Tier 0 completions never depend on either.
+                    </small>
+                  </div>
+                  <div class="shortcut-input">
+                    <select id="assistAiSource" class="bar-select" aria-label="Ghost model source">
+                      <option value="remote">Cloud endpoint</option>
+                      <option value="local">Local model pack</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>When to ask a model</strong>
+                    <small>
+                      <strong>Instant</strong> asks as soon as the line settles,
+                      <strong>Balanced</strong> waits a short beat, and
+                      <strong>On pause</strong> waits for a longer pause. Learned local
+                      suggestions always paint immediately; AI adds a cycle alternate
+                      beside a local suggestion or fills the ghost when none exists.
+                    </small>
+                  </div>
+                  <div class="shortcut-input">
+                    <select id="assistDelay" class="bar-select" aria-label="Model timing">
+                      <option value="instant">Instant</option>
+                      <option value="balanced">Balanced</option>
+                      <option value="pause">On pause</option>
+                    </select>
+                    <select id="assistLength" class="bar-select" aria-label="Suggestion length">
+                      <option value="short">Short</option>
+                      <option value="medium">Medium</option>
+                      <option value="long">Long</option>
+                    </select>
+                  </div>
+                </div>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="local-ai" role="region" aria-label="Local AI Model" hidden>
+              <section class="sheet-section" id="catalogSection">
+                <div class="sheet-section-head">
+                  <h3>Recommended on-device model</h3>
+                  <span class="muted">One click · SHA-256 verified · runs on this PC</span>
+                </div>
+                <p class="ai-note">
+                  The same Qwen-family models the competitors ship. The recommended
+                  row fits this PC's RAM. Nothing is downloaded until you click Install.
+                </p>
+                <div class="local-model-list" id="catalogList"></div>
+                <div class="download-progress" id="catalogProgressWrap" hidden>
+                  <div class="download-bar"><span id="catalogProgressBar"></span></div>
+                  <span class="muted" id="catalogProgressText">Starting…</span>
+                </div>
+                <p class="ai-note" id="catalogStatus" role="status" aria-live="polite">
+                  Checking this PC…
+                </p>
+                <label class="toggle-row">
+                  <input id="gpuOffload" type="checkbox" />
+                  <span>
+                    <strong>Use GPU when available</strong>
+                    <small>
+                      Off by default. Requires the Vulkan llama.cpp runtime next to
+                      the bundled CPU runtime; if it is missing or the model cannot
+                      load on the GPU, Lekhok retries on the CPU.
+                    </small>
+                  </span>
+                </label>
+              </section>
+
+              <section class="sheet-section" id="localPackSection">
+                <div class="sheet-section-head">
+                  <h3>Verified local model packs</h3>
+                  <span class="muted">`.lekhokmodel` · SHA-256 verified · user-supplied and unsigned</span>
+                </div>
+                <p class="ai-note">
+                  Install one or more Android-compatible model packs. The ZIP must contain exactly
+                  <code>manifest.json</code> and <code>model.bin</code>. Ollama below remains a separate option.
+                </p>
+                <div class="local-runtime">
+                  <span id="localPackRuntimeState">Checking pinned llama.cpp runtime…</span>
+                  <div class="pause-group">
+                    <button class="ghost" id="localPackInstall" type="button">Install pack…</button>
+                    <button class="ghost" id="localPackRefresh" type="button">Refresh</button>
+                    <button class="ghost" id="localPackUnload" type="button">Unload now</button>
+                  </div>
+                </div>
+                <div class="local-model-list" id="localPackList"></div>
+                <p class="ai-note" id="localPackStatus" role="status" aria-live="polite">
+                  No model is loaded until you run an explicit action.
+                </p>
+              </section>
+
+              <section class="sheet-section" id="localModelSection">
+                <div class="sheet-section-head">
+                  <h3>Free on-device model</h3>
+                  <span class="muted">Download once; it runs on your CPU. No key, no cloud.</span>
+                </div>
+                <div class="local-runtime">
+                  <span id="localRuntimeState">Checking for Ollama…</span>
+                  <div class="pause-group">
+                    <button class="ghost" id="localCheck" type="button">Check again</button>
+                    <button class="ghost" id="localGetRuntime" type="button">Get Ollama</button>
+                  </div>
+                </div>
+                <div class="local-model-list" id="localModelList"></div>
+                <div class="download-progress" id="localProgressWrap" hidden>
+                  <div class="download-bar"><span id="localProgressBar"></span></div>
+                  <span class="muted" id="localProgressText">Starting…</span>
+                </div>
+                <p class="ai-note" id="localModelStatus">
+                  Ollama is the free runtime that serves these models on localhost.
+                  Lekhok downloads only the model you pick; nothing is uploaded.
+                </p>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="cloud-ai" role="region" aria-label="Cloud AI Model and BYOK" hidden>
+              <section class="sheet-section" id="aiSettingsSection">
+                <div class="sheet-section-head">
+                  <h3>Model provider &amp; key</h3>
+                  <span class="muted">Local server or BYOK — nothing runs on the keystroke path.</span>
+                </div>
+
+                <div class="preset-groups">
+                  <div class="preset-group">
+                    <span class="preset-label">Local · no key needed</span>
+                    <div class="preset-row">
+                      <button class="chip" type="button" data-preset="ollama">Ollama</button>
+                      <button class="chip" type="button" data-preset="lmstudio">LM Studio</button>
+                      <button class="chip" type="button" data-preset="llamacpp">llama.cpp</button>
+                    </div>
+                  </div>
+                  <div class="preset-group">
+                    <span class="preset-label">Cloud · bring your own key</span>
+                    <div class="preset-row">
+                      <button class="chip" type="button" data-preset="opencode">OpenCode</button>
+                      <button class="chip" type="button" data-preset="openrouter">OpenRouter</button>
+                      <button class="chip" type="button" data-preset="openai">OpenAI</button>
+                      <button class="chip" type="button" data-preset="anthropic">Anthropic</button>
+                      <button class="chip" type="button" data-preset="google">Gemini</button>
+                      <button class="chip" type="button" data-preset="groq">Groq</button>
+                      <button class="chip" type="button" data-preset="deepseek">DeepSeek</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="opencode-panel" id="aiOpenCodePanel" hidden>
+                  <div class="opencode-head">
+                    <div>
+                      <strong>OpenCode lanes</strong>
+                      <small>One Console API key. Zen and Go keep separate URLs and models.</small>
+                    </div>
+                    <div class="lane-switch" role="group" aria-label="Active OpenCode lane">
+                      <button class="chip" id="aiLaneZen" type="button" data-lane="zen" aria-pressed="true">Zen</button>
+                      <button class="chip" id="aiLaneGo" type="button" data-lane="go" aria-pressed="false">Go</button>
+                    </div>
+                  </div>
+                  <div class="lane-grid">
+                    <div class="lane-card">
+                      <span class="preset-label">Zen</span>
+                      <label class="field">
+                        <span>Base URL</span>
+                        <input id="aiZenBaseUrl" type="text" spellcheck="false" placeholder="https://opencode.ai/inference/openai/v1" />
+                      </label>
+                      <label class="field">
+                        <span>Model id</span>
+                        <div class="input-with-button">
+                          <input id="aiZenModel" type="text" spellcheck="false" placeholder="Zen model id" list="aiZenModelList" />
+                          <button class="ghost" id="aiFindZenModels" type="button">Find models</button>
+                        </div>
+                        <datalist id="aiZenModelList"></datalist>
+                        <select id="aiZenModelPick" class="model-pick" aria-label="Zen models found" hidden></select>
+                      </label>
+                    </div>
+                    <div class="lane-card">
+                      <span class="preset-label">Go</span>
+                      <label class="field">
+                        <span>Base URL</span>
+                        <input id="aiGoBaseUrl" type="text" spellcheck="false" placeholder="https://opencode.ai/inference/go/openai/v1" />
+                      </label>
+                      <label class="field">
+                        <span>Model id</span>
+                        <div class="input-with-button">
+                          <input id="aiGoModel" type="text" spellcheck="false" placeholder="Go model id" list="aiGoModelList" />
+                          <button class="ghost" id="aiFindGoModels" type="button">Find models</button>
+                        </div>
+                        <datalist id="aiGoModelList"></datalist>
+                        <select id="aiGoModelPick" class="model-pick" aria-label="Go models found" hidden></select>
+                      </label>
+                    </div>
+                  </div>
+                  <p class="ai-note" id="aiOpenCodeSummary">Both lanes use the shared key below.</p>
+                </div>
+
+                <div class="ai-grid">
                   <label class="field">
+                    <span>Provider preset</span>
+                    <select id="aiPreset">
+                      <option value="ollama">Ollama (local)</option>
+                      <option value="lmstudio">LM Studio (local)</option>
+                      <option value="llamacpp">llama.cpp (local)</option>
+                      <option value="opencode">OpenCode (Zen / Go)</option>
+                      <option value="openrouter">OpenRouter</option>
+                      <option value="openai">OpenAI</option>
+                      <option value="anthropic">Anthropic</option>
+                      <option value="google">Google Gemini</option>
+                      <option value="groq">Groq</option>
+                      <option value="deepseek">DeepSeek</option>
+                      <option value="custom">Custom endpoint</option>
+                    </select>
+                  </label>
+                  <label class="field" id="aiFormatField">
+                    <span>API format</span>
+                    <select id="aiFormat">
+                      <option value="openai_compatible">OpenAI-compatible</option>
+                      <option value="anthropic">Anthropic Messages</option>
+                      <option value="google">Google Gemini</option>
+                    </select>
+                  </label>
+                  <label class="field wide" id="aiBaseUrlField">
+                    <span>Base URL</span>
+                    <input id="aiBaseUrl" type="text" spellcheck="false" placeholder="http://localhost:11434/v1" />
+                  </label>
+                  <label class="field" id="aiModelField">
                     <span>Model id</span>
                     <div class="input-with-button">
-                      <input id="aiZenModel" type="text" spellcheck="false" placeholder="Zen model id" list="aiZenModelList" />
-                      <button class="ghost" id="aiFindZenModels" type="button">Find models</button>
+                      <input id="aiModel" type="text" spellcheck="false" placeholder="model id" list="aiModelList" />
+                      <button class="ghost" id="aiFindModels" type="button">Find models</button>
                     </div>
-                    <datalist id="aiZenModelList"></datalist>
-                    <select id="aiZenModelPick" class="model-pick" aria-label="Zen models found" hidden></select>
-                  </label>
-                </div>
-                <div class="lane-card">
-                  <span class="preset-label">Go</span>
-                  <label class="field">
-                    <span>Base URL</span>
-                    <input id="aiGoBaseUrl" type="text" spellcheck="false" placeholder="https://opencode.ai/inference/go/openai/v1" />
+                    <datalist id="aiModelList"></datalist>
+                    <select
+                      id="aiModelPick"
+                      class="model-pick"
+                      aria-label="Models found on this endpoint"
+                      hidden
+                    ></select>
                   </label>
                   <label class="field">
-                    <span>Model id</span>
-                    <div class="input-with-button">
-                      <input id="aiGoModel" type="text" spellcheck="false" placeholder="Go model id" list="aiGoModelList" />
-                      <button class="ghost" id="aiFindGoModels" type="button">Find models</button>
-                    </div>
-                    <datalist id="aiGoModelList"></datalist>
-                    <select id="aiGoModelPick" class="model-pick" aria-label="Go models found" hidden></select>
+                    <span>Request budget (0 = unlimited)</span>
+                    <input id="aiLimit" type="number" min="0" max="10000" value="0" />
+                  </label>
+                  <label class="field wide">
+                    <span>API key <span class="ai-note">Windows Credential Manager · leave blank for a local server · blank keeps a saved key</span></span>
+                    <input id="aiKey" type="password" autocomplete="off" placeholder="paste a key to add or replace" />
                   </label>
                 </div>
-              </div>
-              <p class="ai-note" id="aiOpenCodeSummary">Both lanes use the shared key below.</p>
-            </div>
 
-            <div class="ai-grid">
-              <label class="field">
-                <span>Provider preset</span>
-                <select id="aiPreset">
-                  <option value="ollama">Ollama (local)</option>
-                  <option value="lmstudio">LM Studio (local)</option>
-                  <option value="llamacpp">llama.cpp (local)</option>
-                  <option value="opencode">OpenCode (Zen / Go)</option>
-                  <option value="openrouter">OpenRouter</option>
-                  <option value="openai">OpenAI</option>
-                  <option value="anthropic">Anthropic</option>
-                  <option value="google">Google Gemini</option>
-                  <option value="groq">Groq</option>
-                  <option value="deepseek">DeepSeek</option>
-                  <option value="custom">Custom endpoint</option>
-                </select>
-              </label>
-              <label class="field" id="aiFormatField">
-                <span>API format</span>
-                <select id="aiFormat">
-                  <option value="openai_compatible">OpenAI-compatible</option>
-                  <option value="anthropic">Anthropic Messages</option>
-                  <option value="google">Google Gemini</option>
-                </select>
-              </label>
-              <label class="field wide" id="aiBaseUrlField">
-                <span>Base URL</span>
-                <input id="aiBaseUrl" type="text" spellcheck="false" placeholder="http://localhost:11434/v1" />
-              </label>
-              <label class="field" id="aiModelField">
-                <span>Model id</span>
-                <div class="input-with-button">
-                  <input id="aiModel" type="text" spellcheck="false" placeholder="model id" list="aiModelList" />
-                  <button class="ghost" id="aiFindModels" type="button">Find models</button>
+                <div class="row">
+                  <div class="pause-group">
+                    <button class="ghost" id="aiSave" type="button">Save config</button>
+                    <button class="ghost" id="aiTest" type="button">Test</button>
+                    <button class="ghost" id="aiRemoveKey" type="button">Remove key</button>
+                    <span class="muted" id="aiKeyState">No key saved</span>
+                    <span class="muted" id="aiStatus"></span>
+                  </div>
                 </div>
-                <datalist id="aiModelList"></datalist>
-                <select
-                  id="aiModelPick"
-                  class="model-pick"
-                  aria-label="Models found on this endpoint"
-                  hidden
-                ></select>
-              </label>
-              <label class="field">
-                <span>Request budget (0 = unlimited)</span>
-                <input id="aiLimit" type="number" min="0" max="10000" value="0" />
-              </label>
-              <label class="field wide">
-                <span>API key <span class="ai-note">Windows Credential Manager · leave blank for a local server · blank keeps a saved key</span></span>
-                <input id="aiKey" type="password" autocomplete="off" placeholder="paste a key to add or replace" />
-              </label>
-            </div>
+                <p class="ai-note">
+                  OpenCode Zen uses <code>https://opencode.ai/inference/openai/v1</code>;
+                  Go uses <code>https://opencode.ai/inference/go/openai/v1</code> and requires
+                  the session header sent automatically. Ollama serves
+                  <code>http://localhost:11434/v1</code>; LM Studio uses
+                  <code>http://localhost:1234/v1</code>. <em>Find models</em> lists what the
+                  active endpoint serves. Keys never leave Credential Manager.
+                </p>
+              </section>
+            </section>
 
-            <div class="row">
-              <label class="inline-check">
-                <input id="aiEnabled" type="checkbox" /> Enable AI actions
-              </label>
-              <div class="pause-group">
-                <button class="ghost" id="aiSave" type="button">Save config</button>
-                <button class="ghost" id="aiTest" type="button">Test</button>
-                <button class="ghost" id="aiRemoveKey" type="button">Remove key</button>
-                <span class="muted" id="aiKeyState">No key saved</span>
-                <span class="muted" id="aiStatus"></span>
-              </div>
-            </div>
-            <p class="ai-note">
-              OpenCode Zen uses <code>https://opencode.ai/inference/openai/v1</code>;
-              Go uses <code>https://opencode.ai/inference/go/openai/v1</code> and requires
-              the session header sent automatically. Ollama serves
-              <code>http://localhost:11434/v1</code>; LM Studio uses
-              <code>http://localhost:1234/v1</code>. <em>Find models</em> lists what the
-              active endpoint serves. Keys never leave Credential Manager.
-            </p>
-          </section>
+            <section class="settings-panel" data-settings-panel="network" role="region" aria-label="Network &amp; Proxy" hidden>
+              <section class="sheet-section" id="networkSection">
+                <div class="sheet-section-head">
+                  <h3>Network</h3>
+                  <span class="muted">Manual HTTP proxy for cloud AI and model downloads.</span>
+                </div>
+                <label class="toggle-row" for="useProxy">
+                  <input type="checkbox" id="useProxy" />
+                  <span>
+                    <strong>Use proxy</strong>
+                    <small>Off by default. Turn on only if your network requires an HTTP proxy.</small>
+                  </span>
+                </label>
+                <div class="proxy-fields">
+                  <label for="proxyHost">
+                    Proxy host
+                    <input id="proxyHost" type="text" placeholder="192.168.1.10" autocomplete="off" spellcheck="false" />
+                  </label>
+                  <label for="proxyPort">
+                    Port
+                    <input id="proxyPort" type="number" min="1" max="65535" placeholder="8080" />
+                  </label>
+                </div>
+                <div class="row">
+                  <button class="ghost" id="proxyTest" type="button">Test proxy</button>
+                  <span class="muted" id="proxyStatus" role="status" aria-live="polite">Not tested.</span>
+                </div>
+                <p class="ai-note">
+                  The proxy operator can see the same cloud request as the AI endpoint. Off means a direct connection.
+                </p>
+                <div class="row">
+                  <button class="ghost" id="networkAiTest" type="button">Test AI endpoint</button>
+                  <span class="muted" id="networkAiTestStatus" role="status" aria-live="polite">Not tested.</span>
+                </div>
+              </section>
+            </section>
 
-          <section class="sheet-section" id="networkSection">
-            <div class="sheet-section-head">
-              <h3>Network</h3>
-              <span class="muted">Manual HTTP proxy for cloud AI and model downloads.</span>
-            </div>
-            <label class="toggle-row" for="useProxy">
-              <input type="checkbox" id="useProxy" />
-              <span>
-                <strong>Use proxy</strong>
-                <small>Off by default. Turn on only if your network requires an HTTP proxy.</small>
-              </span>
-            </label>
-            <div class="proxy-fields">
-              <label for="proxyHost">
-                Proxy host
-                <input id="proxyHost" type="text" placeholder="192.168.1.10" autocomplete="off" spellcheck="false" />
-              </label>
-              <label for="proxyPort">
-                Port
-                <input id="proxyPort" type="number" min="1" max="65535" placeholder="8080" />
-              </label>
-            </div>
-            <div class="row">
-              <button class="ghost" id="proxyTest" type="button">Test proxy</button>
-              <span class="muted" id="proxyStatus" role="status" aria-live="polite">Not tested.</span>
-            </div>
-            <p class="ai-note">
-              The proxy operator can see the same cloud request as the AI endpoint. Off means a direct connection.
-            </p>
-            <div class="row">
-              <button class="ghost" id="networkAiTest" type="button">Test AI endpoint</button>
-              <span class="muted" id="networkAiTestStatus" role="status" aria-live="polite">Not tested.</span>
-            </div>
-          </section>
+            <section class="settings-panel" data-settings-panel="apps" role="region" aria-label="Apps accession permission" hidden>
+              <section class="sheet-section" id="assistSection">
+                <div class="sheet-section-head">
+                  <h3>Write anywhere</h3>
+                  <span class="muted">A grey ghost line at the caret in Word, Gmail, WhatsApp, Sheets, AI chat and other text boxes.</span>
+                </div>
+                <label class="toggle-row">
+                  <input id="assistEnabled" type="checkbox" />
+                  <span>
+                    <strong>Assist outside Lekhok</strong>
+                    <small>
+                      When you pause, Lekhok reads the focused text and nearby context
+                      through Windows Accessibility and offers an English or Bengali
+                      completion. Off by default. Password, email, URL, code and number
+                      fields and Lekhok's own windows are skipped; keystrokes are never recorded.
+                      Press <strong>Ctrl+Alt+F</strong> to check the focused line now —
+                      spelling and grammar even mid-word, plus an AI continuation when
+                      that is switched on.
+                    </small>
+                  </span>
+                </label>
+                <label class="toggle-row">
+                  <input id="assistIncognito" type="checkbox" />
+                  <span>
+                    <strong>Incognito</strong>
+                    <small>
+                      Tier 0 completions keep working, but no model — local or cloud —
+                      is called for the ghost line while this is on. Explicit AI Assist
+                      still runs only when you open it.
+                    </small>
+                  </span>
+                </label>
+                <label class="toggle-row">
+                  <input id="assistLearning" type="checkbox" />
+                  <span>
+                    <strong>Learn my finished sentences here</strong>
+                    <small>
+                      Off by default. When on, a finished sentence you type in an
+                      enabled app is added to the same local profile as the editor's
+                      “Learned here” list, so Tier 0 can suggest your own phrasing.
+                      Incognito, sensitive fields, disabled apps, links, addresses and
+                      long tokens are never learned. Nothing is sent anywhere.
+                    </small>
+                  </span>
+                </label>
+                <label class="toggle-row">
+                  <input id="assistWindowContext" type="checkbox" />
+                  <span>
+                    <strong>Use the window around the caret</strong>
+                    <small>
+                      Off by default. When on, the visible text of the focused control
+                      (up to 1,200 characters) is sent as read-only context to the
+                      model. It is never read in incognito, sensitive fields or apps
+                      that are off, and never stored. Preview the exact block below.
+                    </small>
+                  </span>
+                </label>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>Preview context</strong>
+                    <small>The exact reference block the next model call would receive.</small>
+                  </div>
+                  <div class="shortcut-input">
+                    <button class="ghost" id="assistContextPreviewButton" type="button">
+                      Preview
+                    </button>
+                  </div>
+                </div>
+                <pre class="ai-note context-preview" id="assistContextPreview" hidden></pre>
+                <label class="toggle-row">
+                  <input id="floatingAiEnabled" type="checkbox" />
+                  <span>
+                    <strong>Show AI icon beside the text caret</strong>
+                    <small>
+                      A small local icon appears only in editable text fields. It reads
+                      no text and sends nothing; click it to open the same AI Assist panel
+                      as <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>A</kbd>. Hidden in password,
+                      email, URL, code, number and finance fields.
+                    </small>
+                  </span>
+                </label>
+                <p class="ai-note" id="assistHint">
+                  Rest the caret anywhere in the focused text. A grey ghost line grows from
+                  the caret when appending is safe; otherwise Lekhok shows the exact fix.
+                  Accept, next-word, dismiss and cycle keys are the ones chosen above —
+                  Tab, →, Esc and Alt+→ by default.
+                  Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd> anywhere to force
+                  the ghost now, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> to
+                  review the line.
+                  Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> anywhere to pause or
+                  resume. Suggestions never appear in password fields.
+                </p>
+              </section>
 
-          <section class="sheet-section" id="updatesSection">
-            <div class="sheet-section-head">
-              <h3>Updates</h3>
-              <span class="muted" id="updateVersion">Version 0.1.12-preview</span>
-            </div>
-            <p class="ai-note" id="updateNote">
-              Checks the public release page for a newer build and verifies its
-              SHA-256 against the release checksums before installing. Preview
-              updates are unsigned; signing status is shown in the release notes.
-              No personal text is sent.
-            </p>
-            <div class="row">
-              <button class="ghost" id="updateNow" type="button">Update now</button>
-              <button class="ghost" id="updateAuto" type="button" aria-pressed="false">Auto-update: Off</button>
-              <span class="muted" id="updateStatus" role="status" aria-live="polite">Not checked.</span>
-            </div>
-          </section>
+              <section class="sheet-section" id="appsSection">
+                <div class="sheet-section-head">
+                  <h3>Apps</h3>
+                  <span class="muted">All eligible apps are on; switch one off to exclude it.</span>
+                </div>
+                <p class="ai-note apps-intro">
+                  This preview suggests in every eligible app by default. Switch an app
+                  off below to exclude it. Password managers, finance apps and sensitive
+                  fields are always blocked by policy, whatever these switches say. None
+                  of the launch workflows is Verified yet.
+                </p>
+                <label class="app-master" for="suggestAllApps">
+                  <input type="checkbox" id="suggestAllApps" checked />
+                  <span class="app-toggle-text">
+                    <strong>Enable suggestions in all eligible apps</strong>
+                    <small>On by default. Turn it off to use only the apps you enable individually.</small>
+                  </span>
+                </label>
+                <div class="app-grid" id="appsList"></div>
+                <div class="row apps-refresh">
+                  <span class="muted">Apps appear here after you focus a text field with Write anywhere on.</span>
+                  <button class="ghost" id="appsRefresh" type="button">Refresh apps</button>
+                </div>
+                <p class="ai-note app-status" id="appsStatus" data-tone="idle" role="status" aria-live="polite">
+                  Loading app controls…
+                </p>
+              </section>
+            </section>
 
-          <section class="sheet-section" id="issuesSection">
-            <div class="sheet-section-head">
-              <h3>Issues</h3>
-              <span class="muted">Last 20 cloud, proxy or surface errors. No text is stored.</span>
+            <section class="settings-panel" data-settings-panel="update" role="region" aria-label="Update" hidden>
+              <section class="sheet-section" id="updatesSection">
+                <div class="sheet-section-head">
+                  <h3>Release updates</h3>
+                  <span class="muted" id="updateVersion">Version 0.1.12-preview</span>
+                </div>
+                <p class="ai-note" id="updateNote">
+                  Checks the public release page for a newer build and verifies its
+                  SHA-256 against the release checksums before installing. Preview
+                  updates are unsigned; signing status is shown in the release notes.
+                  No personal text is sent.
+                </p>
+                <div class="row">
+                  <button class="ghost" id="updateNow" type="button">Update now</button>
+                  <button class="ghost" id="updateAuto" type="button" aria-pressed="false">Auto-update: Off</button>
+                  <span class="muted" id="updateStatus" role="status" aria-live="polite">Not checked.</span>
+                </div>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="diagnostics" role="region" aria-label="Ghost activity &amp; diagnostics" hidden>
+              <section class="sheet-section" id="ghostStatsSection">
+                <div class="sheet-section-head">
+                  <h3>Ghost activity</h3>
+                  <span class="muted">This session · local only</span>
+                </div>
+                <div class="stat-grid">
+                  <div class="stat"><strong id="ghostShown">0</strong><span>ghosts shown</span></div>
+                  <div class="stat"><strong id="ghostAccepted">0</strong><span>accepted</span></div>
+                  <div class="stat"><strong id="ghostDismissed">0</strong><span>dismissed</span></div>
+                  <div class="stat"><strong id="ghostAcceptRate">0%</strong><span>accept rate</span></div>
+                </div>
+                <p class="ai-note" id="ghostLatency">No local model first-token samples yet.</p>
+                <p class="ai-note" id="ghostModelCounts">No model requests yet.</p>
+                <div class="row">
+                  <button class="ghost" id="ghostStatsRefresh" type="button">Refresh</button>
+                  <button class="ghost" id="ghostStatsReset" type="button">Reset</button>
+                </div>
+                <p class="ai-note" id="ghostStatsStatus" role="status" aria-live="polite"></p>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>Write-anywhere diagnostics</strong>
+                    <small>
+                      Metadata only: app, reader path, gate, counts, timing and the
+                      last reason no suggestion was shown. Field text, titles, links
+                      and keys are never included.
+                    </small>
+                  </div>
+                  <div class="shortcut-input">
+                    <button class="ghost" id="assistDiagnosticsRefresh" type="button">
+                      Refresh diagnostics
+                    </button>
+                  </div>
+                </div>
+                <pre class="ai-note context-preview" id="assistDiagnostics" hidden></pre>
+                <p class="ai-note" id="assistDiagnosticsStatus" role="status" aria-live="polite"></p>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="issues" role="region" aria-label="Issues" hidden>
+              <section class="sheet-section" id="issuesSection">
+                <div class="sheet-section-head">
+                  <h3>Recent issues</h3>
+                  <span class="muted">Last 20 cloud, proxy or surface errors. No text is stored.</span>
+                </div>
+                <div class="issues-list" id="issuesList">
+                  <p class="muted">No issues recorded.</p>
+                </div>
+                <div class="row">
+                  <button class="ghost" id="issuesRefresh" type="button">Refresh</button>
+                  <button class="ghost" id="issuesClear" type="button">Clear</button>
+                </div>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="about" role="region" aria-label="About" hidden>
+              <section class="sheet-section" id="aboutSection">
+                <div class="sheet-section-head">
+                  <h3>Lekhok</h3>
+                  <span class="muted" id="aboutVersion">Version —</span>
+                </div>
+                <p class="ai-note">
+                  Lekhok is an on-device Bengali + English predictive writer. Tier 0
+                  prediction, learning and voice stay on this computer.
+                </p>
+                <div class="settings-about-grid">
+                  <article class="settings-about-card">
+                    <strong>Private by architecture</strong>
+                    <p>Password fields, password managers, finance apps, card numbers and secret tokens are blocked inside the core. No telemetry, account or advertising.</p>
+                  </article>
+                  <article class="settings-about-card">
+                    <strong>Local profile</strong>
+                    <p><span id="aboutProfilePath">profile not configured</span></p>
+                  </article>
+                  <article class="settings-about-card">
+                    <strong>Build &amp; signing</strong>
+                    <p>Preview builds are unsigned. A stable release requires signing secrets and verified launch workflows; no workflow is Verified yet.</p>
+                  </article>
+                </div>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="help" role="region" aria-label="Help" hidden>
+              <section class="sheet-section" id="helpSection">
+                <div class="sheet-section-head">
+                  <h3>Quick help</h3>
+                  <span class="muted">Shortcuts, privacy rules and troubleshooting.</span>
+                </div>
+                <div class="settings-help-grid">
+                  <article class="settings-help-card">
+                    <strong>Find any setting</strong>
+                    <p>Use the search bar in the sidebar, or press <kbd>Ctrl</kbd>+<kbd>F</kbd> while Settings is open. Click a result to open its section and highlight the control.</p>
+                  </article>
+                  <article class="settings-help-card">
+                    <strong>Everyday shortcuts</strong>
+                    <p><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>K</kbd> toggles the floating bar. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> opens the caret action popup. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> check grammar and typos.</p>
+                  </article>
+                  <article class="settings-help-card">
+                    <strong>Write anywhere</strong>
+                    <p>Enable <strong>Assist outside Lekhok</strong> in Apps accession permission. Sensitive fields and disabled apps stay silent, and keystrokes are never recorded.</p>
+                  </article>
+                  <article class="settings-help-card">
+                    <strong>Diagnostics</strong>
+                    <p>If a field stays silent, open <strong>Ghost activity &amp; diagnostics</strong> to see the focused app, reader path, gate reason and timing metadata only. Recent errors appear under <strong>Issues</strong>.</p>
+                  </article>
+                </div>
+              </section>
+            </section>
+          </div>
+
+          <footer class="sheet-foot">
+            <span class="muted" id="settingsStatus"></span>
+            <div class="pause-group">
+              <button class="ghost" id="settingsCancel" type="button">Cancel</button>
+              <button class="ghost primary" id="settingsSave" type="button">Save settings</button>
             </div>
-            <div class="issues-list" id="issuesList">
-              <p class="muted">No issues recorded.</p>
-            </div>
-            <div class="row">
-              <button class="ghost" id="issuesRefresh" type="button">Refresh</button>
-              <button class="ghost" id="issuesClear" type="button">Clear</button>
-            </div>
-          </section>
+          </footer>
         </div>
-
-        <footer class="sheet-foot">
-          <span class="muted" id="settingsStatus"></span>
-          <div class="pause-group">
-            <button class="ghost" id="settingsCancel" type="button">Cancel</button>
-            <button class="ghost primary" id="settingsSave" type="button">Save settings</button>
-          </div>
-        </footer>
       </section>
     </div>
 
