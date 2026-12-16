@@ -684,9 +684,35 @@ Release cuts are phase exits, not dates.
 | **v0.4 — Multilingual** | Phases 3–4 | 20 languages with published scores; LID ≥ 98%; grammar F0.5 and false-fix gates |
 | **v1.0 — Five platforms** | Phases 6–8 plus Phase 9 proof | Signed/notarized/rollback; 80+ languages; WCAG 2.2 AA; crash-free ≥ 99.7%; public scorecard |
 
-**v0.1.15-preview candidate (2026-12-16):** local-first fast path, visible secondary AI streaming, opt-in AI proofreading exact span fixes, metadata-only diagnostics, Notepad++ mid-line Scintilla reading, WhatsApp Web raw-view fallback/classification, expanded local typo/contraction coverage, shared-core prefix buckets and Android native core rebuild. Local gate PASS: core 172/2 ignored (predict_bench p50 0.1438 ms / p95 0.1891 ms), bench PASS (p50 0.004 / p95 0.008 / p99 0.030 ms, typo/grammar 100%, LID 99.1%), desktop 112/5 ignored, FFI 12/1 + 2 conformance, IME 23 + release DLL, mobile 143, Android debug + JVM 29 rerun + instrumented Kotlin compile, npm build + 15 tests, core sync/version `0.1.15-preview`/115 PASS. No installed/named-app live UI acceptance; public release pending; no workflow Verified.
+**Current release truth (2026-12-16):** `v0.1.15-preview` is published at
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.15-preview (release
+run **49774928768**; verify, Windows, Android and publish jobs passed). Every
+downloaded asset matched `SHA256SUMS.txt`: installer **11,266,617 bytes** SHA-256
+`a31951d116567e1a34b19f59e9d16771f62196cc70d49c63d63b9db19c86947c`; portable
+ZIP **5,196,379 bytes** SHA-256
+`56030ef5c5bbe2c21025575a884e451dc50ae588d208a702de9b464f984ac110`; APK
+**19,804,759 bytes** SHA-256
+`f68097000aa9cf960f49bdef9259e32348b867b16006a057650d9ab415b735ef`;
+standalone EXE **15,049,216 bytes** SHA-256
+`6756e4c2b4a11931c6bb33fdf64890e84abbcf1ba8247f495d823c84906af6eb`. The
+standalone EXE `--build-info` reports `version=0.1.15-preview` /
+`ghost_model=gpt-6-luna`, Authenticode `NotSigned`; signing notes are
+`Unsigned preview` / `Debug key (preview only)`. The portable ZIP contains that
+EXE. It ships local-first learned completion with prefix buckets and first-tick
+paint, word-boundary learning, source-labelled visible secondary AI streaming
+and opt-in AI proofreading with exact single-token fixes, metadata-only
+diagnostics, Notepad++ mid-line Scintilla reading, WhatsApp Web raw-view
+fallback/Chat classification and expanded typo/contraction coverage. Local gate:
+core 172/2 ignored (predict_bench p50 0.1438 ms / p95 0.1891 ms), bench PASS
+(175 samples; p50 0.004 / p95 0.008 / p99 0.030 ms, typo/grammar 100%, LID
+99.1%), desktop 112/5 ignored, caret 23/2 ignored, FFI 12/1 + 2 conformance,
+Windows IME 23 + release DLL, mobile core 143, Android debug + JVM 29 rerun +
+instrumented Kotlin compile, npm build + 15 tests, fmt/sync/version
+`0.1.15-preview`/115 PASS. Installed public UI and clean-profile checks remain
+pending; no workflow Verified.
 
-**Previous release truth (2026-12-16):** `v0.1.14-preview` is published at
+**Previously published release truth (v0.1.14-preview, 2026-12-16):**
+`v0.1.14-preview` is published at
 https://github.com/rjruet/compilot-release/releases/tag/v0.1.14-preview (run
 49759233639; verify, Windows, Android and publish jobs passed; all assets
 matched `SHA256SUMS.txt`; standalone EXE `80f30550…`, 15,002,112 bytes,
@@ -1058,7 +1084,8 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-12-12 | Ghost streaming + latency | SSE streaming for OpenAI-compatible endpoints, first-partial offer creation, 256-token/600-char/8 s ghost caps, 250 ms idle delay, shared HTTP agent, and `gpt-6-luna` ghost model; endpoint first token 832 ms vs 2,106 ms before; in-app first token 920–1,403 ms, total 1,204–1,493 ms; caret icon follows caret with busy dots, pinned panel + Ctrl+Shift+Space, theme-aware icon/bar; core 159/2, desktop 72/3; installed check pending |
 | 2026-12-12 | v0.1.6-preview release | Tag/version + Android + Windows build jobs PASS; `RELEASE_REPO_TOKEN` configured and workflow run 48980839657 published end to end; public assets matched `SHA256SUMS.txt`; installed public installer `0.1.6-preview` passed caret icon/panel/shortcut checks; installed first paint 2.8–2.9 s, so the 1 s target remains open |
 | 2026-12-12 | v0.1.7-preview published | Default-on eligible apps (policy B.1), one app gate, UIA caret-follow, empty-field panel, 28 px icon, build-info probe; release run 48992273548 published installer `3948dd79…`, portable ZIP `72131235…`, APK `49972e1b…`; public assets matched `SHA256SUMS.txt`; installed public build reports `gpt-6-luna`, OpenCode icon/panel PASS; public first token 1,606 ms; 1 s end-to-end target not met; signing and Verified workflows open |
-| 2026-12-16 | v0.1.15-preview candidate | Local-first fast path (prefix buckets, first observed line paint, word-boundary learning), visible secondary AI streaming with source badges, opt-in AI proofreading exact single-token AI fix chips, metadata-only diagnostics/trace scrub, Notepad++ mid-line Scintilla reading, WhatsApp Web raw-view fallback/Chat classification, expanded typo/contraction coverage, Android native core rebuild; core 172/2 ignored (predict_bench p50 0.1438 / p95 0.1891 ms), bench PASS (175 samples; p50 0.004 / p95 0.008 / p99 0.030 ms, typo/grammar 100%, LID 99.1%), desktop 112/5 ignored, FFI 12/1 + 2 conformance, IME 23 + release DLL, mobile 143, Android debug + JVM 29 rerun + instrumented Kotlin compile, npm build + 15 tests, core sync/version `0.1.15-preview`/115 PASS; no installed/named-app live UI acceptance; candidate gate passed, public release pending |
+| 2026-12-16 | v0.1.15-preview published | Release run 49774928768 published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.15-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `a31951d1…` 11,266,617 bytes, portable ZIP `56030ef5…` 5,196,379 bytes, APK `f6809700…` 19,804,759 bytes, standalone EXE `6756e4c2…` 15,049,216 bytes); standalone EXE `--build-info` `0.1.15-preview`/`gpt-6-luna`, `NotSigned`; portable ZIP contains the standalone EXE; signing notes `Unsigned preview` / `Debug key (preview only)`; installed public UI and clean-profile checks pending |
+| 2026-12-16 | v0.1.15-preview candidate | Local-first fast path (prefix buckets, first observed line paint, word-boundary learning), visible secondary AI streaming with source badges, opt-in AI proofreading exact single-token AI fix chips, metadata-only diagnostics/trace scrub, Notepad++ mid-line Scintilla reading, WhatsApp Web raw-view fallback/Chat classification, expanded typo/contraction coverage, Android native core rebuild; core 172/2 ignored (predict_bench p50 0.1438 / p95 0.1891 ms), bench PASS (175 samples; p50 0.004 / p95 0.008 / p99 0.030 ms, typo/grammar 100%, LID 99.1%), desktop 112/5 ignored, caret 23/2 ignored, FFI 12/1 + 2 conformance, IME 23 + release DLL, mobile 143, Android debug + JVM 29 rerun + instrumented Kotlin compile, npm build + 15 tests, core sync/version `0.1.15-preview`/115 PASS; no installed/named-app live UI acceptance; candidate gate passed, published in the next row |
 | 2026-12-16 | v0.1.14-preview published | Release run 49759233639 published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.14-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `75df1409…` 11,232,436 bytes, portable ZIP `30543567…` 5,169,838 bytes, APK `e762f375…` 19,722,839 bytes, standalone EXE `80f30550…` 15,002,112 bytes); standalone EXE `--build-info` `0.1.14-preview`/`gpt-6-luna`, `NotSigned`; portable ZIP contains standalone EXE; installed public UI and clean-profile checks pending |
 | 2026-12-16 | v0.1.14-preview candidate | Windows-only local-first learned ghost with AI alternate: learned words/two-char completions and phrase/next-word continuations stay primary; AI appends/updates cycle alternate (streaming partials never overwrite local/fix chips), duplicate/stale refused, AI origin keeps no-learning guard; short-line completion probe without AI; settings copy updated; core 170/2 (predict_bench p50 0.1810 ms / p95 0.3603 ms), bench 10+1 + PASS (p50 0.004 ms / p95 0.009 ms / p99 0.025 ms, langpacks 100%/100%, ablation 0.0), desktop 107/5, caret 23/2, FFI 12+2 (1 ignored), IME 23 + release DLL, mobile 141, Android debug + JVM 29 (rerun) + instrumented compile, web build + 11 npm tests, fmt/sync/version PASS; no installed/named-app live UI acceptance; candidate gate passed, published in the next row |
 | 2026-12-16 | v0.1.13-preview published | Release run 49739670651 published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.13-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `c76382e2…` 11,230,980 bytes, portable ZIP `f054352e…` 5,177,923 bytes, APK `2a6b3e1c…` 19,722,839 bytes, standalone EXE `09c3e1c9…` 15,031,808 bytes); standalone EXE `--build-info` `0.1.13-preview`/`gpt-6-luna`, `NotSigned`; portable ZIP contains standalone EXE; installed public UI and clean-profile checks pending |

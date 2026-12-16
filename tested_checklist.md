@@ -25,7 +25,9 @@ Unchecked items are either not done or not yet verified; they are for later work
   - web: `npm run build --prefix desktop` PASS; `npm test --prefix desktop` **15 passed**;
   - `node scripts/verify-version.mjs v0.1.15-preview` reports `0.1.15-preview` / `115`; Android core sync PASS; `cargo fmt --check` PASS for core, bench, desktop, Windows IME, core-ffi and caret-icon; `git diff --check` PASS.
 - [ ] Live named-app UI acceptance remains pending for WhatsApp Web (Chrome and Edge), Notepad++ (end-of-line and mid-line fixes), Notepad, Word, Excel, Chrome Gmail/Docs, Edge, WhatsApp Desktop, Slack, Teams and VS Code; no workflow is Verified.
-- [ ] Public `v0.1.15-preview` release and installed artifact / clean-profile check pending.
+- [x] Public `v0.1.15-preview` release run **49774928768** published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.15-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `a31951d1…` 11,266,617 bytes, portable ZIP `56030ef5…` 5,196,379 bytes, APK `f6809700…` 19,804,759 bytes, standalone EXE `6756e4c2…` 15,049,216 bytes). The portable ZIP contains the standalone EXE.
+- [x] Public standalone EXE `--build-info` reports `version=0.1.15-preview`, `ghost_model=gpt-6-luna`; Authenticode `NotSigned`; signing notes are `Unsigned preview` / `Debug key (preview only)`.
+- [ ] Installed public artifact UI check and clean-profile install for `v0.1.15-preview` remain pending; no workflow is Verified.
 
 ## 2026-12-16 - v0.1.14-preview local-first learned ghost with AI alternate
 

@@ -216,8 +216,16 @@ Kotlin compiled, npm build + 15 tests PASS, core sync/version `0.1.15-preview`/
 Notepad++ end/mid-line, Word/Excel, native apps, all-eligible-app matrix); no
 licensed general EN/BN lexicon; AI proofreading only single-token aligned fixes
 and waits while continuation is busy; local profile plaintext/opt-in learning;
-no publisher signing or Verified workflow. Public release pending at revision
-time; no workflow Verified.
+no publisher signing or Verified workflow. **Public release
+(v0.1.15-preview, run 49774928768):** published at
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.15-preview; every
+downloaded asset matched `SHA256SUMS.txt` (installer `a31951d1…` 11,266,617
+bytes, portable ZIP `56030ef5…` 5,196,379 bytes, APK `f6809700…` 19,804,759
+bytes, standalone EXE `6756e4c2…` 15,049,216 bytes). The standalone EXE
+`--build-info` reports `0.1.15-preview` / `gpt-6-luna`, `NotSigned`; portable ZIP
+contains that EXE; signing notes `Unsigned preview` / `Debug key (preview
+only)`. Installed public UI and clean-profile checks remain pending; no workflow
+Verified.
 
 **Revision 24 (2026-12-16, v0.1.14-preview local-first learned ghost + AI alternate):**
 Windows Write-anywhere suggestions are now strictly local-first for display:

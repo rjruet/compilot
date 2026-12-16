@@ -71,6 +71,22 @@ setup.
   rerun **29 passed**, 0 failed (instrumented-test Kotlin compiled); npm build
   PASS and **15** tests passed; fmt, core sync and version `0.1.15-preview` /
   `115` PASS.
+- **Public release:** release run **49774928768** published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.15-preview
+  (verify, Windows, Android and publish jobs passed). Every downloaded asset
+  matched `SHA256SUMS.txt`: installer **11,266,617 bytes** SHA-256
+  `a31951d116567e1a34b19f59e9d16771f62196cc70d49c63d63b9db19c86947c`;
+  portable ZIP **5,196,379 bytes** SHA-256
+  `56030ef5c5bbe2c21025575a884e451dc50ae588d208a702de9b464f984ac110`;
+  APK **19,804,759 bytes** SHA-256
+  `f68097000aa9cf960f49bdef9259e32348b867b16006a057650d9ab415b735ef`;
+  standalone EXE **15,049,216 bytes** SHA-256
+  `6756e4c2b4a11931c6bb33fdf64890e84abbcf1ba8247f495d823c84906af6eb`.
+  The standalone EXE `--build-info` reports `version=0.1.15-preview` /
+  `ghost_model=gpt-6-luna`, Authenticode `NotSigned`; signing notes are
+  `Unsigned preview` / `Debug key (preview only)`. The portable ZIP contains
+  that standalone EXE. Installed public UI and clean-profile checks remain
+  pending; no workflow is Verified.
 - **Live status:** no installed or named-app UI checks were run. Real WhatsApp
   Web (Chrome/Edge), Notepad++ (end-of-line and mid-line), Notepad, Word, Excel,
   Gmail/Docs, Edge, WhatsApp Desktop, Slack, Teams, VS Code, installed public
