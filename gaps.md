@@ -221,6 +221,35 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
+**Revision 29 (2026-12-16, open offline EN↔BN dictionary pack built, verified and published):**
+The open dictionary data gap is now closed at pack level: `scripts/build-open-dictionary-pack.mjs`
+builds a real, deterministic, SHA-256-pinned pack `lekhok-open-bn-en` version
+`2026.12.16` from English Wiktionary's Bengali and English extracts via
+kaikki.org (CC BY-SA 4.0 / GFDL), `bn-en-dictionary` 1.0.2 (CC BY-SA 3.0), CC0
+Wikidata interwiki pairs (`wikidict-en`), AOSP LatinIME English word list
+(Apache-2.0), and wmkeyboard-data's Bengali word list (public domain), Leipzig
+frequency counts (CC BY 4.0) and Romanized Bangla guards (CC BY 4.0). The pack
+has 79,993 entries (40,748 bn / 39,245 en), 398,000 valid forms, 40,000
+frequency rows and is 20,664,261 bytes (`SHA-256
+e58f204c7510c8bc7019420fb998e32f898a814ad642f8f9b525765b32424cfe`); it is
+published as pre-release
+https://github.com/rjruet/compilot-release/releases/tag/dictionary-2026.12.16
+(assets verified against `SHA256SUMS.txt`; tag not `v*` so the app updater
+ignores it). `build-dictionary-pack.mjs` now accepts documented compound open
+licenses (incl. Apache-2.0). The real pack exposed and fixed two core defects:
+quadratic length-bucket construction (74,480 ms → 517 ms for 446k valid
+words) and over-broad dictionary typo candidates; candidates now keep the
+first character, require a frequency rank, and never target unranked guard
+words (Banglish is not rewritten). Gate: core 184/2 ignored (+152
+no-default), desktop 115/5 ignored, npm 41, FFI 12/1+2, IME 23, caret 23/2,
+bench PASS p95 0.015 ms, fmt/privacy PASS; Android 3-ABI core rebuilt + sync
+PASS, JVM 29 passed, debug APK BUILD SUCCESSFUL. Still open: pack not bundled
+or installed by default (user downloads/installs it in Settings → Offline
+Dictionary), no BN→BN definitions, ≥500 EN/BN typo/false-correction benchmark
+not added, installed/live named-app UI checks not run, external-app meaning
+popup pending, Android instrumented device test not rerun; **no workflow
+Verified**.
+
 **Revision 27 (2026-12-16, structured settings sidebar and global search, frontend-only):**
 The desktop Settings dialog is rearranged as a two-pane UI: a 248 px left
 sidebar with a global search bar and fifteen ordered navigation sections
