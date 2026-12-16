@@ -7,7 +7,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 ## 2026-12-16 - v0.1.18-preview release prep
 
 - [x] Release prep: PR #74 merged (`3962479`); version `0.1.18-preview` / `118` verified (`scripts/verify-version.mjs`); Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced + core sync PASS; release notes `docs/release-notes/0.1.18-preview.md` written.
-- [ ] Public `v0.1.18-preview` release tag/publish evidence pending the release run.
+- [x] Public `v0.1.18-preview` release run **49855027120** succeeded and published https://github.com/rjruet/compilot-release/releases/tag/v0.1.18-preview from commit `84472c1`; every downloaded asset matched `SHA256SUMS.txt` (installer `39468daa…` 11,416,124 bytes, portable ZIP `ec4ba30e…` 5,419,389 bytes, APK `a4dca9e6…` 20,099,671 bytes, standalone EXE `44bb11ed…` 15,732,224 bytes); standalone EXE `--build-info` `0.1.18-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` / `Debug key (preview only)`; portable ZIP contains the standalone EXE.
+- [ ] Installed public artifact UI check and clean-profile install for `v0.1.18-preview` remain pending; no workflow is Verified.
 
 ## 2026-12-16 - Open offline EN↔BN dictionary pack built, verified and published
 
