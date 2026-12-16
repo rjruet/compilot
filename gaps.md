@@ -222,6 +222,9 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 **No workflow Verified.**
 
 **Revision 33 (2026-12-17, meaning shortcut fixes, Learned Data menu and Developer card):**
+PR #80 merged as `75e0e82`; release prep bumped the tree to `0.1.20-preview`
+(`version_code=120`) with Android 3-ABI core rebuilt/synced and release notes
+`docs/release-notes/0.1.20-preview.md` added.
 Settings -> Keyboard shortcuts now exposes a configurable **Meaning lookup
 shortcut** row (default ``Ctrl+Shift+` ``, recording, Reset, hint) persisted as
 `DesktopSettings.meaning_shortcut` with migration and collision handling

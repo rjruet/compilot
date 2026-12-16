@@ -1896,7 +1896,7 @@ dependencies = [
 
 [[package]]
 name = "lekhok-core"
-version = "0.1.19-preview"
+version = "0.1.20-preview"
 dependencies = [
  "serde",
  "serde_json",
@@ -1907,7 +1907,7 @@ dependencies = [
 
 [[package]]
 name = "lekhok-desktop"
-version = "0.1.19-preview"
+version = "0.1.20-preview"
 dependencies = [
  "keyring",
  "lekhok-caret-icon",
