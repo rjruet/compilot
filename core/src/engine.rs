@@ -24,11 +24,37 @@ const DEFAULT_DISABLED_APPS: &[&str] = &[
     "notepad", "winword", "chrome", "msedge", "code", "slack", "ms-teams", "whatsapp",
 ];
 
+/// Apply the typed word's leading-capitalisation pattern to a replacement.
+fn apply_word_case(typed: &str, replacement: &str) -> String {
+    if typed.chars().next().is_some_and(char::is_uppercase) {
+        let mut chars = replacement.chars();
+        chars
+            .next()
+            .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
+            .unwrap_or_else(|| replacement.to_string())
+    } else {
+        replacement.to_string()
+    }
+}
+
 fn default_disabled_apps() -> HashSet<String> {
     DEFAULT_DISABLED_APPS
         .iter()
         .map(|app| (*app).to_string())
         .collect()
+}
+
+/// One local, span-scoped correction returned for inline bracket chips.
+/// Offsets are Unicode scalar-value (character) positions in the input text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextCorrection {
+    pub start: usize,
+    pub end: usize,
+    pub original: String,
+    pub replacement: String,
+    /// `grammar`, `typo`, `learned`, or `ai`.
+    pub source: String,
 }
 
 /// Public snapshot of engine state for shells and status panels.
@@ -101,6 +127,8 @@ impl Engine {
             trigrams,
             phrases,
             forgotten,
+            corrections,
+            recency,
             disabled_apps,
             preferences,
             stats,
@@ -128,6 +156,7 @@ impl Engine {
         if !counts.words.is_empty() {
             self.predictor.replace_counts(counts);
         }
+        self.predictor.replace_memory(corrections, recency);
         for word in &self.forgotten {
             self.predictor.forget(word);
         }
@@ -439,6 +468,102 @@ impl Engine {
         (prediction, outcome)
     }
 
+    /// Local inline corrections for an entire field/chunk: deterministic
+    /// grammar span edits plus high-confidence typo fixes on whole words.
+    /// Value-only positions are char offsets, sorted left-to-right, with
+    /// overlapping edits dropped (grammar rules take precedence in order).
+    pub fn inline_corrections(
+        &self,
+        text: &str,
+        context: Option<&str>,
+        field_kind: FieldKind,
+        app_id: Option<&str>,
+    ) -> Vec<TextCorrection> {
+        let privacy_text = match context {
+            Some(prefix) if !prefix.is_empty() => format!("{prefix}\n{text}"),
+            _ => text.to_string(),
+        };
+        if self.gate(field_kind, app_id, &privacy_text).is_some() {
+            return Vec::new();
+        }
+        let mut edits: Vec<(usize, usize, String, String, &'static str)> = Vec::new();
+        for edit in crate::grammar::local_edits(text) {
+            if edit.start >= edit.end
+                || edit.end > text.len()
+                || !text.is_char_boundary(edit.start)
+                || !text.is_char_boundary(edit.end)
+            {
+                continue;
+            }
+            let start = text[..edit.start].chars().count();
+            let end = start + text[edit.start..edit.end].chars().count();
+            let original = text[edit.start..edit.end].to_string();
+            if original == edit.replacement {
+                continue;
+            }
+            edits.push((start, end, original, edit.replacement, "grammar"));
+        }
+        // High-confidence typo table on whole word tokens (not URLs/code/
+        // identifiers: gate above already blocked code/search/url fields).
+        let mut token_start = None;
+        for (byte_index, ch) in text
+            .char_indices()
+            .chain(std::iter::once((text.len(), ' ')))
+        {
+            if (!ch.is_whitespace() && ch.is_alphanumeric())
+                || ((ch == '\'' || ch == '\u{2019}') && token_start.is_some())
+            {
+                if token_start.is_none() && ch.is_alphanumeric() {
+                    token_start = Some(byte_index);
+                }
+                continue;
+            }
+            if let Some(start_byte) = token_start.take() {
+                if byte_index > start_byte {
+                    let word = &text[start_byte..byte_index];
+                    let lower = word.to_lowercase();
+                    if let Some(fix) = self.predictor.spellfix_high_confidence(&lower) {
+                        if fix.text.to_lowercase() != lower {
+                            let start = text[..start_byte].chars().count();
+                            let end = start + word.chars().count();
+                            let replacement = apply_word_case(word, &fix.text);
+                            let source = if self.predictor.corrections().contains_key(&lower) {
+                                "learned"
+                            } else {
+                                "typo"
+                            };
+                            edits.push((start, end, word.to_string(), replacement, source));
+                        }
+                    }
+                }
+            }
+        }
+        let rank = |source: &str| match source {
+            "learned" => 0,
+            "grammar" => 1,
+            _ => 2,
+        };
+        edits.sort_by_key(|(start, end, _, _, source)| (*start, rank(source), *end));
+        let mut kept: Vec<(usize, usize, String, String, &'static str)> = Vec::new();
+        for edit in edits {
+            if kept.last().is_some_and(|last| edit.0 < last.1) {
+                continue;
+            }
+            kept.push(edit);
+        }
+        kept.into_iter()
+            .map(
+                |(start, end, original, replacement, source)| TextCorrection {
+                    start,
+                    end,
+                    original,
+                    replacement,
+                    source: source.into(),
+                },
+            )
+            .collect()
+    }
+
     /// Spelling fix for a finished word. Only explicit high-confidence typos
     /// are rewritten here; general edit-distance guessing is reserved for the
     /// live, in-progress path in `predict`.
@@ -530,6 +655,13 @@ impl Engine {
         }
         let _ = self.save();
         self.status()
+    }
+
+    /// Record an explicit correction accept into the user correction memory
+    /// (first tier of the correction hierarchy) and persist it.
+    pub fn record_correction(&mut self, original: &str, replacement: &str) {
+        self.predictor.record_correction(original, replacement);
+        let _ = self.save();
     }
 
     /// Learn from committed text the user typed themselves.
@@ -662,6 +794,18 @@ impl Engine {
                 .map(|(k, v)| (k.clone(), *v))
                 .collect(),
             forgotten: self.forgotten.iter().cloned().collect(),
+            corrections: self
+                .predictor
+                .corrections()
+                .iter()
+                .map(|(typed, fixed)| (typed.clone(), fixed.clone()))
+                .collect(),
+            recency: self
+                .predictor
+                .recency()
+                .iter()
+                .map(|(word, clock)| (word.clone(), *clock))
+                .collect(),
             disabled_apps: self.disabled_apps.iter().cloned().collect(),
             preferences: self.preferences.clone(),
             stats: self.stats.clone(),
@@ -1240,6 +1384,55 @@ mod tests {
         assert_eq!(best.text, "ধন্যবাদ");
         assert_eq!(best.kind, SuggestionKind::Correction);
         assert_eq!(best.replace_chars, "ধন্নবাদ".chars().count());
+    }
+
+    #[test]
+    fn inline_corrections_return_spans_for_grammar_and_typos() {
+        let mut engine = Engine::new();
+        engine.enable_all_apps();
+        let fixes = engine.inline_corrections(
+            "teh 猫 he dont know",
+            None,
+            FieldKind::Normal,
+            Some("notepad"),
+        );
+        assert!(
+            fixes
+                .iter()
+                .any(|fix| fix.original == "teh" && fix.replacement == "the"),
+            "got {fixes:?}"
+        );
+        assert!(
+            fixes
+                .iter()
+                .any(|fix| fix.original == "dont" && fix.replacement == "doesn't"),
+            "got {fixes:?}"
+        );
+        for fix in &fixes {
+            let cps: Vec<char> = "teh 猫 he dont know".chars().collect();
+            let original: String = cps[fix.start..fix.end].iter().collect();
+            assert_eq!(original, fix.original);
+            assert!(fix.source == "grammar" || fix.source == "typo");
+        }
+        // Sensitive/blocked fields stay silent.
+        assert!(engine
+            .inline_corrections("teh cat", None, FieldKind::Password, Some("notepad"))
+            .is_empty());
+    }
+
+    #[test]
+    fn inline_corrections_prefer_user_correction_memory() {
+        let mut engine = Engine::new();
+        engine.enable_all_apps();
+        engine.record_correction("helo", "hallo");
+        let fixes =
+            engine.inline_corrections("helo world", None, FieldKind::Normal, Some("notepad"));
+        let fix = fixes
+            .iter()
+            .find(|fix| fix.original == "helo")
+            .unwrap_or_else(|| panic!("got {fixes:?}"));
+        assert_eq!(fix.replacement, "hallo");
+        assert_eq!(fix.source, "learned");
     }
 
     #[test]

@@ -512,6 +512,13 @@ pub struct AiResult {
     pub monthly_request_limit: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmptyReason {
+    TokenLimit,
+    Refusal,
+    Empty,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AiError {
     Disabled,
@@ -525,6 +532,10 @@ pub enum AiError {
     Http(String),
     Upstream(String),
     Parse(String),
+    EmptyResponse {
+        reason: EmptyReason,
+        message: String,
+    },
     Cancelled,
 }
 
@@ -554,9 +565,73 @@ impl fmt::Display for AiError {
             AiError::Http(message) => write!(f, "Could not reach the endpoint: {}", message),
             AiError::Upstream(message) => write!(f, "The endpoint returned an error: {}", message),
             AiError::Parse(message) => write!(f, "Could not read the response: {}", message),
+            AiError::EmptyResponse { message, .. } => write!(f, "{}", message),
             AiError::Cancelled => write!(f, "The request was cancelled."),
         }
     }
+}
+
+impl AiError {
+    /// Whether repeating the same action once with a larger output budget
+    /// could produce text. Refusals are final; empty responses and token-limit
+    /// hits can come from reasoning models spending budget before content.
+    pub fn retryable_empty(&self) -> bool {
+        matches!(
+            self,
+            AiError::EmptyResponse {
+                reason: EmptyReason::TokenLimit | EmptyReason::Empty,
+                ..
+            }
+        )
+    }
+}
+
+fn empty_response(reason: EmptyReason) -> AiError {
+    let message = match reason {
+        EmptyReason::TokenLimit => {
+            "The model used its output budget before returning text. Retry or choose a faster model."
+        }
+        EmptyReason::Refusal => "The model refused this request and returned no text.",
+        EmptyReason::Empty => "The model returned no usable text. Retry or choose another model.",
+    };
+    AiError::EmptyResponse {
+        reason,
+        message: message.to_string(),
+    }
+}
+
+fn looked_like_reasoning(message: &Value) -> bool {
+    message.get("reasoning_content").is_some()
+        || message.get("reasoning").is_some()
+        || message.get("reasoning_details").is_some()
+}
+
+fn text_from_content(value: &Value) -> Option<String> {
+    if let Some(text) = value.as_str() {
+        let trimmed = text.trim();
+        return (!trimmed.is_empty()).then(|| text.to_string());
+    }
+    let parts = value.as_array()?;
+    let mut out = String::new();
+    for part in parts {
+        if part.get("thought").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        if let Some(kind) = part.get("type").and_then(Value::as_str) {
+            if matches!(
+                kind.to_ascii_lowercase().as_str(),
+                "thinking" | "reasoning" | "reasoning_content" | "redacted_thinking"
+            ) {
+                continue;
+            }
+        }
+        if let Some(text) = part.get("text").and_then(Value::as_str) {
+            out.push_str(text);
+        } else if let Some(text) = part.get("content").and_then(Value::as_str) {
+            out.push_str(text);
+        }
+    }
+    (!out.trim().is_empty()).then_some(out)
 }
 
 impl std::error::Error for AiError {}
@@ -868,21 +943,6 @@ fn prompt_text(action: AiAction, instruction: &str, context: Option<&str>, text:
     }
 }
 
-fn text_from_parts(value: &Value) -> Option<String> {
-    let parts = value.as_array()?;
-    let mut out = String::new();
-    for part in parts {
-        if let Some(text) = part.get("text").and_then(Value::as_str) {
-            out.push_str(text);
-        }
-    }
-    if out.is_empty() {
-        None
-    } else {
-        Some(out)
-    }
-}
-
 fn tidy(text: &str) -> String {
     let mut out = text.trim().to_string();
     if out.starts_with("```") && out.ends_with("```") {
@@ -900,36 +960,78 @@ fn tidy(text: &str) -> String {
     out
 }
 
-/// Extract the assistant text from any of the three response shapes.
+/// Extract the assistant text from any of the three response shapes. Reasoning
+/// or thinking blocks are never shown; a reasoning-only or token-limited
+/// response becomes a structured retryable error instead of a generic "empty
+/// assistant message".
 pub fn parse_response(format: ApiFormat, body: &str) -> Result<String, AiError> {
     let value: Value =
         serde_json::from_str(body).map_err(|_| AiError::Parse("response was not JSON".into()))?;
 
-    let text = match format {
+    let (text, empty_reason) = match format {
         ApiFormat::OpenAiCompatible => {
             let choice = value
                 .get("choices")
                 .and_then(|c| c.get(0))
                 .ok_or_else(|| AiError::Parse("no choices in response".into()))?;
-            if let Some(content) = choice.get("message").and_then(|m| m.get("content")) {
-                if let Some(s) = content.as_str() {
-                    s.to_string()
-                } else {
-                    text_from_parts(content)
-                        .ok_or_else(|| AiError::Parse("empty assistant message".into()))?
-                }
-            } else if let Some(s) = choice.get("text").and_then(Value::as_str) {
-                s.to_string()
+            let finish = choice
+                .get("finish_reason")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let message = choice.get("message");
+            let content = message.and_then(|m| m.get("content"));
+            let extracted = content
+                .and_then(text_from_content)
+                .or_else(|| choice.get("text").and_then(text_from_content));
+            if let Some(text) = extracted {
+                (text, None)
             } else {
-                return Err(AiError::Parse("empty assistant message".into()));
+                let refusal = message
+                    .and_then(|m| m.get("refusal"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.trim().is_empty())
+                    || finish == "content_filter"
+                    || finish == "refusal";
+                let reasoning = message.is_some_and(looked_like_reasoning);
+                let reason = if refusal {
+                    EmptyReason::Refusal
+                } else if finish == "length" || reasoning {
+                    EmptyReason::TokenLimit
+                } else {
+                    EmptyReason::Empty
+                };
+                (String::new(), Some(reason))
             }
         }
         ApiFormat::Anthropic => {
             let content = value
                 .get("content")
                 .ok_or_else(|| AiError::Parse("no content in response".into()))?;
-            text_from_parts(content)
-                .ok_or_else(|| AiError::Parse("empty assistant message".into()))?
+            let stop = value
+                .get("stop_reason")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let extracted = text_from_content(content);
+            if let Some(text) = extracted {
+                (text, None)
+            } else {
+                let has_thinking = content.as_array().is_some_and(|parts| {
+                    parts.iter().any(|part| {
+                        matches!(
+                            part.get("type").and_then(Value::as_str),
+                            Some("thinking" | "reasoning" | "redacted_thinking")
+                        )
+                    })
+                });
+                let reason = if stop == "refusal" {
+                    EmptyReason::Refusal
+                } else if stop == "max_tokens" || has_thinking {
+                    EmptyReason::TokenLimit
+                } else {
+                    EmptyReason::Empty
+                };
+                (String::new(), Some(reason))
+            }
         }
         ApiFormat::Google => {
             let candidate = value
@@ -940,13 +1042,38 @@ pub fn parse_response(format: ApiFormat, body: &str) -> Result<String, AiError> 
                 .get("content")
                 .and_then(|c| c.get("parts"))
                 .ok_or_else(|| AiError::Parse("no content in response".into()))?;
-            text_from_parts(parts).ok_or_else(|| AiError::Parse("empty candidate".into()))?
+            let finish = candidate
+                .get("finishReason")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let extracted = text_from_content(parts);
+            if let Some(text) = extracted {
+                (text, None)
+            } else {
+                let has_thought = parts.as_array().is_some_and(|items| {
+                    items.iter().any(|part| {
+                        part.get("thought").and_then(Value::as_bool) == Some(true)
+                            || matches!(
+                                part.get("type").and_then(Value::as_str),
+                                Some("thinking" | "reasoning")
+                            )
+                    })
+                });
+                let reason = if matches!(finish, "SAFETY" | "REFUSAL" | "PROHIBITED_CONTENT") {
+                    EmptyReason::Refusal
+                } else if finish == "MAX_TOKENS" || has_thought {
+                    EmptyReason::TokenLimit
+                } else {
+                    EmptyReason::Empty
+                };
+                (String::new(), Some(reason))
+            }
         }
     };
 
     let text = tidy(&text);
     if text.is_empty() {
-        return Err(AiError::Parse("the model returned no text".into()));
+        return Err(empty_response(empty_reason.unwrap_or(EmptyReason::Empty)));
     }
     Ok(text)
 }
@@ -1196,52 +1323,74 @@ pub fn execute_with_session(
     if !config.enabled {
         return Err(AiError::Disabled);
     }
-    let prepared = prepare_with_session(config, key, request, session_id)?;
     let started = Instant::now();
+    let mut attempt_config = config.clone();
+    let mut last_error: Option<AiError> = None;
+    for attempt in 0..2 {
+        let prepared = prepare_with_session(&attempt_config, key, request, session_id)?;
+        let mut call = http_agent()
+            .post(&prepared.url)
+            .timeout(Duration::from_secs(
+                attempt_config.timeout_secs.clamp(5, 120),
+            ));
+        for (name, value) in &prepared.headers {
+            call = call.set(name, value);
+        }
 
-    let mut call = http_agent()
-        .post(&prepared.url)
-        .timeout(Duration::from_secs(config.timeout_secs.clamp(5, 120)));
-    for (name, value) in &prepared.headers {
-        call = call.set(name, value);
-    }
-
-    let body = match call.send_json(prepared.body.clone()) {
-        Ok(response) => {
-            let status = response.status();
-            let body = response
-                .into_string()
-                .map_err(|e| AiError::Http(sanitize(&e.to_string(), key)))?;
-            if !(200..300).contains(&status) {
+        let body = match call.send_json(prepared.body.clone()) {
+            Ok(response) => {
+                let status = response.status();
+                let body = response
+                    .into_string()
+                    .map_err(|e| AiError::Http(sanitize(&e.to_string(), key)))?;
+                if !(200..300).contains(&status) {
+                    return Err(AiError::Upstream(sanitize(
+                        &format!("HTTP {}: {}", status, body.trim()),
+                        key,
+                    )));
+                }
+                body
+            }
+            Err(ureq::Error::Status(code, response)) => {
+                let body = response.into_string().unwrap_or_default();
                 return Err(AiError::Upstream(sanitize(
-                    &format!("HTTP {}: {}", status, body.trim()),
+                    &format!("HTTP {}: {}", code, body.trim()),
                     key,
                 )));
             }
-            body
-        }
-        Err(ureq::Error::Status(code, response)) => {
-            let body = response.into_string().unwrap_or_default();
-            return Err(AiError::Upstream(sanitize(
-                &format!("HTTP {}: {}", code, body.trim()),
-                key,
-            )));
-        }
-        Err(ureq::Error::Transport(error)) => {
-            return Err(AiError::Http(sanitize(&error.to_string(), key)));
-        }
-    };
+            Err(ureq::Error::Transport(error)) => {
+                return Err(AiError::Http(sanitize(&error.to_string(), key)));
+            }
+        };
 
-    let text = parse_response(config.format, &body)?;
-    Ok(AiResult {
-        text,
-        action: request.action,
-        model: config.active_model().to_string(),
-        format: config.format,
-        latency_ms: started.elapsed().as_millis() as u64,
-        requests_this_month: config.requests_this_month,
-        monthly_request_limit: config.monthly_request_limit,
-    })
+        match parse_response(attempt_config.format, &body) {
+            Ok(text) => {
+                return Ok(AiResult {
+                    text,
+                    action: request.action,
+                    model: attempt_config.active_model().to_string(),
+                    format: attempt_config.format,
+                    latency_ms: started.elapsed().as_millis() as u64,
+                    requests_this_month: config.requests_this_month,
+                    monthly_request_limit: config.monthly_request_limit,
+                });
+            }
+            Err(error) => {
+                let can_retry =
+                    attempt == 0 && error.retryable_empty() && attempt_config.max_tokens < 4_096;
+                if can_retry {
+                    attempt_config.max_tokens = attempt_config
+                        .max_tokens
+                        .saturating_mul(2)
+                        .clamp(256, 4_096);
+                    last_error = Some(error);
+                    continue;
+                }
+                return Err(error);
+            }
+        }
+    }
+    Err(last_error.unwrap_or(AiError::Parse("response was empty".into())))
 }
 
 /// Run an OpenAI-compatible request as Server-Sent Events. Each content delta is
@@ -1295,6 +1444,8 @@ pub fn execute_streaming_with_session(
 
     let reader = BufReader::new(response.into_reader());
     let mut text = String::new();
+    let mut saw_reasoning = false;
+    let mut refusal = false;
     for line in reader.lines() {
         if cancel.load(Ordering::SeqCst) {
             return Err(AiError::Cancelled);
@@ -1308,13 +1459,36 @@ pub fn execute_streaming_with_session(
         if data == "[DONE]" {
             break;
         }
+        if let Ok(value) = serde_json::from_str::<Value>(data) {
+            if value.get("error").is_some() {
+                return Err(AiError::Upstream(sanitize(data, key)));
+            }
+            if value
+                .get("choices")
+                .and_then(|c| c.get(0))
+                .and_then(|c| c.get("finish_reason"))
+                .and_then(Value::as_str)
+                .is_some_and(|reason| matches!(reason, "content_filter" | "refusal"))
+            {
+                refusal = true;
+            }
+            if sse_has_reasoning(&value) {
+                saw_reasoning = true;
+            }
+        }
         if let Some(piece) = sse_delta(data) {
             text.push_str(&piece);
             on_piece(&piece);
         }
     }
-    if text.is_empty() {
-        return Err(AiError::Parse("The stream ended without text.".into()));
+    if text.trim().is_empty() {
+        return Err(empty_response(if refusal {
+            EmptyReason::Refusal
+        } else if saw_reasoning {
+            EmptyReason::TokenLimit
+        } else {
+            EmptyReason::Empty
+        }));
     }
     Ok(AiResult {
         text,
@@ -1328,15 +1502,27 @@ pub fn execute_streaming_with_session(
 }
 
 /// Extract one text delta from an OpenAI-compatible SSE `data:` payload.
+/// Supports both a plain string and an array of content parts; reasoning
+/// deltas are never painted as assistant text.
 fn sse_delta(data: &str) -> Option<String> {
     let value: Value = serde_json::from_str(data).ok()?;
-    let piece = value
-        .get("choices")?
-        .get(0usize)?
-        .get("delta")?
-        .get("content")?
-        .as_str()?;
-    (!piece.is_empty()).then(|| piece.to_string())
+    let delta = value.get("choices")?.get(0usize)?.get("delta")?;
+    let content = delta.get("content")?;
+    let piece = text_from_content(content)?;
+    (!piece.is_empty()).then_some(piece)
+}
+
+fn sse_has_reasoning(value: &Value) -> bool {
+    let Some(delta) = value
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("delta"))
+    else {
+        return false;
+    };
+    ["reasoning_content", "reasoning", "reasoning_details"]
+        .iter()
+        .any(|key| delta.get(*key).is_some_and(|v| !v.is_null()))
 }
 
 #[cfg(test)]
@@ -1688,6 +1874,73 @@ mod tests {
             parse_response(ApiFormat::Google, google).unwrap(),
             "Fixed text."
         );
+    }
+
+    #[test]
+    fn rejects_reasoning_only_and_refusal_with_actionable_errors() {
+        let openai_reasoning = r#"{"choices":[{"message":{"content":null,"reasoning_content":"thinking..."},"finish_reason":"length"}]}"#;
+        let error = parse_response(ApiFormat::OpenAiCompatible, openai_reasoning).unwrap_err();
+        assert!(matches!(
+            error,
+            AiError::EmptyResponse {
+                reason: EmptyReason::TokenLimit,
+                ..
+            }
+        ));
+        assert!(error.retryable_empty());
+
+        let openai_refusal = r#"{"choices":[{"message":{"content":null,"refusal":"I can't help."},"finish_reason":"stop"}]}"#;
+        let error = parse_response(ApiFormat::OpenAiCompatible, openai_refusal).unwrap_err();
+        assert!(matches!(
+            error,
+            AiError::EmptyResponse {
+                reason: EmptyReason::Refusal,
+                ..
+            }
+        ));
+        assert!(!error.retryable_empty());
+
+        let anthropic_thinking =
+            r#"{"content":[{"type":"thinking","thinking":"..."}],"stop_reason":"max_tokens"}"#;
+        let error = parse_response(ApiFormat::Anthropic, anthropic_thinking).unwrap_err();
+        assert!(matches!(
+            error,
+            AiError::EmptyResponse {
+                reason: EmptyReason::TokenLimit,
+                ..
+            }
+        ));
+
+        let google_thought = r#"{"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"}]},"finishReason":"STOP"}]}"#;
+        let error = parse_response(ApiFormat::Google, google_thought).unwrap_err();
+        assert!(matches!(
+            error,
+            AiError::EmptyResponse {
+                reason: EmptyReason::TokenLimit,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn parses_openai_content_parts_and_ignores_thinking_parts() {
+        let body = r#"{"choices":[{"message":{"content":[{"type":"thinking","text":"hidden"},{"type":"text","text":"Visible "},{"type":"output_text","text":"text."}]}}]}"#;
+        assert_eq!(
+            parse_response(ApiFormat::OpenAiCompatible, body).unwrap(),
+            "Visible text."
+        );
+    }
+
+    #[test]
+    fn sse_delta_reads_string_and_array_content_and_ignores_reasoning() {
+        let plain = r#"{"choices":[{"delta":{"content":" Hello"}}]}"#;
+        assert_eq!(sse_delta(plain).as_deref(), Some(" Hello"));
+        let parts = r#"{"choices":[{"delta":{"content":[{"type":"text","text":"World"}]}}]}"#;
+        assert_eq!(sse_delta(parts).as_deref(), Some("World"));
+        let reasoning = r#"{"choices":[{"delta":{"content":null,"reasoning_content":"hidden"}}]}"#;
+        assert_eq!(sse_delta(reasoning), None);
+        let value: Value = serde_json::from_str(reasoning).unwrap();
+        assert!(sse_has_reasoning(&value));
     }
 
     #[test]

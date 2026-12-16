@@ -98,7 +98,19 @@ pub struct Predictor {
     /// learned words sharing the current prefix instead of the whole profile.
     prefix_buckets: HashMap<String, Vec<String>>,
     index_ready: bool,
+    /// User correction memory: lowercase typed token → accepted replacement.
+    /// Checked before deterministic rules and the compact lexicon.
+    corrections: HashMap<String, String>,
+    /// Last-seen logical clock per word for recency/frequency ranking.
+    recency: HashMap<String, u64>,
+    clock: u64,
 }
+
+const MAX_PROFILE_WORDS: usize = 20_000;
+const MAX_PROFILE_BIGRAMS: usize = 50_000;
+const MAX_PROFILE_TRIGRAMS: usize = 50_000;
+const MAX_PROFILE_PHRASES: usize = 2_000;
+const MAX_CORRECTIONS: usize = 500;
 
 fn prefix_bucket_key(word: &str) -> Option<String> {
     let mut chars = word.chars();
@@ -122,6 +134,9 @@ impl Predictor {
             counts: Counts::default(),
             prefix_buckets: HashMap::new(),
             index_ready: true,
+            corrections: HashMap::new(),
+            recency: HashMap::new(),
+            clock: 0,
         }
     }
 
@@ -166,6 +181,124 @@ impl Predictor {
     pub fn replace_counts(&mut self, counts: Counts) {
         self.counts = counts;
         self.rebuild_prefix_index();
+        self.prune();
+    }
+
+    /// Restore persisted correction memory and recency clocks.
+    pub fn replace_memory(
+        &mut self,
+        corrections: impl IntoIterator<Item = (String, String)>,
+        recency: impl IntoIterator<Item = (String, u64)>,
+    ) {
+        self.corrections.clear();
+        for (typed, replacement) in corrections {
+            let typed = typed.trim().to_lowercase();
+            let replacement = replacement.trim().to_string();
+            if !typed.is_empty() && !replacement.is_empty() && typed != replacement.to_lowercase() {
+                self.corrections.insert(typed, replacement);
+            }
+        }
+        if self.corrections.len() > MAX_CORRECTIONS {
+            let mut keys: Vec<String> = self.corrections.keys().cloned().collect();
+            keys.sort();
+            for key in keys.into_iter().skip(MAX_CORRECTIONS) {
+                self.corrections.remove(&key);
+            }
+        }
+        self.recency = recency.into_iter().collect();
+        self.clock = self.recency.values().copied().max().unwrap_or(0);
+    }
+
+    pub fn corrections(&self) -> &HashMap<String, String> {
+        &self.corrections
+    }
+
+    pub fn recency(&self) -> &HashMap<String, u64> {
+        &self.recency
+    }
+
+    /// Record an explicitly accepted user correction. This is the strongest
+    /// tier of the correction hierarchy and is bounded so a long-lived profile
+    /// cannot grow without limit.
+    pub fn record_correction(&mut self, original: &str, replacement: &str) {
+        let typed = original.trim().to_lowercase();
+        let fixed = replacement.trim();
+        if typed.is_empty()
+            || fixed.is_empty()
+            || typed.chars().count() > 64
+            || fixed.chars().count() > 64
+            || typed == fixed.to_lowercase()
+            || typed.split_whitespace().count() != 1
+            || fixed.split_whitespace().count() != 1
+        {
+            return;
+        }
+        if !self.corrections.contains_key(&typed) && self.corrections.len() >= MAX_CORRECTIONS {
+            if let Some(oldest) = self
+                .corrections
+                .keys()
+                .min_by(|a, b| {
+                    let ra = self.recency.get(*a).copied().unwrap_or(0);
+                    let rb = self.recency.get(*b).copied().unwrap_or(0);
+                    ra.cmp(&rb).then_with(|| a.cmp(b))
+                })
+                .cloned()
+            {
+                self.corrections.remove(&oldest);
+            }
+        }
+        self.corrections.insert(typed, fixed.to_string());
+    }
+
+    fn prune(&mut self) {
+        if self.counts.words.len() > MAX_PROFILE_WORDS {
+            let mut entries: Vec<(String, u32, u64)> = self
+                .counts
+                .words
+                .iter()
+                .map(|(word, count)| {
+                    (
+                        word.clone(),
+                        *count,
+                        self.recency.get(word).copied().unwrap_or(0),
+                    )
+                })
+                .collect();
+            entries.sort_by(|a, b| {
+                b.1.cmp(&a.1)
+                    .then_with(|| b.2.cmp(&a.2))
+                    .then_with(|| a.0.cmp(&b.0))
+            });
+            entries.truncate(MAX_PROFILE_WORDS);
+            let keep: std::collections::HashSet<String> =
+                entries.into_iter().map(|(word, _, _)| word).collect();
+            self.counts.words.retain(|word, _| keep.contains(word));
+        }
+        fn prune_weighted<K: Ord + Clone>(map: &mut HashMap<K, u32>, keep_limit: usize)
+        where
+            K: std::hash::Hash + Eq,
+        {
+            if map.len() <= keep_limit {
+                return;
+            }
+            let mut entries: Vec<(K, u32)> = map.iter().map(|(k, v)| (k.clone(), *v)).collect();
+            entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            entries.truncate(keep_limit);
+            let keep: std::collections::HashSet<K> = entries.into_iter().map(|(k, _)| k).collect();
+            map.retain(|k, _| keep.contains(k));
+        }
+        prune_weighted(&mut self.counts.bigrams, MAX_PROFILE_BIGRAMS);
+        prune_weighted(&mut self.counts.trigrams, MAX_PROFILE_TRIGRAMS);
+        prune_weighted(&mut self.counts.phrases, MAX_PROFILE_PHRASES);
+        if self.counts.words.len() > MAX_PROFILE_WORDS {
+            self.rebuild_prefix_index();
+        } else if self.index_ready {
+            // Keep buckets in step with pruning without a full rebuild when
+            // profiles stay small.
+            for bucket in self.prefix_buckets.values_mut() {
+                bucket.retain(|word| self.counts.words.contains_key(word));
+            }
+        }
     }
 
     /// Learn from committed text. Words in `skip` are never learned again.
@@ -179,6 +312,8 @@ impl Predictor {
                 if !skip.contains(word) {
                     let is_new = !self.counts.words.contains_key(word);
                     *self.counts.words.entry(word.clone()).or_insert(0) += 1;
+                    self.clock = self.clock.saturating_add(1);
+                    self.recency.insert(word.clone(), self.clock);
                     if is_new {
                         self.index_word(word);
                     }
@@ -209,6 +344,7 @@ impl Predictor {
                 *self.counts.phrases.entry(words.join(" ")).or_insert(0) += 1;
             }
         }
+        self.prune();
     }
 
     /// Word completion for the word under the caret (plan §5: after 2 chars).
@@ -227,7 +363,8 @@ impl Predictor {
             {
                 return;
             }
-            let mut score = count as f32;
+            let mut score =
+                count as f32 + self.recency.get(word).copied().unwrap_or(0) as f32 * 0.001;
             if let Some(prev) = previous {
                 if let Some(&bigram) = self.counts.bigrams.get(&(prev.clone(), word.clone())) {
                     score += bigram as f32 * 8.0;
@@ -406,8 +543,22 @@ impl Predictor {
     /// typo. Edit-distance guessing is reserved for in-progress prefixes,
     /// where the writer's intent is still visible; applying it to a finished
     /// line turns valid words into different ones ("late" → "later").
+    /// User correction memory outranks deterministic rules and the compact
+    /// lexicon. A word the writer has repeatedly typed and kept is treated as
+    /// intentional learned vocabulary and is not rewritten by the built-in
+    /// table (an explicit correction memory entry still wins).
     pub fn spellfix_high_confidence(&self, word: &str) -> Option<Candidate> {
         let lower = word.to_lowercase();
+        if let Some(fixed) = self.corrections.get(&lower) {
+            return Some(Candidate {
+                text: apply_case(word, fixed),
+                score: 2_000.0,
+                kind: SuggestionKind::Correction,
+            });
+        }
+        if self.counts.words.get(&lower).copied().unwrap_or(0) >= 3 {
+            return None;
+        }
         HIGH_CONFIDENCE_FIXES
             .iter()
             .find(|(typo, _)| *typo == lower)
@@ -420,6 +571,13 @@ impl Predictor {
 
     pub fn spellfix(&self, word: &str, context: &[String]) -> Option<Candidate> {
         let lower = word.to_lowercase();
+        if let Some(fixed) = self.corrections.get(&lower) {
+            return Some(Candidate {
+                text: apply_case(word, fixed),
+                score: 2_000.0,
+                kind: SuggestionKind::Correction,
+            });
+        }
         let typed: Vec<char> = lower.chars().collect();
         if typed.len() < 3 || self.counts.words.contains_key(&lower) {
             return None;
@@ -589,12 +747,18 @@ impl Predictor {
                 }
             }
         }
+        for (candidate, value) in map.iter_mut() {
+            *value += self.recency.get(candidate).copied().unwrap_or(0) as f32 * 0.01;
+        }
         map.into_iter().collect()
     }
 
     pub fn forget(&mut self, word: &str) {
         let word = word.to_lowercase();
         self.counts.words.remove(&word);
+        self.corrections
+            .retain(|typed, fixed| typed != &word && fixed.to_lowercase() != word);
+        self.recency.remove(&word);
         if let Some(key) = prefix_bucket_key(&word) {
             if let Some(bucket) = self.prefix_buckets.get_mut(&key) {
                 bucket.retain(|existing| existing != &word);
@@ -898,6 +1062,39 @@ mod tests {
             Predictor::secondary_script_scale(&mixed, Script::Bengali) > 0.7,
             "a line already using Bengali should let it compete"
         );
+    }
+
+    #[test]
+    fn correction_memory_precedes_table_and_strongly_learned_words_win() {
+        let mut predictor = Predictor::new();
+        predictor.record_correction("teh", "tea");
+        let fix = predictor.spellfix_high_confidence("Teh").unwrap();
+        assert_eq!(fix.text, "Tea");
+        predictor.record_correction("helo", "hello");
+        assert_eq!(
+            predictor.spellfix_high_confidence("helo").map(|c| c.text),
+            Some("hello".to_string())
+        );
+
+        let mut learned = Predictor::new();
+        learned.observe("teh teh teh", &HashSet::new());
+        assert!(learned.spellfix_high_confidence("teh").is_none());
+    }
+
+    #[test]
+    fn recency_breaks_equal_frequency_ties_and_corrections_are_bounded() {
+        let mut predictor = Predictor::new();
+        predictor.observe("amble", &HashSet::new());
+        predictor.observe("amber", &HashSet::new());
+        let out = predictor.complete("am", &[], 4);
+        assert_eq!(out.first().map(|c| c.text.as_str()), Some("amber"));
+
+        for index in 0..650 {
+            let from = format!("typo{index}");
+            let to = format!("fixed{index}");
+            predictor.record_correction(&from, &to);
+        }
+        assert!(predictor.corrections().len() <= MAX_CORRECTIONS);
     }
 
     #[test]

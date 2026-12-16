@@ -17,7 +17,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lekhok_core::ai::{self, AiAction, AiActionRequest, AiConfig, AiError, AiResult};
 use lekhok_core::metrics::{LatencyHistogram, LatencySnapshot};
-use lekhok_core::{Engine, Language, PredictRequest, Prediction, Preferences, Status, Suggestion};
+use lekhok_core::{
+    Engine, FieldKind, Language, PredictRequest, Prediction, Preferences, Status, Suggestion,
+    TextCorrection,
+};
 use serde::{Deserialize, Serialize};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -49,6 +52,34 @@ static FORCE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
 /// from the force-suggestion key so the panel is reachable without reading text.
 fn caret_menu_shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space)
+}
+
+/// Explicit grammar and typo checks. In the main window they reach the
+/// editor's inline bracket chips; in another app they show local inline fix
+/// chips through the ghost overlay (never the caret action popup).
+fn grammar_check_shortcut() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyG)
+}
+
+fn typo_check_shortcut() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyT)
+}
+
+fn trigger_inline_check(app: &tauri::AppHandle, mode: &str) {
+    let main_focused = app
+        .get_webview_window("main")
+        .map(|window| window.is_focused().unwrap_or(false) && window.is_visible().unwrap_or(false))
+        .unwrap_or(false);
+    if main_focused {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.emit(
+                "lekhok-inline-shortcut",
+                serde_json::json!({ "mode": mode }),
+            );
+        }
+    } else {
+        assist::force_check(app, mode);
+    }
 }
 /// Why the last Save kept the shortcut that was already active. Settings reads
 /// it once and shows it beside the Save button; a shortcut owned by another
@@ -101,12 +132,9 @@ struct DesktopSettings {
     /// Opt-in OS-wide ghost suggestions. Off by default.
     assist_enabled: bool,
     /// Let the configured model correct and continue the current line while
-    /// assisting. Only reachable when `assist_enabled` is on.
+    /// assisting. Only reachable when `assist_enabled` is on. When on, it also
+    /// runs automatic grammar/typo fix chips after an idle pause.
     assist_ai: bool,
-    /// Opt-in: ask the model to proofread the current line and append exact
-    /// span-scoped fix chips. Separate from continuation so cost and privacy
-    /// are explicit. Off by default.
-    assist_proofread: bool,
     /// Show a small AI entry icon beside editable carets. Metadata-only; it
     /// never reads field text until the user opens the assistant.
     floating_ai_enabled: bool,
@@ -189,7 +217,6 @@ impl Default for DesktopSettings {
             // A separate opt-in. Enabling Write anywhere must not silently
             // start sending the focused text to a model.
             assist_ai: false,
-            assist_proofread: false,
             floating_ai_enabled: false,
             assist_opacity: 1.0,
             assist_bold: false,
@@ -261,11 +288,13 @@ pub(crate) fn report_issue(
     app_id: &str,
 ) {
     let key = format!("{code}:{app_id}");
+    let throttle = if code.starts_with("ai.") {
+        Duration::from_secs(900)
+    } else {
+        Duration::from_secs(60)
+    };
     if let Ok(mut last) = ISSUE_LAST.lock() {
-        if last
-            .get(&key)
-            .is_some_and(|at| at.elapsed() < Duration::from_secs(60))
-        {
+        if last.get(&key).is_some_and(|at| at.elapsed() < throttle) {
             return;
         }
         last.insert(key, Instant::now());
@@ -361,6 +390,113 @@ fn show_issue_toast(app: &tauri::AppHandle, issue: &DesktopIssue) {
 #[tauri::command]
 fn predict(state: State<'_, AppState>, request: PredictRequest) -> Prediction {
     state.engine.lock().unwrap().predict(&request)
+}
+
+/// Local inline corrections (learned correction memory, deterministic grammar
+/// and high-confidence typo rules) for the editor's square-bracket chips.
+#[tauri::command]
+fn inline_corrections(
+    state: State<'_, AppState>,
+    text: String,
+    context: Option<String>,
+    field_kind: FieldKind,
+    app_id: Option<String>,
+) -> Vec<TextCorrection> {
+    state.engine.lock().unwrap().inline_corrections(
+        &text,
+        context.as_deref(),
+        field_kind,
+        app_id.as_deref(),
+    )
+}
+
+/// Remember an explicitly accepted local correction chip. AI-origin chips are
+/// never recorded here (only learned/local-origin accepts may feed memory).
+#[tauri::command]
+fn record_correction(state: State<'_, AppState>, original: String, replacement: String) {
+    state
+        .engine
+        .lock()
+        .unwrap()
+        .record_correction(&original, &replacement);
+}
+
+/// Auto/explicit AI grammar+typo pass for the editor. Returns the corrected
+/// text; the webview aligns it into span chips labeled AI. Never called for
+/// blocked/sensitive fields, incognito, or when AI is not explicitly enabled.
+#[tauri::command]
+async fn inline_ai_grammar(
+    app: tauri::AppHandle,
+    desktop: State<'_, DesktopState>,
+    text: String,
+    context: Option<String>,
+    field_kind: FieldKind,
+    local: bool,
+) -> Result<String, String> {
+    let incognito = desktop
+        .settings
+        .lock()
+        .ok()
+        .map(|settings| settings.assist_incognito)
+        .unwrap_or(true);
+    if incognito {
+        return Err("Incognito is on.".into());
+    }
+    if text.trim().is_empty() || text.chars().count() > ai::MAX_INPUT_CHARS {
+        return Err("Text is empty or longer than the allowed limit.".into());
+    }
+    let policy = lekhok_core::privacy::PrivacyPolicy::default();
+    if policy
+        .check(field_kind, Some("app.lekhok.desktop"), &text, true)
+        .is_some()
+        || policy.contains_secret(&text)
+    {
+        return Err("This field or text is private.".into());
+    }
+    let request = AiActionRequest {
+        action: AiAction::Grammar,
+        text,
+        context,
+        instruction: None,
+    };
+    if local {
+        return tauri::async_runtime::spawn_blocking(move || {
+            let runtime = app
+                .try_state::<Arc<local_model::LocalModelRuntime>>()
+                .ok_or_else(|| "Local model runtime is unavailable.".to_string())?;
+            let result = runtime
+                .run(&request)
+                .map_err(|error| format!("Local model: {error}"))?;
+            let out = local_model::clean_local_output(&result.text);
+            if out.trim().is_empty() {
+                Err("The local model returned no text.".into())
+            } else {
+                Ok(out)
+            }
+        })
+        .await
+        .map_err(|error| format!("AI task failed: {error}"))?;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut config = load_ai_config(&app);
+        if !config.enabled {
+            return Err(AiError::Disabled.to_string());
+        }
+        if config.active_model().trim().is_empty() {
+            return Err(AiError::MissingModel.to_string());
+        }
+        let key = read_ai_key().unwrap_or_default();
+        let session = config.opencode_session_id.clone();
+        ai::prepare_with_session(&config, &key, &request, &session).map_err(|e| e.to_string())?;
+        config
+            .begin_request(unix_now())
+            .map_err(|e| e.to_string())?;
+        let result = ai::execute_with_session(&config, &key, &request, &session);
+        let _ = save_ai_config(&app, &config);
+        result.map(|result| result.text).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|error| format!("AI task failed: {error}"))?
 }
 
 #[tauri::command]
@@ -734,6 +870,12 @@ fn parse_global_shortcut(value: &str, example: &str) -> Result<Shortcut, String>
         || mods.contains(Modifiers::SUPER);
     if !has_modifier {
         return Err("Include Ctrl, Alt, Shift or Win so normal typing is not captured.".into());
+    }
+    if parsed == grammar_check_shortcut() || parsed == typo_check_shortcut() {
+        return Err(
+            "Ctrl+Shift+G and Ctrl+Shift+T check grammar and typos. Pick another combination."
+                .into(),
+        );
     }
     Ok(parsed)
 }
@@ -1542,6 +1684,11 @@ fn caret_copy() -> Result<String, String> {
 #[tauri::command]
 fn caret_menu_context(app: tauri::AppHandle) -> serde_json::Value {
     assist::caret_menu_context(&app)
+}
+
+#[tauri::command]
+fn caret_menu_list_open(open: bool) {
+    assist::set_caret_menu_list_open(open);
 }
 
 #[tauri::command]
@@ -2684,6 +2831,14 @@ fn main() {
                         assist::toggle_caret_menu(app);
                         return;
                     }
+                    if *shortcut == grammar_check_shortcut() {
+                        trigger_inline_check(app, "grammar");
+                        return;
+                    }
+                    if *shortcut == typo_check_shortcut() {
+                        trigger_inline_check(app, "typo");
+                        return;
+                    }
                     let is_assist =
                         Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP);
                     if *shortcut == is_assist {
@@ -2802,6 +2957,11 @@ fn main() {
             // Ctrl+Shift+Space opens or closes the caret action panel.
             let _ = app.global_shortcut().register(caret_menu_shortcut());
 
+            // Ctrl+Shift+G checks grammar; Ctrl+Shift+T checks typos. Both
+            // show inline bracket chips and never open the action popup.
+            let _ = app.global_shortcut().register(grammar_check_shortcut());
+            let _ = app.global_shortcut().register(typo_check_shortcut());
+
             // Ctrl+Alt+P pauses or resumes the ghost line from anywhere.
             let assist_toggle =
                 Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP);
@@ -2874,6 +3034,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             predict,
+            inline_corrections,
+            record_correction,
+            inline_ai_grammar,
             accept,
             observe,
             record_keystroke,
@@ -2918,6 +3081,7 @@ fn main() {
             caret_apply,
             caret_copy,
             caret_menu_context,
+            caret_menu_list_open,
             caret_close,
             desktop_get_settings,
             desktop_save_settings,
@@ -3028,7 +3192,7 @@ mod shortcut_tests {
         let settings: DesktopSettings =
             serde_json::from_str(r#"{"enabledApps":["notepad"],"assistEnabled":true}"#).unwrap();
         assert_eq!(settings.settings_version, 1);
-        assert!(!settings.assist_proofread);
+        assert!(settings.settings_version >= 1);
         let migrated = migrate_desktop_settings(settings);
         assert!(migrated.suggest_all_apps);
         assert_eq!(migrated.enabled_apps, vec!["notepad"]);

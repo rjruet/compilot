@@ -370,16 +370,36 @@
         box-shadow: var(--shadow);
       }
       .mode-option {
+        position: relative;
         display: flex;
         flex-direction: column;
         align-items: flex-start;
         gap: 1px;
-        padding: 7px 8px;
+        padding: 7px 8px 7px 24px;
         border: 1px solid transparent;
         border-radius: 8px;
         background: transparent;
         color: var(--text);
         text-align: left;
+      }
+      .mode-option::before {
+        content: attr(data-key);
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        min-width: 11px;
+        color: var(--faint);
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 1.2;
+        text-align: center;
+      }
+      .mode-option.is-active,
+      .mode-option:hover {
+        background: var(--button-hover);
+      }
+      .mode-option.is-active {
+        outline: 1px solid var(--accent);
       }
       .mode-option strong {
         font-size: 11.5px;
@@ -389,9 +409,6 @@
         color: var(--muted);
         font-size: 9.5px;
         line-height: 1.25;
-      }
-      .mode-option:hover {
-        background: var(--button-hover);
       }
       .mode-option[aria-pressed="true"] {
         border-color: var(--accent);
@@ -782,31 +799,28 @@
             </svg>
           </button>
           <div class="mode-menu" id="modeMenu" role="listbox" aria-label="Action" hidden>
-            <button class="mode-option" type="button" data-mode="neutral" aria-pressed="true">
+            <button class="mode-option" type="button" data-mode="neutral" data-key="1" aria-pressed="true">
               <strong>Neutral</strong><small>Plain, faithful wording</small>
             </button>
-            <button class="mode-option" type="button" data-mode="friendly" aria-pressed="false">
+            <button class="mode-option" type="button" data-mode="friendly" data-key="2" aria-pressed="false">
               <strong>Friendly</strong><small>Warm and approachable</small>
             </button>
-            <button class="mode-option" type="button" data-mode="professional" aria-pressed="false">
+            <button class="mode-option" type="button" data-mode="professional" data-key="3" aria-pressed="false">
               <strong>Professional</strong><small>Polished and formal</small>
             </button>
-            <button class="mode-option" type="button" data-mode="concise" aria-pressed="false">
+            <button class="mode-option" type="button" data-mode="concise" data-key="4" aria-pressed="false">
               <strong>Concise</strong><small>Shorter and sharper</small>
             </button>
-            <button class="mode-option" type="button" data-mode="extend" aria-pressed="false">
+            <button class="mode-option" type="button" data-mode="extend" data-key="5" aria-pressed="false">
               <strong>Extend</strong><small>Continue the line naturally</small>
             </button>
-            <button class="mode-option" type="button" data-mode="rephrase" aria-pressed="false">
+            <button class="mode-option" type="button" data-mode="rephrase" data-key="6" aria-pressed="false">
               <strong>Rephrase</strong><small>Same meaning, new wording</small>
             </button>
-            <button class="mode-option" type="button" data-mode="proofread" aria-pressed="false">
-              <strong>Proofread</strong><small>Fix spelling and grammar</small>
-            </button>
-            <button class="mode-option" type="button" data-mode="summarize" aria-pressed="false">
+            <button class="mode-option" type="button" data-mode="summarize" data-key="7" aria-pressed="false">
               <strong>Summarize</strong><small>Keep the key points</small>
             </button>
-            <button class="mode-option" type="button" data-mode="expand" aria-pressed="false">
+            <button class="mode-option" type="button" data-mode="expand" data-key="8" aria-pressed="false">
               <strong>Expand</strong><small>Add useful detail</small>
             </button>
           </div>
@@ -852,7 +866,8 @@
       </div>
 
       <footer class="foot">
-        <span><kbd>←</kbd><kbd>→</kbd> Action</span>
+        <span><kbd>Alt</kbd><kbd>↓</kbd> Action list</span>
+        <span><kbd>↑</kbd><kbd>↓</kbd> / <kbd>1</kbd>–<kbd>8</kbd> Choose</span>
         <span><kbd>Enter</kbd> Run / Apply</span>
         <span><kbd>Ctrl</kbd><kbd>C</kbd> Copy</span>
         <span><kbd>Esc</kbd> Close</span>
@@ -896,8 +911,11 @@
         var showSeen = false;
         var scope = "field";
         var inputChars = 0;
+        var charLimit = 8000;
         var runBlocked = false;
         var fieldReady = true;
+        var menuOpen = false;
+        var menuIndex = 0;
         var copyTimer = null;
         var revealCount = 0;
         var modeOrder = [
@@ -907,7 +925,6 @@
           "concise",
           "extend",
           "rephrase",
-          "proofread",
           "summarize",
           "expand",
         ];
@@ -918,7 +935,6 @@
           concise: { label: "Concise", hint: "Shorter and sharper" },
           extend: { label: "Extend", hint: "Continue the line naturally" },
           rephrase: { label: "Rephrase", hint: "Same meaning, new wording" },
-          proofread: { label: "Proofread", hint: "Fix spelling and grammar" },
           summarize: { label: "Summarize", hint: "Keep the key points" },
           expand: { label: "Expand", hint: "Add useful detail" },
         };
@@ -991,6 +1007,7 @@
 
         function setRunning(value) {
           running = value;
+          if (value) setMenuOpen(false);
           panel.classList.toggle("is-running", value);
           if (value) {
             resultEmpty.hidden = true;
@@ -1002,6 +1019,37 @@
             if (!hasResult) showPlaceholder();
           }
           refreshButtons();
+        }
+
+        function syncMenuOpen() {
+          if (bridge && bridge.core) {
+            bridge.core
+              .invoke("caret_menu_list_open", { open: menuOpen })
+              .catch(function () {});
+          }
+        }
+
+        function highlightMenuItem(index) {
+          menuIndex = (index + modeOrder.length) % modeOrder.length;
+          Array.prototype.forEach.call(
+            modeMenu.querySelectorAll(".mode-option"),
+            function (option, optionIndex) {
+              option.classList.toggle("is-active", optionIndex === menuIndex);
+              option.setAttribute("aria-selected", optionIndex === menuIndex ? "true" : "false");
+            }
+          );
+        }
+
+        function setMenuOpen(open) {
+          if (menuOpen === open) return;
+          menuOpen = open;
+          modeMenu.hidden = !open;
+          modeButton.setAttribute("aria-expanded", open ? "true" : "false");
+          if (open) {
+            var index = modeOrder.indexOf(selected);
+            highlightMenuItem(index < 0 ? 0 : index);
+          }
+          syncMenuOpen();
         }
 
         function setMode(mode, force) {
@@ -1021,8 +1069,7 @@
               );
             }
           );
-          modeMenu.hidden = true;
-          modeButton.setAttribute("aria-expanded", "false");
+          setMenuOpen(false);
           if (changed && !force) {
             // A result belongs to the action that produced it. Switching the
             // action clears the preview so Apply can never commit stale text.
@@ -1042,12 +1089,18 @@
           setMode(modeOrder[index]);
         }
 
+        function chooseMode(index, runAfter) {
+          if (!modeMeta[modeOrder[index]]) return;
+          setMode(modeOrder[index], true);
+          setMenuOpen(false);
+          setStatus("Action: " + modeMeta[selected].label, "");
+          if (runAfter) runSelected();
+        }
+
         modeButton.addEventListener("click", function (event) {
           event.stopPropagation();
           if (running) return;
-          var open = modeMenu.hidden;
-          modeMenu.hidden = !open;
-          modeButton.setAttribute("aria-expanded", open ? "true" : "false");
+          setMenuOpen(!menuOpen);
         });
 
         modeMenu.addEventListener("click", function (event) {
@@ -1059,9 +1112,8 @@
         });
 
         document.addEventListener("click", function (event) {
-          if (!modeMenu.hidden && !event.target.closest(".mode-picker")) {
-            modeMenu.hidden = true;
-            modeButton.setAttribute("aria-expanded", "false");
+          if (menuOpen && !event.target.closest(".mode-picker")) {
+            setMenuOpen(false);
           }
         });
 
@@ -1162,8 +1214,10 @@
               : "field");
           fieldReady = hasSelection || payload.fieldReady !== false;
           inputChars = payload.fieldChars || payload.selectionChars || 0;
-          var tooLong = Boolean(payload.fieldTooLong);
-          runBlocked = tooLong || (!fieldReady && scope !== "selection");
+          charLimit = Number(payload.charLimit) || 8000;
+          var tooLong = Boolean(payload.fieldTooLong) || inputChars > charLimit;
+          var writable = payload.writable !== false;
+          runBlocked = Boolean(tooLong) || (!fieldReady && scope !== "selection");
           var origin = payload.openSource === "mouse" ? "Mouse" : "Keyboard";
           var scopeLabel =
             scope === "selection"
@@ -1178,9 +1232,14 @@
           var sourceSummary =
             scope === "empty"
               ? scopeLabel
-              : scopeLabel + " · " + inputChars + " chars";
+              : scopeLabel + " · " + inputChars + " / " + charLimit + " chars";
           source.textContent =
-            sourceSummary + " · " + origin + " · " + (payload.source || "On-device");
+            sourceSummary +
+            " · " +
+            origin +
+            " · " +
+            (payload.source || "On-device") +
+            (writable ? "" : " · read-only");
           source.title = source.textContent;
           preferCopy = payload.openSource === "mouse" || hasSelection;
           var empty = scope === "empty";
@@ -1207,7 +1266,11 @@
           setMode(modeFromGhost[payload.ghostMode] || "neutral", true);
           if (tooLong) {
             setStatus(
-              "This field is longer than 8,000 characters. Select a shorter section.",
+              "This text is longer than " +
+                charLimit +
+                " characters. Select a shorter section (max " +
+                charLimit +
+                ").",
               "error"
             );
           } else if (runBlocked) {
@@ -1274,16 +1337,40 @@
             applyResult(event.payload || {});
           });
           bridge.event.listen("lekhok-caret-menu-key", function (event) {
-            var key = (event.payload || {}).key;
-            if (key === "enter") {
-              if (running) return;
-              if (hasResult && canApply) applySelected();
-              else if (hasResult) copySelected();
-              else runSelected();
-            } else if (key === "prev") {
-              if (!running) cycleMode(-1);
-            } else if (key === "next") {
-              if (!running) cycleMode(1);
+            var key = String((event.payload || {}).key || "");
+            if (running) return;
+            if (key === "menu") {
+              setMenuOpen(!menuOpen);
+            } else if (key === "up" || key === "prev") {
+              if (menuOpen) highlightMenuItem(menuIndex - 1);
+              else if (key === "prev") cycleMode(-1);
+            } else if (key === "down" || key === "next") {
+              if (menuOpen) highlightMenuItem(menuIndex + 1);
+              else if (key === "next") cycleMode(1);
+            } else if (key === "home" && menuOpen) {
+              highlightMenuItem(0);
+            } else if (key === "end" && menuOpen) {
+              highlightMenuItem(modeOrder.length - 1);
+            } else if (key.indexOf("digit:") === 0 && menuOpen) {
+              var digit = Number(key.slice(6));
+              if (digit >= 1 && digit <= modeOrder.length) {
+                chooseMode(digit - 1, false);
+              }
+            } else if (key === "enter") {
+              if (menuOpen) {
+                chooseMode(menuIndex, true);
+              } else if (hasResult && canApply) {
+                applySelected();
+              } else if (hasResult) {
+                copySelected();
+              } else {
+                runSelected();
+              }
+            } else if (key === "escape") {
+              if (menuOpen) setMenuOpen(false);
+              else if (bridge && bridge.core) {
+                bridge.core.invoke("caret_close").catch(function () {});
+              }
             } else if (key === "copy") {
               copySelected();
             } else if (key === "run") {

@@ -31,6 +31,8 @@ const cleanLearned = element("cleanLearned");
 const forgetInput = element("forgetInput");
 const profilePath = element("profilePath");
 const ghostContent = element("ghostContent");
+const chipsLayer = element("chipsLayer");
+const chipsMirror = element("chipsMirror");
 const barLanguage = element("barLanguage");
 const barMic = element("barMic");
 const barVoiceStatus = element("barVoiceStatus");
@@ -55,7 +57,6 @@ const bengaliInput = element("bengaliInput");
 const quickBengaliLayout = element("quickBengaliLayout");
 const assistEnabled = element("assistEnabled");
 const assistAi = element("assistAi");
-const assistProofread = element("assistProofread");
 const assistAiSource = element("assistAiSource");
 const assistDelay = element("assistDelay");
 const assistLength = element("assistLength");
@@ -170,6 +171,18 @@ let currentSuggestion = null;
 let visibleSuggestions = [];
 let demoFieldKind = "normal";
 let refreshTimer = 0;
+// Inline bracket corrections. Local learned/deterministic results render
+// immediately after a short typing pause; an opt-in AI pass runs only after a
+// longer idle pause and only adds spans that local rules did not resolve.
+let inlineLocal = [];
+let inlineAi = [];
+let inlineCorrections = [];
+let inlineLocalTimer = null;
+let inlineAiTimer = null;
+let inlineLocalSeq = 0;
+let inlineAiSeq = 0;
+let inlineAiBusy = false;
+let lastInlineAiValue = "";
 // Phase 0 paint telemetry. Only keystroke-driven paints are sampled; an
 // occasional sample keeps the invoke overhead off the normal typing path.
 let keystrokeAt = null;
@@ -206,7 +219,6 @@ let desktopSettings = {
     bengaliInput: "phonetic",
     assistEnabled: false,
     assistAi: false,
-    assistProofread: false,
     assistAiSource: "remote",
     assistDelay: "balanced",
     assistLength: "medium",
@@ -306,8 +318,7 @@ function refreshAssistTuning() {
     const assistOn = assistEnabled.checked;
     // AI stays a separate opt-in; enabling Write anywhere must not turn it on.
     assistAi.disabled = !assistOn;
-    assistProofread.disabled = !assistOn;
-    assistAiSource.disabled = !assistOn || (!assistAi.checked && !assistProofread.checked);
+    assistAiSource.disabled = !assistOn || !assistAi.checked;
     [
         assistDelay,
         assistLength,
@@ -349,7 +360,6 @@ function renderDesktopSettings(settings) {
     quickBengaliLayout.value = scheme;
     assistEnabled.checked = settings.assistEnabled;
     assistAi.checked = settings.assistAi;
-    assistProofread.checked = Boolean(settings.assistProofread);
     assistAiSource.value = settings.assistAiSource || "remote";
     assistDelay.value = settings.assistDelay || "balanced";
     assistLength.value = settings.assistLength || "medium";
@@ -470,7 +480,6 @@ function collectDesktopSettings() {
         bengaliInput: bengaliInput.value,
         assistEnabled: assistEnabled.checked,
         assistAi: assistAi.checked,
-        assistProofread: assistProofread.checked,
         assistAiSource: assistAiSource.value,
         assistDelay: assistDelay.value,
         assistLength: assistLength.value,
@@ -1394,6 +1403,37 @@ function showBlocked(reason) {
 function hideBlocked() {
     blockedBanner.hidden = true;
 }
+const BENGALI_RE = /[\u0980-\u09ff]/;
+const QUESTION_START = /^(what|how|why|when|where|who|which|do|does|did|can|could|will|would|should|is|are|am|was|were)\b/i;
+const BENGALI_QUESTION_START = /^(কী|কি|কেন|কোথায়|কখন|কে|কিভাবে|কেমন)/;
+function lastSentenceStart(text) {
+    let start = 0;
+    for (let i = 0; i < text.length; i += 1) {
+        if (".!?।".includes(text[i]))
+            start = i + 1;
+    }
+    return start;
+}
+function ensureSentenceTerminal(text, contextBefore) {
+    const trimmedEnd = text.trimEnd();
+    const trailing = text.slice(trimmedEnd.length);
+    const last = trimmedEnd.slice(-1);
+    if (!last || !/[\p{L}\p{N}]/u.test(last))
+        return text;
+    const full = `${contextBefore}${trimmedEnd}`;
+    const sentence = full.slice(lastSentenceStart(full)).trimStart();
+    const terminal = QUESTION_START.test(sentence) || BENGALI_QUESTION_START.test(sentence)
+        ? "?"
+        : BENGALI_RE.test(trimmedEnd.split(/\s+/).pop() ?? "")
+            ? "।"
+            : ".";
+    return `${trimmedEnd}${terminal}${trailing}`;
+}
+function withGhostTrailingSpace(text) {
+    // Punctuation already closes the suggestion; otherwise accept inserts one
+    // separator space. The preview and accepted text use this same rule.
+    return /[\s.,!?;:।…)\]}"']$/u.test(text) ? text : `${text} `;
+}
 function ghostSuffix() {
     const suggestion = currentSuggestion;
     if (!suggestion)
@@ -1413,12 +1453,17 @@ function ghostSuffix() {
             typedCp >= textCps.length) {
             return null;
         }
-        return textCps.slice(typedCp).join("");
+        const tail = textCps.slice(typedCp).join("");
+        return withGhostTrailingSpace(tail);
     }
     if (!value)
         return null;
     const separator = /\s$/.test(value) ? "" : " ";
-    return `${separator}${suggestion.text}`;
+    let text = suggestion.text;
+    if (suggestion.kind === "sentence") {
+        text = ensureSentenceTerminal(text, value);
+    }
+    return withGhostTrailingSpace(`${separator}${text}`);
 }
 function beginPaintMeasurement() {
     keystrokeAt = performance.now();
@@ -1457,6 +1502,385 @@ function renderGhost() {
     ghost.textContent = suffix;
     ghostContent.replaceChildren(prefix, ghost);
     ghostContent.style.transform = `translateY(${-editor.scrollTop}px)`;
+}
+// --- Inline square-bracket correction chips -------------------------------
+function inlineFieldBlocked() {
+    return ((demoFieldKind !== "normal" && demoFieldKind !== "chat") ||
+        Boolean(desktopSettings.assistIncognito));
+}
+function inlineAiAllowed() {
+    return aiEnabled.checked && !inlineFieldBlocked();
+}
+function validInlineSpan(fix, cps) {
+    return (Number.isInteger(fix.start) &&
+        Number.isInteger(fix.end) &&
+        fix.start >= 0 &&
+        fix.end > fix.start &&
+        fix.end <= cps.length &&
+        cps.slice(fix.start, fix.end).join("") === fix.original &&
+        fix.original !== fix.replacement &&
+        fix.replacement.length > 0);
+}
+function clearInlineChips() {
+    inlineLocal = [];
+    inlineAi = [];
+    inlineCorrections = [];
+    chipsMirror.replaceChildren();
+    chipsLayer
+        .querySelectorAll(".correction-chip")
+        .forEach((node) => node.remove());
+}
+function mergeInlineLists() {
+    const merged = [...inlineLocal];
+    for (const candidate of inlineAi) {
+        if (merged.some((item) => candidate.start < item.end && item.start < candidate.end)) {
+            continue;
+        }
+        if (merged.some((item) => item.original === candidate.original &&
+            item.replacement === candidate.replacement)) {
+            continue;
+        }
+        merged.push(candidate);
+    }
+    merged.sort((a, b) => a.start - b.start || a.end - b.end);
+    inlineCorrections = merged;
+}
+function sourceBadge(source) {
+    if (source === "ai")
+        return "AI";
+    if (source === "learned")
+        return "learned";
+    if (source === "grammar")
+        return "grammar";
+    return "typo";
+}
+function renderInlineChips() {
+    chipsLayer
+        .querySelectorAll(".correction-chip")
+        .forEach((node) => node.remove());
+    chipsMirror.replaceChildren();
+    if (inlineCorrections.length === 0)
+        return;
+    const value = editor.value;
+    const cps = codePoints(value);
+    inlineCorrections = inlineCorrections.filter((fix) => validInlineSpan(fix, cps));
+    if (inlineCorrections.length === 0)
+        return;
+    let cursor = 0;
+    const markers = [];
+    for (const fix of inlineCorrections) {
+        if (fix.start > cursor) {
+            chipsMirror.append(document.createTextNode(cps.slice(cursor, fix.start).join("")));
+        }
+        const node = document.createElement("span");
+        node.textContent = cps.slice(fix.start, fix.end).join("");
+        chipsMirror.append(node);
+        markers.push({ fix, node });
+        cursor = fix.end;
+    }
+    if (cursor < cps.length) {
+        chipsMirror.append(document.createTextNode(cps.slice(cursor).join("")));
+    }
+    chipsMirror.style.transform = `translateY(${-editor.scrollTop}px)`;
+    const wrap = editor.parentElement;
+    if (!wrap)
+        return;
+    const wrapRect = wrap.getBoundingClientRect();
+    for (const { fix, node } of markers) {
+        const rect = node.getBoundingClientRect();
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "correction-chip";
+        button.dataset.source = fix.source;
+        button.textContent = `[ ${fix.original} → ${fix.replacement} ]`;
+        const badge = document.createElement("small");
+        badge.textContent = sourceBadge(fix.source);
+        button.append(badge);
+        button.title = `${fix.original} → ${fix.replacement} (${sourceBadge(fix.source)}) · Tab accepts`;
+        button.setAttribute("aria-label", `Accept ${fix.source} correction ${fix.original} to ${fix.replacement}`);
+        const maxLeft = Math.max(2, wrap.clientWidth - 140);
+        button.style.left = `${Math.max(2, Math.min(maxLeft, rect.left - wrapRect.left))}px`;
+        button.style.top = `${Math.max(2, rect.top - wrapRect.top - 26)}px`;
+        button.addEventListener("click", (event) => {
+            event.preventDefault();
+            acceptInlineCorrection(fix);
+        });
+        chipsLayer.append(button);
+    }
+}
+function utf16IndexForCodePoint(value, target) {
+    let count = 0;
+    let index = 0;
+    for (const ch of value) {
+        if (count >= target)
+            break;
+        count += 1;
+        index += ch.length;
+    }
+    return index;
+}
+function acceptInlineCorrection(target) {
+    const fix = target ?? inlineCorrections[0];
+    if (!fix)
+        return false;
+    const value = editor.value;
+    const cps = codePoints(value);
+    if (!validInlineSpan(fix, cps)) {
+        clearInlineChips();
+        scheduleInlineCheck();
+        return false;
+    }
+    const startUtf16 = utf16IndexForCodePoint(value, fix.start);
+    const endUtf16 = utf16IndexForCodePoint(value, fix.end);
+    const next = `${value.slice(0, startUtf16)}${fix.replacement}${value.slice(endUtf16)}`;
+    editor.value = next;
+    const caret = startUtf16 + fix.replacement.length;
+    editor.focus({ preventScroll: true });
+    editor.setSelectionRange(caret, caret);
+    // Only local/learned/grammar/typo accepts feed correction memory; model
+    // output is never learned.
+    if (fix.source !== "ai") {
+        void invoke("record_correction", {
+            original: fix.original,
+            replacement: fix.replacement,
+        }).catch(() => undefined);
+    }
+    clearInlineChips();
+    renderGhost();
+    hideSuggestion();
+    scheduleInlineCheck();
+    scheduleRefresh(true);
+    return true;
+}
+async function runLocalInline(mode) {
+    const seq = ++inlineLocalSeq;
+    if (inlineFieldBlocked()) {
+        clearInlineChips();
+        return;
+    }
+    const value = editor.value;
+    if (!value.trim() || codePoints(value).length > 8000) {
+        inlineLocal = [];
+        mergeInlineLists();
+        renderInlineChips();
+        return;
+    }
+    try {
+        const fixes = await invoke("inline_corrections", {
+            text: value,
+            context: null,
+            fieldKind: demoFieldKind,
+            appId: "app.lekhok.desktop",
+        });
+        if (seq !== inlineLocalSeq || editor.value !== value)
+            return;
+        const cps = codePoints(value);
+        let local = fixes.filter((fix) => validInlineSpan(fix, cps));
+        if (mode === "grammar") {
+            local = local.filter((fix) => fix.source === "grammar");
+        }
+        else if (mode === "typo") {
+            local = local.filter((fix) => fix.source === "typo" || fix.source === "learned");
+        }
+        inlineLocal = local;
+        mergeInlineLists();
+        renderInlineChips();
+    }
+    catch {
+        /* local core unavailable: leave no chips */
+    }
+}
+function tokenizeWithCodePoints(text) {
+    const cps = codePoints(text);
+    const tokens = [];
+    let index = 0;
+    while (index < cps.length) {
+        const whitespace = /\s/.test(cps[index]);
+        const start = index;
+        while (index < cps.length &&
+            /\s/.test(cps[index]) === whitespace) {
+            index += 1;
+        }
+        tokens.push({ text: cps.slice(start, index).join(""), start, end: index });
+    }
+    return tokens;
+}
+/**
+ * Align AI-corrected text back to exact span edits so the chips preview the
+ * same change that accepting applies. Uses a token LCS and trims common
+ * characters at both ends of each changed run.
+ */
+function alignCorrections(original, corrected) {
+    if (original === corrected)
+        return [];
+    const a = tokenizeWithCodePoints(original);
+    const b = tokenizeWithCodePoints(corrected);
+    if (a.length === 0 || b.length === 0 || a.length > 400 || b.length > 400) {
+        return [];
+    }
+    const n = a.length;
+    const m = b.length;
+    const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i -= 1) {
+        for (let j = m - 1; j >= 0; j -= 1) {
+            dp[i][j] =
+                a[i].text === b[j].text
+                    ? dp[i + 1][j + 1] + 1
+                    : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+    }
+    const matches = [];
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+        if (a[i].text === b[j].text) {
+            matches.push([i, j]);
+            i += 1;
+            j += 1;
+        }
+        else if (dp[i + 1][j] >= dp[i][j + 1]) {
+            i += 1;
+        }
+        else {
+            j += 1;
+        }
+    }
+    matches.push([n, m]);
+    const originalCps = codePoints(original);
+    const correctedCps = codePoints(corrected);
+    const out = [];
+    let pa = 0;
+    let pb = 0;
+    for (const [ai, bj] of matches) {
+        if (ai > pa || bj > pb) {
+            const origStart = pa < ai ? a[pa].start : pa > 0 ? a[pa - 1].end : 0;
+            const origEnd = ai > pa ? a[ai - 1].end : origStart;
+            const newStart = pb < bj ? b[pb].start : 0;
+            const newEnd = bj > pb ? b[bj - 1].end : newStart;
+            if (origEnd > origStart && newEnd > newStart) {
+                let s = origStart;
+                let e = origEnd;
+                let ns = newStart;
+                let ne = newEnd;
+                while (s < e &&
+                    ns < ne &&
+                    originalCps[s] === correctedCps[ns]) {
+                    s += 1;
+                    ns += 1;
+                }
+                while (e > s &&
+                    ne > ns &&
+                    originalCps[e - 1] === correctedCps[ne - 1]) {
+                    e -= 1;
+                    ne -= 1;
+                }
+                if (e > s && ne > ns) {
+                    const spanOriginal = originalCps.slice(s, e).join("");
+                    const spanReplacement = correctedCps.slice(ns, ne).join("");
+                    const trimmedOriginal = spanOriginal.trim();
+                    const trimmedReplacement = spanReplacement.trim();
+                    if (trimmedOriginal &&
+                        trimmedReplacement &&
+                        trimmedOriginal !== trimmedReplacement) {
+                        const lead = spanOriginal.indexOf(trimmedOriginal);
+                        const rs = s + codePoints(spanOriginal.slice(0, lead)).length;
+                        const re = rs + codePoints(trimmedOriginal).length;
+                        out.push({
+                            start: rs,
+                            end: re,
+                            original: trimmedOriginal,
+                            replacement: trimmedReplacement,
+                            source: "ai",
+                        });
+                    }
+                }
+            }
+        }
+        pa = ai + 1;
+        pb = bj + 1;
+    }
+    return out;
+}
+async function runAiInline() {
+    if (!inlineAiAllowed()) {
+        inlineAi = [];
+        mergeInlineLists();
+        renderInlineChips();
+        return;
+    }
+    if (inlineAiBusy)
+        return;
+    const value = editor.value;
+    if (!value.trim() || value === lastInlineAiValue)
+        return;
+    if (codePoints(value).length > 8000)
+        return;
+    // Never call the model per word/keystroke; a single word is local-only.
+    if (value.trim().split(/\s+/).length < 2)
+        return;
+    const seq = ++inlineAiSeq;
+    const local = aiSource.value === "lekhokmodel";
+    inlineAiBusy = true;
+    try {
+        const corrected = await invoke("inline_ai_grammar", {
+            text: value,
+            context: null,
+            fieldKind: demoFieldKind,
+            local,
+        });
+        if (seq !== inlineAiSeq || editor.value !== value)
+            return;
+        lastInlineAiValue = value;
+        const cps = codePoints(value);
+        inlineAi = alignCorrections(value, corrected).filter((fix) => validInlineSpan(fix, cps));
+        mergeInlineLists();
+        renderInlineChips();
+    }
+    catch {
+        if (seq === inlineAiSeq && editor.value === value) {
+            lastInlineAiValue = value;
+        }
+    }
+    finally {
+        inlineAiBusy = false;
+    }
+}
+function scheduleInlineCheck() {
+    if (inlineLocalTimer !== null)
+        window.clearTimeout(inlineLocalTimer);
+    if (inlineAiTimer !== null)
+        window.clearTimeout(inlineAiTimer);
+    inlineLocalTimer = null;
+    inlineAiTimer = null;
+    if (inlineFieldBlocked()) {
+        clearInlineChips();
+        return;
+    }
+    inlineLocalTimer = window.setTimeout(() => {
+        inlineLocalTimer = null;
+        void runLocalInline();
+    }, 180);
+    if (inlineAiAllowed()) {
+        inlineAiTimer = window.setTimeout(() => {
+            inlineAiTimer = null;
+            void runAiInline();
+        }, 1300);
+    }
+}
+async function runExplicitInline(mode) {
+    if (inlineLocalTimer !== null) {
+        window.clearTimeout(inlineLocalTimer);
+        inlineLocalTimer = null;
+    }
+    if (inlineAiTimer !== null) {
+        window.clearTimeout(inlineAiTimer);
+        inlineAiTimer = null;
+    }
+    await runLocalInline(mode);
+    if (inlineAiAllowed()) {
+        lastInlineAiValue = "";
+        await runAiInline();
+    }
 }
 function renderSuggestions() {
     if (!currentSuggestion) {
@@ -1573,17 +1997,25 @@ async function acceptSuggestion(firstWordOnly) {
     const caretCp = caretToCodePoint(value, caret);
     const cps = codePoints(value);
     const replace = Math.min(suggestion.replaceChars, caretCp);
-    const inserted = firstWordOnly
+    let inserted = firstWordOnly
         ? firstToken(suggestion.text)
         : suggestion.text;
     if (!inserted)
         return;
     const before = cps.slice(0, caretCp - replace).join("");
     const after = cps.slice(caretCp).join("");
+    if (!firstWordOnly && after === "" && suggestion.kind === "sentence") {
+        inserted = ensureSentenceTerminal(inserted, before);
+    }
     // Keep the words apart only where a space is genuinely missing. A suggestion
     // that already ends in whitespace or punctuation, or a caret followed by
     // punctuation, must not gain a stray — or second — space.
-    const needsSeparator = !ENDS_CLEAN.test(inserted) && after !== "" && !STARTS_CLEAN.test(after);
+    // Complete ghost accepts end with terminal punctuation or one separator space,
+    // matching the ghost preview. Mid-line suffixes stay clean and punctuation is
+    // never duplicated.
+    const needsSeparator = after === ""
+        ? !ENDS_CLEAN.test(inserted)
+        : !ENDS_CLEAN.test(inserted) && !STARTS_CLEAN.test(after);
     const insertedWithSeparator = needsSeparator ? `${inserted} ` : inserted;
     editor.value = `${before}${insertedWithSeparator}${after}`;
     const nextCaret = before.length + insertedWithSeparator.length;
@@ -1596,6 +2028,8 @@ async function acceptSuggestion(firstWordOnly) {
         editor.scrollTop = editor.scrollHeight;
     }
     hideSuggestion();
+    clearInlineChips();
+    scheduleInlineCheck();
     try {
         const status = await invoke("accept", {
             suggestion,
@@ -1714,6 +2148,11 @@ function wireDragHandles() {
     });
 }
 function wireEvents() {
+    window.addEventListener("resize", () => renderInlineChips());
+    window.__TAURI__?.event?.listen("lekhok-inline-shortcut", (event) => {
+        const mode = event.payload?.mode === "typo" ? "typo" : "grammar";
+        void runExplicitInline(mode);
+    });
     ghostStatsRefresh.addEventListener("click", () => {
         void loadGhostMetrics(true);
     });
@@ -1749,6 +2188,8 @@ function wireEvents() {
         const caret = editor.selectionStart;
         const before = caret > 0 ? value[caret - 1] : "";
         const inserted = input.data ?? "";
+        clearInlineChips();
+        scheduleInlineCheck();
         const inserting = !input.inputType.startsWith("delete") &&
             !input.inputType.startsWith("history");
         if (phoneticTypingActive() && inserting) {
@@ -1780,7 +2221,10 @@ function wireEvents() {
         renderGhost();
         scheduleRefresh();
     });
-    editor.addEventListener("scroll", renderGhost);
+    editor.addEventListener("scroll", () => {
+        renderGhost();
+        renderInlineChips();
+    });
     editor.addEventListener("click", () => {
         phoneticSession = null;
         bijoySession = null;
@@ -1815,6 +2259,11 @@ function wireEvents() {
             return;
         }
         if (event.key === "Tab") {
+            if (inlineCorrections.length > 0) {
+                event.preventDefault();
+                acceptInlineCorrection();
+                return;
+            }
             if (currentSuggestion) {
                 event.preventDefault();
                 void acceptSuggestion(false);
@@ -1829,6 +2278,11 @@ function wireEvents() {
             return;
         }
         if (event.key === "Escape") {
+            if (inlineCorrections.length > 0) {
+                event.preventDefault();
+                clearInlineChips();
+                return;
+            }
             if (currentSuggestion) {
                 event.preventDefault();
                 hideSuggestion();
@@ -1862,6 +2316,8 @@ function wireEvents() {
     }
     fieldKindSelect.addEventListener("change", () => {
         demoFieldKind = fieldKindSelect.value;
+        clearInlineChips();
+        scheduleInlineCheck();
         scheduleRefresh(true);
     });
     timingSelect.addEventListener("change", () => {
@@ -2111,9 +2567,6 @@ function wireEvents() {
         refreshAssistTuning();
     });
     assistAi.addEventListener("change", () => {
-        refreshAssistTuning();
-    });
-    assistProofread.addEventListener("change", () => {
         refreshAssistTuning();
     });
     assistOpacity.addEventListener("input", () => {
