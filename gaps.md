@@ -190,7 +190,7 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
 
-**Revision 26 (2026-12-16, v4 correction/UX slice, uncommitted branch `feat/windows-ai-errors-popup-inline`):**
+**Revision 26 (2026-12-16, v4 correction/UX slice, branch `feat/windows-ai-errors-popup-inline`, commit `56e3073`):**
 Shared core adds learned correction memory (`corrections`), recency clocks
 (`recency`), bounded profile pruning and `inline_corrections` span results.
 Editor/Write-anywhere punctuation+space parity, structured AI empty-response
@@ -209,7 +209,8 @@ tests PASS, fmt PASS. Still open: no licensed compact EN/BN lexicon, external
 chips are overlay-at-caret rather than per-word geometry, external
 `Ctrl+Shift+G/T` is local-only (AI grammar runs on the idle pass), DPAPI
 profile encryption pending, `FullCorpusInstrumentedTest` not rerun on device,
-no live named-app UI check; no release/commit yet. **No workflow Verified.**
+no live named-app UI check; committed as `56e3073`, pushed, hosted CI run
+49811955023 succeeded; no PR merge/release yet. **No workflow Verified.**
 
 **Revision 25 (2026-12-16, v0.1.15-preview local-first streaming, proofreading diagnostics and surface fixes):**
 Shared-core learned completion now uses two-character prefix buckets,

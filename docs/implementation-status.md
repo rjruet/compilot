@@ -25,7 +25,7 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
-## 2026-12-16 - v4 Windows correction/UX slice (branch `feat/windows-ai-errors-popup-inline`, uncommitted)
+## 2026-12-16 - v4 Windows correction/UX slice (branch `feat/windows-ai-errors-popup-inline`, commit `56e3073`, pushed; CI run 49811955023 success)
 
 - **Inline square-bracket correction chips:** `Engine::inline_corrections`
   returns span-scoped character offsets with `source` values `learned`,
@@ -90,7 +90,10 @@ setup.
   read; task UP-TO-DATE); npm build + **20 tests** PASS; `cargo fmt --check`
   PASS for core and desktop. `FullCorpusInstrumentedTest` on a device/emulator
   was **not** run; no live named-app UI checks were run; version remains
-  `0.1.15-preview`; no release/commit yet.
+  `0.1.15-preview`; committed as `56e3073` and pushed to
+  `feat/windows-ai-errors-popup-inline`; hosted CI run **49811955023** succeeded
+  (core, bench, desktop, caret, FFI, IME, Android debug + core sync, mobile).
+  No release/PR merge yet; docs follow-up commit records this CI result.
 - **Remaining gaps:** external-app correction chips are shown in the ghost
   overlay at the caret, not independently anchored above each word/span;
   non-editable selection-only surface is implemented but not live-tested; no

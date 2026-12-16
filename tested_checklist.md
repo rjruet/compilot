@@ -4,7 +4,7 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
-## 2026-12-16 - v4 Windows correction/UX slice (uncommitted branch `feat/windows-ai-errors-popup-inline`)
+## 2026-12-16 - v4 Windows correction/UX slice (branch `feat/windows-ai-errors-popup-inline`, commit `56e3073`, CI run 49811955023 success)
 
 - [x] Core inline correction spans: `inline_corrections` returns learned correction memory → deterministic grammar → high-confidence typo spans with char offsets and `learned`/`grammar`/`typo` sources; sensitive/blocked fields return empty (`inline_corrections_return_spans_for_grammar_and_typos`, `inline_corrections_prefer_user_correction_memory`).
 - [x] Correction memory and learning bounds: persisted `corrections`/`recency` profile fields with serde defaults; correction memory outranks the typo table; strongly learned words (count ≥ 3) are not rewritten unless an explicit memory entry exists; bounded correction memory (500); profile pruning caps; recency tie-break (`correction_memory_precedes_table_and_strongly_learned_words_win`, `recency_breaks_equal_frequency_ties_and_corrections_are_bounded`).
