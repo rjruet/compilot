@@ -1519,7 +1519,11 @@ pub fn start(app: &AppHandle) {
             // A phonetic word is worth converting even when the whole line is
             // still short: "ami " is four characters and must become আমি.
             let phonetic = phonetic_latin(&handle, &line);
-            if line.chars().count() < MIN_CHARS && !phonetic {
+            let short_line = line.chars().count() < MIN_CHARS;
+            // Known word completions can appear after two characters even on a
+            // short line; keep AI out of this path until the line reaches the
+            // normal minimum.
+            if short_line && !phonetic && !short_completion_probe(&line) {
                 if current_offer().is_some() {
                     hide(&handle);
                 }
@@ -1605,8 +1609,9 @@ pub fn start(app: &AppHandle) {
             }
             // A phonetic Latin line is unfinished Bengali. Sending it to a
             // model would put English words back at the caret, which is the
-            // one thing phonetic mode must never show.
-            if !phonetic {
+            // one thing phonetic mode must never show. Short lines keep only
+            // the immediate learned completion probe (AI is not called here).
+            if !phonetic && !short_line {
                 maybe_ai(&handle, &field, last_change.elapsed());
             }
         }
@@ -2231,6 +2236,22 @@ fn visible_offer_matches(base: &str, suffix: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// A streamed AI partial may repaint only when AI already owns the visible
+/// slot (or nothing is visible yet). A local learned offer stays primary even
+/// while the model is thinking; the final AI answer is appended as an
+/// alternate instead of replacing it. Fix chips are never overwritten.
+fn should_paint_ai_partial(current: Option<&Offer>, base: &str, suffix: &str) -> bool {
+    match current {
+        None => true,
+        Some(offer) => {
+            offer.origin == OfferOrigin::Ai
+                && !ghost_text(offer).1
+                && offer.base.trim_end() == base.trim_end()
+                && offer.suffix == suffix
+        }
+    }
+}
+
 fn paint_partial(
     app: &AppHandle,
     base: &str,
@@ -2253,6 +2274,9 @@ fn paint_partial(
     {
         return;
     }
+    if !should_paint_ai_partial(current_offer().as_ref(), base, suffix) {
+        return;
+    }
     let Some(replacement) = merge_ai(base, partial) else {
         return;
     };
@@ -2261,49 +2285,122 @@ fn paint_partial(
     {
         return;
     }
-    let snapshot = state().shown.lock().ok().and_then(|slot| {
-        slot.as_ref().and_then(|shown| {
-            shown.offers.get(shown.index).cloned().map(|offer| {
-                (
-                    offer,
-                    shown.caret,
-                    shown.font_px,
-                    shown.font_style.clone(),
-                    shown.dark,
-                )
-            })
-        })
-    });
-    let Some((offer, caret, font_px, font_style, dark)) = snapshot else {
-        // No local offer existed. The first streamed token is the first thing
-        // worth painting; create the offer here instead of waiting for the
-        // final response.
-        let offer = Offer {
-            base: base.to_string(),
-            replacement,
-            suffix: suffix.to_string(),
-            allow_replace,
-            app_id: app_id.to_string(),
-            target,
-            origin: OfferOrigin::Ai,
-        };
-        let _ = show_offer(app, offer, caret, font_px, font_style.clone(), dark);
-        return;
-    };
-    if offer.base.trim_end() != base.trim_end() {
-        return;
-    }
-    if ghost_text(&offer).1 {
-        // Never overwrite a visible typo/grammar fix chip with a model
-        // continuation; the fix keeps its own accept contract.
+    if !should_paint_ai_partial(current_offer().as_ref(), base, suffix) {
         return;
     }
     let offer = Offer {
+        base: base.to_string(),
         replacement,
+        suffix: suffix.to_string(),
+        allow_replace,
+        app_id: app_id.to_string(),
+        target,
         origin: OfferOrigin::Ai,
-        ..offer
     };
-    let _ = show_offers(app, vec![offer], Some(caret), font_px, font_style, dark);
+    let _ = show_ai_offer(app, offer, caret, font_px, font_style.clone(), dark);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AiOfferOutcome {
+    Empty,
+    Stale,
+    Duplicate,
+    Updated { displayed: bool },
+    Appended,
+}
+
+/// Insert or update the AI offer without changing the displayed primary local
+/// suggestion. Existing AI offers are updated in place (streaming partial to
+/// final); a new AI offer is appended as a cycle alternate. Duplicate text is
+/// ignored and stale text is rejected.
+fn merge_ai_offer(offers: &mut Vec<Offer>, current_index: usize, offer: &Offer) -> AiOfferOutcome {
+    if offers.is_empty() {
+        return AiOfferOutcome::Empty;
+    }
+    if offers.iter().any(|existing| {
+        existing.base.trim_end() != offer.base.trim_end() || existing.suffix != offer.suffix
+    }) {
+        return AiOfferOutcome::Stale;
+    }
+    if let Some(index) = offers
+        .iter()
+        .position(|existing| existing.origin == OfferOrigin::Ai)
+    {
+        if offers[index].replacement == offer.replacement {
+            return AiOfferOutcome::Duplicate;
+        }
+        offers[index] = offer.clone();
+        return AiOfferOutcome::Updated {
+            displayed: current_index == index,
+        };
+    }
+    if offers
+        .iter()
+        .any(|existing| existing.replacement == offer.replacement)
+    {
+        return AiOfferOutcome::Duplicate;
+    }
+    offers.push(offer.clone());
+    AiOfferOutcome::Appended
+}
+
+/// Show an AI offer either as the primary ghost (when no local offer exists)
+/// or as an appended alternate beside the primary local suggestion (or update
+/// the AI alternate that is already streaming in place).
+fn show_ai_offer(
+    app: &AppHandle,
+    offer: Offer,
+    caret: Option<RECT>,
+    font_px: f64,
+    font_style: FontStyle,
+    dark: bool,
+) -> bool {
+    let assist = prefs(app);
+    let mut emit: Option<(AssistPayload, RECT)> = None;
+    let mut create_primary = false;
+    let mut keep = false;
+    {
+        let Ok(mut slot) = state().shown.lock() else {
+            return false;
+        };
+        if let Some(shown) = slot.as_mut() {
+            match merge_ai_offer(&mut shown.offers, shown.index, &offer) {
+                AiOfferOutcome::Empty => create_primary = true,
+                AiOfferOutcome::Stale => return false,
+                AiOfferOutcome::Duplicate => return true,
+                AiOfferOutcome::Updated { displayed } => {
+                    keep = true;
+                    if displayed {
+                        if let Some(payload) = build_payload(app, shown, &assist) {
+                            emit = Some((payload, shown.caret));
+                        }
+                    }
+                }
+                AiOfferOutcome::Appended => {
+                    keep = true;
+                    if let Some(payload) = build_payload(app, shown, &assist) {
+                        emit = Some((payload, shown.caret));
+                    }
+                }
+            }
+        } else {
+            create_primary = true;
+        }
+    }
+    if create_primary {
+        if caret.is_none() {
+            trace("ghost suppressed: caret unknown");
+            return false;
+        }
+        return show_offers(app, vec![offer], caret, font_px, font_style, dark);
+    }
+    if let Some((payload, caret)) = emit {
+        if let Some(window) = app.get_webview_window("assist") {
+            place_window(&window, caret, &payload);
+            let _ = window.emit("lekhok-assist-show", payload);
+        }
+    }
+    keep
 }
 
 /// One-offer convenience wrapper used by AI and force-review paths.
@@ -2366,9 +2463,9 @@ fn show_local(
 ) -> bool {
     let mut offers = build_local_offers(app, line, context, exact, app_id, target, field_kind);
     // Corrections are first-class fix chips (`old → new`), not append ghosts.
-    // Keep local offers on screen even when AI is enabled; the model pass can
-    // refine a continuation asynchronously, but the learned local suggestion
-    // must not wait for a slow endpoint.
+    // Local learned offers paint immediately even when AI is enabled; the
+    // asynchronous model pass can only add a cycle alternate, never replace
+    // the learned primary suggestion.
     if offers.is_empty() {
         return false;
     }
@@ -2430,9 +2527,8 @@ pub fn force_suggest(app: &AppHandle) {
         field.field_kind,
     ) {
         // A local word or phrase paints instantly; when AI is explicitly on,
-        // let it refine that offer into a sentence-level continuation. The
-        // generation and focus checks in maybe_ai_with discard a stale result,
-        // so accepting the local ghost immediately still wins.
+        // it can run in the background only to append a cycle alternate. The
+        // local primary stays put; accepting it immediately still wins.
         if ai_on {
             maybe_ai_forced(app, &field);
         }
@@ -2543,6 +2639,13 @@ fn line_has_bengali(line: &str) -> bool {
 
 fn phonetic_latin(app: &AppHandle, line: &str) -> bool {
     phonetic_active(app) && !line_has_bengali(line) && line_has_latin(line)
+}
+
+/// True when a short line ends inside a word with at least two characters, so
+/// the local engine can check for an immediate learned word completion without
+/// waking AI on a one-character fragment.
+fn short_completion_probe(line: &str) -> bool {
+    lekhok_core::tokenizer::current_prefix(line).is_some_and(|prefix| prefix.chars().count() >= 2)
 }
 
 /// The Bengali input scheme the writer picked: "phonetic" (`ami` → আমি),
@@ -3370,7 +3473,7 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             target,
             origin: OfferOrigin::Ai,
         };
-        show_offer(&app, offer, caret, font_px, font_style, dark);
+        show_ai_offer(&app, offer, caret, font_px, font_style, dark);
     });
 }
 
@@ -7598,13 +7701,14 @@ mod tests {
         finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
         ghost_mode_label, ghost_text, is_learnable_text, language_from_name,
         last_finished_sentence, learning_candidate, learning_delta, local_accept_learning_text,
-        menu_action_can_apply, menu_target_lost, merge_ai, merge_field_extension,
+        menu_action_can_apply, menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension,
         normalize_key_choice, normalize_theme, preceding_value_context, prose_has_sensitive_data,
-        replacement_plan, sanitize_font_family, sanitize_font_weight, style_for_app, tail_chars,
-        BusyCounter, Dpi, FocusedField, FontStyle, GhostMetrics, KeyBinding, Offer, OfferOrigin,
-        PendingMenuAction, PendingMenuResult, Point, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS,
-        CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS,
-        MENU_RESULT_MAX_CHARS, RECT, WORD_KEY_CHOICES,
+        replacement_plan, sanitize_font_family, sanitize_font_weight, short_completion_probe,
+        should_paint_ai_partial, style_for_app, tail_chars, AiOfferOutcome, BusyCounter, Dpi,
+        FocusedField, FontStyle, GhostMetrics, KeyBinding, Offer, OfferOrigin, PendingMenuAction,
+        PendingMenuResult, Point, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES,
+        DISMISS_KEY_CHOICES, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, RECT,
+        WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
     use std::collections::BTreeMap;
@@ -8385,6 +8489,127 @@ mod tests {
             merge_field_extension("This is a complete test", "This is a rewritten test").is_none()
         );
         assert!(merge_field_extension("", "   ").is_none());
+    }
+
+    #[test]
+    fn short_completion_probe_detects_two_char_word_prefix() {
+        assert!(!short_completion_probe("a"));
+        assert!(short_completion_probe("ba"));
+        assert!(short_completion_probe("ami"));
+        assert!(!short_completion_probe("ba "));
+        assert!(short_completion_probe("\u{0986}\u{09AE}"));
+    }
+
+    #[test]
+    fn learned_two_char_prefix_completes_from_local_engine() {
+        let mut engine = lekhok_core::Engine::new();
+        for _ in 0..3 {
+            engine.observe("back");
+        }
+        let prediction = engine.predict(&lekhok_core::PredictRequest {
+            text_before: "ba".into(),
+            ..Default::default()
+        });
+        let best = prediction
+            .suggestions
+            .first()
+            .expect("learned prefix completion");
+        assert_eq!(best.text, "back");
+        assert_eq!(best.replace_chars, 2);
+        assert_eq!(best.kind, lekhok_core::SuggestionKind::WordCompletion);
+    }
+
+    #[test]
+    fn ai_alternate_never_replaces_local_primary() {
+        let local = offer("I will get ba", "I will get back");
+        let second_local = offer("I will get ba", "I will get back soon");
+        let ai = Offer {
+            base: "I will get ba".into(),
+            replacement: "I will get back to you.".into(),
+            suffix: String::new(),
+            allow_replace: true,
+            app_id: "notepad".into(),
+            target: 1,
+            origin: OfferOrigin::Ai,
+        };
+        let mut offers = vec![local.clone(), second_local];
+        assert_eq!(
+            merge_ai_offer(&mut offers, 0, &ai),
+            AiOfferOutcome::Appended
+        );
+        assert_eq!(offers.len(), 3);
+        assert_eq!(offers[0].origin, OfferOrigin::Local);
+        assert_eq!(offers[0].replacement, "I will get back");
+        assert_eq!(offers[2].origin, OfferOrigin::Ai);
+
+        // While the local learned suggestion is the displayed primary, a
+        // streamed AI partial must not repaint over it.
+        assert!(!should_paint_ai_partial(
+            Some(&offers[0]),
+            "I will get ba",
+            ""
+        ));
+        // The final AI answer updates the alternate in place without changing
+        // the local primary or cycle order.
+        let ai_partial = Offer {
+            replacement: "I will get back tomorrow.".into(),
+            ..ai.clone()
+        };
+        assert_eq!(
+            merge_ai_offer(&mut offers, 0, &ai_partial),
+            AiOfferOutcome::Updated { displayed: false }
+        );
+        assert_eq!(offers.len(), 3);
+        assert_eq!(offers[0].replacement, "I will get back");
+        assert_eq!(offers[2].replacement, "I will get back tomorrow.");
+        assert!(should_paint_ai_partial(
+            Some(&offers[2]),
+            "I will get ba",
+            ""
+        ));
+
+        // A duplicate or stale AI result never adds another cycle entry.
+        let duplicate = Offer {
+            replacement: "I will get back".into(),
+            ..ai.clone()
+        };
+        let mut duplicate_offers = vec![local.clone()];
+        assert_eq!(
+            merge_ai_offer(&mut duplicate_offers, 0, &duplicate),
+            AiOfferOutcome::Duplicate
+        );
+        assert_eq!(duplicate_offers.len(), 1);
+        let stale = Offer {
+            base: "I will get".into(),
+            ..ai.clone()
+        };
+        assert_eq!(
+            merge_ai_offer(&mut offers, 0, &stale),
+            AiOfferOutcome::Stale
+        );
+        assert_eq!(offers.len(), 3);
+
+        // When no local offer exists, the AI offer is the primary and later
+        // partials may update it in place.
+        let mut ai_only = Vec::new();
+        assert_eq!(merge_ai_offer(&mut ai_only, 0, &ai), AiOfferOutcome::Empty);
+        assert!(ai_only.is_empty());
+        ai_only.push(ai.clone());
+        assert!(should_paint_ai_partial(
+            ai_only.first(),
+            "I will get ba",
+            ""
+        ));
+        let final_ai = Offer {
+            replacement: "I will get back to you soon.".into(),
+            ..ai
+        };
+        assert_eq!(
+            merge_ai_offer(&mut ai_only, 0, &final_ai),
+            AiOfferOutcome::Updated { displayed: true }
+        );
+        assert_eq!(ai_only.len(), 1);
+        assert_eq!(ai_only[0].replacement, "I will get back to you soon.");
     }
 
     #[test]
