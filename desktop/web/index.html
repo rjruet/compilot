@@ -436,24 +436,27 @@
             <label class="toggle-row">
               <input id="assistAi" type="checkbox" />
               <span>
-                <strong>Fix grammar and continue with AI</strong>
+                <strong>Use AI for uncommon continuations</strong>
                 <small>
-                  Off unless you turn it on. After a short pause the focused text and
-                  its read-only surrounding context are sent to the model configured
-                  above. English and Bengali are handled independently, including mixed
-                  text. A downloaded local model keeps it on this computer; a cloud key
-                  sends it to your endpoint.
+                  Off unless you turn it on. Learned words and phrases from your
+                  local profile paint immediately and stay the primary suggestion.
+                  When a local suggestion exists, AI runs in the background only
+                  as a cycle alternate you can switch to; when no local suggestion
+                  exists, AI can supply the continuation after the delay below.
+                  The focused text and read-only context are sent to the model
+                  source selected below. A downloaded local model keeps it on this
+                  computer; a cloud key sends it to your endpoint.
                 </small>
               </span>
             </label>
             <div class="shortcut-row">
               <div class="shortcut-label">
-                <strong>Model for corrections</strong>
+                <strong>AI model source</strong>
                 <small>
                   <strong>Local pack</strong> runs the verified model downloaded in
                   Local models — no socket is opened. <strong>Cloud endpoint</strong>
-                  uses the AI configuration above. Tier 0 completions never depend on
-                  either.
+                  uses the AI configuration above. Learned local suggestions and
+                  Tier 0 completions never depend on either.
                 </small>
               </div>
               <div class="shortcut-input">
@@ -467,9 +470,11 @@
               <div class="shortcut-label">
                 <strong>When to ask a model</strong>
                 <small>
-                  <strong>Instant</strong> asks after 250 ms, <strong>Balanced</strong>
-                  after about half a second, <strong>On pause</strong> waits for a
-                  beat. Tier 0 still paints immediately in every mode.
+                  <strong>Instant</strong> asks as soon as the line settles,
+                  <strong>Balanced</strong> waits a short beat, and
+                  <strong>On pause</strong> waits for a longer pause. Learned local
+                  suggestions always paint immediately; AI adds a cycle alternate
+                  beside a local suggestion or fills the ghost when none exists.
                 </small>
               </div>
               <div class="shortcut-input">

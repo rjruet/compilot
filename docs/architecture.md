@@ -123,9 +123,14 @@ Both send `Authorization: Bearer`, an identifiable User-Agent and a stable
   and any read-only surrounding context before the request is built.
 
 AI never runs on a keystroke. Explicit actions send the selected text and show a
-review panel. The opt-in Write-anywhere assist may refine the focused text after
-a short idle pause; it sends that text plus read-only nearby context, and only
-offers a suffix-safe replacement that the writer must accept.
+review panel. The opt-in Write-anywhere assist is local-first: learned words and
+phrases from the local profile (including known word completion after two
+characters) paint immediately and remain the primary ghost. When AI is enabled
+it runs after the selected idle delay and either adds a cycle alternate beside a
+local suggestion or fills the ghost when no local suggestion exists; it sends
+focused text plus read-only nearby context and only offers a suffix-safe
+replacement the writer must accept. A visible fix chip is never overwritten, and
+streaming AI partials never repaint over a local primary.
 
 The desktop shell also enforces an explicit app allow-list: an app is silent
 unless enabled in Settings, regardless of the engine's legacy blocklist. A

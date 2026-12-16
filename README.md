@@ -236,11 +236,16 @@ repository:
   stealing the caret or focus; while an AI response is in progress the icon
   animates its three busy dots. `Ctrl+Alt+A` remains the separate text-only
   AI Assist panel.
-- **Fix grammar and continue with AI** sends the focused text and read-only nearby
-  context to the model configured in Settings after a short pause. English and
-  Bengali are handled independently, including mixed text. Choose **Local model
-  pack** to run a verified `.lekhokmodel` download entirely offline, or **Cloud
-  endpoint** for the BYOK configuration. Off by default.
+- **Local-first suggestions with an AI alternate.** Learned words and phrases from
+  your local profile paint immediately and stay the primary ghost (known word
+  completion can start after two characters). When **Use AI for uncommon
+  continuations** is on, AI runs in the background only as a secondary cycle
+  alternate beside a local suggestion, or fills the ghost when no local suggestion
+  exists, sending the focused text and read-only nearby context to the model
+  selected in Settings after the chosen delay. English and Bengali are handled
+  independently, including mixed text. Choose **Local model pack** to run a
+  verified `.lekhokmodel` download entirely offline, or **Cloud endpoint** for the
+  BYOK configuration. Off by default.
 - **Ctrl+Alt+P** pauses or resumes the ghost line from anywhere. Password fields,
   Lekhok's own windows and non-text controls are never read; keystrokes are never
   recorded.
@@ -380,10 +385,11 @@ grammar edits, disabled-app blocking and the forgotten-word profile rule (170
 tests, plus two ignored live OpenCode catalogue tests). `desktop` covers the assist offer/apply
 plans, ghost key bindings and continuation clamping, OpenCode lane migration and
 shared-key handling, verified model-pack storage and fail-closed runtime, host
-font sanitising, the prose PII guard, the caret-popup whole-field/selection and
-safety contracts, and the caret icon integration (104 tests, plus five ignored
-local-model/live-release probes). The standalone caret-icon crate has 23 unit
-tests and a manually exercised Windows native-window contract.
+font sanitising, the prose PII guard, the local-first/AI-alternate arbitration,
+the caret-popup whole-field/selection and safety contracts, and the caret icon
+integration (107 tests, plus five ignored local-model/live-release probes). The
+standalone caret-icon crate has 23 unit tests and a manually exercised Windows
+native-window contract.
 
 `bench` is the accuracy and latency gate: it runs the real core over JSONL
 corpora, reports top-1/top-3/MRR, keystroke savings, spelling and grammar
@@ -406,9 +412,11 @@ These are product rules, not settings:
 3. The AI key is stored in Windows Credential Manager (desktop), is never
    written to the profile/config file, never logged, and never put in a URL.
 4. AI is opt-in and off by default. Autocomplete and the ghost line use the local
-   engine unless **Fix grammar and continue with AI** is switched on, and that switch
-   states whether the line goes to a downloaded local model or to a cloud endpoint.
-   Plain typing never reaches a model otherwise.
+   engine unless **Use AI for uncommon continuations** is switched on, and that
+   switch states whether the line goes to a downloaded local model or to a cloud
+   endpoint. A learned local suggestion stays primary; AI only adds a cycle
+   alternate or fills the ghost when no local suggestion exists. Plain typing
+   never reaches a model otherwise.
 5. Android declares no `INTERNET` permission; the mobile keyboard cannot make
    network calls.
 

@@ -2,9 +2,9 @@
 
 **Snapshot date:** 2026-12-16 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
-**Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.13-preview (Tauri v2, Windows), Android IME v0.1.13-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
+**Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The Write-anywhere ghost is local-first: learned words, two-character word completions and phrase continuations from the local profile paint immediately and stay the primary suggestion, while an opt-in AI pass for uncommon continuations adds a secondary cycle alternate instead of overwriting the local primary. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
+**Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
+**Build:** desktop v0.1.14-preview (Tauri v2, Windows), Android IME v0.1.14-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -22,6 +22,48 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-16 - v0.1.14-preview local-first learned ghost with AI alternate
+
+- **Local-first ghost routing:** learned word completions and phrase/next-word
+  continuations from the local profile continue to paint immediately and stay
+  the primary offer. Fix chips and local corrections still block the AI pass and
+  are never overwritten. Write-anywhere now probes known completion on short
+  lines once the current word prefix has at least two characters
+  (`short_completion_probe`), while keeping AI off that short-line path.
+- **AI alternate without replacement:** `merge_ai_offer`/`show_ai_offer` append
+  the final AI continuation beside local alternatives (cycle with `Alt+→` by
+  default) or update the existing AI alternate/primary in place. A streamed AI
+  partial may repaint only when AI already owns the visible slot
+  (`should_paint_ai_partial`); it never replaces a local continuation or fix
+  chip. Duplicate and stale AI results add no cycle entry, and accepting an AI
+  alternate retains `OfferOrigin::Ai` so model text is not learned as typing.
+- **Settings copy:** Windows Write-anywhere now describes local learned
+  suggestions as immediate and primary, AI as a cycle alternate or fallback for
+  uncommon continuations, the AI model source, and the actual delay modes.
+- **Scope:** Windows desktop only (`desktop/src-tauri/src/assist.rs`,
+  `desktop/web/index.html`); no Android, TSF, FFI or updater runtime changes;
+  `android/core-artifacts.json` refreshed for version `0.1.14-preview` only.
+- **Local gate:** core **170 passed / 2 ignored** (`predict_bench` p50 0.1810 ms
+  / p95 0.3603 ms); bench harness **10 + 1 assistant corpus**, bench **PASS**
+  (175 samples, p50 0.004 ms / p95 0.009 ms / p99 0.025 ms), language-ID
+  **100%** accuracy / **100%** coverage, Tier 1 ablation delta **0.0**;
+  desktop **107 passed / 5 ignored** (new tests
+  `learned_two_char_prefix_completes_from_local_engine`,
+  `ai_alternate_never_replaces_local_primary` and
+  `short_completion_probe_detects_two_char_word_prefix`); caret **23 passed /
+  2 ignored**; FFI **12 + 2** conformance (1 ignored); Windows IME **23** and
+  release DLL; mobile core **141**; Android debug **BUILD SUCCESSFUL**, Android
+  JVM **29 passed** (rerun), instrumented tests compile; web build PASS and npm
+  tests **11 passed**; fmt PASS; Android core sync PASS (version-only
+  fingerprint; `.so` hashes and Kotlin bindings unchanged); `verify-version`
+  reports `0.1.14-preview` / `version_code=114`.
+- **Live status:** no installed or named-app live UI acceptance was run for this
+  slice. Real Notepad/Chrome/Gmail/Word/WhatsApp/OpenCode checks for learned
+  primary + AI alternate cycling, two-character learned completion, busy-icon
+  timing, plus previously pending popup/update/Word/Excel/clean-profile and
+  five-device Android checks remain pending; no workflow is Verified. Public
+  `v0.1.14-preview` release pending.
 
 ## 2026-12-16 - v0.1.13-preview stable whole-field caret popup and animated busy icon
 

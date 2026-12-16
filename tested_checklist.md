@@ -4,6 +4,18 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-16 - v0.1.14-preview local-first learned ghost with AI alternate
+
+- [x] Local learned suggestions remain primary: `show_local` paints learned word/phrase candidates immediately; `show_ai_offer` appends AI as a cycle alternate rather than replacing the local primary, and updates an existing AI alternative in place.
+- [x] Streaming AI partials never overwrite a local continuation or fix chip (`should_paint_ai_partial`); when no local offer exists, AI partial/final behavior creates/updates the primary ghost as before.
+- [x] Duplicate AI replacements are ignored, stale base/suffix AI results are refused, and accepting an AI alternate preserves `OfferOrigin::Ai` for the no-learning guard.
+- [x] Short-line learned completion probe (`short_completion_probe`) allows two-character word prefixes on Write-anywhere short lines without calling AI on short lines; one-character and trailing-space fragments remain gated.
+- [x] Windows settings copy describes local learned suggestions as immediate/primary, AI as a cycle alternate or fallback for uncommon continuations, the AI model source, and actual delay modes.
+- [x] New unit tests: `learned_two_char_prefix_completes_from_local_engine`, `ai_alternate_never_replaces_local_primary`, `short_completion_probe_detects_two_char_word_prefix`.
+- [x] Local gate: core **170 passed / 2 ignored** (`predict_bench` p50 0.1810 ms / p95 0.3603 ms); bench harness **10 + 1** assistant corpus; bench **PASS** (175 samples, p50 0.004 ms / p95 0.009 ms / p99 0.025 ms), language-ID **100%** accuracy / **100%** coverage, Tier 1 ablation delta **0.0**; desktop **107 passed / 5 ignored**; caret **23 passed / 2 ignored**; FFI **12 + 2** (1 ignored); Windows IME **23** + release DLL; mobile core **141**; Android debug **BUILD SUCCESSFUL**, Android JVM **29 passed** (rerun), instrumented compile; web build + **11** npm tests PASS; fmt/sync/version `0.1.14-preview`/`114` PASS.
+- [ ] Real installed/named-app checks for learned-primary + AI-alternate cycling, two-character learned completion, busy-icon timing, and previously pending popup/update/Word/Excel/clean-profile checks remain pending; no compatibility workflow becomes Verified.
+- [ ] Public `v0.1.14-preview` release and installed artifact check pending.
+
 ## 2026-12-16 - v0.1.13-preview stable whole-field caret popup and animated busy icon
 
 - [x] Popup stability: while visible, icon loop keeps the popup pinned across transient UIA misses, own-panel focus and stale surfaces; closes only on toggle/Esc/key dismissal, foreground target loss, or explicit sensitive/password/site-blocked refusal.

@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-16 (v0.1.13-preview)
+**Last revised:** 2026-12-16 (v0.1.14-preview)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -189,6 +189,33 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 `RELEASE_REPO_TOKEN` now publishes end to end; the installed first paint is
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
+
+**Revision 24 (2026-12-16, v0.1.14-preview local-first learned ghost + AI alternate):**
+Windows Write-anywhere suggestions are now strictly local-first for display:
+learned words/word-completions and phrase/next-word continuations paint
+immediately from the local profile and stay the primary ghost. Known completion
+is probed on short lines once the trailing word prefix has at least two
+characters, while AI stays off that short-line path. When AI is enabled it runs
+after the configured delay and, if a local suggestion exists, its final result
+is appended as a cycle alternate (`merge_ai_offer`/`show_ai_offer`) instead of
+overwriting the local primary; streaming partials cannot repaint over a local
+continuation or fix chip (`should_paint_ai_partial`). Existing AI alternates are
+updated in place, duplicate/stale results are ignored, and AI offers keep
+`OfferOrigin::Ai` so model text is not learned as typing. When no local
+suggestion exists, AI remains the streaming/fallback ghost as before. Windows
+settings copy now explains the routing, cycle alternate, AI model source, and
+delay modes. Gates: core 170/2 ignored (predict_bench p50 0.1810 ms / p95
+0.3603 ms), bench harness 10 + 1 assistant corpus, bench PASS (175 samples,
+p50 0.004 ms / p95 0.009 ms / p99 0.025 ms, language-ID 100%/100%, ablation
+0.0), desktop 107/5 ignored, caret 23/2 ignored, FFI 12+2 (1 ignored), IME 23 +
+release DLL, mobile 141, Android debug BUILD SUCCESSFUL, JVM 29 passed (rerun),
+instrumented compile, web build + 11 npm tests PASS, fmt/sync/version
+`0.1.14-preview`/114. Scope is Windows desktop only; Android, TSF, FFI and
+updater runtime code unchanged (`android/core-artifacts.json` version-only
+fingerprint). No installed/named-app live UI acceptance was run: learned
+primary + AI alternate cycling, two-character learned completion, icon timing,
+and previously open popup/update/Word/Excel/clean-profile/Android device checks
+remain pending. Public `v0.1.14-preview` release pending; no workflow Verified.
 
 **Revision 23 (2026-12-16, v0.1.13-preview stable whole-field popup):** the
 caret action popup now stays pinned while visible: the icon loop ignores
