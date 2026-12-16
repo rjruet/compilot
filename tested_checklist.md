@@ -20,7 +20,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Local gate: core **170 passed / 2 ignored** (`predict_bench` p50 0.2005 ms / p95 0.4235 ms); bench harness **10 + 1** assistant corpus; bench **PASS** (175 samples, p50 0.005 ms / p95 0.019 ms / p99 0.050 ms), language-ID **100%** accuracy / **100%** coverage, Tier 1 ablation delta **0.0**; desktop **104 passed / 5 ignored**; caret **23 passed / 2 ignored**; FFI **12 + 2** (1 ignored); Windows IME **23** + release DLL; mobile core **141**; Android debug **BUILD SUCCESSFUL**, Android JVM **29 passed** (rerun), instrumented compile; web build + **11** npm tests PASS; fmt/sync/version `0.1.13-preview`/`113` PASS.
 - [ ] Real installed/named-app popup stability, whole-field Apply, selection Apply/Copy and animated native icon checks in Chrome, WhatsApp Desktop, OpenCode and native apps are not yet exercised in a live UI session; the headless render is not a compatibility result.
 - [ ] Word and Excel remain untested; no compatibility workflow becomes Verified.
-- [ ] Public `v0.1.13-preview` release and installed artifact/clean-profile check pending.
+- [x] Public `v0.1.13-preview` release run **49739670651** published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.13-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `c76382e2…` 11,230,980 bytes, portable ZIP `f054352e…` 5,177,923 bytes, APK `2a6b3e1c…` 19,722,839 bytes, standalone EXE `09c3e1c9…` 15,031,808 bytes). The portable ZIP contains the standalone EXE.
+- [x] Public standalone EXE `--build-info` reports `version=0.1.13-preview`, `ghost_model=gpt-6-luna`; Authenticode `NotSigned`; signing notes are `Unsigned preview` / `Debug key (preview only)`.
+- [ ] Installed public artifact UI check and clean-profile install for `v0.1.13-preview` remain pending.
 - [ ] Scintilla surfaces retain the existing end-of-line eligibility rule; whole-field actions are limited to 8,000 characters (select a shorter passage for longer fields).
 
 ## 2026-12-15 - v0.1.12-preview Tab caret landing and themed caret popup

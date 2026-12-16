@@ -79,11 +79,27 @@ setup.
   JVM **29 passed** (rerun), instrumented tests compile, Android core sync PASS
   (version-only fingerprint; `.so` hashes and Kotlin bindings unchanged);
   `verify-version` reports `0.1.13-preview` / `version_code=113`.
+- **Public release:** release run **49739670651** published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.13-preview
+  (verify, Windows, Android and publish jobs passed). Every downloaded asset
+  matched `SHA256SUMS.txt`: installer **11,230,980 bytes** SHA-256
+  `c76382e25d651bcb37ddbac1651fd5dc56412cc14948c5a5329179bf73d5e0db`;
+  portable ZIP **5,177,923 bytes** SHA-256
+  `f054352e39fa1822c648f1fadbbde715c886ecb76617911478fc91471a59a78e`;
+  APK **19,722,839 bytes** SHA-256
+  `2a6b3e1cd3d6ce647b0088137ff890d07e2f24ce82ed31e442cbc447ca6f680f`;
+  standalone EXE **15,031,808 bytes** SHA-256
+  `09c3e1c99860875bb1ea65f5e6b1548a0c47cf058ef8ecd6fd844ea2d6a28c0a`,
+  `NotSigned`, and `--build-info` reported `version=0.1.13-preview` /
+  `ghost_model=gpt-6-luna`. The portable ZIP contains that standalone EXE.
+  Signing notes: `Unsigned preview` (Windows) and `Debug key (preview only)`
+  (Android).
 - **Live status:** no installed or named-app live UI acceptance was run for
   this slice. Real-app popup stability, whole-field Apply, selection Apply/Copy,
   native animated busy icon, Word/Excel, clean-profile install and the
-  five-device Android run remain pending; no workflow is Verified. Public
-  `v0.1.13-preview` release pending.
+  five-device Android run remain pending; no workflow is Verified. The public
+  `v0.1.13-preview` release was published; installed public artifact and
+  clean-profile checks remain pending.
 
 ## 2026-12-15 - v0.1.12-preview Tab caret landing and themed caret popup
 

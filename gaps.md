@@ -220,8 +220,18 @@ No installed/named-app live UI acceptance was run: real-app popup stability,
 whole-field Apply, selection Apply/Copy, animated icon, Word/Excel,
 clean-profile install and five-device Android run remain pending; Scintilla
 keeps its existing end-of-line eligibility rule and fields over 8,000 chars
-require a shorter selection. Public `v0.1.13-preview` release pending; no
-workflow Verified.
+require a shorter selection.
+
+**Public release (v0.1.13-preview, run 49739670651):** published at
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.13-preview. Every
+downloaded asset matched `SHA256SUMS.txt`: installer `c76382e2…` (11,230,980
+bytes), portable ZIP `f054352e…` (5,177,923 bytes), APK `2a6b3e1c…`
+(19,722,839 bytes), standalone EXE `09c3e1c9…` (15,031,808 bytes), with signing
+notes `Unsigned preview` / `Debug key (preview only)`. The standalone EXE is
+`NotSigned` and `--build-info` reports `version=0.1.13-preview` /
+`ghost_model=gpt-6-luna`; the portable ZIP contains that standalone EXE.
+Installed public UI and clean-profile checks remain pending; no workflow is
+Verified.
 
 **Revision 22 (2026-12-15, v0.1.12-preview caret/theme fix):** Tab accept now
 lands the caret at the end of the line: the desktop editor focuses before
