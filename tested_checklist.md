@@ -19,6 +19,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] ≥500 EN/BN typo benchmark + valid-word false-correction suite not yet added/run; lookup p95 <10 ms and typing <50 ms benchmark pending.
 - [ ] External-app meaning lookup via UIA selection popup is still pending (global shortcut outside main window currently reports an info toast); no live named-app UI validation run; no workflow Verified.
 - [ ] Android 3-ABI .so labels/tests were synced; `FullCorpusInstrumentedTest` not rerun on device/emulator.
+- [x] Release prep: PR #71 merged (`fafa64d`); version `0.1.17-preview` / `117` verified; Android native libs rebuilt 3 ABIs + core sync PASS; release notes `docs/release-notes/0.1.17-preview.md` written; tag/publish to be recorded after release run.
 
 ## 2026-12-16 - Structured settings sidebar and global search (frontend-only)
 

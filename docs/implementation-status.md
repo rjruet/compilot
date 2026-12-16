@@ -6,7 +6,7 @@
 **Latest desktop slice (v0.1.15-preview, 2026-12-16):** learned prefix buckets bound completion lookup in the shared core; local offers paint on the first observed line change and completed words are also learned at word boundaries (chat Send capture). The overlay shows `Local` / `AI` / `AI fix` source badges and a visible secondary AI lane (drafting placeholder, streamed continuation, then ready alternate) while a local suggestion stays primary. A separate opt-in **Proofread with AI** pass aligns corrected text into exact single-token `old → new` fix chips (`OfferOrigin::AiFix`, never learned, never replacing local/fix chips; multi-token/word-count rewrites rejected). Metadata-only diagnostics (`assist_diagnostics`) report app, reader, gate, counts, timing and hide reasons with no text/titles/URLs/keys/paths; text-bearing traces were scrubbed. Notepad++ Scintilla reads text before the caret and its suffix for span-safe mid-line fixes; Chromium contenteditables (WhatsApp Web) gain a bounded raw-view fallback and Chat classification. No live named-app UI acceptance was run for this slice.
 
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.16-preview (Tauri v2, Windows), Android IME v0.1.16-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
+**Build:** desktop v0.1.17-preview (Tauri v2, Windows), Android IME v0.1.17-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -108,6 +108,12 @@ setup.
   dictionary data pack bundled/installed, ≥500 EN/BN typo benchmark,
   external-app meaning popup, live named-app UI checks, Android instrumented
   device run, and release. No workflow is Verified.
+- **Release prep (2026-12-16):** PR #71 merged (`fafa64d`); version bumped to
+  `0.1.17-preview` (`version_code=117`) across core/desktop/Android manifests
+  and lockfiles; Android native libraries rebuilt for all three ABIs and
+  `android/core-artifacts.json` synced; release notes added at
+  `docs/release-notes/0.1.17-preview.md`. Preview release only (no signing
+  secrets; no Verified workflows).
 
 ## 2026-12-16 - Structured settings sidebar and global search (frontend-only)
 
