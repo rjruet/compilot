@@ -209,23 +209,37 @@ separate native, non-activating caret icon (`desktop/caret-icon/`) uses only
 focused-surface metadata while deciding whether to appear; the metadata loop
 skips redundant Win32 moves for unchanged bounds and tolerates small pointer
 jitter. Clicking it (or `Ctrl+Shift+Space`) opens the caret action menu, which
-pins the focused field or a real text selection in memory (never persisted),
+pins the focused field and, when there is no selection, the complete field text
+(up to 8,000 characters) or a real text selection in memory (never persisted),
 follows the saved desktop theme (dark/light/colorful), and offers Neutral/
 Friendly/Professional/Concise/Extend/Rephrase/Proofread/Summarize/Expand in a
-custom picker. **Run** calls the configured local/cloud
-source against the pinned field or selection and shows the result inside the
-popup; nothing is written to the target until **Apply** commits that exact
-preview, while **Copy** copies it. Apply re-validates app/field/line/selection
-and refuses stale targets. The menu window is `WS_EX_NOACTIVATE`, anchored below
-the caret, and does not take focus. A temporary low-level hook, present only
-while the menu is visible, maps Left/Right to cycling actions, Enter to
-run/apply, Ctrl+C to copy and Esc to close; any other key dismisses the menu and
-passes through. The hook is suspended and the popup hidden before Apply injects
-text. After a line-end accept, the native shell verifies through UIA that the
-target caret advanced with the inserted text and sends End once only when it
-positively sees the text sitting after an unmoved caret; it never changes text.
-An empty field can use the clipboard as the source through an explicit
-checkbox. The desktop CSP is restrictive
+custom picker. Fields over the whole-field bound open with an explicit message
+and disabled **Run** rather than a truncated input. **Run** calls the configured
+local/cloud source against the pinned whole field or selection and shows the
+result inside the popup; nothing is written to the target until **Apply**
+commits that exact preview, while **Copy** copies it or selects the result for
+reading. Apply re-reads and validates the app, foreground target, selection or
+complete field text; a stale target is dropped with no text change. A
+whole-field Apply replaces the entire field through the UIA document range,
+Scintilla selection messages, or ValuePattern `SetValue` after verifying the
+field text again; a selection Apply replaces only the selected text. The menu
+window is `WS_EX_NOACTIVATE`, anchored below the caret, and does not take focus.
+While open it stays pinned to its target across transient UIA misses; only a
+foreground change, focus on a sensitive/blocked field, Esc/toggle or another key
+closes it. A temporary low-level hook, present only while the menu is visible,
+maps Left/Right to cycling actions, Enter to run/apply, Ctrl+C to copy and Esc
+to close; the opening chord is ignored until its keys release so auto-repeat
+cannot close a freshly opened popup. The hook is suspended and the popup hidden
+before Apply injects text. Apply validates again after hiding the popup and
+fails closed if the field cannot be verified. A whole-field acceptance keeps
+the app out of incremental learning for the 30 s guard window. The native icon
+runs its busy-dot animation on a 90 ms timer whenever any AI request is active
+(reference-counted across overlapping automatic and popup requests) and stops
+the timer when hidden or idle. After a line-end accept, the native shell
+verifies through UIA that the target caret advanced with the inserted text and
+sends End once only when it positively sees the text sitting after an unmoved
+caret; it never changes text. An empty field can use the clipboard as the
+source through an explicit checkbox. The desktop CSP is restrictive
 rather than `null`. It is not a TSF/IME service:
 direct Bengali keystrokes in other apps still come from `windows-ime/`, and
 browser-host scoping beyond Gmail plus text-change events instead of polling

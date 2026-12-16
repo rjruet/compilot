@@ -89,20 +89,20 @@ These are the last recorded numbers, not a claim that the current working tree i
 
 | Suite | Last recorded result |
 |---|---|
-| `core` tests | 170 passed, 2 ignored (network tests; 2026-12-15 re-run; predict_bench p50 0.223 ms / p95 0.373 ms) |
-| `desktop/src-tauri` tests | 101 passed, 5 ignored (2026-12-15; caret theme/Tab landing, updater version/checksum/Atom selection, plus earlier caret preview/Apply/Copy and learning guards; three local-model probes plus two live release-feed probes are ignored) |
-| `windows-ime` tests | 23 passed and release DLL built (2026-12-15); Bengali composition, artifact/profile behavior, English suggestion provider |
-| caret AI overlay tests | 22 passed, 2 ignored (2026-12-15), including 8 px drag-jitter threshold; native window contract is the ignored manual check |
-| `core-ffi` tests | 12 unit + 2 conformance passed, 1 ignored (2026-12-15); transliteration, gating, determinism, differential, panic isolation, full snapshot |
-| Mobile core (`--no-default-features`) | 141 passed (2026-12-15); AI/network layer excluded |
-| `bench` tests | 10 + 1 assistant corpus passed (2026-12-15); corpus-rights manifest included |
-| `bench --check` | PASS; 175 samples, p50 0.004 ms / p95 0.009 ms / p99 0.020 ms (2026-12-15); next-word 0.0% on an empty profile |
-| Android instrumented | 2026-12-04 five-class run passed; 2026-12-15 `assembleDebugAndroidTest` compiles; current five-device run pending (no device) |
-| `langpacks` gate | PASS (2026-12-15); 20 packs, 60 synthetic cases, 100% classified-token accuracy, 100% coverage |
-| `ablation` gate | PASS (2026-12-15); Tier 1 stays shadow-only, 0.0 top-1 delta |
-| `npm` checks | 10 passed (2026-12-15; 3 paint + 4 caret-menu + 3 updates UI/wiring) |
-| Android debug APK | build passed (2026-12-15); JVM unit 29 passed, 0 failed; Android core sync PASS |
-| Format/parse checks | passed (2026-12-15) |
+| `core` tests | 170 passed, 2 ignored (network tests; 2026-12-16 re-run; predict_bench p50 0.2005 ms / p95 0.4235 ms) |
+| `desktop/src-tauri` tests | 104 passed, 5 ignored (2026-12-16; whole-field caret popup/stable pin, animated busy icon, caret theme/Tab landing, updater version/checksum/Atom selection, plus earlier caret preview/Apply/Copy and learning guards; three local-model probes plus two live release-feed probes are ignored) |
+| `windows-ime` tests | 23 passed and release DLL built (2026-12-16); Bengali composition, artifact/profile behavior, English suggestion provider |
+| caret AI overlay tests | 23 passed, 2 ignored (2026-12-16), including 8 px drag-jitter threshold and animated busy-dot phases; native window contract is the ignored manual check |
+| `core-ffi` tests | 12 unit + 2 conformance passed, 1 ignored (2026-12-16); transliteration, gating, determinism, differential, panic isolation, full snapshot |
+| Mobile core (`--no-default-features`) | 141 passed (2026-12-16); AI/network layer excluded |
+| `bench` tests | 10 + 1 assistant corpus passed (2026-12-16); corpus-rights manifest included |
+| `bench --check` | PASS; 175 samples, p50 0.005 ms / p95 0.019 ms / p99 0.050 ms (2026-12-16); next-word 0.0% on an empty profile |
+| Android instrumented | 2026-12-04 five-class run passed; 2026-12-16 `compileDebugAndroidTestKotlin` compiles; current five-device run pending (no device) |
+| `langpacks` gate | PASS (2026-12-16); 20 packs, 60 synthetic cases, 100% classified-token accuracy, 100% coverage |
+| `ablation` gate | PASS (2026-12-16); Tier 1 stays shadow-only, 0.0 top-1 delta |
+| `npm` checks | 11 passed (2026-12-16; 3 paint + 5 caret-menu + 3 updates UI/wiring) |
+| Android debug APK | build passed (2026-12-16); JVM unit 29 passed, 0 failed (rerun); Android core sync PASS |
+| Format/parse checks | passed (2026-12-16) |
 
 **Bench quality baseline:**
 
@@ -645,7 +645,7 @@ This workstream adds the private writing assistant on top of the existing Tier 0
 
 **Original immediate slice (historical):** A0 + A1 + the Android entry points (A2). The initial caution against starting with model download or a mouse-following overlay is retained as history; the native caret overlay and model runtime have since been implemented.
 
-**Current immediate slice (2026-12-15):** the caret popup is a preview-and-commit surface with a themed 368×436 card, one custom action picker (Neutral/Friendly/Professional/Concise/Extend/Rephrase/Proofread/Summarize/Expand), result preview, explicit Apply/Copy, selection-driven actions and stale-target refusal. Tab accept now lands the caret after the accepted text in the editor and uses a UIA-verified End nudge once only when synthetic text sits after an unmoved caret in an external app. Settings → Updates adds **Update now** (manual), **Auto-update: Off/On** (opt-in automatic download/install), and a background Atom-feed check that shows one non-activating notice per newer version. Remaining: live UI acceptance of Tab-accept caret placement, selection capture, Apply/Copy/Summarize/Expand, themed popup and end-to-end update/restart in Chrome, WhatsApp Desktop and OpenCode; Word/Excel untested; named-app proof, TSF English UI, full caret-icon/sensitive-field matrix, authenticated BYOK, RSS/battery/ARM64/signatures/quality corpus, physical `Ctrl+Alt+B` and clean TSF reinstall remain open without claiming Verified workflows.
+**Current immediate slice (2026-12-16):** the caret popup is now a stable pinned preview-and-commit surface with a themed 368×436 card, one custom action picker (Neutral/Friendly/Professional/Concise/Extend/Rephrase/Proofread/Summarize/Expand), polished working/result presentation, explicit Apply/Copy, whole focused-field scope (up to 8,000 chars) when there is no selection or selection-only scope when a real selection exists, and stale-target refusal. Apply replaces the whole field or selection only after re-validating app/target/foreground and exact text; transient UIA misses no longer close the popup and opening-chord auto-repeat is ignored until keys release. The native caret icon animates its three busy dots on a 90 ms timer for automatic ghosts, forced shortcuts and popup Run, reference-counted across overlapping AI calls. Tab accept still lands the caret after the accepted text in the editor and uses a UIA-verified End nudge once only when synthetic text sits after an unmoved caret in an external app. Settings → Updates retains **Update now**, **Auto-update: Off/On**, and the background Atom-feed notice. Remaining: real installed/named-app UI checks for popup stability, whole-field Apply, selection Apply/Copy and animated icon in Chrome, WhatsApp Desktop, OpenCode and native apps; Tab-accept caret placement, themed popup in a running app and end-to-end update/restart remain pending; Word/Excel untested; Scintilla keeps its end-of-line eligibility rule and >8,000-char fields require a shorter selection; named-app proof, TSF English UI, full sensitive-field matrix, authenticated BYOK, RSS/battery/ARM64/signatures/quality corpus, physical `Ctrl+Alt+B` and clean TSF reinstall remain open without claiming Verified workflows.
 
 **Pending tasklist:** [docs/assistant-pending-tasks.md](docs/assistant-pending-tasks.md) — the actionable A1–A7 checklist for the main worktree.
 
@@ -655,7 +655,7 @@ This workstream adds the private writing assistant on top of the existing Tier 0
 - **A1:** seed corpus in `bench/assistant/` (24 rows across six categories) and a schema validator test; not the full 800-row corpus, and the 10% human review is pending.
 - **A2:** Android `AiAssistActivity` accepts `ACTION_PROCESS_TEXT` and `ACTION_SEND`, shows a preview, and supports Copy and process-text Replace. Model-pack import and the llama.cpp runtime now exist, but model actions still fail closed without a publisher-verified pack; 4 JVM parser tests pass and the debug APK builds.
 - **A3:** optional Android floating button service, draggable overlay, foreground notification with Stop, and Settings entry point. Compile-only; no device test yet.
-- **A4 — Partial:** the Windows AI actions panel, floating bar, global shortcuts, `Ctrl+Alt+A`, native non-activating caret AI icon, themed caret popup, and in-app updater (manual Update now, opt-in Auto-update, automatic available-update notice) exist. Caret tests 22/22 plus the native window contract pass (desktop suite 101/5), and live Notepad visibility/focus/click passed; live Tab-accept caret placement, popup selection/Apply/Copy and end-to-end update/restart checks in Chrome, WhatsApp Desktop and OpenCode remain pending. TSF English profile/candidate code is present (IME suite 23), but its live UI, the full app matrix, and sensitive-field UI checks remain open. No workflow is Verified.
+- **A4 — Partial:** the Windows AI actions panel, floating bar, global shortcuts, `Ctrl+Alt+A`, native non-activating caret AI icon with animated busy state, stable themed whole-field/selection caret popup, and in-app updater (manual Update now, opt-in Auto-update, automatic available-update notice) exist. Caret tests 23/23 plus the native window contract pass (desktop suite 104/5), and live Notepad visibility/focus/click passed; live popup stability, whole-field Apply, selection Apply/Copy and animated icon checks in Chrome, WhatsApp Desktop and OpenCode remain pending. TSF English profile/candidate code is present (IME suite 23), but its live UI, the full app matrix, and sensitive-field UI checks remain open. No workflow is Verified.
 - **A5 — Partial (runtime):** Windows and Android support `.lekhokmodel` verification/import/store/select/remove. Windows bundles llama.cpp `v1.0.0` (`b1b770d`) x64 and real English/Bengali inference smoke passed in 184.68 s; Android's Qwen2.5-0.5B smoke also passes. Model-manager UI, RSS/battery, ARM64 device proof, publisher signatures, and the quality corpus remain open. OpenCode Zen/Go catalog discovery passes (108/37), but authenticated inference is unverified because no user key was supplied.
 - **A6:** local contextual-bandit foundation with accept/reject/undo/ignore rewards and 4 JVM tests. Not wired to suggestions yet.
 - **A7:** Android privacy guard script checks for `INTERNET`/network permissions and cleartext traffic; full store/privacy audit remains pending.
@@ -682,42 +682,43 @@ Release cuts are phase exits, not dates.
 | **v0.4 — Multilingual** | Phases 3–4 | 20 languages with published scores; LID ≥ 98%; grammar F0.5 and false-fix gates |
 | **v1.0 — Five platforms** | Phases 6–8 plus Phase 9 proof | Signed/notarized/rollback; 80+ languages; WCAG 2.2 AA; crash-free ≥ 99.7%; public scorecard |
 
-**Current release truth (2026-12-15):** `v0.1.12-preview` is published at
+**Current release truth (2026-12-16):** `v0.1.12-preview` remains the latest
+published preview at
 https://github.com/rjruet/compilot-release/releases/tag/v0.1.12-preview (run
-49451561958; verify, Windows, Android and publish jobs passed; all assets
-matched `SHA256SUMS.txt`; standalone EXE `cc2cd7d3…`, 14,920,192 bytes,
-`NotSigned`, `--build-info` `0.1.12-preview`/`gpt-6-luna`; signing notes
-`Unsigned preview` / `Debug key (preview only)`). It adds the themed 368×436
-caret popup, Tab-accept caret landing in the editor and through UIA-verified
-line-end correction in external apps, and in-app updates: **Update now**,
-opt-in **Auto-update: Off/On**, and an automatic non-activating notice when a
-newer compatible release exists. Updates read the public
-`releases.atom` feed (avoiding the anonymous GitHub API 60/h quota), download
-the standalone EXE over HTTPS, require an exact SHA-256 match against
-`SHA256SUMS.txt`, and restart through a helper with `--updated`. Local gate:
-core **170/2 ignored** (predict_bench p50 0.223 ms / p95 0.373 ms), desktop
-**101/5 ignored**, caret **22/2**, FFI **12+2** (1 ignored), Windows IME **23**,
-mobile core **141**, bench **PASS** (p95 0.009 ms; language-ID 100%, ablation
-0.0), Android debug **BUILD SUCCESSFUL**, Android JVM **29 passed**,
-instrumented tests compile, web build + **10** npm tests PASS, fmt PASS, Android
-core sync PASS (version only; `.so` hashes and bindings unchanged), and
-`verify-version` reports `0.1.12-preview`/`version_code=112`. Live ignored
-probes parsed the public Atom feed and downloaded/hash-verified the public
-standalone EXE (14,824,448 bytes in 2.9 s before publication; both probes
-passed again against the published v0.1.12-preview feed/assets in 3.3 s). No
-new installed/DevTools live acceptance was run for `v0.1.12-preview`:
-selection capture, popup Apply/Copy/Summarize/Expand and stale-target refusal
-in Chrome, WhatsApp Desktop and OpenCode, Tab-accept caret placement, the
-themed popup in a running app, and the end-to-end installed update/restart flow
-remain pending; Word and Excel are untested. The previously published
-`v0.1.11-preview` (run 49442125520) assets matched `SHA256SUMS.txt`; the public
-`v0.1.10-preview` installer's TSF hook hung, the installed IME DLL is
-`BF9ABAEF…`, and a clean TSF reinstall/registration check remains pending.
-Physical `Ctrl+Alt+B` is unverified. The five-device instrumented run,
-clean-profile install and installed public UI check are pending. The v0.2 gate
-remains unmet: no compatibility workflow is Verified; the installer is not
-publisher-signed; clean-profile install/rollback and three Verified workflows
-remain unproven.
+49451561958; all assets matched `SHA256SUMS.txt`; standalone EXE
+`cc2cd7d3…`). The `v0.1.13-preview` candidate stabilizes the caret popup: it
+stays pinned across transient UIA misses, ignores the opening chord's
+auto-repeat until keys release, reads the complete focused field (up to 8,000
+characters) when there is no selection, previews generated text with an
+animated working state and word-counted result card, and on explicit Apply
+replaces the whole field through UIA document-range selection, Scintilla
+selection messages or ValuePattern `SetValue` (or replaces only a selection).
+Stale/unreadable/sensitive targets write nothing, and whole-field acceptance
+keeps the app out of incremental learning for the guard window. The native
+caret icon animates three busy dots on a 90 ms timer for automatic ghosts,
+forced shortcuts and popup Run, reference-counted across overlapping AI calls.
+Local gate: core **170/2 ignored** (predict_bench p50 0.2005 ms / p95 0.4235
+ms), bench harness **10 + 1** assistant corpus, bench **PASS** (175 samples,
+p50 0.005 ms / p95 0.019 ms / p99 0.050 ms; language-ID 100%/100%, ablation
+0.0), desktop **104/5 ignored**, caret **23/2**, FFI **12+2** (1 ignored),
+Windows IME **23** + release DLL, mobile core **141**, Android debug **BUILD
+SUCCESSFUL**, Android JVM **29 passed** (rerun), instrumented compile, web
+build + **11** npm tests PASS, fmt/sync/version `0.1.13-preview`/113 PASS.
+Headless Chromium at 368×436 showed no horizontal overflow, panel 352×420,
+Apply enabled/primary after result, and too-long Run disabled with explanation.
+No new installed/DevTools live acceptance was run for `v0.1.13-preview`: real
+popup stability, whole-field Apply, selection Apply/Copy, animated native icon,
+Tab-accept caret placement, themed popup in a running app and end-to-end
+update/restart remain pending; Word and Excel are untested; Scintilla keeps its
+end-of-line rule and fields over 8,000 chars require a shorter selection. The
+previously published `v0.1.11-preview` (run 49442125520) assets matched
+`SHA256SUMS.txt`; the public `v0.1.10-preview` installer's TSF hook hung, the
+installed IME DLL is `BF9ABAEF…`, and a clean TSF reinstall/registration check
+remains pending. Physical `Ctrl+Alt+B` is unverified. The five-device
+instrumented run, clean-profile install and installed public UI check are
+pending. The v0.2 gate remains unmet: no compatibility workflow is Verified;
+the installer is not publisher-signed; clean-profile install/rollback and three
+Verified workflows remain unproven.
 
 ---
 
@@ -1055,6 +1056,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-12-12 | Ghost streaming + latency | SSE streaming for OpenAI-compatible endpoints, first-partial offer creation, 256-token/600-char/8 s ghost caps, 250 ms idle delay, shared HTTP agent, and `gpt-6-luna` ghost model; endpoint first token 832 ms vs 2,106 ms before; in-app first token 920–1,403 ms, total 1,204–1,493 ms; caret icon follows caret with busy dots, pinned panel + Ctrl+Shift+Space, theme-aware icon/bar; core 159/2, desktop 72/3; installed check pending |
 | 2026-12-12 | v0.1.6-preview release | Tag/version + Android + Windows build jobs PASS; `RELEASE_REPO_TOKEN` configured and workflow run 48980839657 published end to end; public assets matched `SHA256SUMS.txt`; installed public installer `0.1.6-preview` passed caret icon/panel/shortcut checks; installed first paint 2.8–2.9 s, so the 1 s target remains open |
 | 2026-12-12 | v0.1.7-preview published | Default-on eligible apps (policy B.1), one app gate, UIA caret-follow, empty-field panel, 28 px icon, build-info probe; release run 48992273548 published installer `3948dd79…`, portable ZIP `72131235…`, APK `49972e1b…`; public assets matched `SHA256SUMS.txt`; installed public build reports `gpt-6-luna`, OpenCode icon/panel PASS; public first token 1,606 ms; 1 s end-to-end target not met; signing and Verified workflows open |
+| 2026-12-16 | v0.1.13-preview candidate | Stable pinned caret popup across transient UIA misses/opening chord auto-repeat; whole focused-field scope up to 8,000 chars (or selection-only) with explicit whole-field Apply via UIA document-range/Scintilla/ValuePattern after fresh validation, stale/sensitive refusal, animation/result presentation; native caret icon animated busy-dot timer for ghosts, shortcuts and popup Run with busy guard; core 170/2 (predict_bench p50 0.2005 ms / p95 0.4235 ms), bench 10+1 + PASS (p50 0.005 ms / p95 0.019 ms / p99 0.050 ms, langpacks 100%/100%, ablation 0.0), desktop 104/5, caret 23/2, FFI 12+2 (1 ignored), IME 23 + release DLL, mobile 141, Android debug + JVM 29 (rerun) + instrumented compile, web build + 11 npm tests, fmt/sync/version PASS; headless Chrome 368×436 no overflow; no installed/named-app live UI acceptance; public release pending |
 | 2026-12-15 | v0.1.12-preview published | Release run 49451561958 published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.12-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `d3b90d08…` 11,222,436 bytes, portable ZIP `b42475ce…` 5,142,459 bytes, APK `0b340af0…` 19,722,839 bytes, standalone EXE `cc2cd7d3…` 14,920,192 bytes); standalone EXE `--build-info` `0.1.12-preview`/`gpt-6-luna`, `NotSigned`; portable ZIP contains standalone EXE; both live updater probes passed again against published v0.1.12-preview feed/assets (3.3 s); installed public UI and clean-profile checks pending |
 | 2026-12-15 | v0.1.12-preview candidate | Themed 368×436 caret popup for dark/light/colorful; Tab accept caret landing (editor focus/selection plus UIA-verified End once when inserted text sits after an unmoved caret); Settings → Updates **Update now**, opt-in **Auto-update: Off/On**, and automatic non-activating update notice from public Atom feed; HTTPS standalone EXE download, SHA-256 match against SHA256SUMS.txt, PowerShell replace-and-restart helper; core 170/2 (predict_bench p95 0.373 ms), desktop 101/5, caret 22/2, FFI 12+2 (1 ignored), IME 23, mobile 141, bench PASS (p95 0.009 ms, langpacks 100%, ablation 0.0), Android debug + JVM 29 + instrumented compile, web build + 10 npm tests, fmt/sync/version PASS; live ignored feed parse + 14,824,448-byte EXE SHA-256 download PASS; no installed/named-app live UI acceptance; candidate gate passed, published in the next row |
 | 2026-12-15 | v0.1.11-preview candidate | Desktop-only caret popup preview/Apply/Copy, custom 9-action picker (incl. Summarize/Expand/Proofread), first-class selection surface and stale-target refusal; local-first correction/fix-chip preservation with AI origin guard; incremental word/phrase and accepted-local-suggestion learning with full-line secret/link/card/identifier and accepted-line guards; icon grace/backoff/deadband/bounds-cache/8 px drag threshold; core 170/2 (predict_bench p95 0.733 ms), desktop 93/3, caret 22/2, FFI 12+2 (1 ignored), IME 23, mobile 141, bench PASS (p95 0.015 ms, langpacks 100%, ablation 0.0), Android debug + JVM 29 + instrumented compile, web build + 3 tests, fmt/sync/version PASS; no new live UI acceptance (Chrome/WhatsApp/OpenCode selection/Apply/Copy/Summarize/Expand pending; Word/Excel untested); public release run 49442125520 published and every asset matched `SHA256SUMS.txt` (standalone EXE `3ddb4860…` `--build-info` `0.1.11-preview`/`gpt-6-luna`, `NotSigned`); clean-profile install/installed UI pending |

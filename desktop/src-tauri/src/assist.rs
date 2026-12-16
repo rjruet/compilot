@@ -17,7 +17,7 @@
 //! receive text.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -68,6 +68,18 @@ const CARET_ICON_LIFT_PX: u32 = 16;
 const CARET_ICON_DIAMETER_PX: u32 = 28;
 const CARET_ICON_GAP_PX: u32 = 18;
 const CARET_MENU_HEIGHT: f64 = 436.0;
+/// The caret action popup transforms the whole focused field when there is no
+/// selection. Keep that memory-only snapshot bounded to the shared AI input
+/// budget; a longer field opens the panel with an explanation and asks for a
+/// shorter selection instead of silently truncating or replacing too much.
+const MENU_FIELD_MAX_CHARS: usize = 8_000;
+/// Preview/Apply result bound for whole-field actions. The core already caps a
+/// response at 20,000 characters; keep the same ceiling in the panel.
+const MENU_RESULT_MAX_CHARS: usize = 20_000;
+/// How long the chord watcher waits for the opening keys to be released before
+/// arming the popup-close chord. This prevents Ctrl+Shift+Space auto-repeat
+/// from opening and immediately closing the popup.
+const MENU_CHORD_RELEASE_WAIT: Duration = Duration::from_millis(2_000);
 /// How long the caret icon/menu stays pinned to its last valid surface while
 /// UIA reports a transient miss (focus handoff, our own panel, a repaint).
 const SURFACE_GRACE: Duration = Duration::from_millis(420);
@@ -522,6 +534,10 @@ struct AcceptedText {
     app_id: String,
     replacement: String,
     at: Instant,
+    /// Whole-field replacements can span multiple lines; keep the entire app
+    /// out of incremental learning for the guard window so model text cannot
+    /// slip in line by line.
+    whole_field: bool,
 }
 static LAST_ACCEPTED: Mutex<Option<AcceptedText>> = Mutex::new(None);
 /// Opt-in window context. Read only from the focused text control's visible
@@ -671,6 +687,33 @@ static LAST_SURFACE: Mutex<Option<CaretSurface>> = Mutex::new(None);
 /// A menu close can be followed by the global shortcut seeing the same keydown.
 /// Ignore an immediate reopen so one press is one toggle.
 static MENU_CLOSED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// True once the opening Ctrl+Shift+Space keys have been released. The menu
+/// hook ignores auto-repeated opening chords until this is armed.
+static MENU_CHORD_ARMED: AtomicBool = AtomicBool::new(true);
+
+#[cfg(windows)]
+fn arm_menu_chord_when_released() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    MENU_CHORD_ARMED.store(false, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        let started = Instant::now();
+        while started.elapsed() < MENU_CHORD_RELEASE_WAIT {
+            let held = [0x11u32, 0x10, 0x20]
+                .into_iter()
+                .any(|vk| unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 });
+            if !held {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        MENU_CHORD_ARMED.store(true, Ordering::SeqCst);
+    });
+}
+
+#[cfg(not(windows))]
+fn arm_menu_chord_when_released() {
+    MENU_CHORD_ARMED.store(true, Ordering::SeqCst);
+}
 /// Clipboard fallback is bounded and memory-only. The policy allows a read only
 /// on an explicit action (Run with the checkbox) and forbids storing the text.
 const CLIPBOARD_MAX_CHARS: usize = 4_000;
@@ -735,6 +778,7 @@ pub fn caret_menu_context(app: &AppHandle) -> serde_json::Value {
     if let Some(payload) = MENU_SHOW_PAYLOAD.lock().ok().and_then(|slot| slot.clone()) {
         return payload;
     }
+    let empty = CARET_MENU_FIELD_EMPTY.load(Ordering::SeqCst);
     serde_json::json!({
         "appName": CARET_MENU_APP
             .lock()
@@ -742,9 +786,13 @@ pub fn caret_menu_context(app: &AppHandle) -> serde_json::Value {
             .map(|slot| slot.clone())
             .unwrap_or_default(),
         "source": ai_source_label(app),
-        "fieldEmpty": CARET_MENU_FIELD_EMPTY.load(Ordering::SeqCst),
+        "fieldEmpty": empty,
+        "fieldChars": 0,
+        "fieldReady": true,
+        "fieldTooLong": false,
         "hasSelection": false,
         "openSource": "keyboard",
+        "scope": if empty { "empty" } else { "field" },
         "selectionChars": 0,
         "ghostMode": "neutral",
         "theme": theme_name(app),
@@ -957,8 +1005,54 @@ fn hide_caret_icon() {
     }
 }
 
-/// Switch the caret icon between the sparkle and three busy dots. The icon is
-/// non-activating, so this never steals focus or cancels a stream.
+/// Reference-counted AI work so overlapping automatic and popup model calls
+/// keep the caret icon in its busy animation until the last one finishes.
+struct BusyCounter(AtomicUsize);
+
+impl BusyCounter {
+    const fn new() -> Self {
+        Self(AtomicUsize::new(0))
+    }
+
+    /// Returns true when this acquire moved the count from idle to busy.
+    fn acquire(&self) -> bool {
+        self.0.fetch_add(1, Ordering::SeqCst) == 0
+    }
+
+    /// Returns true when this release moved the count from busy to idle.
+    fn release(&self) -> bool {
+        self.0.fetch_sub(1, Ordering::SeqCst) == 1
+    }
+
+    #[cfg(test)]
+    fn active(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+static AI_BUSY_COUNT: BusyCounter = BusyCounter::new();
+
+struct AiBusyGuard;
+
+impl AiBusyGuard {
+    fn begin() -> Self {
+        if AI_BUSY_COUNT.acquire() {
+            set_caret_busy(true);
+        }
+        Self
+    }
+}
+
+impl Drop for AiBusyGuard {
+    fn drop(&mut self) {
+        if AI_BUSY_COUNT.release() {
+            set_caret_busy(false);
+        }
+    }
+}
+
+/// Switch the caret icon between the sparkle and three animated busy dots.
+/// The icon is non-activating, so this never steals focus or cancels a stream.
 fn set_caret_busy(busy: bool) {
     if let Some(slot) = CARET_ICON.get() {
         if let Ok(icon) = slot.lock() {
@@ -1135,6 +1229,7 @@ fn place_caret_menu(window: &tauri::WebviewWindow, caret: RECT) {
 
 fn hide_caret_menu(app: &AppHandle) {
     CARET_MENU_VISIBLE.store(false, Ordering::SeqCst);
+    MENU_CHORD_ARMED.store(true, Ordering::SeqCst);
     if let Ok(mut slot) = MENU_TARGET.lock() {
         *slot = None;
     }
@@ -1177,10 +1272,7 @@ pub fn toggle_caret_menu(app: &AppHandle) {
             return;
         }
     }
-    let Some(field) = read_focused_field()
-        .or_else(read_menu_field)
-        .or_else(last_surface_field)
-    else {
+    let Some(field) = read_menu_field().or_else(last_surface_field) else {
         trace("caret menu toggle: no focused field");
         crate::report_issue(
             app,
@@ -1209,11 +1301,27 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField, open_source: &str) {
     let Some(window) = app.get_webview_window("caret-menu") else {
         return;
     };
-    let has_selection = field
+    let selection_chars = field
         .selection
         .as_deref()
-        .is_some_and(|text| !text.trim().is_empty());
-    let empty = field.line.trim().is_empty() && !has_selection;
+        .filter(|text| !text.trim().is_empty())
+        .map(|text| text.chars().count());
+    let has_selection = selection_chars.is_some();
+    let whole = field.whole_text.as_deref();
+    let empty = !has_selection && whole.is_some_and(|text| text.trim().is_empty());
+    let field_ready = has_selection || whole.is_some();
+    let field_chars = selection_chars.unwrap_or_else(|| {
+        whole
+            .map(|text| text.chars().count())
+            .unwrap_or_else(|| field.line.chars().count())
+    });
+    let scope = if has_selection {
+        "selection"
+    } else if empty {
+        "empty"
+    } else {
+        "field"
+    };
     CARET_MENU_FIELD_EMPTY.store(empty, Ordering::SeqCst);
     if let Ok(mut slot) = CARET_MENU_APP_ID.lock() {
         *slot = field.app_id.clone();
@@ -1238,9 +1346,13 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField, open_source: &str) {
         "ghostMode": ghost_mode_label(&app_style(app, &field.app_id), &prefs(app).length),
         "source": ai_source_label(app),
         "fieldEmpty": empty,
+        "fieldChars": field_chars,
+        "fieldReady": field_ready,
+        "fieldTooLong": field.whole_text_too_long,
         "hasSelection": has_selection,
         "openSource": open_source,
-        "selectionChars": field.selection.as_deref().map(|text| text.chars().count()).unwrap_or(0),
+        "scope": scope,
+        "selectionChars": selection_chars.unwrap_or(0),
         "theme": theme_name(app),
     });
     if let Ok(mut slot) = CARET_MENU_APP.lock() {
@@ -1256,8 +1368,10 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField, open_source: &str) {
         trace("caret menu shown without a caret rectangle");
     }
     let _ = window.show();
+    arm_menu_chord_when_released();
+    let _ = window.emit("lekhok-caret-menu-reveal", ());
     trace(format!(
-        "caret menu shown source={open_source} selection={has_selection}"
+        "caret menu shown source={open_source} scope={scope} chars={field_chars} selection={has_selection}"
     ));
     install_menu_hook(app.clone());
 }
@@ -1551,13 +1665,14 @@ pub fn start_caret_icon(app: &AppHandle) {
         for event in events {
             if event == IconEvent::Clicked {
                 trace("caret icon clicked");
+                if CARET_MENU_VISIBLE.load(Ordering::SeqCst) {
+                    close_caret_menu(&event_app);
+                    continue;
+                }
                 // A selection is a first-class action surface. If UIA briefly
                 // reports our own window or no focused element, fall back to
                 // the last surface the icon observed for the same popup.
-                let Some(field) = read_focused_field()
-                    .or_else(read_menu_field)
-                    .or_else(last_surface_field)
-                else {
+                let Some(field) = read_menu_field().or_else(last_surface_field) else {
                     hide_caret_icon();
                     crate::report_issue(
                         &event_app,
@@ -1587,16 +1702,7 @@ pub fn start_caret_icon(app: &AppHandle) {
                     hide_caret_icon();
                     continue;
                 }
-                let already_open = CARET_MENU_VISIBLE.load(Ordering::SeqCst)
-                    && CARET_MENU_APP_ID
-                        .lock()
-                        .map(|value| value.eq_ignore_ascii_case(&field.app_id))
-                        .unwrap_or(false);
-                if already_open {
-                    close_caret_menu(&event_app);
-                } else {
-                    show_caret_menu(&event_app, &field, "mouse");
-                }
+                show_caret_menu(&event_app, &field, "mouse");
             }
         }
     });
@@ -1619,7 +1725,6 @@ pub fn start_caret_icon(app: &AppHandle) {
                 trace("caret icon disabled by settings");
                 hide_caret_icon();
                 close_caret_menu(&handle);
-                set_caret_busy(false);
                 last_surface = None;
                 last_placement = None;
                 icon_visible = false;
@@ -1643,26 +1748,32 @@ pub fn start_caret_icon(app: &AppHandle) {
                     // can transiently make UIA report our own process or no
                     // focused element. While the panel is open, keep it pinned
                     // to its target; close it only when the foreground moves to
-                    // a different app.
+                    // a different app or focus lands on a refused field.
                     let menu_open = CARET_MENU_VISIBLE.load(Ordering::SeqCst);
                     if menu_open {
                         let target = MENU_TARGET.lock().ok().and_then(|slot| slot.clone());
                         let fg = foreground_pid();
-                        if target
+                        let target_lost = target
                             .as_ref()
-                            .is_some_and(|target| !menu_target_lost(target.pid, fg))
-                        {
-                            // Keep the icon at its last placement; a transient
-                            // UIA miss must not close the panel.
-                            continue;
+                            .is_some_and(|target| menu_target_lost(target.pid, fg));
+                        if !target_lost {
+                            if focused_field_refused() {
+                                trace("caret menu closed: focused field is refused");
+                                close_caret_menu(&handle);
+                            } else {
+                                // Keep the icon at its last placement; a
+                                // transient UIA miss must not close the panel.
+                                continue;
+                            }
+                        } else {
+                            if let Some(target) = target.as_ref() {
+                                trace(format!(
+                                    "caret menu closed: foreground changed from {}",
+                                    target.app_id
+                                ));
+                            }
+                            close_caret_menu(&handle);
                         }
-                        if let Some(target) = target.as_ref() {
-                            trace(format!(
-                                "caret menu closed: foreground changed from {}",
-                                target.app_id
-                            ));
-                        }
-                        close_caret_menu(&handle);
                     }
                     match last_surface.clone() {
                         Some(cached) if last_seen.elapsed() < SURFACE_GRACE => cached,
@@ -1694,12 +1805,24 @@ pub fn start_caret_icon(app: &AppHandle) {
             let app_allowed = !app_disabled(&handle, &surface.app_id)
                 && !PrivacyPolicy::default().app_blocked(Some(&surface.app_id));
             if CARET_MENU_VISIBLE.load(Ordering::SeqCst) {
+                let target = MENU_TARGET.lock().ok().and_then(|slot| slot.clone());
+                let target_lost = target
+                    .as_ref()
+                    .is_some_and(|target| menu_target_lost(target.pid, foreground_pid()));
                 let menu_app = CARET_MENU_APP_ID
                     .lock()
                     .map(|value| value.clone())
                     .unwrap_or_default();
-                if menu_app != surface.app_id || !app_allowed || surface.field_kind.is_sensitive() {
+                let same_app = menu_app.eq_ignore_ascii_case(&surface.app_id);
+                if target_lost || (same_app && (!app_allowed || surface.field_kind.is_sensitive()))
+                {
+                    trace("caret menu closed: target or eligibility changed");
                     close_caret_menu(&handle);
+                } else {
+                    // The panel is anchored and pinned. Ignore transient UIA
+                    // surfaces (including our own panel) so a transient focus
+                    // read cannot hide the popup or drag the icon away.
+                    continue;
                 }
             }
             let Some((work_area, dpi)) = monitor_geometry(surface.caret) else {
@@ -2925,6 +3048,9 @@ fn accepted_line_guard(app_id: &str, line: &str) -> bool {
     if app_id.is_empty() || !app_id.eq_ignore_ascii_case(&mark.app_id) {
         return false;
     }
+    if mark.whole_field {
+        return true;
+    }
     let replacement = mark.replacement.trim();
     !replacement.is_empty() && line.contains(replacement)
 }
@@ -3112,7 +3238,6 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     if state().ai_busy.swap(true, Ordering::SeqCst) {
         return;
     }
-    set_caret_busy(true);
     let generation = state().generation.load(Ordering::SeqCst);
     if let Ok(mut last) = state().last_ai.lock() {
         *last = Some(AiMemo {
@@ -3138,7 +3263,9 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     if let Ok(mut metrics) = state().metrics.lock() {
         metrics.model_started = metrics.model_started.saturating_add(1);
     }
+    let busy = AiBusyGuard::begin();
     std::thread::spawn(move || {
+        let _busy = busy;
         let started = Instant::now();
         let mut first_token_ms: Option<u64> = None;
         let mut last_paint = Instant::now();
@@ -3188,7 +3315,6 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             first_token_ms,
             started.elapsed().as_millis()
         ));
-        set_caret_busy(false);
         if let Ok(mut metrics) = state().metrics.lock() {
             if let Some(ms) = first_token_ms {
                 metrics.record_first_token(ms);
@@ -3620,13 +3746,17 @@ fn emit_caret_error(app: &AppHandle, generation: u64, message: &str) {
 
 fn menu_action_can_apply(action: &PendingMenuAction) -> bool {
     match action {
-        PendingMenuAction::Selection { .. } | PendingMenuAction::Insert { .. } => true,
-        PendingMenuAction::Line {
-            base,
+        PendingMenuAction::Selection { replacement, .. }
+        | PendingMenuAction::Insert { replacement } => !replacement.trim().is_empty(),
+        PendingMenuAction::WholeField {
+            original,
             replacement,
-            allow_replace,
-            ..
-        } => *allow_replace || replacement.starts_with(base),
+        } => {
+            !replacement.trim().is_empty()
+                && !original.trim().is_empty()
+                && replacement != original
+                && replacement.chars().count() <= MENU_RESULT_MAX_CHARS
+        }
     }
 }
 
@@ -3640,13 +3770,16 @@ fn clear_pending_result() {
     }
 }
 
-/// Explicit caret-menu action. Runs the local/cloud model against the field
-/// or selection captured when the panel opened, and shows the result inside the
-/// panel. Nothing is written to the target until the writer presses Apply.
+/// Explicit caret-menu action. Runs the local/cloud model against the whole
+/// focused field (or the selected text when one exists) captured when the
+/// panel opened, and shows the result inside the panel. Nothing is written to
+/// the target until the writer presses Apply.
 pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
     let handle = app.clone();
     let generation = CARET_MENU_GENERATION.load(Ordering::SeqCst);
+    let busy = AiBusyGuard::begin();
     std::thread::spawn(move || {
+        let _busy = busy;
         if generation != CARET_MENU_GENERATION.load(Ordering::SeqCst) {
             return;
         }
@@ -3655,15 +3788,13 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
             "lekhok-caret-menu-state",
             serde_json::json!({ "state": "running" }),
         );
-        let Some(field) = pending_menu_field()
-            .or_else(read_focused_field)
-            .or_else(read_menu_field)
-        else {
+        let Some(field) = pending_menu_field().or_else(read_menu_field) else {
             emit_caret_error(&handle, generation, "No editable field is focused.");
             return;
         };
         if app_disabled(&handle, &field.app_id)
             || field.field_kind.is_sensitive()
+            || focused_field_refused()
             || PrivacyPolicy::default().app_blocked(Some(&field.app_id))
         {
             emit_caret_error(&handle, generation, "This field is not available.");
@@ -3674,10 +3805,18 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
             .as_deref()
             .filter(|text| !text.trim().is_empty())
             .map(str::to_string);
-        let field_base = field.line.trim_end().to_string();
-        let line_base = field.line.trim_end_matches(['\r', '\n']).to_string();
-        let (input, base, clipboard_input) = if use_clipboard {
-            if !clipboard_fallback_allowed(&field_base) || selection.is_some() {
+        enum RunScope {
+            Clipboard,
+            Selection(String),
+            WholeField(String),
+        }
+        let (input, scope) = if use_clipboard {
+            let field_empty = !field.whole_text_too_long
+                && field
+                    .whole_text
+                    .as_deref()
+                    .is_none_or(clipboard_fallback_allowed);
+            if selection.is_some() || !field_empty {
                 emit_caret_error(
                     &handle,
                     generation,
@@ -3694,21 +3833,50 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
                 emit_caret_error(&handle, generation, "The clipboard has no text.");
                 return;
             }
-            (clipboard, String::new(), true)
+            (clipboard, RunScope::Clipboard)
         } else if let Some(selected) = selection.as_ref() {
-            (selected.trim().to_string(), String::new(), false)
+            (
+                selected.trim().to_string(),
+                RunScope::Selection(selected.clone()),
+            )
         } else {
-            if field_base.trim().is_empty() {
-                emit_caret_error(
-                    &handle,
-                    generation,
-                    "Type or select something before using the action menu.",
-                );
-                return;
+            match field.whole_text.as_ref() {
+                Some(text) if !text.trim().is_empty() => {
+                    (text.clone(), RunScope::WholeField(text.clone()))
+                }
+                Some(_) => {
+                    emit_caret_error(
+                        &handle,
+                        generation,
+                        "Type or select something before using the action menu.",
+                    );
+                    return;
+                }
+                None if field.whole_text_too_long => {
+                    emit_caret_error(
+                        &handle,
+                        generation,
+                        "This field is longer than 8,000 characters. Select a shorter section.",
+                    );
+                    return;
+                }
+                None => {
+                    emit_caret_error(
+                        &handle,
+                        generation,
+                        "Could not read the entire field. Select text and try again.",
+                    );
+                    return;
+                }
             }
-            (field_base.clone(), line_base, false)
         };
-        let reference = ai_reference(&field);
+        // Whole-field mode sends the complete field as the action text; it
+        // must not also duplicate earlier lines as a reference. Selection and
+        // clipboard actions keep the focused field's read-only reference.
+        let reference = match &scope {
+            RunScope::WholeField(_) => String::new(),
+            _ => ai_reference(&field),
+        };
         let privacy_text = if reference.is_empty() {
             input.clone()
         } else {
@@ -3737,95 +3905,102 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
             emit_caret_error(&handle, generation, "The model returned no text.");
             return;
         }
-        let (action, preview, label) = if clipboard_input {
-            (
+        let (action, preview, label) = match scope {
+            RunScope::Clipboard => (
                 PendingMenuAction::Insert {
                     replacement: model_text.clone(),
                 },
                 model_text.clone(),
                 "Clipboard source".to_string(),
-            )
-        } else if let Some(selected) = selection.as_ref() {
-            let replacement = if caret_is_continuation(&mode) {
-                match merge_ai(selected, &model_text) {
-                    Some(merged) => merged,
-                    None => {
-                        emit_caret_error(
-                            &handle,
-                            generation,
-                            "The model returned no usable change.",
-                        );
-                        return;
+            ),
+            RunScope::Selection(selected) => {
+                let replacement = if caret_is_continuation(&mode) {
+                    match merge_field_extension(&selected, &model_text) {
+                        Some(merged) => merged,
+                        None => {
+                            emit_caret_error(
+                                &handle,
+                                generation,
+                                "The model returned no usable change.",
+                            );
+                            return;
+                        }
                     }
+                } else {
+                    model_text.clone()
+                };
+                if replacement.trim() == selected.trim() || replacement.trim().is_empty() {
+                    emit_caret_error(&handle, generation, "The model returned no usable change.");
+                    return;
                 }
-            } else {
-                model_text.clone()
-            };
-            if replacement.trim() == selected.trim() || replacement.trim().is_empty() {
-                emit_caret_error(&handle, generation, "The model returned no usable change.");
-                return;
+                if replacement.chars().count() > MENU_RESULT_MAX_CHARS {
+                    emit_caret_error(
+                        &handle,
+                        generation,
+                        "The model result is too long to preview safely.",
+                    );
+                    return;
+                }
+                (
+                    PendingMenuAction::Selection {
+                        selected: selected.clone(),
+                        replacement: replacement.clone(),
+                    },
+                    replacement,
+                    format!("Replace selection ({} chars)", selected.chars().count()),
+                )
             }
-            (
-                PendingMenuAction::Selection {
-                    selected: selected.clone(),
-                    replacement: replacement.clone(),
-                },
-                replacement,
-                format!("Replace selection ({} chars)", selected.chars().count()),
-            )
-        } else if caret_is_continuation(&mode) {
-            let Some(merged) =
-                merge_ai(&base, &model_text).filter(|text| !text.is_empty() && text != &base)
-            else {
-                emit_caret_error(&handle, generation, "The model returned no usable change.");
-                return;
-            };
-            let label = change_label(&base, &merged);
-            (
-                PendingMenuAction::Line {
-                    base: base.clone(),
-                    replacement: merged.clone(),
-                    suffix: field.suffix.clone(),
-                    allow_replace: field.exact,
-                },
-                merged,
-                label,
-            )
-        } else {
-            if model_text == field_base {
-                emit_caret_error(&handle, generation, "The model returned no usable change.");
-                return;
+            RunScope::WholeField(original) => {
+                let replacement = if caret_is_continuation(&mode) {
+                    match merge_field_extension(&original, &model_text) {
+                        Some(merged) => merged,
+                        None => {
+                            emit_caret_error(
+                                &handle,
+                                generation,
+                                "The model returned no usable change.",
+                            );
+                            return;
+                        }
+                    }
+                } else {
+                    model_text.clone()
+                };
+                if replacement == original || replacement.trim() == original.trim() {
+                    emit_caret_error(&handle, generation, "The model returned no usable change.");
+                    return;
+                }
+                if replacement.chars().count() > MENU_RESULT_MAX_CHARS {
+                    emit_caret_error(
+                        &handle,
+                        generation,
+                        "The model result is too long to preview safely.",
+                    );
+                    return;
+                }
+                let from = original.chars().count();
+                let to = replacement.chars().count();
+                let label = if caret_is_continuation(&mode) {
+                    format!("Entire field + continuation · {from} → {to} chars")
+                } else {
+                    format!("Entire field · {from} → {to} chars")
+                };
+                (
+                    PendingMenuAction::WholeField {
+                        original,
+                        replacement: replacement.clone(),
+                    },
+                    replacement,
+                    label,
+                )
             }
-            let trailing: String = base
-                .chars()
-                .rev()
-                .take_while(|ch| ch.is_whitespace())
-                .collect::<String>()
-                .chars()
-                .rev()
-                .collect();
-            let replacement = format!("{}{}", model_text.trim_end(), trailing);
-            if replacement == base {
-                emit_caret_error(&handle, generation, "The model returned no usable change.");
-                return;
-            }
-            let label = change_label(&base, &replacement);
-            (
-                PendingMenuAction::Line {
-                    base: base.clone(),
-                    replacement: replacement.clone(),
-                    suffix: field.suffix.clone(),
-                    allow_replace: field.exact,
-                },
-                replacement,
-                label,
-            )
         };
         if generation != CARET_MENU_GENERATION.load(Ordering::SeqCst) {
             // The menu was closed or re-shown while the model was running.
             return;
         }
         let can_apply = menu_action_can_apply(&action);
+        let has_selection = matches!(action, PendingMenuAction::Selection { .. });
         let pending = PendingMenuResult {
             field: field.clone(),
             action,
@@ -3841,7 +4016,7 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
                 "label": label,
                 "canApply": can_apply,
                 "canCopy": true,
-                "hasSelection": selection.is_some(),
+                "hasSelection": has_selection,
                 "mode": mode,
             }),
         );
@@ -3863,21 +4038,19 @@ fn field_matches_pending(field: &FocusedField, pending: &PendingMenuResult) -> b
         PendingMenuAction::Selection { selected, .. } => {
             field.selection.as_deref() == Some(selected.as_str())
         }
-        PendingMenuAction::Line {
-            base,
-            suffix,
-            allow_replace,
-            replacement,
-        } => {
-            if !*allow_replace && !replacement.starts_with(base) {
-                return false;
-            }
-            field.line.trim_end() == base.trim_end()
-                && field.suffix.trim_end_matches(['\r', '\n'])
-                    == suffix.trim_end_matches(['\r', '\n'])
+        PendingMenuAction::WholeField { original, .. } => {
+            field
+                .selection
+                .as_deref()
+                .is_none_or(|text| text.trim().is_empty())
+                && field.whole_text.as_deref() == Some(original.as_str())
         }
         PendingMenuAction::Insert { .. } => {
             field.line.trim().is_empty()
+                && field
+                    .whole_text
+                    .as_deref()
+                    .is_none_or(|text| text.trim().is_empty())
                 && field
                     .selection
                     .as_deref()
@@ -3899,8 +4072,210 @@ fn foreground_is_target() -> bool {
     target_pid != 0 && foreground_pid() == Some(target_pid)
 }
 
+fn clear_accepted_text() {
+    if let Ok(mut slot) = LAST_ACCEPTED.lock() {
+        *slot = None;
+    }
+}
+
+fn restore_hidden_caret_menu(app: &AppHandle, window: Option<&tauri::WebviewWindow>) {
+    CARET_MENU_VISIBLE.store(true, Ordering::SeqCst);
+    if let Some(window) = window {
+        let _ = window.show();
+        let _ = window.emit("lekhok-caret-menu-reveal", ());
+    }
+    arm_menu_chord_when_released();
+    install_menu_hook(app.clone());
+}
+
+fn read_menu_field_settled() -> Option<FocusedField> {
+    for attempt in 0..5 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(35));
+        }
+        if let Some(field) = read_menu_field() {
+            return Some(field);
+        }
+    }
+    None
+}
+
+/// Replace the complete focused field with the previewed text. The caller has
+/// just re-read and matched the whole field; this function additionally
+/// verifies the field text before selecting it, selects only within that field
+/// (UIA document range or Scintilla's own selection messages), and never uses
+/// a blanket Ctrl+A keystroke that could hit unrelated page content.
+fn apply_whole_field(
+    field: &FocusedField,
+    original: &str,
+    replacement: &str,
+) -> Result<(), String> {
+    if !field.exact {
+        return set_value_pattern_field(&field.app_id, original, replacement);
+    }
+    if target_is_scintilla(field.target) {
+        select_all_scintilla(field.target)?;
+        return insert_accepted_text(replacement, true);
+    }
+    select_all_uia_field(&field.app_id, original)?;
+    insert_accepted_text(replacement, false)
+}
+
+#[cfg(windows)]
+fn select_all_uia_field(expected_app: &str, expected_text: &str) -> Result<(), String> {
+    use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, UIA_TextPatternId};
+    let automation = automation().ok_or("UI Automation is unavailable.")?;
+    let element = unsafe { automation.GetFocusedElement().ok() }.ok_or("No focused field.")?;
+    let pid = unsafe { element.CurrentProcessId().ok() }.ok_or("No focused process.")? as u32;
+    let app_matches = process_name(pid).is_some_and(|name| name.eq_ignore_ascii_case(expected_app));
+    if !app_matches {
+        return Err("Focus moved to another application.".to_string());
+    }
+    if unsafe { element.CurrentIsPassword().ok() }
+        .map(|value| value.as_bool())
+        .unwrap_or(true)
+    {
+        return Err("This field cannot be changed.".to_string());
+    }
+    let pattern =
+        unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
+            .map_err(|_| "The field no longer exposes editable text.".to_string())?;
+    let range = unsafe { pattern.DocumentRange() }
+        .map_err(|_| "The field text could not be read for replacement.".to_string())?;
+    let current = unsafe { range.GetText(MENU_FIELD_MAX_CHARS as i32 + 1) }
+        .map_err(|_| "The field text could not be verified.".to_string())?
+        .to_string();
+    if current != expected_text {
+        return Err("The focused text changed. Nothing was applied.".to_string());
+    }
+    unsafe { range.Select() }
+        .map_err(|_| "The field could not be selected for replacement.".to_string())?;
+    // Give the provider a beat to publish the full-field selection.
+    std::thread::sleep(Duration::from_millis(35));
+    let selection = unsafe { pattern.GetSelection() }
+        .map_err(|_| "The field selection could not be verified.".to_string())?;
+    if unsafe { selection.Length().ok() } != Some(1) {
+        return Err("The field could not be selected completely.".to_string());
+    }
+    let selected = unsafe { selection.GetElement(0) }
+        .map_err(|_| "The field selection could not be read.".to_string())?;
+    let selected_text = unsafe { selected.GetText(MENU_FIELD_MAX_CHARS as i32 + 1) }
+        .map_err(|_| "The field selection could not be verified.".to_string())?
+        .to_string();
+    if selected_text != expected_text {
+        return Err("The field could not be selected completely.".to_string());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn select_all_uia_field(_expected_app: &str, _expected_text: &str) -> Result<(), String> {
+    Err("OS-wide assist is implemented on Windows only.".to_string())
+}
+
+#[cfg(windows)]
+fn select_all_scintilla(target: isize) -> Result<(), String> {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+    if target == 0 {
+        return Err("The editor window is no longer available.".to_string());
+    }
+    let hwnd = HWND(target as *mut core::ffi::c_void);
+    const SCI_GETLENGTH: u32 = 2006;
+    const SCI_GETSELECTIONSTART: u32 = 2143;
+    const SCI_GETSELECTIONEND: u32 = 2145;
+    const SCI_SETSEL: u32 = 2160;
+    let length =
+        unsafe { SendMessageW(hwnd, SCI_GETLENGTH, Some(WPARAM(0)), Some(LPARAM(0))).0 } as isize;
+    if length <= 0 {
+        return Err("The editor has no text to replace.".to_string());
+    }
+    // SCI_SETSEL(0, -1) selects from the start to the end of the document.
+    unsafe {
+        SendMessageW(hwnd, SCI_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+    }
+    std::thread::sleep(Duration::from_millis(25));
+    let start = unsafe {
+        SendMessageW(
+            hwnd,
+            SCI_GETSELECTIONSTART,
+            Some(WPARAM(0)),
+            Some(LPARAM(0)),
+        )
+        .0
+    } as isize;
+    let end = unsafe { SendMessageW(hwnd, SCI_GETSELECTIONEND, Some(WPARAM(0)), Some(LPARAM(0))).0 }
+        as isize;
+    if start != 0 || end != length {
+        return Err("The editor text could not be selected completely.".to_string());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn select_all_scintilla(_target: isize) -> Result<(), String> {
+    Err("OS-wide assist is implemented on Windows only.".to_string())
+}
+
+#[cfg(windows)]
+fn set_value_pattern_field(
+    expected_app: &str,
+    expected_text: &str,
+    replacement: &str,
+) -> Result<(), String> {
+    use windows::Win32::UI::Accessibility::{IUIAutomationValuePattern, UIA_ValuePatternId};
+    let automation = automation().ok_or("UI Automation is unavailable.")?;
+    let element = unsafe { automation.GetFocusedElement().ok() }.ok_or("No focused field.")?;
+    let pid = unsafe { element.CurrentProcessId().ok() }.ok_or("No focused process.")? as u32;
+    let app_matches = process_name(pid).is_some_and(|name| name.eq_ignore_ascii_case(expected_app));
+    if !app_matches {
+        return Err("Focus moved to another application.".to_string());
+    }
+    if unsafe { element.CurrentIsPassword().ok() }
+        .map(|value| value.as_bool())
+        .unwrap_or(true)
+    {
+        return Err("This field cannot be changed.".to_string());
+    }
+    let pattern =
+        unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
+            .map_err(|_| "The field no longer exposes an editable value.".to_string())?;
+    if unsafe { pattern.CurrentIsReadOnly().ok() }
+        .map(|value| value.as_bool())
+        .unwrap_or(true)
+    {
+        return Err("The field is read-only.".to_string());
+    }
+    let current = unsafe { pattern.CurrentValue() }
+        .map_err(|_| "The field text could not be verified.".to_string())?
+        .to_string();
+    if current != expected_text {
+        return Err("The focused text changed. Nothing was applied.".to_string());
+    }
+    unsafe { pattern.SetValue(&windows::core::BSTR::from(replacement)) }
+        .map_err(|_| "The field refused the replacement.".to_string())?;
+    let after = unsafe { pattern.CurrentValue() }
+        .map_err(|_| "The replacement could not be verified.".to_string())?
+        .to_string();
+    if after != replacement {
+        return Err("The field did not accept the full replacement.".to_string());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn set_value_pattern_field(
+    _expected_app: &str,
+    _expected_text: &str,
+    _replacement: &str,
+) -> Result<(), String> {
+    Err("OS-wide assist is implemented on Windows only.".to_string())
+}
+
 /// Apply the result currently shown in the action panel to the pinned target.
-/// Validation happens before any injection; a stale selection/line is refused.
+/// Validation happens before any injection and again after hiding the panel;
+/// a stale selection, whole-field text change or focus move is refused with no
+/// text modification.
 pub fn caret_apply(app: &AppHandle) -> Result<String, String> {
     let Some(pending) = PENDING_MENU_RESULT
         .lock()
@@ -3910,52 +4285,48 @@ pub fn caret_apply(app: &AppHandle) -> Result<String, String> {
         return Err("Nothing to apply. Run an action first.".to_string());
     };
     if !menu_action_can_apply(&pending.action) {
-        return Err("This field only supports append suggestions.".to_string());
+        return Err("Nothing to apply. Run an action first.".to_string());
     }
     let window = app.get_webview_window("caret-menu");
-    let mut current = read_focused_field().or_else(read_menu_field);
-    if let Some(field) = current.as_ref() {
-        if !field_matches_pending(field, &pending) {
-            return Err("The focused text or selection changed. Nothing was applied.".to_string());
-        }
-    } else {
-        let target_pid = pending_target_pid();
-        let foreground = foreground_pid();
-        if target_pid != 0
-            && foreground.is_some_and(|pid| pid != target_pid && pid != std::process::id())
-        {
-            return Err("Focus moved to another application. Nothing was applied.".to_string());
-        }
-        // Our own non-activating panel can briefly own UIA focus; hide it and
-        // re-read the target before falling back to the captured foreground.
+    let mut current = read_menu_field();
+    if current.is_none() {
+        // The non-activating panel can briefly own UIA focus on some hosts.
+        // Hide it for a beat and re-read instead of trusting the old snapshot.
         if let Some(window) = window.as_ref() {
             let _ = window.hide();
         }
         std::thread::sleep(Duration::from_millis(70));
-        current = read_focused_field().or_else(read_menu_field);
-        if let Some(field) = current.as_ref() {
-            if !field_matches_pending(field, &pending) {
-                if let Some(window) = window.as_ref() {
-                    let _ = window.show();
-                }
-                return Err(
-                    "The focused text or selection changed. Nothing was applied.".to_string(),
-                );
-            }
-        } else if !foreground_is_target() {
-            if let Some(window) = window.as_ref() {
-                let _ = window.show();
-            }
-            return Err("Focus moved to another application. Nothing was applied.".to_string());
-        }
+        current = read_menu_field();
     }
-    let field = current.as_ref().unwrap_or(&pending.field);
+    let Some(field) = current else {
+        if foreground_is_target() {
+            restore_hidden_caret_menu(app, window.as_ref());
+            return Err(
+                "Could not apply: the focused field could not be verified. Nothing was applied."
+                    .to_string(),
+            );
+        }
+        close_caret_menu(app);
+        return Err(
+            "Could not apply: focus moved to another application. Nothing was applied.".to_string(),
+        );
+    };
+    if !field_matches_pending(&field, &pending) {
+        clear_pending_result();
+        close_caret_menu(app);
+        return Err(
+            "Could not apply: the focused text or selection changed. Nothing was applied."
+                .to_string(),
+        );
+    }
     let app_id = field.app_id.clone();
+    let whole_field = matches!(pending.action, PendingMenuAction::WholeField { .. });
     if let Ok(mut slot) = LAST_ACCEPTED.lock() {
         *slot = Some(AcceptedText {
-            app_id: field.app_id.clone(),
+            app_id: app_id.clone(),
             replacement: pending.preview.clone(),
             at: Instant::now(),
+            whole_field,
         });
     }
     // Hide and suspend the menu before injecting. CARET_MENU_VISIBLE must be
@@ -3967,7 +4338,25 @@ pub fn caret_apply(app: &AppHandle) -> Result<String, String> {
         let _ = window.hide();
     }
     std::thread::sleep(Duration::from_millis(50));
-    let prefer_unicode = target_is_scintilla(field.target);
+    let Some(fresh_field) = read_menu_field_settled() else {
+        clear_accepted_text();
+        close_caret_menu(app);
+        return Err(
+            "Could not apply: the target field was not available after closing the panel. Nothing was applied."
+                .to_string(),
+        );
+    };
+    if !field_matches_pending(&fresh_field, &pending)
+        || (pending_target_pid() != 0 && !foreground_is_target())
+    {
+        clear_accepted_text();
+        close_caret_menu(app);
+        return Err(
+            "Could not apply: the target text changed or focus moved. Nothing was applied."
+                .to_string(),
+        );
+    }
+    let prefer_unicode = target_is_scintilla(fresh_field.target);
     let result = match &pending.action {
         PendingMenuAction::Selection { replacement, .. } => {
             // The selection was re-validated just above and the panel never
@@ -3977,41 +4366,13 @@ pub fn caret_apply(app: &AppHandle) -> Result<String, String> {
         PendingMenuAction::Insert { replacement } => {
             insert_accepted_text(replacement, prefer_unicode)
         }
-        PendingMenuAction::Line {
-            base, replacement, ..
-        } => {
-            let (backspaces, insert) = replacement_plan(base, replacement);
-            let mut outcome = Ok(());
-            if backspaces > 0 {
-                outcome = send_backspaces(backspaces);
-            }
-            if outcome.is_ok() && !insert.is_empty() {
-                outcome = insert_accepted_text(&insert, prefer_unicode);
-            }
-            outcome
-        }
+        PendingMenuAction::WholeField {
+            original,
+            replacement,
+        } => apply_whole_field(&fresh_field, original, replacement),
     };
     match result {
         Ok(()) => {
-            if let PendingMenuAction::Line {
-                base,
-                replacement,
-                allow_replace,
-                suffix,
-            } = &pending.action
-            {
-                if *allow_replace && field.exact {
-                    let (_, inserted) = replacement_plan(base, replacement);
-                    settle_caret_after_insert(
-                        &app_id,
-                        field.target,
-                        base,
-                        replacement,
-                        suffix,
-                        &inserted,
-                    );
-                }
-            }
             clear_pending_result();
             if let Ok(mut slot) = MENU_FIELD.lock() {
                 *slot = None;
@@ -4023,14 +4384,12 @@ pub fn caret_apply(app: &AppHandle) -> Result<String, String> {
             Ok("Applied".to_string())
         }
         Err(error) => {
-            if let Ok(mut slot) = LAST_ACCEPTED.lock() {
-                *slot = None;
+            clear_accepted_text();
+            if foreground_is_target() {
+                restore_hidden_caret_menu(app, window.as_ref());
+            } else {
+                close_caret_menu(app);
             }
-            CARET_MENU_VISIBLE.store(true, Ordering::SeqCst);
-            if let Some(window) = window.as_ref() {
-                let _ = window.show();
-            }
-            install_menu_hook(app.clone());
             Err(format!("Could not apply: {error}"))
         }
     }
@@ -4357,6 +4716,73 @@ fn merge_ai(base: &str, output: &str) -> Option<String> {
     Some(format!("{base_trim}{separator}{continuation}"))
 }
 
+/// Merge a continuation returned for the action popup's whole-field or
+/// selection scope. Unlike the inline ghost's `merge_ai`, the result may be a
+/// multi-sentence field and up to `MENU_RESULT_MAX_CHARS`, so the short ghost
+/// cap does not apply. The output either already carries the base text or is a
+/// bare continuation appended at the end.
+fn merge_field_extension(base: &str, output: &str) -> Option<String> {
+    let text = output.trim().trim_matches('"').trim();
+    if text.is_empty() || text.chars().count() > MENU_RESULT_MAX_CHARS {
+        return None;
+    }
+    let base_trim = base.trim_end();
+    if base_trim.trim().is_empty() {
+        return Some(text.to_string());
+    }
+    if text.eq_ignore_ascii_case(base_trim) || text.trim() == base.trim() {
+        return None;
+    }
+    let lower_out = text.to_lowercase();
+    let lower_base = base_trim.to_lowercase();
+    if lower_out.starts_with(&lower_base) {
+        return Some(text.to_string());
+    }
+    // Reject a rewrite masquerading as a continuation when it repeats much of
+    // a multi-word base, matching the inline ghost's guard.
+    let base_words: Vec<String> = base_trim
+        .split_whitespace()
+        .map(|word| word.to_lowercase())
+        .collect();
+    if base_words.len() >= 4 {
+        let out_words: Vec<String> = text
+            .split_whitespace()
+            .map(|word| word.to_lowercase())
+            .collect();
+        let shared = out_words
+            .iter()
+            .filter(|word| base_words.contains(word))
+            .count();
+        if shared * 2 >= base_words.len() {
+            return None;
+        }
+    }
+    let mut continuation = text;
+    let last_word = base_trim.split_whitespace().last().unwrap_or("");
+    if !last_word.is_empty() {
+        if let Some((first, rest)) = continuation.split_once(char::is_whitespace) {
+            if first.eq_ignore_ascii_case(last_word) {
+                continuation = rest.trim_start();
+            }
+        } else if continuation.eq_ignore_ascii_case(last_word) {
+            continuation = "";
+        }
+    }
+    if continuation.trim().is_empty() {
+        return None;
+    }
+    let starts_punctuation = continuation
+        .chars()
+        .next()
+        .is_some_and(|ch| matches!(ch, ',' | '.' | '!' | '?' | ';' | ':'));
+    let separator = if starts_punctuation { "" } else { " " };
+    let merged = format!("{base_trim}{separator}{continuation}");
+    if merged.trim() == base.trim() || merged.chars().count() > MENU_RESULT_MAX_CHARS {
+        return None;
+    }
+    Some(merged)
+}
+
 // --- UI Automation ---------------------------------------------------------
 
 #[derive(Debug, Clone)]
@@ -4378,11 +4804,12 @@ enum PendingMenuAction {
         selected: String,
         replacement: String,
     },
-    Line {
-        base: String,
+    /// The whole focused field was sent to the model and the preview is the
+    /// complete replacement text. Apply validates the field text one last time
+    /// and replaces the field only through an explicit, scoped edit.
+    WholeField {
+        original: String,
         replacement: String,
-        suffix: String,
-        allow_replace: bool,
     },
     Insert {
         replacement: String,
@@ -4403,6 +4830,8 @@ fn menu_field_from_surface(surface: &CaretSurface) -> FocusedField {
         context: String::new(),
         window_context: String::new(),
         suffix: String::new(),
+        whole_text: None,
+        whole_text_too_long: false,
         caret: Some(surface.caret),
         target: surface.target,
         app_id: surface.app_id.clone(),
@@ -4418,18 +4847,134 @@ fn menu_field_from_surface(surface: &CaretSurface) -> FocusedField {
 /// Minimal field for the caret menu. Unlike `read_focused_field`, it does not
 /// require text: clicking the icon in an empty editor or with a text selection
 /// must still open the panel. This is the only path that reads the selected
-/// text; the icon loop uses a metadata-only surface.
+/// text; the icon loop uses a metadata-only surface. When no selection exists
+/// it also reads the bounded whole-field text and reports `too_long` rather
+/// than silently truncating.
+#[cfg(windows)]
 fn read_menu_field() -> Option<FocusedField> {
-    read_caret_surface(true)
-        .as_ref()
-        .map(menu_field_from_surface)
+    if let Some(field) = read_focused_field_whole() {
+        return Some(field);
+    }
+    let surface = read_caret_surface(true)?;
+    let mut field = menu_field_from_surface(&surface);
+    if field
+        .selection
+        .as_deref()
+        .is_some_and(|text| !text.trim().is_empty())
+    {
+        return Some(field);
+    }
+    let (whole_text, whole_text_too_long) = read_whole_text_for_surface(&surface);
+    field.whole_text = whole_text;
+    field.whole_text_too_long = whole_text_too_long;
+    Some(field)
+}
+
+#[cfg(not(windows))]
+fn read_menu_field() -> Option<FocusedField> {
+    None
 }
 
 fn last_surface_field() -> Option<FocusedField> {
-    LAST_SURFACE
-        .lock()
-        .ok()
-        .and_then(|slot| slot.as_ref().map(menu_field_from_surface))
+    let surface = LAST_SURFACE.lock().ok().and_then(|slot| slot.clone())?;
+    let mut field = menu_field_from_surface(&surface);
+    let (whole_text, whole_text_too_long) = read_whole_text_for_surface(&surface);
+    field.whole_text = whole_text;
+    field.whole_text_too_long = whole_text_too_long;
+    Some(field)
+}
+
+#[cfg(not(windows))]
+fn read_whole_text_for_surface(_surface: &CaretSurface) -> (Option<String>, bool) {
+    (None, false)
+}
+
+/// Bound the whole-field snapshot without ever truncating the input. A field
+/// over the budget is marked too long so the popup can refuse it explicitly.
+fn bound_menu_text(text: &str) -> (Option<String>, bool) {
+    if text.chars().count() > MENU_FIELD_MAX_CHARS {
+        (None, true)
+    } else {
+        (Some(text.to_string()), false)
+    }
+}
+
+/// Lightweight refusal check for an open panel. A password, payment, secret or
+/// blocked surface must close the popup even when UIA's next focused-element
+/// read transiently misses; ordinary unsupported/own windows keep it pinned.
+#[cfg(windows)]
+fn focused_field_refused() -> bool {
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
+    };
+    let Some(automation) = automation() else {
+        return false;
+    };
+    let Ok(element) = (unsafe { automation.GetFocusedElement() }) else {
+        return false;
+    };
+    let Ok(pid) = (unsafe { element.CurrentProcessId() }) else {
+        return false;
+    };
+    if pid as u32 == std::process::id() {
+        return false;
+    }
+    let app_id = process_name(pid as u32).unwrap_or_default();
+    let name = unsafe { element.CurrentName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let automation_id = unsafe { element.CurrentAutomationId() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let class_name = unsafe { element.CurrentClassName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let mut field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
+    if field_kind.is_sensitive()
+        || unsafe { element.CurrentIsPassword().ok() }
+            .map(|value| value.as_bool())
+            .unwrap_or(false)
+    {
+        return true;
+    }
+    let target = unsafe { element.CurrentNativeWindowHandle().ok() }
+        .map(|hwnd| hwnd.0 as isize)
+        .filter(|value| *value != 0)
+        .unwrap_or(pid as isize);
+    let title = window_title(target);
+    if crate::site_rules::classify(&app_id, &title, &name, field_kind).blocked {
+        return true;
+    }
+    if has_editable_pattern(&element) {
+        return false;
+    }
+    let Some(child) = editable_descendant(&automation, &element) else {
+        return false;
+    };
+    let child_name = unsafe { child.CurrentName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let child_automation_id = unsafe { child.CurrentAutomationId() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let child_class = unsafe { child.CurrentClassName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    field_kind = classify_field_text(&app_id, &child_name, &child_automation_id, &child_class);
+    field_kind.is_sensitive()
+        || unsafe { child.CurrentIsPassword().ok() }
+            .map(|value| value.as_bool())
+            .unwrap_or(false)
+        || crate::site_rules::classify(&app_id, &title, &child_name, field_kind).blocked
+        || (unsafe {
+            child
+                .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                .is_err()
+        } && unsafe {
+            child
+                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .is_err()
+        })
 }
 
 #[cfg(windows)]
@@ -4596,7 +5141,12 @@ fn scintilla_caret_surface(target: isize, app_id: &str) -> Option<CaretSurface> 
     }
 
     let direct = if target != 0 {
-        read_scintilla_field(HWND(target as *mut core::ffi::c_void), target, app_id)
+        read_scintilla_field(
+            HWND(target as *mut core::ffi::c_void),
+            target,
+            app_id,
+            false,
+        )
     } else {
         None
     };
@@ -4604,7 +5154,7 @@ fn scintilla_caret_surface(target: isize, app_id: &str) -> Option<CaretSurface> 
         field
     } else {
         let child = find_scintilla_child_deep(parent)?;
-        read_scintilla_field(child, child.0 as isize, app_id)?
+        read_scintilla_field(child, child.0 as isize, app_id, false)?
     };
     if field.field_kind.is_sensitive() {
         return None;
@@ -4964,6 +5514,12 @@ struct FocusedField {
     /// Text after the caret to the end of the line. Empty when the caret is at
     /// the end, or when the surface exposes only a value.
     suffix: String,
+    /// Complete text of the focused field, read only when opening/validating
+    /// the action popup. Background ghost polling leaves this `None`.
+    whole_text: Option<String>,
+    /// True when the field text was readable but exceeds the bounded popup
+    /// action limit; whole-field actions are refused instead of truncated.
+    whole_text_too_long: bool,
     caret: Option<RECT>,
     target: isize,
     /// Lowercase process image stem, e.g. "notepad", "winword", "chrome".
@@ -5247,6 +5803,138 @@ fn current_selection() -> Option<String> {
 
 #[cfg(windows)]
 fn read_focused_field() -> Option<FocusedField> {
+    read_focused_field_inner(false)
+}
+
+/// Menu-only read that also captures the complete focused field text up to
+/// `MENU_FIELD_MAX_CHARS`. The background ghost loop never calls this.
+#[cfg(windows)]
+fn read_focused_field_whole() -> Option<FocusedField> {
+    read_focused_field_inner(true)
+}
+
+#[cfg(windows)]
+fn read_whole_text_from_pattern(
+    pattern: &windows::Win32::UI::Accessibility::IUIAutomationTextPattern,
+) -> (Option<String>, bool) {
+    let Ok(range) = (unsafe { pattern.DocumentRange() }) else {
+        return (None, false);
+    };
+    let Ok(text) = (unsafe { range.GetText(MENU_FIELD_MAX_CHARS as i32 + 1) }) else {
+        return (None, false);
+    };
+    let text = text.to_string();
+    if text.chars().count() > MENU_FIELD_MAX_CHARS {
+        (None, true)
+    } else {
+        (Some(text), false)
+    }
+}
+
+#[cfg(windows)]
+fn read_whole_text_for_surface(surface: &CaretSurface) -> (Option<String>, bool) {
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationValuePattern,
+        UIA_TextPatternId, UIA_ValuePatternId,
+    };
+    let read_element = |candidate: &IUIAutomationElement| -> Option<(Option<String>, bool)> {
+        if let Ok(pattern) =
+            unsafe { candidate.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
+        {
+            return Some(read_whole_text_from_pattern(&pattern));
+        }
+        if let Ok(pattern) = unsafe {
+            candidate.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+        } {
+            if unsafe { pattern.CurrentIsReadOnly().ok() }
+                .map(|value| value.as_bool())
+                .unwrap_or(true)
+            {
+                return Some((None, false));
+            }
+            return Some(match unsafe { pattern.CurrentValue() } {
+                Ok(value) => bound_menu_text(&value.to_string()),
+                Err(_) => (None, false),
+            });
+        }
+        None
+    };
+    let Some(automation) = automation() else {
+        return (None, false);
+    };
+    let Ok(element) = (unsafe { automation.GetFocusedElement() }) else {
+        return (None, false);
+    };
+    let Ok(pid) = (unsafe { element.CurrentProcessId() }) else {
+        return (None, false);
+    };
+    let app_id = process_name(pid as u32).unwrap_or_default();
+    if !app_id.eq_ignore_ascii_case(&surface.app_id) {
+        return (None, false);
+    }
+    if unsafe { element.CurrentIsPassword().ok() }
+        .map(|value| value.as_bool())
+        .unwrap_or(true)
+    {
+        return (None, false);
+    }
+    let name = unsafe { element.CurrentName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let automation_id = unsafe { element.CurrentAutomationId() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let class_name = unsafe { element.CurrentClassName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
+    if field_kind.is_sensitive() {
+        return (None, false);
+    }
+    let title = window_title(surface.target);
+    if crate::site_rules::classify(&app_id, &title, &name, field_kind).blocked {
+        return (None, false);
+    }
+    if let Some(result) = read_element(&element) {
+        return result;
+    }
+    if let Some(child) = editable_descendant(&automation, &element) {
+        if unsafe { child.CurrentIsPassword().ok() }
+            .map(|value| value.as_bool())
+            .unwrap_or(true)
+        {
+            return (None, false);
+        }
+        let child_name = unsafe { child.CurrentName() }
+            .map(|value| value.to_string())
+            .unwrap_or_default();
+        let child_automation_id = unsafe { child.CurrentAutomationId() }
+            .map(|value| value.to_string())
+            .unwrap_or_default();
+        let child_class = unsafe { child.CurrentClassName() }
+            .map(|value| value.to_string())
+            .unwrap_or_default();
+        let child_kind =
+            classify_field_text(&app_id, &child_name, &child_automation_id, &child_class);
+        if child_kind.is_sensitive()
+            || crate::site_rules::classify(&app_id, &title, &child_name, child_kind).blocked
+        {
+            return (None, false);
+        }
+        if let Some(result) = read_element(&child) {
+            return result;
+        }
+    }
+    if target_is_scintilla(surface.target) {
+        return read_scintilla_whole_text(windows::Win32::Foundation::HWND(
+            surface.target as *mut core::ffi::c_void,
+        ));
+    }
+    (None, false)
+}
+
+#[cfg(windows)]
+fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
     use windows::Win32::UI::Accessibility::{
         IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
     };
@@ -5307,7 +5995,9 @@ fn read_focused_field() -> Option<FocusedField> {
     // Scintilla (Notepad++, SciTE) exposes no TextPattern and surfaces as a
     // Pane, not an Edit; read it through its own window messages before the
     // control-type filter would discard it.
-    if let Some(field) = native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id)) {
+    if let Some(field) =
+        native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id, with_whole))
+    {
         return Some(field);
     }
     // Any control type is eligible when it exposes an editable text/value
@@ -5353,62 +6043,95 @@ fn read_focused_field() -> Option<FocusedField> {
         }
     }
 
-    let (line, suffix, context, exact, text_caret, font_style, font_px_hint, window_context) =
-        if let Ok(pattern) =
-            unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
-        {
-            match line_from_text_pattern(&pattern) {
-                Some((line, suffix, context, rect, style, px)) => {
-                    let window_context = if WINDOW_CONTEXT_ENABLED.load(Ordering::SeqCst)
-                        && !field_kind.is_sensitive()
-                    {
-                        window_context_text(&pattern)
-                    } else {
-                        String::new()
-                    };
-                    (line, suffix, context, true, rect, style, px, window_context)
-                }
-                None => {
-                    trace("text pattern gave no line");
-                    return None;
-                }
+    let (
+        line,
+        suffix,
+        context,
+        exact,
+        text_caret,
+        font_style,
+        font_px_hint,
+        window_context,
+        whole_text,
+        whole_text_too_long,
+    ) = if let Ok(pattern) =
+        unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
+    {
+        match line_from_text_pattern(&pattern) {
+            Some((line, suffix, context, rect, style, px)) => {
+                let window_context = if WINDOW_CONTEXT_ENABLED.load(Ordering::SeqCst)
+                    && !field_kind.is_sensitive()
+                {
+                    window_context_text(&pattern)
+                } else {
+                    String::new()
+                };
+                let (whole_text, whole_text_too_long) = if with_whole {
+                    read_whole_text_from_pattern(&pattern)
+                } else {
+                    (None, false)
+                };
+                (
+                    line,
+                    suffix,
+                    context,
+                    true,
+                    rect,
+                    style,
+                    px,
+                    window_context,
+                    whole_text,
+                    whole_text_too_long,
+                )
             }
-        } else if let Ok(pattern) =
-            unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
-        {
-            if unsafe { pattern.CurrentIsReadOnly().ok()?.as_bool() } {
+            None => {
+                trace("text pattern gave no line");
                 return None;
             }
-            let value = unsafe { pattern.CurrentValue().ok()?.to_string() };
-            match last_line(&value) {
-                // A value pattern exposes no caret, so only append-only offers are
-                // safe, but it can still yield useful earlier context.
-                Some(line) => {
-                    let context = preceding_value_context(&value, &line);
-                    (
-                        line,
-                        String::new(),
-                        context,
-                        false,
-                        None,
-                        FontStyle::default(),
-                        None,
-                        String::new(),
-                    )
-                }
-                None => {
-                    trace("value pattern gave no line");
-                    return None;
-                }
-            }
-        } else if let Some(field) =
-            native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id))
-        {
-            return Some(field);
-        } else {
-            trace("no text or value pattern");
+        }
+    } else if let Ok(pattern) =
+        unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
+    {
+        if unsafe { pattern.CurrentIsReadOnly().ok()?.as_bool() } {
             return None;
+        }
+        let value = unsafe { pattern.CurrentValue().ok()?.to_string() };
+        let (whole_text, whole_text_too_long) = if with_whole {
+            bound_menu_text(&value)
+        } else {
+            (None, false)
         };
+        match last_line(&value) {
+            // A value pattern exposes no caret, so only append-only offers are
+            // safe, but it can still yield useful earlier context.
+            Some(line) => {
+                let context = preceding_value_context(&value, &line);
+                (
+                    line,
+                    String::new(),
+                    context,
+                    false,
+                    None,
+                    FontStyle::default(),
+                    None,
+                    String::new(),
+                    whole_text,
+                    whole_text_too_long,
+                )
+            }
+            None => {
+                trace("value pattern gave no line");
+                return None;
+            }
+        }
+    } else if let Some(field) =
+        native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id, with_whole))
+    {
+        return Some(field);
+    } else {
+        trace("no text or value pattern");
+        return None;
+    };
     if line.trim().is_empty() {
         trace("empty line");
         return None;
@@ -5422,6 +6145,8 @@ fn read_focused_field() -> Option<FocusedField> {
         context,
         window_context,
         suffix,
+        whole_text,
+        whole_text_too_long,
         caret,
         target,
         app_id,
@@ -5715,6 +6440,40 @@ unsafe fn caret_range_rect(
     })
 }
 
+/// Read the complete Scintilla document through value messages one byte at a
+/// time (custom messages cannot carry pointers across processes safely). This
+/// runs only when the action popup opens or validates a whole-field Apply.
+#[cfg(windows)]
+fn read_scintilla_whole_text(hwnd: windows::Win32::Foundation::HWND) -> (Option<String>, bool) {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+
+    const SCI_GETLENGTH: u32 = 2006;
+    const SCI_GETCHARAT: u32 = 2007;
+    let length =
+        unsafe { SendMessageW(hwnd, SCI_GETLENGTH, Some(WPARAM(0)), Some(LPARAM(0))).0 as isize };
+    if length < 0 || length > (MENU_FIELD_MAX_CHARS * 4) as isize {
+        return (None, true);
+    }
+    let mut bytes = Vec::with_capacity(length as usize);
+    let mut at = 0isize;
+    while at < length {
+        let byte = unsafe {
+            SendMessageW(
+                hwnd,
+                SCI_GETCHARAT,
+                Some(WPARAM(at as usize)),
+                Some(LPARAM(0)),
+            )
+            .0
+        };
+        bytes.push(byte as u32 as u8);
+        at += 1;
+    }
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    bound_menu_text(&text)
+}
+
 /// Scintilla (Notepad++, SciTE) answers none of the UIA text patterns, so the
 /// line, caret and line height come from its own window messages. Only a caret
 /// at the end of a line is offered, matching the other surfaces.
@@ -5723,6 +6482,7 @@ fn read_scintilla_field(
     hwnd: windows::Win32::Foundation::HWND,
     target: isize,
     app_id: &str,
+    with_whole: bool,
 ) -> Option<FocusedField> {
     use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
     use windows::Win32::Graphics::Gdi::ClientToScreen;
@@ -5853,6 +6613,11 @@ fn read_scintilla_field(
             right: point.x,
             bottom: point.y + height,
         };
+        let (whole_text, whole_text_too_long) = if with_whole {
+            read_scintilla_whole_text(hwnd)
+        } else {
+            (None, false)
+        };
         let (font_px, dark) = text_metrics(caret);
         trace(format!("scintilla line {} chars", line.chars().count()));
         Some(FocusedField {
@@ -5861,6 +6626,8 @@ fn read_scintilla_field(
             context,
             window_context: String::new(),
             suffix: String::new(),
+            whole_text,
+            whole_text_too_long,
             caret: Some(caret),
             target,
             app_id: app_id.to_string(),
@@ -6231,6 +6998,12 @@ unsafe extern "system" fn caret_menu_hook(
         let ctrl = (unsafe { GetAsyncKeyState(0x11) } as u16 & 0x8000) != 0;
         let shift = (unsafe { GetAsyncKeyState(0x10) } as u16 & 0x8000) != 0;
         if ctrl && shift {
+            if !MENU_CHORD_ARMED.load(Ordering::SeqCst) {
+                // The opening chord auto-repeated while the panel was still
+                // coming up (or the keys are still held). Swallow the repeat
+                // without closing the popup or reaching the global shortcut.
+                return windows::Win32::Foundation::LRESULT(1);
+            }
             // The panel toggle must close here and swallow the key; otherwise
             // the global shortcut would immediately reopen the panel.
             if let Some(app) = app.as_ref() {
@@ -6548,6 +7321,7 @@ fn apply_offer(app: &AppHandle, offer: &Offer) -> bool {
             app_id: field.app_id.clone(),
             replacement: offer.replacement.clone(),
             at: Instant::now(),
+            whole_field: false,
         });
     }
     if backspaces > 0 {
@@ -6818,18 +7592,19 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 mod tests {
     use super::{
         accepted_chunk_skip, accepted_line_guard, accepted_line_matches, ai_reference,
-        assist_instruction, binding_id, bound_clipboard_text, caret_icon_anchor, caret_instruction,
-        caret_is_continuation, caret_stuck_before_insert, change_label, clamp_continuation,
-        classify_field_text, clipboard_fallback_allowed, field_matches_pending,
+        assist_instruction, binding_id, bound_clipboard_text, bound_menu_text, caret_icon_anchor,
+        caret_instruction, caret_is_continuation, caret_stuck_before_insert, change_label,
+        clamp_continuation, classify_field_text, clipboard_fallback_allowed, field_matches_pending,
         finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
         ghost_mode_label, ghost_text, is_learnable_text, language_from_name,
         last_finished_sentence, learning_candidate, learning_delta, local_accept_learning_text,
-        menu_action_can_apply, menu_target_lost, merge_ai, normalize_key_choice, normalize_theme,
-        preceding_value_context, prose_has_sensitive_data, replacement_plan, sanitize_font_family,
-        sanitize_font_weight, style_for_app, tail_chars, Dpi, FocusedField, FontStyle,
-        GhostMetrics, KeyBinding, Offer, OfferOrigin, PendingMenuAction, PendingMenuResult, Point,
-        ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, RECT,
-        WORD_KEY_CHOICES,
+        menu_action_can_apply, menu_target_lost, merge_ai, merge_field_extension,
+        normalize_key_choice, normalize_theme, preceding_value_context, prose_has_sensitive_data,
+        replacement_plan, sanitize_font_family, sanitize_font_weight, style_for_app, tail_chars,
+        BusyCounter, Dpi, FocusedField, FontStyle, GhostMetrics, KeyBinding, Offer, OfferOrigin,
+        PendingMenuAction, PendingMenuResult, Point, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS,
+        CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS,
+        MENU_RESULT_MAX_CHARS, RECT, WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
     use std::collections::BTreeMap;
@@ -7131,6 +7906,8 @@ mod tests {
             context: "Earlier paragraph".into(),
             window_context: "Quoted thread text".into(),
             suffix: String::new(),
+            whole_text: None,
+            whole_text_too_long: false,
             caret: None,
             target: 1,
             app_id: "notepad".into(),
@@ -7504,13 +8281,15 @@ mod tests {
     }
 
     #[test]
-    fn pending_result_validation_checks_selection_and_line_identity() {
+    fn pending_result_validation_checks_selection_and_whole_field_identity() {
         let field = FocusedField {
             line: String::new(),
             selection: Some("hello world".into()),
             context: String::new(),
             window_context: String::new(),
             suffix: String::new(),
+            whole_text: None,
+            whole_text_too_long: false,
             caret: None,
             target: 7,
             app_id: "chrome".into(),
@@ -7534,28 +8313,90 @@ mod tests {
         changed.selection = Some("hello there".into());
         assert!(!field_matches_pending(&changed, &pending));
 
-        let line_field = FocusedField {
-            line: "I cant go ".into(),
+        let whole_field = FocusedField {
+            line: "Second line".into(),
             selection: None,
-            suffix: " today".into(),
+            suffix: String::new(),
+            whole_text: Some("First line\nSecond line".into()),
             app_id: "notepad".into(),
             target: 9,
             ..field
         };
-        let line_pending = PendingMenuResult {
-            field: line_field.clone(),
-            action: PendingMenuAction::Line {
-                base: "I cant go ".into(),
-                replacement: "I can't go ".into(),
-                suffix: " today".into(),
-                allow_replace: true,
+        let whole_pending = PendingMenuResult {
+            field: whole_field.clone(),
+            action: PendingMenuAction::WholeField {
+                original: "First line\nSecond line".into(),
+                replacement: "First line\nSecond line, polished.".into(),
             },
-            preview: "I can't go ".into(),
+            preview: "First line\nSecond line, polished.".into(),
         };
-        assert!(field_matches_pending(&line_field, &line_pending));
-        let mut changed_line = line_field.clone();
-        changed_line.line = "I cant go home ".into();
-        assert!(!field_matches_pending(&changed_line, &line_pending));
+        assert!(field_matches_pending(&whole_field, &whole_pending));
+        let mut changed_line = whole_field.clone();
+        changed_line.line = "Second line changed".into();
+        assert!(
+            field_matches_pending(&changed_line, &whole_pending),
+            "line-only edits do not change the validated whole-field snapshot"
+        );
+        let mut changed_whole = whole_field.clone();
+        changed_whole.whole_text = Some("First line\nSecond line changed".into());
+        assert!(!field_matches_pending(&changed_whole, &whole_pending));
+        let mut selected_whole = whole_field.clone();
+        selected_whole.selection = Some("Second".into());
+        assert!(!field_matches_pending(&selected_whole, &whole_pending));
+        let unreadable = FocusedField {
+            whole_text: None,
+            ..whole_field
+        };
+        assert!(!field_matches_pending(&unreadable, &whole_pending));
+    }
+
+    #[test]
+    fn whole_field_text_is_bounded_without_truncation() {
+        let short = "Hello world".to_string();
+        assert_eq!(bound_menu_text(&short), (Some(short.clone()), false));
+        let limit = "ক".repeat(MENU_FIELD_MAX_CHARS);
+        assert_eq!(
+            bound_menu_text(&limit),
+            (Some(limit.clone()), false),
+            "exactly at the limit is still safe"
+        );
+        let over = format!("{limit}x");
+        assert_eq!(bound_menu_text(&over), (None, true));
+    }
+
+    #[test]
+    fn field_extension_merges_long_fields_but_rejects_rewrites() {
+        let base = "This is a complete paragraph for rewriting. ".repeat(30);
+        let merged = merge_field_extension(&base, "It continues naturally.")
+            .expect("a long whole field may receive a short continuation");
+        assert!(merged.starts_with(base.trim_end()));
+        assert!(merged.ends_with(" It continues naturally."));
+        assert!(merged.chars().count() > MAX_LINE_CHARS as usize);
+        assert_eq!(
+            merge_field_extension("First paragraph.", "Second paragraph.").unwrap(),
+            "First paragraph. Second paragraph."
+        );
+        assert_eq!(
+            merge_field_extension("Hello", "Hello world.").unwrap(),
+            "Hello world."
+        );
+        assert!(merge_field_extension("Hello", "hello").is_none());
+        assert!(
+            merge_field_extension("This is a complete test", "This is a rewritten test").is_none()
+        );
+        assert!(merge_field_extension("", "   ").is_none());
+    }
+
+    #[test]
+    fn busy_counter_stays_busy_until_the_last_release() {
+        let counter = BusyCounter::new();
+        assert!(counter.acquire());
+        assert!(!counter.acquire());
+        assert_eq!(counter.active(), 2);
+        assert!(!counter.release());
+        assert_eq!(counter.active(), 1);
+        assert!(counter.release());
+        assert_eq!(counter.active(), 0);
     }
 
     #[test]
@@ -7569,7 +8410,7 @@ mod tests {
     }
 
     #[test]
-    fn menu_actions_apply_only_when_target_contract_allows() {
+    fn menu_actions_apply_only_with_a_real_change() {
         assert!(menu_action_can_apply(&PendingMenuAction::Selection {
             selected: "hello".into(),
             replacement: "hi".into(),
@@ -7577,24 +8418,30 @@ mod tests {
         assert!(menu_action_can_apply(&PendingMenuAction::Insert {
             replacement: "hello".into(),
         }));
-        // A value-only field cannot replace earlier text, only append.
-        assert!(!menu_action_can_apply(&PendingMenuAction::Line {
-            base: "hello".into(),
-            replacement: "hi".into(),
-            suffix: String::new(),
-            allow_replace: false,
+        assert!(!menu_action_can_apply(&PendingMenuAction::Insert {
+            replacement: "   ".into(),
         }));
-        assert!(menu_action_can_apply(&PendingMenuAction::Line {
-            base: "hello".into(),
+        // Whole-field replacement is allowed only when it actually changes
+        // text and stays inside the shared preview/result bound.
+        assert!(menu_action_can_apply(&PendingMenuAction::WholeField {
+            original: "hello".into(),
             replacement: "hello there".into(),
-            suffix: String::new(),
-            allow_replace: false,
         }));
-        assert!(menu_action_can_apply(&PendingMenuAction::Line {
-            base: "hello".into(),
-            replacement: "hi".into(),
-            suffix: String::new(),
-            allow_replace: true,
+        assert!(!menu_action_can_apply(&PendingMenuAction::WholeField {
+            original: "hello".into(),
+            replacement: "hello".into(),
+        }));
+        assert!(!menu_action_can_apply(&PendingMenuAction::WholeField {
+            original: "hello".into(),
+            replacement: "   ".into(),
+        }));
+        assert!(menu_action_can_apply(&PendingMenuAction::WholeField {
+            original: "hello".into(),
+            replacement: "x".repeat(MENU_RESULT_MAX_CHARS),
+        }));
+        assert!(!menu_action_can_apply(&PendingMenuAction::WholeField {
+            original: "hello".into(),
+            replacement: "x".repeat(MENU_RESULT_MAX_CHARS + 1),
         }));
     }
 
@@ -7606,6 +8453,8 @@ mod tests {
             context: String::new(),
             window_context: String::new(),
             suffix: String::new(),
+            whole_text: None,
+            whole_text_too_long: false,
             caret: None,
             target: 11,
             app_id: "chrome".into(),
@@ -7682,6 +8531,7 @@ mod tests {
                 app_id: "notepad".into(),
                 replacement: "Hello world".into(),
                 at: std::time::Instant::now(),
+                whole_field: false,
             });
         }
         assert!(accepted_line_guard("notepad", "Hello world"));
@@ -7690,6 +8540,19 @@ mod tests {
         assert!(!accepted_line_guard("notepad", "A different line"));
         assert!(accepted_chunk_skip("notepad"));
         assert!(!accepted_chunk_skip("chrome"));
+        if let Ok(mut slot) = super::LAST_ACCEPTED.lock() {
+            *slot = Some(super::AcceptedText {
+                app_id: "notepad".into(),
+                replacement: "First line\nSecond line".into(),
+                at: std::time::Instant::now(),
+                whole_field: true,
+            });
+        }
+        assert!(
+            accepted_line_guard("notepad", "A different first line"),
+            "a whole-field model replacement stays out of learning on every line"
+        );
+        assert!(!accepted_line_guard("chrome", "A different first line"));
         if let Ok(mut slot) = super::LAST_ACCEPTED.lock() {
             *slot = None;
         }
@@ -7711,6 +8574,8 @@ mod tests {
             context: String::new(),
             window_context: String::new(),
             suffix: " world".into(),
+            whole_text: None,
+            whole_text_too_long: false,
             caret: None,
             target: 5,
             app_id: "notepad".into(),
