@@ -221,6 +221,26 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
+**Revision 31 (2026-12-16, Offline Dictionary online pack catalog and verified download):**
+The Settings → Offline Dictionary panel now shows an **Available packs to
+download** list backed by `dictionary_catalog`, starting with
+`lekhok-open-bn-en` 2026.12.16 (English ↔ Bengali, 79,993 entries, 398,000
+valid forms, 20,664,261 bytes, license/attribution/sources/pinned SHA-256).
+Users click **Download & install** (or Download update), see progress and an
+Installed badge, open the static **Release page**, or use Refresh; manual
+Install from file remains. New `dictionary_download_install` downloads only
+the fixed pinned HTTPS URL via the proxy-aware agent with single-flight guard,
+180 s timeout, 64 MB cap, progress events, exact size + SHA-256 verification,
+temp cleanup, manifest id/version match and atomic install.
+`dictionary_open_release` opens only the catalog release URL. Catalog/download
+are explicit UI actions, never on the editor typing path; both offline toggles
+remain off by default. Gate: desktop 117/5 ignored (+2 catalog tests), npm
+build + 42 tests (+1 catalog UI test), core 184/2 ignored (+152 no-default),
+bench PASS p95 0.005 ms, FFI 12/1+2, IME 23 + release DLL, caret 23/2,
+Android JVM 29, debug APK, privacy/core-sync/fmt PASS. Still open: installed
+and live named-app UI click/download check not run; ≥500 EN/BN typo benchmark
+and external-app meaning popup pending; no workflow Verified.
+
 **Revision 30 (2026-12-16, v0.1.18-preview release prep and publication):**
 PR #74 merged (`3962479`) with the open EN↔BN dictionary pack builder/core
 fixes. Version bumped to `0.1.18-preview` (`version_code=118`) across

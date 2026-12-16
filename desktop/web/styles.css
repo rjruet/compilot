@@ -1594,6 +1594,23 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
   min-width: 92px;
 }
 
+.dictionary-pack {
+  align-items: flex-start;
+}
+
+.dictionary-pack .local-model-text {
+  min-width: 0;
+}
+
+.dictionary-pack .local-model-text small {
+  overflow-wrap: anywhere;
+}
+
+.dictionary-pack > .pause-group {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .download-progress {
   display: flex;
   align-items: center;

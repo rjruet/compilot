@@ -611,6 +611,41 @@ fn dictionary_status(
 }
 
 #[tauri::command]
+fn dictionary_catalog(
+    state: State<'_, dictionary::DictionaryState>,
+) -> Vec<dictionary::DictionaryCatalogEntry> {
+    state.catalog()
+}
+
+#[tauri::command]
+fn dictionary_open_release(id: String) -> Result<(), String> {
+    let entry = dictionary::catalog_entry(&id)
+        .ok_or_else(|| "That dictionary pack is not in the available list.".to_string())?;
+    let url = entry.release_url;
+    #[cfg(windows)]
+    {
+        hidden_command(Path::new("cmd.exe"))
+            .args(["/C", "start", "", url])
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Could not open the dictionary release page: {error}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let program = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        Command::new(program)
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Could not open the dictionary release page: {error}"))
+    }
+}
+
+#[tauri::command]
 fn dictionary_pick(window: tauri::Window) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
     window
@@ -634,6 +669,32 @@ async fn dictionary_install(
     })
     .await
     .map_err(|error| format!("Dictionary task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn dictionary_download_install(
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<dictionary::DictionaryStatus, String> {
+    let app_for = app.clone();
+    let task_id = id.clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let state = app_for.state::<dictionary::DictionaryState>();
+        state.download_and_install(&app_for, &task_id)
+    })
+    .await
+    .map_err(|error| format!("Dictionary download task failed: {error}"))?;
+    if let Err(error) = &outcome {
+        let _ = app.emit(
+            "lekhok-dictionary-download",
+            serde_json::json!({
+                "id": id,
+                "phase": "error",
+                "message": error,
+            }),
+        );
+    }
+    outcome
 }
 
 #[tauri::command]
@@ -3335,8 +3396,11 @@ fn main() {
             record_correction,
             inline_ai_grammar,
             dictionary_status,
+            dictionary_catalog,
+            dictionary_open_release,
             dictionary_pick,
             dictionary_install,
+            dictionary_download_install,
             dictionary_reverify,
             dictionary_remove,
             dictionary_lookup,

@@ -58,6 +58,11 @@ const dictionaryRefresh = element("dictionaryRefresh");
 const dictionaryMeanings = element("dictionaryMeanings");
 const dictionaryTypos = element("dictionaryTypos");
 const dictionaryHint = element("dictionaryHint");
+const dictionaryCatalogList = element("dictionaryCatalogList");
+const dictionaryDownloadProgress = element("dictionaryDownloadProgress");
+const dictionaryDownloadBar = element("dictionaryDownloadBar");
+const dictionaryDownloadText = element("dictionaryDownloadText");
+const dictionaryCatalogStatus = element("dictionaryCatalogStatus");
 const meaningPopup = element("meaningPopup");
 const meaningWord = element("meaningWord");
 const meaningSource = element("meaningSource");
@@ -961,7 +966,7 @@ const SETTINGS_PANELS = {
     },
     dictionary: {
         title: "Offline Dictionary",
-        description: "Install an open-license dictionary pack for local meanings and typo fixes.",
+        description: "Download or install an open-license dictionary pack for local meanings and typo fixes.",
     },
     shortcuts: {
         title: "Keyboard shortcuts",
@@ -1305,6 +1310,8 @@ function wireSettingsNavigation() {
         buttons[next]?.focus();
     });
 }
+let dictionaryCatalog = [];
+let dictionaryDownloading = "";
 function renderDictionaryStatus(status) {
     if (status.installed) {
         const entryLabel = `${status.entryCount} ${status.entryCount === 1 ? "entry" : "entries"}`;
@@ -1323,6 +1330,144 @@ function renderDictionaryStatus(status) {
             "No dictionary pack installed. Install a .lekhokdict file with license, attribution and source metadata.";
         dictionaryReverify.disabled = true;
         dictionaryRemove.disabled = true;
+    }
+}
+function renderDictionaryCatalog() {
+    dictionaryCatalogList.replaceChildren();
+    for (const entry of dictionaryCatalog) {
+        const row = document.createElement("div");
+        row.className = "local-model dictionary-pack";
+        const text = document.createElement("div");
+        text.className = "local-model-text";
+        const title = document.createElement("strong");
+        title.textContent = `${entry.name} · v${entry.version}`;
+        const description = document.createElement("small");
+        description.textContent = entry.description;
+        const stats = document.createElement("small");
+        stats.textContent = `${entry.languages} · ${entry.entryCount} entries · ${entry.validWordCount} valid forms · ${formatBytes(entry.bytes)}`;
+        const license = document.createElement("small");
+        license.textContent = `License: ${entry.license}`;
+        const attribution = document.createElement("small");
+        attribution.textContent = `Attribution: ${entry.attribution}`;
+        const sha = document.createElement("small");
+        sha.textContent = `SHA-256: ${entry.sha256}`;
+        text.append(title, description, stats, license, attribution, sha);
+        const actions = document.createElement("div");
+        actions.className = "pause-group";
+        const upToDate = entry.installed && entry.installedVersion === entry.version;
+        if (upToDate) {
+            const badge = document.createElement("span");
+            badge.className = "muted";
+            badge.textContent = "Installed";
+            actions.append(badge);
+        }
+        else {
+            if (entry.installed && entry.installedVersion) {
+                const badge = document.createElement("span");
+                badge.className = "muted";
+                badge.textContent = `Update from ${entry.installedVersion}`;
+                actions.append(badge);
+            }
+            const install = document.createElement("button");
+            install.type = "button";
+            install.className = "ghost";
+            install.textContent =
+                dictionaryDownloading === entry.id
+                    ? "Downloading…"
+                    : entry.installed
+                        ? "Download update"
+                        : "Download & install";
+            install.disabled = dictionaryDownloading !== "";
+            install.addEventListener("click", () => {
+                void downloadDictionaryFromCatalog(entry.id);
+            });
+            actions.append(install);
+        }
+        const release = document.createElement("button");
+        release.type = "button";
+        release.className = "ghost";
+        release.textContent = "Release page";
+        release.addEventListener("click", () => {
+            void openDictionaryRelease(entry.id);
+        });
+        actions.append(release);
+        row.append(text, actions);
+        dictionaryCatalogList.append(row);
+    }
+}
+async function loadDictionaryCatalog() {
+    if (!window.__TAURI__) {
+        dictionaryCatalogStatus.textContent = "The download list needs the desktop app.";
+        return;
+    }
+    try {
+        dictionaryCatalog = await invoke("dictionary_catalog");
+        renderDictionaryCatalog();
+        const count = dictionaryCatalog.length;
+        dictionaryCatalogStatus.textContent =
+            count > 0
+                ? `${count} open-license pack${count === 1 ? "" : "s"} available. Nothing is downloaded until you click a button; each file is checked against its pinned SHA-256 before install.`
+                : "No downloadable dictionary packs are configured.";
+    }
+    catch (error) {
+        dictionaryCatalogStatus.textContent = String(error);
+    }
+}
+async function downloadDictionaryFromCatalog(id) {
+    if (!window.__TAURI__ || dictionaryDownloading)
+        return;
+    dictionaryDownloading = id;
+    renderDictionaryCatalog();
+    dictionaryDownloadProgress.hidden = false;
+    dictionaryDownloadBar.style.width = "0%";
+    dictionaryDownloadText.textContent = "Starting download…";
+    dictionaryCatalogStatus.textContent =
+        "Downloading and verifying. Nothing is installed until the pinned SHA-256 matches.";
+    try {
+        const status = await invoke("dictionary_download_install", { id });
+        dictionaryDownloading = "";
+        dictionaryDownloadProgress.hidden = true;
+        renderDictionaryStatus(status);
+        dictionaryHint.textContent = `Downloaded and installed ${status.id} ${status.version}.`;
+        await loadDictionaryCatalog();
+        dictionaryCatalogStatus.textContent = `Installed ${status.id} ${status.version}. Enable the offline features below when you want them.`;
+    }
+    catch (error) {
+        dictionaryDownloading = "";
+        dictionaryDownloadProgress.hidden = true;
+        dictionaryCatalogStatus.textContent = String(error);
+        renderDictionaryCatalog();
+    }
+}
+function handleDictionaryDownload(event) {
+    if (event.id !== dictionaryDownloading)
+        return;
+    if (event.phase === "downloading" || event.phase === "verified") {
+        const received = event.downloaded ?? 0;
+        const total = event.total ?? 0;
+        const percent = total > 0 ? Math.min(100, (received / total) * 100) : 0;
+        dictionaryDownloadBar.style.width = `${percent.toFixed(1)}%`;
+        dictionaryDownloadText.textContent =
+            event.phase === "verified"
+                ? "SHA-256 verified. Installing…"
+                : `${formatBytes(received)} of ${formatBytes(total)}`;
+        return;
+    }
+    if (event.phase === "error") {
+        dictionaryDownloading = "";
+        dictionaryDownloadProgress.hidden = true;
+        dictionaryCatalogStatus.textContent = event.message ?? "Dictionary download failed.";
+        renderDictionaryCatalog();
+    }
+}
+async function openDictionaryRelease(id) {
+    if (!window.__TAURI__)
+        return;
+    try {
+        await invoke("dictionary_open_release", { id });
+    }
+    catch (error) {
+        dictionaryCatalogStatus.textContent = String(error);
     }
 }
 async function loadDictionaryStatus(announce = false) {
@@ -1352,6 +1497,7 @@ async function installDictionaryPack() {
         const status = await invoke("dictionary_install", { path });
         renderDictionaryStatus(status);
         dictionaryHint.textContent = `Installed ${status.id} ${status.version}.`;
+        void loadDictionaryCatalog();
     }
     catch (error) {
         dictionaryHint.textContent = String(error);
@@ -1366,6 +1512,7 @@ async function reverifyDictionaryPack() {
         dictionaryHint.textContent = status.installed
             ? "Dictionary pack verified."
             : "No dictionary pack installed.";
+        void loadDictionaryCatalog();
     }
     catch (error) {
         dictionaryHint.textContent = String(error);
@@ -1378,6 +1525,7 @@ async function removeDictionaryPack() {
         const status = await invoke("dictionary_remove");
         renderDictionaryStatus(status);
         dictionaryHint.textContent = "Dictionary pack removed.";
+        void loadDictionaryCatalog();
     }
     catch (error) {
         dictionaryHint.textContent = String(error);
@@ -2907,6 +3055,7 @@ function wireEvents() {
     });
     dictionaryRefresh.addEventListener("click", () => {
         void loadDictionaryStatus(true);
+        void loadDictionaryCatalog();
     });
     meaningClose.addEventListener("click", () => {
         hideMeaningPopup();
@@ -2938,6 +3087,7 @@ function wireEvents() {
         void lookupMeaningFromEditor();
     });
     void loadDictionaryStatus();
+    void loadDictionaryCatalog();
     window.addEventListener("resize", () => renderInlineChips());
     window.__TAURI__?.event?.listen("lekhok-inline-shortcut", (event) => {
         const mode = event.payload?.mode === "typo" ? "typo" : "grammar";
@@ -4627,6 +4777,7 @@ async function wireTauriEvents() {
             void handleModelComplete(message.payload);
         });
         await event.listen("lekhok-model-download", (message) => handleCatalogDownload(message.payload));
+        await event.listen("lekhok-dictionary-download", (message) => handleDictionaryDownload(message.payload));
         await event.listen("lekhok-refresh", () => {
             void updateStatus();
         });

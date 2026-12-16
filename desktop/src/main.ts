@@ -365,6 +365,11 @@ const dictionaryRefresh = element<HTMLButtonElement>("dictionaryRefresh");
 const dictionaryMeanings = element<HTMLInputElement>("dictionaryMeanings");
 const dictionaryTypos = element<HTMLInputElement>("dictionaryTypos");
 const dictionaryHint = element<HTMLElement>("dictionaryHint");
+const dictionaryCatalogList = element<HTMLDivElement>("dictionaryCatalogList");
+const dictionaryDownloadProgress = element<HTMLDivElement>("dictionaryDownloadProgress");
+const dictionaryDownloadBar = element<HTMLSpanElement>("dictionaryDownloadBar");
+const dictionaryDownloadText = element<HTMLSpanElement>("dictionaryDownloadText");
+const dictionaryCatalogStatus = element<HTMLElement>("dictionaryCatalogStatus");
 const meaningPopup = element<HTMLElement>("meaningPopup");
 const meaningWord = element<HTMLElement>("meaningWord");
 const meaningSource = element<HTMLElement>("meaningSource");
@@ -1381,7 +1386,7 @@ const SETTINGS_PANELS: Record<SettingsPanelKey, SettingsPanelInfo> = {
   },
   dictionary: {
     title: "Offline Dictionary",
-    description: "Install an open-license dictionary pack for local meanings and typo fixes.",
+    description: "Download or install an open-license dictionary pack for local meanings and typo fixes.",
   },
   shortcuts: {
     title: "Keyboard shortcuts",
@@ -1801,6 +1806,36 @@ interface DictionaryStatusView {
   path: string;
 }
 
+interface DictionaryCatalogEntryView {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  languages: string;
+  entryCount: number;
+  validWordCount: number;
+  license: string;
+  attribution: string;
+  source: string;
+  releaseUrl: string;
+  downloadUrl: string;
+  bytes: number;
+  sha256: string;
+  installed: boolean;
+  installedVersion: string;
+}
+
+interface DictionaryDownloadEvent {
+  id: string;
+  phase: "downloading" | "verified" | "installed" | "error";
+  downloaded?: number;
+  total?: number;
+  message?: string;
+}
+
+let dictionaryCatalog: DictionaryCatalogEntryView[] = [];
+let dictionaryDownloading = "";
+
 interface DictionaryEntryView {
   headword: string;
   language: string;
@@ -1840,6 +1875,144 @@ function renderDictionaryStatus(status: DictionaryStatusView): void {
   }
 }
 
+function renderDictionaryCatalog(): void {
+  dictionaryCatalogList.replaceChildren();
+  for (const entry of dictionaryCatalog) {
+    const row = document.createElement("div");
+    row.className = "local-model dictionary-pack";
+    const text = document.createElement("div");
+    text.className = "local-model-text";
+    const title = document.createElement("strong");
+    title.textContent = `${entry.name} · v${entry.version}`;
+    const description = document.createElement("small");
+    description.textContent = entry.description;
+    const stats = document.createElement("small");
+    stats.textContent = `${entry.languages} · ${entry.entryCount} entries · ${entry.validWordCount} valid forms · ${formatBytes(entry.bytes)}`;
+    const license = document.createElement("small");
+    license.textContent = `License: ${entry.license}`;
+    const attribution = document.createElement("small");
+    attribution.textContent = `Attribution: ${entry.attribution}`;
+    const sha = document.createElement("small");
+    sha.textContent = `SHA-256: ${entry.sha256}`;
+    text.append(title, description, stats, license, attribution, sha);
+
+    const actions = document.createElement("div");
+    actions.className = "pause-group";
+    const upToDate = entry.installed && entry.installedVersion === entry.version;
+    if (upToDate) {
+      const badge = document.createElement("span");
+      badge.className = "muted";
+      badge.textContent = "Installed";
+      actions.append(badge);
+    } else {
+      if (entry.installed && entry.installedVersion) {
+        const badge = document.createElement("span");
+        badge.className = "muted";
+        badge.textContent = `Update from ${entry.installedVersion}`;
+        actions.append(badge);
+      }
+      const install = document.createElement("button");
+      install.type = "button";
+      install.className = "ghost";
+      install.textContent =
+        dictionaryDownloading === entry.id
+          ? "Downloading…"
+          : entry.installed
+            ? "Download update"
+            : "Download & install";
+      install.disabled = dictionaryDownloading !== "";
+      install.addEventListener("click", () => {
+        void downloadDictionaryFromCatalog(entry.id);
+      });
+      actions.append(install);
+    }
+    const release = document.createElement("button");
+    release.type = "button";
+    release.className = "ghost";
+    release.textContent = "Release page";
+    release.addEventListener("click", () => {
+      void openDictionaryRelease(entry.id);
+    });
+    actions.append(release);
+
+    row.append(text, actions);
+    dictionaryCatalogList.append(row);
+  }
+}
+
+async function loadDictionaryCatalog(): Promise<void> {
+  if (!window.__TAURI__) {
+    dictionaryCatalogStatus.textContent = "The download list needs the desktop app.";
+    return;
+  }
+  try {
+    dictionaryCatalog = await invoke<DictionaryCatalogEntryView[]>("dictionary_catalog");
+    renderDictionaryCatalog();
+    const count = dictionaryCatalog.length;
+    dictionaryCatalogStatus.textContent =
+      count > 0
+        ? `${count} open-license pack${count === 1 ? "" : "s"} available. Nothing is downloaded until you click a button; each file is checked against its pinned SHA-256 before install.`
+        : "No downloadable dictionary packs are configured.";
+  } catch (error) {
+    dictionaryCatalogStatus.textContent = String(error);
+  }
+}
+
+async function downloadDictionaryFromCatalog(id: string): Promise<void> {
+  if (!window.__TAURI__ || dictionaryDownloading) return;
+  dictionaryDownloading = id;
+  renderDictionaryCatalog();
+  dictionaryDownloadProgress.hidden = false;
+  dictionaryDownloadBar.style.width = "0%";
+  dictionaryDownloadText.textContent = "Starting download…";
+  dictionaryCatalogStatus.textContent =
+    "Downloading and verifying. Nothing is installed until the pinned SHA-256 matches.";
+  try {
+    const status = await invoke<DictionaryStatusView>("dictionary_download_install", { id });
+    dictionaryDownloading = "";
+    dictionaryDownloadProgress.hidden = true;
+    renderDictionaryStatus(status);
+    dictionaryHint.textContent = `Downloaded and installed ${status.id} ${status.version}.`;
+    await loadDictionaryCatalog();
+    dictionaryCatalogStatus.textContent = `Installed ${status.id} ${status.version}. Enable the offline features below when you want them.`;
+  } catch (error) {
+    dictionaryDownloading = "";
+    dictionaryDownloadProgress.hidden = true;
+    dictionaryCatalogStatus.textContent = String(error);
+    renderDictionaryCatalog();
+  }
+}
+
+function handleDictionaryDownload(event: DictionaryDownloadEvent): void {
+  if (event.id !== dictionaryDownloading) return;
+  if (event.phase === "downloading" || event.phase === "verified") {
+    const received = event.downloaded ?? 0;
+    const total = event.total ?? 0;
+    const percent = total > 0 ? Math.min(100, (received / total) * 100) : 0;
+    dictionaryDownloadBar.style.width = `${percent.toFixed(1)}%`;
+    dictionaryDownloadText.textContent =
+      event.phase === "verified"
+        ? "SHA-256 verified. Installing…"
+        : `${formatBytes(received)} of ${formatBytes(total)}`;
+    return;
+  }
+  if (event.phase === "error") {
+    dictionaryDownloading = "";
+    dictionaryDownloadProgress.hidden = true;
+    dictionaryCatalogStatus.textContent = event.message ?? "Dictionary download failed.";
+    renderDictionaryCatalog();
+  }
+}
+
+async function openDictionaryRelease(id: string): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    await invoke("dictionary_open_release", { id });
+  } catch (error) {
+    dictionaryCatalogStatus.textContent = String(error);
+  }
+}
+
 async function loadDictionaryStatus(announce = false): Promise<void> {
   if (!window.__TAURI__) return;
   try {
@@ -1864,6 +2037,7 @@ async function installDictionaryPack(): Promise<void> {
     const status = await invoke<DictionaryStatusView>("dictionary_install", { path });
     renderDictionaryStatus(status);
     dictionaryHint.textContent = `Installed ${status.id} ${status.version}.`;
+    void loadDictionaryCatalog();
   } catch (error) {
     dictionaryHint.textContent = String(error);
   }
@@ -1877,6 +2051,7 @@ async function reverifyDictionaryPack(): Promise<void> {
     dictionaryHint.textContent = status.installed
       ? "Dictionary pack verified."
       : "No dictionary pack installed.";
+    void loadDictionaryCatalog();
   } catch (error) {
     dictionaryHint.textContent = String(error);
   }
@@ -1888,6 +2063,7 @@ async function removeDictionaryPack(): Promise<void> {
     const status = await invoke<DictionaryStatusView>("dictionary_remove");
     renderDictionaryStatus(status);
     dictionaryHint.textContent = "Dictionary pack removed.";
+    void loadDictionaryCatalog();
   } catch (error) {
     dictionaryHint.textContent = String(error);
   }
@@ -3501,6 +3677,7 @@ function wireEvents(): void {
   });
   dictionaryRefresh.addEventListener("click", () => {
     void loadDictionaryStatus(true);
+    void loadDictionaryCatalog();
   });
   meaningClose.addEventListener("click", () => {
     hideMeaningPopup();
@@ -3531,6 +3708,7 @@ function wireEvents(): void {
     void lookupMeaningFromEditor();
   });
   void loadDictionaryStatus();
+  void loadDictionaryCatalog();
   window.addEventListener("resize", () => renderInlineChips());
   window.__TAURI__?.event?.listen<{ mode?: string }>(
     "lekhok-inline-shortcut",
@@ -5393,6 +5571,10 @@ async function wireTauriEvents(): Promise<void> {
     await event.listen<CatalogDownloadEvent>(
       "lekhok-model-download",
       (message) => handleCatalogDownload(message.payload),
+    );
+    await event.listen<DictionaryDownloadEvent>(
+      "lekhok-dictionary-download",
+      (message) => handleDictionaryDownload(message.payload),
     );
     await event.listen("lekhok-refresh", () => {
       void updateStatus();

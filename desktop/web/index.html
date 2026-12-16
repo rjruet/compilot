@@ -543,17 +543,30 @@
                 <p class="ai-note">
                   Install an openly licensed <code>.lekhokdict</code> pack
                   (for example Wiktionary CC BY-SA data with attribution).
+                  Pick a verified pack below or choose a file you downloaded.
                   Lookups and typo suggestions run entirely on this computer;
                   no text is sent until you explicitly use the meaning shortcut
                   and AI fallback is enabled.
                 </p>
                 <div class="row">
-                  <button class="ghost" id="dictionaryInstall" type="button">Install dictionary pack…</button>
+                  <button class="ghost" id="dictionaryInstall" type="button">Install from file…</button>
                   <button class="ghost" id="dictionaryReverify" type="button">Reverify</button>
                   <button class="ghost" id="dictionaryRemove" type="button">Remove</button>
                   <button class="ghost" id="dictionaryRefresh" type="button">Refresh</button>
                 </div>
                 <p class="ai-note" id="dictionaryLicense"></p>
+                <div class="local-runtime">
+                  <span><strong>Available packs to download</strong></span>
+                  <span class="muted">HTTPS · SHA-256 verified before install</span>
+                </div>
+                <div class="local-model-list" id="dictionaryCatalogList"></div>
+                <div class="download-progress" id="dictionaryDownloadProgress" hidden>
+                  <div class="download-bar"><span id="dictionaryDownloadBar"></span></div>
+                  <span class="muted" id="dictionaryDownloadText">Starting…</span>
+                </div>
+                <p class="ai-note" id="dictionaryCatalogStatus" role="status" aria-live="polite">
+                  Checking available dictionary packs…
+                </p>
                 <label class="toggle-row">
                   <input id="dictionaryMeanings" type="checkbox" />
                   <span>
@@ -578,7 +591,8 @@
                   </span>
                 </label>
                 <p class="ai-note" id="dictionaryHint">
-                  Local lookup shortcut: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>`</kbd>.
+                  Nothing is downloaded until you click a button. Local lookup shortcut:
+                  <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>`</kbd>.
                   AI fallback runs only after an explicit shortcut on a local miss.
                 </p>
               </section>

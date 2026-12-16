@@ -77,6 +77,11 @@ test("existing controls stay in their mapped panels and ids remain unique", () =
       "dictionaryRefresh",
       "dictionaryMeanings",
       "dictionaryTypos",
+      "dictionaryCatalogList",
+      "dictionaryDownloadProgress",
+      "dictionaryDownloadBar",
+      "dictionaryDownloadText",
+      "dictionaryCatalogStatus",
     ],
     shortcuts: [
       "languageShortcut",

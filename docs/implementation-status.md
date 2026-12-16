@@ -25,6 +25,41 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-16 - Offline Dictionary online pack catalog and verified download
+
+- **Online pack list in Settings → Offline Dictionary:** new **Available packs
+  to download** section renders the catalog returned by the new
+  `dictionary_catalog` command. It lists `lekhok-open-bn-en` version
+  `2026.12.16` (English ↔ Bengali, 79,993 entries, 398,000 valid forms,
+  20,664,261 bytes, data license, attribution, sources and pinned SHA-256)
+  with **Download & install** / **Download update**, an **Installed** badge
+  when the installed id/version matches, a **Release page** button, a
+  progress bar/text area (`lekhok-dictionary-download` events) and a
+  `role="status"` catalog status line. **Refresh** reloads both installed
+  status and the list. **Install from file…** remains for manual packs. Both
+  offline toggles remain off by default; catalog fetch/download are explicit UI
+  actions and are not called from the editor input/typing path.
+- **Verified download and install backend:** new `dictionary_download_install`
+  runs on `spawn_blocking`; `DictionaryState` has a single-flight
+  `AtomicBool` guard; fixed pinned HTTPS URL from `CATALOG` (unknown ids
+  rejected); `lekhok_core::ai::http_agent()` respects the configured proxy;
+  180 s timeout; Content-Length/streamed byte cap 64 MB; progress emits about
+  every 200 ms; exact byte count and SHA-256 must match before install; unique
+  temp file is removed on every exit; manifest id/version must match the
+  catalog entry before the existing atomic install replaces the pack.
+  `dictionary_open_release` opens only the static catalog release URL. No
+  user text is sent and temp files never survive an error.
+- **Tests/gate:** desktop Rust **117 passed / 5 ignored** (+2 catalog tests);
+  npm build + **42 tests** PASS (+1 catalog UI/wiring test); core **184 passed
+  / 2 ignored** (all-targets) and **152 passed** (`--no-default-features`);
+  bench `--check` PASS (175 samples; p50 0.003 ms / p95 0.005 ms / p99
+  0.020 ms; typos/grammar 100%; LID 99.1%); FFI **12 passed / 1 ignored + 2
+  conformance**; Windows IME **23 passed** + release DLL built; caret icon
+  **23 passed / 2 ignored**; Android **29 JVM tests** passed and debug APK
+  **BUILD SUCCESSFUL**; Android privacy/core-sync PASS; formatting PASS.
+  Not run: live named-app click/download/install UI check and installed public
+  artifact check; no workflow is Verified.
+
 ## 2026-12-16 - v0.1.18-preview release prep
 
 - **Release prep:** PR #74 merged (`3962479`); version bumped to
