@@ -6,7 +6,7 @@
 **Latest desktop slice (v0.1.15-preview, 2026-12-16):** learned prefix buckets bound completion lookup in the shared core; local offers paint on the first observed line change and completed words are also learned at word boundaries (chat Send capture). The overlay shows `Local` / `AI` / `AI fix` source badges and a visible secondary AI lane (drafting placeholder, streamed continuation, then ready alternate) while a local suggestion stays primary. A separate opt-in **Proofread with AI** pass aligns corrected text into exact single-token `old → new` fix chips (`OfferOrigin::AiFix`, never learned, never replacing local/fix chips; multi-token/word-count rewrites rejected). Metadata-only diagnostics (`assist_diagnostics`) report app, reader, gate, counts, timing and hide reasons with no text/titles/URLs/keys/paths; text-bearing traces were scrubbed. Notepad++ Scintilla reads text before the caret and its suffix for span-safe mid-line fixes; Chromium contenteditables (WhatsApp Web) gain a bounded raw-view fallback and Chat classification. No live named-app UI acceptance was run for this slice.
 
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.15-preview (Tauri v2, Windows), Android IME v0.1.15-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
+**Build:** desktop v0.1.16-preview (Tauri v2, Windows), Android IME v0.1.16-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -90,10 +90,16 @@ setup.
   read; task UP-TO-DATE); npm build + **20 tests** PASS; `cargo fmt --check`
   PASS for core and desktop. `FullCorpusInstrumentedTest` on a device/emulator
   was **not** run; no live named-app UI checks were run; version remains
-  `0.1.15-preview`; committed as `56e3073` and pushed to
+  `0.1.15-preview` at slice time; committed as `56e3073` and pushed to
   `feat/windows-ai-errors-popup-inline`; hosted CI run **49811955023** succeeded
   (core, bench, desktop, caret, FFI, IME, Android debug + core sync, mobile).
-  No release/PR merge yet; docs follow-up commit records this CI result.
+- **Release prep (2026-12-16):** feature PR **#67** merged to `main` as
+  `d7892bf` after all checks passed (CI runs 49812538977 / 49814089422).
+  Version bumped to `0.1.16-preview` (`verify-version` version_code 116) across
+  core/desktop/Android manifests and lockfiles; Android native libraries
+  rebuilt for all three ABIs and `android/core-artifacts.json` synced; release
+  notes added at `docs/release-notes/0.1.16-preview.md`. Preview release only
+  (no signing secrets; no Verified workflows).
 - **Remaining gaps:** external-app correction chips are shown in the ghost
   overlay at the caret, not independently anchored above each word/span;
   non-editable selection-only surface is implemented but not live-tested; no

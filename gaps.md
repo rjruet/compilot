@@ -210,7 +210,9 @@ chips are overlay-at-caret rather than per-word geometry, external
 `Ctrl+Shift+G/T` is local-only (AI grammar runs on the idle pass), DPAPI
 profile encryption pending, `FullCorpusInstrumentedTest` not rerun on device,
 no live named-app UI check; committed as `56e3073`, pushed, hosted CI run
-49811955023 succeeded; no PR merge/release yet. **No workflow Verified.**
+49811955023 succeeded; feature PR #67 subsequently merged to main (`d7892bf`)
+and release prep bumped the tree to `0.1.16-preview` with rebuilt Android
+libraries; no public release tag verified in this revision yet. **No workflow Verified.**
 
 **Revision 25 (2026-12-16, v0.1.15-preview local-first streaming, proofreading diagnostics and surface fixes):**
 Shared-core learned completion now uses two-character prefix buckets,
