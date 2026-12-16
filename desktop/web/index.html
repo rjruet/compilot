@@ -440,12 +440,26 @@
                 <small>
                   Off unless you turn it on. Learned words and phrases from your
                   local profile paint immediately and stay the primary suggestion.
-                  When a local suggestion exists, AI runs in the background only
-                  as a cycle alternate you can switch to; when no local suggestion
-                  exists, AI can supply the continuation after the delay below.
-                  The focused text and read-only context are sent to the model
-                  source selected below. A downloaded local model keeps it on this
-                  computer; a cloud key sends it to your endpoint.
+                  When a local suggestion exists, AI streams its full-sentence draft
+                  into a visible secondary slot you can cycle to; when no local
+                  suggestion exists, AI supplies the primary continuation after the
+                  delay below. The focused text and read-only context are sent to
+                  the model source selected below. A downloaded local model keeps it
+                  on this computer; a cloud key sends it to your endpoint.
+                </small>
+              </span>
+            </label>
+            <label class="toggle-row">
+              <input id="assistProofread" type="checkbox" />
+              <span>
+                <strong>Proofread with AI</strong>
+                <small>
+                  Off unless you turn it on. After a longer pause, sends the
+                  current line to the selected model for spelling, grammar and
+                  punctuation fixes. Results appear only as exact
+                  <code>old → new</code> fix chips beside the local suggestion;
+                  nothing is replaced until you accept one. Incognito, sensitive
+                  fields, blocked apps and link/secret lines stay silent.
                 </small>
               </span>
             </label>
@@ -727,6 +741,23 @@
               <button class="ghost" id="ghostStatsReset" type="button">Reset</button>
             </div>
             <p class="ai-note" id="ghostStatsStatus" role="status" aria-live="polite"></p>
+            <div class="shortcut-row">
+              <div class="shortcut-label">
+                <strong>Write-anywhere diagnostics</strong>
+                <small>
+                  Metadata only: app, reader path, gate, counts, timing and the
+                  last reason no suggestion was shown. Field text, titles, links
+                  and keys are never included.
+                </small>
+              </div>
+              <div class="shortcut-input">
+                <button class="ghost" id="assistDiagnosticsRefresh" type="button">
+                  Refresh diagnostics
+                </button>
+              </div>
+            </div>
+            <pre class="ai-note context-preview" id="assistDiagnostics" hidden></pre>
+            <p class="ai-note" id="assistDiagnosticsStatus" role="status" aria-live="polite"></p>
           </section>
 
           <section class="sheet-section" id="catalogSection">

@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-16 (v0.1.14-preview)
+**Last revised:** 2026-12-16 (v0.1.15-preview)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -189,6 +189,35 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 `RELEASE_REPO_TOKEN` now publishes end to end; the installed first paint is
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
+
+**Revision 25 (2026-12-16, v0.1.15-preview local-first streaming, proofreading diagnostics and surface fixes):**
+Shared-core learned completion now uses two-character prefix buckets,
+maintaining O(prefix-bucket) lookup with rebuild on profile replacement and
+fallback on raw-map mutation; high-confidence typo pairs and contraction rules
+were expanded. Windows Write-anywhere paints local offers on the first observed
+line change and learns completed words at trailing-whitespace boundaries while
+keeping privacy/accepted-line guards. The overlay now shows source badges and
+a visible secondary AI lane: drafting placeholder, streamed continuation, then
+ready alternate, without changing local primary/fix chips. A separate opt-in
+**Proofread with AI** lane requests corrected text, aligns exact single-token
+edits into `AI fix` chips (`OfferOrigin::AiFix`), rejects token-count/no-op/
+cross-script/value-field results, and never learns model text. Metadata-only
+diagnostics and trace scrubbing remove text/title/URL/key content; Notepad++
+Scintilla reads partial line + suffix for span-safe mid-line fixes; Chromium
+contenteditables get a 48-node raw-view fallback and WhatsApp Web "Type a
+message" classifies as Chat. Android native libraries were rebuilt from the
+shared core (bindings unchanged). Gates: core 172/2 ignored (predict_bench p50
+0.1438 ms / p95 0.1891 ms), bench PASS (175 samples; p50 0.004 / p95 0.008 /
+p99 0.030 ms; typo and grammar 100%, LID 99.1%, Bengali slices 100%), desktop
+112/5 ignored, FFI 12/1 + 2 conformance, IME 23 + release DLL, mobile core 143,
+Android debug BUILD SUCCESSFUL, Android JVM 29 passed (rerun), instrumented
+Kotlin compiled, npm build + 15 tests PASS, core sync/version `0.1.15-preview`/
+115 PASS. Still open: no live named-app checks (WhatsApp Web Chrome/Edge,
+Notepad++ end/mid-line, Word/Excel, native apps, all-eligible-app matrix); no
+licensed general EN/BN lexicon; AI proofreading only single-token aligned fixes
+and waits while continuation is busy; local profile plaintext/opt-in learning;
+no publisher signing or Verified workflow. Public release pending at revision
+time; no workflow Verified.
 
 **Revision 24 (2026-12-16, v0.1.14-preview local-first learned ghost + AI alternate):**
 Windows Write-anywhere suggestions are now strictly local-first for display:

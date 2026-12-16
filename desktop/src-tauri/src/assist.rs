@@ -57,6 +57,11 @@ const AI_MIN_INTERVAL: Duration = Duration::from_millis(150);
 /// A short pause at a completed word boundary commits a learning chunk, so
 /// short phrases are learned without waiting for a full sentence.
 const LEARN_IDLE: Duration = Duration::from_millis(700);
+/// A dedicated proofreading pass is slower than continuation and should not
+/// fire while the writer is mid-word. It is separate from the continuation
+/// delay and only runs when the explicit opt-in is enabled.
+const PROOFREAD_IDLE: Duration = Duration::from_millis(650);
+const PROOFREAD_MIN_INTERVAL: Duration = Duration::from_millis(1_200);
 const AI_MIN_CHARS: usize = 6;
 const ASSIST_WIDTH: f64 = 450.0;
 const ASSIST_HEIGHT: f64 = 72.0;
@@ -293,6 +298,7 @@ fn ai_min_interval(name: &str) -> Duration {
 #[derive(Clone)]
 struct AssistPrefs {
     ai_on: bool,
+    proofread_on: bool,
     incognito: bool,
     learning_on: bool,
     ai_source: String,
@@ -309,6 +315,7 @@ fn prefs(app: &AppHandle) -> AssistPrefs {
         .and_then(|desktop| {
             desktop.settings.lock().ok().map(|settings| AssistPrefs {
                 ai_on: settings.assist_ai,
+                proofread_on: settings.assist_proofread,
                 incognito: settings.assist_incognito,
                 learning_on: settings.assist_learning,
                 ai_source: settings.assist_ai_source.clone(),
@@ -322,6 +329,7 @@ fn prefs(app: &AppHandle) -> AssistPrefs {
         })
         .unwrap_or(AssistPrefs {
             ai_on: false,
+            proofread_on: false,
             incognito: false,
             learning_on: false,
             ai_source: "remote".into(),
@@ -338,8 +346,19 @@ fn prefs(app: &AppHandle) -> AssistPrefs {
 enum OfferOrigin {
     Local,
     Ai,
+    AiFix,
     Phonetic,
     Review,
+}
+
+fn source_label(origin: OfferOrigin) -> &'static str {
+    match origin {
+        OfferOrigin::Local => "local",
+        OfferOrigin::Ai => "ai",
+        OfferOrigin::AiFix => "ai-fix",
+        OfferOrigin::Phonetic => "phonetic",
+        OfferOrigin::Review => "review",
+    }
 }
 
 #[derive(Clone)]
@@ -369,6 +388,7 @@ impl Offer {
     }
 }
 
+#[derive(Clone)]
 struct Shown {
     /// Ranked offers for the same caret. Index 0 is the engine's best
     /// suggestion; the cycle key walks the list without rebuilding it.
@@ -380,6 +400,10 @@ struct Shown {
     font_px: f64,
     font_style: FontStyle,
     dark: bool,
+    /// A live AI continuation tail painted in a secondary slot while a local
+    /// primary is active. `Some("")` means the request is in flight; it never
+    /// modifies the active offer or cycle order.
+    ai_draft: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -506,8 +530,11 @@ impl GhostMetrics {
 struct AssistState {
     shown: Mutex<Option<Shown>>,
     last_ai: Mutex<Option<AiMemo>>,
+    last_proofread: Mutex<Option<AiMemo>>,
     ai_busy: AtomicBool,
     ai_cancel: AtomicBool,
+    proofread_busy: AtomicBool,
+    proofread_cancel: AtomicBool,
     metrics: Mutex<GhostMetrics>,
     generation: AtomicU64,
     /// The base line the writer dismissed with Esc. Local offers stay hidden
@@ -601,12 +628,29 @@ fn state() -> &'static AssistState {
     STATE.get_or_init(|| AssistState {
         shown: Mutex::new(None),
         last_ai: Mutex::new(None),
+        last_proofread: Mutex::new(None),
         ai_busy: AtomicBool::new(false),
         ai_cancel: AtomicBool::new(false),
+        proofread_busy: AtomicBool::new(false),
+        proofread_cancel: AtomicBool::new(false),
         metrics: Mutex::new(GhostMetrics::default()),
         generation: AtomicU64::new(0),
         dismissed: Mutex::new(String::new()),
     })
+}
+
+/// A second, non-active preview rendered below the primary ghost. Used for a
+/// streaming AI draft or an AI alternate while a local suggestion stays
+/// primary. It never changes what the accept key applies.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct SecondaryPayload {
+    text: String,
+    label: String,
+    fix: bool,
+    source: String,
+    /// `drafting`, `streaming`, or `ready`.
+    state: String,
 }
 
 /// Inline ghost line payload: only the continuation text and enough type
@@ -623,6 +667,10 @@ struct AssistPayload {
     /// For a fix: the changed text (`dont → doesn't`, or `hello`). Empty for a
     /// pure continuation ghost.
     label: String,
+    /// `local`, `ai`, `ai-fix`, `phonetic`, or `review`.
+    source: String,
+    /// Visible parallel AI draft or alternate while the primary stays local.
+    secondary: Option<SecondaryPayload>,
     /// The writer's accept key, so the key hint never names a key that will
     /// not accept the suggestion.
     accept_label: String,
@@ -642,6 +690,82 @@ struct AssistPayload {
     font_weight: u32,
     italic: bool,
     underline: bool,
+}
+
+/// Metadata-only snapshot for Settings → Write-anywhere diagnostics. It never
+/// contains field text, window titles, URLs, keys, or file paths.
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteAnywhereDiagnostics {
+    pub enabled: bool,
+    pub app_id: String,
+    pub app_name: String,
+    pub field_kind: String,
+    /// `uia-text`, `uia-value`, `scintilla`, or `none`.
+    pub reader: String,
+    pub gate: String,
+    pub line_chars: usize,
+    pub has_caret: bool,
+    pub exact: bool,
+    pub learned_words: u64,
+    pub local_offers: usize,
+    pub alternatives: usize,
+    pub active_source: String,
+    pub ai_state: String,
+    pub proofread_state: String,
+    pub last_local_us: u64,
+    pub last_ai_first_token_ms: u64,
+    pub last_hide_reason: String,
+}
+
+static DIAGNOSTICS: OnceLock<Mutex<WriteAnywhereDiagnostics>> = OnceLock::new();
+static LAST_READ_ISSUE: OnceLock<Mutex<String>> = OnceLock::new();
+
+fn diag() -> &'static Mutex<WriteAnywhereDiagnostics> {
+    DIAGNOSTICS.get_or_init(|| Mutex::new(WriteAnywhereDiagnostics::default()))
+}
+
+fn diag_update(update: impl FnOnce(&mut WriteAnywhereDiagnostics)) {
+    if let Ok(mut value) = diag().lock() {
+        update(&mut value);
+    }
+}
+
+fn note_read_issue(reason: &str) {
+    let slot = LAST_READ_ISSUE.get_or_init(|| Mutex::new(String::new()));
+    if let Ok(mut value) = slot.lock() {
+        value.clear();
+        value.push_str(reason);
+    }
+}
+
+fn last_read_issue() -> String {
+    LAST_READ_ISSUE
+        .get_or_init(|| Mutex::new(String::new()))
+        .lock()
+        .map(|value| value.clone())
+        .unwrap_or_default()
+}
+
+fn clear_read_issue() {
+    note_read_issue("");
+}
+
+/// On-demand diagnostics for Settings. Text is never stored in the snapshot;
+/// the learned-word count comes from the shared local profile status.
+pub fn diagnostics(app: &AppHandle) -> WriteAnywhereDiagnostics {
+    let mut snapshot = diag().lock().map(|value| value.clone()).unwrap_or_default();
+    snapshot.learned_words = app
+        .try_state::<AppState>()
+        .and_then(|state| {
+            state
+                .engine
+                .lock()
+                .ok()
+                .map(|engine| engine.status().stats.learned_words)
+        })
+        .unwrap_or(0);
+    snapshot
 }
 
 /// What the floating bar shows about the surface the ghost line is reading.
@@ -1441,6 +1565,8 @@ pub fn start(app: &AppHandle) {
         loop {
             std::thread::sleep(TICK);
             if !assist_enabled(&handle) {
+                state().ai_cancel.store(true, Ordering::SeqCst);
+                state().proofread_cancel.store(true, Ordering::SeqCst);
                 if current_offer().is_some() {
                     hide(&handle);
                 }
@@ -1455,9 +1581,28 @@ pub fn start(app: &AppHandle) {
                 learn_last_line.clear();
                 learn_target = -1;
                 learn_app.clear();
+                diag_update(|value| {
+                    value.enabled = false;
+                    value.app_id.clear();
+                    value.app_name.clear();
+                    value.field_kind.clear();
+                    value.reader = "none".into();
+                    value.gate = "assist-off".into();
+                    value.line_chars = 0;
+                    value.has_caret = false;
+                    value.exact = false;
+                    value.local_offers = 0;
+                    value.alternatives = 0;
+                    value.active_source.clear();
+                    value.ai_state = "off".into();
+                    value.proofread_state = "off".into();
+                    value.last_hide_reason = "assist-off".into();
+                });
                 continue;
             }
             let Some(field) = read_focused_field() else {
+                state().ai_cancel.store(true, Ordering::SeqCst);
+                state().proofread_cancel.store(true, Ordering::SeqCst);
                 if current_offer().is_some() {
                     hide(&handle);
                 }
@@ -1472,10 +1617,57 @@ pub fn start(app: &AppHandle) {
                 learn_last_line.clear();
                 learn_target = -1;
                 learn_app.clear();
+                let reason = last_read_issue();
+                diag_update(|value| {
+                    value.enabled = true;
+                    value.app_id.clear();
+                    value.app_name.clear();
+                    value.field_kind.clear();
+                    value.reader = "none".into();
+                    value.gate = if reason.is_empty() {
+                        "no-editable-field".into()
+                    } else {
+                        reason.clone()
+                    };
+                    value.line_chars = 0;
+                    value.has_caret = false;
+                    value.exact = false;
+                    value.local_offers = 0;
+                    value.alternatives = 0;
+                    value.active_source.clear();
+                    value.last_hide_reason = "no-field".into();
+                });
                 continue;
             };
             publish_context(&handle, &field);
             remember_app(&field);
+            let reader = if field.app_id.eq_ignore_ascii_case("notepad++")
+                || field.app_id.eq_ignore_ascii_case("scite")
+            {
+                "scintilla"
+            } else if field.exact {
+                "uia-text"
+            } else {
+                "uia-value"
+            };
+            let gate = if app_disabled(&handle, &field.app_id) {
+                "app-disabled"
+            } else if field.field_kind.is_sensitive() {
+                "sensitive-field"
+            } else {
+                "eligible"
+            };
+            diag_update(|value| {
+                value.enabled = true;
+                value.app_id = field.app_id.clone();
+                value.app_name = app_name(&field.app_id);
+                value.field_kind = format!("{:?}", field.field_kind).to_lowercase();
+                value.reader = reader.into();
+                value.gate = gate.into();
+                value.line_chars = field.line.chars().count();
+                value.has_caret = field.caret.is_some();
+                value.exact = field.exact;
+            });
             // Keep trailing spaces: they are what tell the engine the writer
             // finished a word and wants the next one. Trimming them turned
             // every pause into a "complete this word" request that usually
@@ -1508,7 +1700,8 @@ pub fn start(app: &AppHandle) {
                     learn_changed_at = Instant::now();
                 }
                 let due = learn_changed_at.elapsed() >= LEARN_IDLE
-                    || line.ends_with(['.', '!', '?', '।', '\n', '\r']);
+                    || line.ends_with(['.', '!', '?', '।', '\n', '\r'])
+                    || line.ends_with([' ', '\t']);
                 if due {
                     if let Some((candidate, new_prefix)) = learning_delta(&learn_prefix, &line) {
                         learn_prefix = new_prefix;
@@ -1533,6 +1726,7 @@ pub fn start(app: &AppHandle) {
                 last_context = field.context.clone();
                 last_change = Instant::now();
                 stable = 0;
+                diag_update(|value| value.last_hide_reason = "short-line".into());
                 continue;
             }
             if field.target != last_target
@@ -1559,6 +1753,7 @@ pub fn start(app: &AppHandle) {
                 last_change = Instant::now();
                 stable = 0;
                 state().ai_cancel.store(true, Ordering::SeqCst);
+                state().proofread_cancel.store(true, Ordering::SeqCst);
                 clear_dismissed();
                 let stale = current_offer()
                     .map(|offer| offer.base.trim_end() != line || offer.suffix != suffix)
@@ -1566,7 +1761,7 @@ pub fn start(app: &AppHandle) {
                 if stale {
                     hide(&handle);
                 }
-                continue;
+                diag_update(|value| value.last_hide_reason = "line-changed".into());
             }
             stable = stable.saturating_add(1);
             if stable < STABLE_TICKS {
@@ -1577,6 +1772,7 @@ pub fn start(app: &AppHandle) {
                 .unwrap_or(true);
             if missing {
                 if dismissed_for(&line) {
+                    diag_update(|value| value.last_hide_reason = "dismissed".into());
                     continue;
                 }
                 if !show_local(
@@ -1596,8 +1792,15 @@ pub fn start(app: &AppHandle) {
                     // Leaving the local slot empty is expected while the model
                     // builds the continuation. Hiding here would bump the
                     // generation and discard the result that is about to paint.
-                    if !prefs(&handle).ai_on {
+                    if !prefs(&handle).ai_on && !prefs(&handle).proofread_on {
+                        diag_update(|value| {
+                            value.last_hide_reason = "no-local-offer-ai-off".into()
+                        });
                         hide(&handle);
+                    } else {
+                        diag_update(|value| {
+                            value.last_hide_reason = "no-local-offer-ai-waiting".into()
+                        });
                     }
                 }
             }
@@ -1613,6 +1816,7 @@ pub fn start(app: &AppHandle) {
             // the immediate learned completion probe (AI is not called here).
             if !phonetic && !short_line {
                 maybe_ai(&handle, &field, last_change.elapsed());
+                maybe_proofread(&handle, &field, last_change.elapsed());
             }
         }
     });
@@ -1941,6 +2145,7 @@ fn freeze_accept() {
         *slot = Some(FrozenAccept(offer));
     }
     state().ai_cancel.store(true, Ordering::SeqCst);
+    state().proofread_cancel.store(true, Ordering::SeqCst);
 }
 
 fn take_frozen_accept() -> Option<FrozenAccept> {
@@ -1957,6 +2162,7 @@ fn hide(app: &AppHandle) {
         *slot = None;
     }
     state().ai_cancel.store(true, Ordering::SeqCst);
+    state().proofread_cancel.store(true, Ordering::SeqCst);
     if let Ok(mut slot) = state().shown.lock() {
         *slot = None;
     }
@@ -2098,6 +2304,40 @@ fn change_label(base: &str, replacement: &str) -> String {
 /// Build the overlay payload from the selected offer. The font is physical
 /// pixels from UI Automation; the webview styles in CSS pixels, so it is
 /// divided by the window scale here.
+fn secondary_for(shown: &Shown) -> Option<SecondaryPayload> {
+    let active = shown.offers.get(shown.index)?;
+    if matches!(active.origin, OfferOrigin::Ai | OfferOrigin::AiFix) {
+        return None;
+    }
+    if let Some(draft) = &shown.ai_draft {
+        return Some(SecondaryPayload {
+            text: draft.clone(),
+            label: String::new(),
+            fix: false,
+            source: "ai".into(),
+            state: if draft.is_empty() {
+                "drafting".into()
+            } else {
+                "streaming".into()
+            },
+        });
+    }
+    let (_, alternate) = shown.offers.iter().enumerate().find(|(index, offer)| {
+        *index != shown.index && matches!(offer.origin, OfferOrigin::Ai | OfferOrigin::AiFix)
+    })?;
+    let (text, fix) = ghost_text(alternate);
+    if !fix && text.is_empty() {
+        return None;
+    }
+    Some(SecondaryPayload {
+        text,
+        label: change_label(&alternate.base, &alternate.replacement),
+        fix,
+        source: source_label(alternate.origin).into(),
+        state: "ready".into(),
+    })
+}
+
 fn build_payload(app: &AppHandle, shown: &Shown, assist: &AssistPrefs) -> Option<AssistPayload> {
     let offer = shown.offers.get(shown.index)?;
     let (text, fix) = ghost_text(offer);
@@ -2111,6 +2351,8 @@ fn build_payload(app: &AppHandle, shown: &Shown, assist: &AssistPrefs) -> Option
     Some(AssistPayload {
         text,
         label: change_label(&offer.base, &offer.replacement),
+        source: source_label(offer.origin).to_string(),
+        secondary: secondary_for(shown),
         font_px: shown.font_px / scale,
         dark: shown.dark,
         fix,
@@ -2175,19 +2417,31 @@ fn show_offers(
         font_px,
         font_style,
         dark,
+        ai_draft: None,
     };
     let Some(payload) = build_payload(app, &shown, &assist) else {
         return false;
     };
     trace(format!(
-        "show alternatives={} base={:?} ghost={:?} label={:?} fix={}",
+        "show alternatives={} chars={} label_chars={} source={} fix={}",
         shown.offers.len(),
-        shown.offers[shown.index].base,
-        payload.text,
-        payload.label,
+        payload.text.chars().count(),
+        payload.label.chars().count(),
+        payload.source,
         payload.fix
     ));
     let app_id = shown.offers[shown.index].app_id.clone();
+    let local_offers = shown
+        .offers
+        .iter()
+        .filter(|offer| !matches!(offer.origin, OfferOrigin::Ai | OfferOrigin::AiFix))
+        .count();
+    diag_update(|value| {
+        value.alternatives = shown.offers.len();
+        value.local_offers = local_offers;
+        value.active_source = source_label(shown.offers[shown.index].origin).to_string();
+        value.last_hide_reason.clear();
+    });
     let fresh = state()
         .shown
         .lock()
@@ -2252,6 +2506,62 @@ fn should_paint_ai_partial(current: Option<&Offer>, base: &str, suffix: &str) ->
     }
 }
 
+/// The displayable tail of a streaming AI partial, or `None` when the partial
+/// looks like a correction or has no safe continuation. Never modifies stored
+/// offers.
+fn merge_ai_draft(base: &str, suffix: &str, partial: &str) -> Option<String> {
+    let replacement = merge_ai(base, partial)?;
+    let offer = Offer {
+        base: base.to_string(),
+        replacement,
+        suffix: suffix.to_string(),
+        allow_replace: false,
+        app_id: String::new(),
+        target: 0,
+        origin: OfferOrigin::Ai,
+    };
+    let (text, fix) = ghost_text(&offer);
+    (!fix && !text.is_empty()).then_some(text)
+}
+
+/// Update only the parallel AI draft slot while a local continuation stays
+/// primary. Emits a new overlay payload so the draft is visible while it
+/// streams, without adding an alternate or changing the accept target.
+fn update_ai_draft(app: &AppHandle, base: &str, suffix: &str, draft: Option<String>) -> bool {
+    let assist = prefs(app);
+    let mut emit: Option<(AssistPayload, RECT)> = None;
+    {
+        let Ok(mut slot) = state().shown.lock() else {
+            return false;
+        };
+        let Some(shown) = slot.as_mut() else {
+            return false;
+        };
+        let Some(active) = shown.offers.get(shown.index) else {
+            return false;
+        };
+        if matches!(active.origin, OfferOrigin::Ai | OfferOrigin::AiFix)
+            || active.base.trim_end() != base.trim_end()
+            || active.suffix != suffix
+            || ghost_text(active).1
+        {
+            return false;
+        }
+        shown.ai_draft = draft;
+        if let Some(payload) = build_payload(app, shown, &assist) {
+            emit = Some((payload, shown.caret));
+        }
+    }
+    if let Some((payload, caret)) = emit {
+        if let Some(window) = app.get_webview_window("assist") {
+            place_window(&window, caret, &payload);
+            let _ = window.emit("lekhok-assist-show", payload);
+        }
+        return true;
+    }
+    false
+}
+
 fn paint_partial(
     app: &AppHandle,
     base: &str,
@@ -2273,6 +2583,20 @@ fn paint_partial(
         && !visible_offer_matches(base, suffix)
     {
         return;
+    }
+    // While a local continuation owns the primary slot, paint the streaming AI
+    // draft in the visible secondary slot only; never replace the local offer.
+    if let Some(active) = current_offer() {
+        if active.origin != OfferOrigin::Ai
+            && active.base.trim_end() == base.trim_end()
+            && active.suffix == suffix
+            && !ghost_text(&active).1
+        {
+            if let Some(tail) = merge_ai_draft(base, suffix, partial) {
+                update_ai_draft(app, base, suffix, Some(tail));
+            }
+            return;
+        }
     }
     if !should_paint_ai_partial(current_offer().as_ref(), base, suffix) {
         return;
@@ -2364,10 +2688,20 @@ fn show_ai_offer(
             return false;
         };
         if let Some(shown) = slot.as_mut() {
-            match merge_ai_offer(&mut shown.offers, shown.index, &offer) {
+            let outcome = merge_ai_offer(&mut shown.offers, shown.index, &offer);
+            if !matches!(outcome, AiOfferOutcome::Empty | AiOfferOutcome::Stale) {
+                shown.ai_draft = None;
+            }
+            match outcome {
                 AiOfferOutcome::Empty => create_primary = true,
                 AiOfferOutcome::Stale => return false,
-                AiOfferOutcome::Duplicate => return true,
+                AiOfferOutcome::Duplicate => {
+                    keep = true;
+                    shown.ai_draft = None;
+                    if let Some(payload) = build_payload(app, shown, &assist) {
+                        emit = Some((payload, shown.caret));
+                    }
+                }
                 AiOfferOutcome::Updated { displayed } => {
                     keep = true;
                     if displayed {
@@ -2383,6 +2717,11 @@ fn show_ai_offer(
                     }
                 }
             }
+            diag_update(|value| {
+                value.alternatives = shown.offers.len();
+                value.active_source = source_label(shown.offers[shown.index].origin).to_string();
+                value.last_hide_reason.clear();
+            });
         } else {
             create_primary = true;
         }
@@ -2401,6 +2740,111 @@ fn show_ai_offer(
         }
     }
     keep
+}
+
+/// Add or replace the proofreading fix alternates for the same line. Unlike
+/// the continuation offer, multiple AI fixes can coexist; replacing them
+/// never touches local offers, a local primary, or the continuation alternate.
+fn show_ai_fixes(
+    app: &AppHandle,
+    fixes: Vec<Offer>,
+    caret: Option<RECT>,
+    font_px: f64,
+    font_style: FontStyle,
+    dark: bool,
+) -> bool {
+    let fixes: Vec<Offer> = fixes
+        .into_iter()
+        .filter(|offer| offer.origin == OfferOrigin::AiFix)
+        .collect();
+    if fixes.is_empty() {
+        return false;
+    }
+    let assist = prefs(app);
+    let mut emit: Option<(AssistPayload, RECT)> = None;
+    let mut create_primary = false;
+    {
+        let Ok(mut slot) = state().shown.lock() else {
+            return false;
+        };
+        if let Some(shown) = slot.as_mut() {
+            if fixes.iter().any(|offer| {
+                offer.base.trim_end() != fixes[0].base.trim_end() || offer.suffix != fixes[0].suffix
+            }) || shown.offers.iter().any(|existing| {
+                existing.base.trim_end() != fixes[0].base.trim_end()
+                    || existing.suffix != fixes[0].suffix
+            }) {
+                return false;
+            }
+            if shown
+                .offers
+                .iter()
+                .any(|existing| existing.origin == OfferOrigin::AiFix)
+            {
+                let mut old: Vec<String> = shown
+                    .offers
+                    .iter()
+                    .filter(|offer| offer.origin == OfferOrigin::AiFix)
+                    .map(|offer| offer.replacement.clone())
+                    .collect();
+                let mut next: Vec<String> = fixes
+                    .iter()
+                    .map(|offer| offer.replacement.clone())
+                    .collect();
+                old.sort();
+                next.sort();
+                next.dedup();
+                if old == next {
+                    return true;
+                }
+            }
+            let active_was_ai_fix = shown
+                .offers
+                .get(shown.index)
+                .is_some_and(|offer| offer.origin == OfferOrigin::AiFix);
+            shown
+                .offers
+                .retain(|offer| offer.origin != OfferOrigin::AiFix);
+            for fix in &fixes {
+                if !shown
+                    .offers
+                    .iter()
+                    .any(|existing| existing.replacement == fix.replacement)
+                {
+                    shown.offers.push(fix.clone());
+                }
+            }
+            if active_was_ai_fix {
+                shown.index = 0;
+            }
+            shown.index = shown.index.min(shown.offers.len().saturating_sub(1));
+            shown.ai_draft = None;
+            if let Some(payload) = build_payload(app, shown, &assist) {
+                emit = Some((payload, shown.caret));
+            }
+            diag_update(|value| {
+                value.alternatives = shown.offers.len();
+                value.active_source = source_label(shown.offers[shown.index].origin).to_string();
+                value.last_hide_reason.clear();
+            });
+        } else {
+            create_primary = true;
+        }
+    }
+    if create_primary {
+        if caret.is_none() {
+            return false;
+        }
+        return show_offers(app, fixes, caret, font_px, font_style, dark);
+    }
+    if let Some((payload, caret)) = emit {
+        if let Some(window) = app.get_webview_window("assist") {
+            place_window(&window, caret, &payload);
+            let _ = window.emit("lekhok-assist-show", payload);
+        }
+        return true;
+    }
+    false
 }
 
 /// One-offer convenience wrapper used by AI and force-review paths.
@@ -2461,12 +2905,14 @@ fn show_local(
     context: &str,
     field_kind: FieldKind,
 ) -> bool {
+    let started = Instant::now();
     let mut offers = build_local_offers(app, line, context, exact, app_id, target, field_kind);
     // Corrections are first-class fix chips (`old → new`), not append ghosts.
     // Local learned offers paint immediately even when AI is enabled; the
-    // asynchronous model pass can only add a cycle alternate, never replace
-    // the learned primary suggestion.
+    // asynchronous model pass can only add a cycle alternate or visible
+    // secondary draft, never replace the learned primary suggestion.
     if offers.is_empty() {
+        diag_update(|value| value.last_hide_reason = "local-empty".into());
         return false;
     }
     for offer in &mut offers {
@@ -2482,9 +2928,19 @@ fn show_local(
     });
     if offers.is_empty() {
         trace("mid-word append offer refused");
+        diag_update(|value| value.last_hide_reason = "mid-word-append-refused".into());
         return false;
     }
-    show_offers(app, offers, caret, font_px, font_style, dark)
+    let local_count = offers.len();
+    let shown = show_offers(app, offers, caret, font_px, font_style, dark);
+    let elapsed_us = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
+    diag_update(|value| {
+        value.last_local_us = elapsed_us;
+        if shown {
+            value.local_offers = local_count;
+        }
+    });
+    shown
 }
 
 /// The writer pressed the explicit "Suggest now" shortcut. Build and paint the
@@ -2585,8 +3041,10 @@ pub fn force_review(app: &AppHandle) {
     };
     if let Some(corrected) = reviewed {
         trace(format!(
-            "force review app={} base={:?} corrected={:?}",
-            field.app_id, field.line, corrected
+            "force review app={} before_chars={} after_chars={}",
+            field.app_id,
+            field.line.chars().count(),
+            corrected.chars().count()
         ));
         show_offer(
             app,
@@ -2607,8 +3065,9 @@ pub fn force_review(app: &AppHandle) {
         return;
     }
     trace(format!(
-        "force review found nothing app={} line={:?}",
-        field.app_id, field.line
+        "force review found nothing app={} line_chars={}",
+        field.app_id,
+        field.line.chars().count()
     ));
     if ai_on {
         maybe_ai(app, &field, AI_IDLE);
@@ -2718,7 +3177,9 @@ fn finished_word_offer_with(scheme: &str, line: &str, exact: bool) -> Option<Off
     replacement.push_str(&converted);
     replacement.push_str(&line[trimmed.len()..]);
     trace(format!(
-        "{scheme} offer replaces {word:?} with {converted:?}"
+        "{scheme} offer for word_len={} converted_len={}",
+        word.chars().count(),
+        converted.chars().count()
     ));
     Some(Offer {
         base: line.to_string(),
@@ -2863,8 +3324,10 @@ fn offer_from_suggestion(
         return None;
     }
     trace(format!(
-        "offer kind={:?} replace={} text={:?}",
-        suggestion.kind, suggestion.replace_chars, text
+        "offer kind={:?} replace={} text_chars={}",
+        suggestion.kind,
+        suggestion.replace_chars,
+        text.chars().count()
     ));
     Some(Offer {
         base: line.to_string(),
@@ -2933,8 +3396,9 @@ fn fix_previous_word(
     replacement.push_str(&text);
     replacement.push(' ');
     trace(format!(
-        "spelling fix for finished word: {:?} -> {:?}",
-        word, text
+        "spelling fix for finished word: {} -> {} chars",
+        word.chars().count(),
+        text.chars().count()
     ));
     Some(Offer {
         base: line.to_string(),
@@ -3269,6 +3733,7 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     if current_offer().is_some_and(|offer| ghost_text(&offer).1) {
         // Keep a visible typo/grammar fix chip stable; no continuation
         // (automatic or forced) may replace it mid-read.
+        diag_update(|value| value.ai_state = "paused-by-fix".into());
         return;
     }
     let assist = prefs(app);
@@ -3281,9 +3746,17 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     // Incognito withdraws every model call, including a local pack. The ghost
     // itself still works from Tier 0; the ghost path never learns either way.
     if !assist.ai_on || assist.incognito {
+        diag_update(|value| {
+            value.ai_state = if assist.incognito {
+                "incognito".into()
+            } else {
+                "off".into()
+            }
+        });
         return;
     }
     if !force && idle < ai_delay(&assist.delay) {
+        diag_update(|value| value.ai_state = "waiting".into());
         return;
     }
     let local = assist.ai_source == "local";
@@ -3295,14 +3768,17 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
                 config.enabled,
                 config.active_model()
             ));
+            diag_update(|value| value.ai_state = "no-config".into());
             return;
         }
     }
     let focus_chars = field.line.chars().count() + field.context.chars().count();
     if !force && focus_chars < AI_MIN_CHARS {
+        diag_update(|value| value.ai_state = "too-short".into());
         return;
     }
     if app_disabled(app, &field.app_id) {
+        diag_update(|value| value.ai_state = "app-disabled".into());
         return;
     }
 
@@ -3318,10 +3794,12 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         .is_some()
     {
         trace("AI assist blocked by privacy gate");
+        diag_update(|value| value.ai_state = "privacy-blocked".into());
         return;
     }
     if prose_has_sensitive_data(&privacy_text) {
         trace("AI assist blocked: prose carries a link or identifier");
+        diag_update(|value| value.ai_state = "privacy-blocked".into());
         return;
     }
 
@@ -3339,6 +3817,7 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         }
     }
     if state().ai_busy.swap(true, Ordering::SeqCst) {
+        diag_update(|value| value.ai_state = "busy".into());
         return;
     }
     let generation = state().generation.load(Ordering::SeqCst);
@@ -3363,6 +3842,11 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     let style = app_style(&app, &field.app_id);
     let window_context = field.window_context.clone();
     state().ai_cancel.store(false, Ordering::SeqCst);
+    // A visible local primary gets an immediate secondary placeholder while
+    // the model is in flight. If no local offer exists, AI will stream as the
+    // primary ghost once its first token arrives.
+    let _ = update_ai_draft(&app, &base, &suffix, Some(String::new()));
+    diag_update(|value| value.ai_state = "requesting".into());
     if let Ok(mut metrics) = state().metrics.lock() {
         metrics.model_started = metrics.model_started.saturating_add(1);
     }
@@ -3378,6 +3862,11 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         let mut stream = |partial: &str| {
             if first_token_ms.is_none() {
                 first_token_ms = Some(started.elapsed().as_millis() as u64);
+                let token_ms = first_token_ms.unwrap_or(0);
+                diag_update(|value| {
+                    value.ai_state = "streaming".into();
+                    value.last_ai_first_token_ms = token_ms;
+                });
             }
             if state().ai_cancel.load(Ordering::SeqCst) {
                 return;
@@ -3432,6 +3921,11 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         }
         state().ai_busy.store(false, Ordering::SeqCst);
         let Some(replacement) = result else {
+            let cancelled = state().ai_cancel.load(Ordering::SeqCst);
+            let _ = update_ai_draft(&app, &base, &suffix, None);
+            diag_update(|value| {
+                value.ai_state = if cancelled { "cancelled" } else { "failed" }.into();
+            });
             if current_offer().is_none() {
                 hide(&app);
             }
@@ -3440,20 +3934,28 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         if state().generation.load(Ordering::SeqCst) != generation {
             if !visible_offer_matches(&base, &suffix) {
                 trace("AI result discarded: offer gone or changed");
+                let _ = update_ai_draft(&app, &base, &suffix, None);
+                diag_update(|value| value.ai_state = "stale".into());
                 return;
             }
             trace("AI result kept across a repaint");
         }
         if let Some(current) = current_offer() {
             if current.base.trim_end() != base.trim_end() || current.suffix != suffix {
+                let _ = update_ai_draft(&app, &base, &suffix, None);
+                diag_update(|value| value.ai_state = "stale".into());
                 return;
             }
             if ghost_text(&current).1 {
                 // A local fix chip took the slot while the model was running.
+                let _ = update_ai_draft(&app, &base, &suffix, None);
+                diag_update(|value| value.ai_state = "paused-by-fix".into());
                 return;
             }
         }
         let Some(fresh) = read_focused_field() else {
+            let _ = update_ai_draft(&app, &base, &suffix, None);
+            diag_update(|value| value.ai_state = "stale".into());
             return;
         };
         if fresh.app_id != app_id
@@ -3462,6 +3964,8 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             || fresh.suffix != suffix
             || fresh.window_context != window_context
         {
+            let _ = update_ai_draft(&app, &base, &suffix, None);
+            diag_update(|value| value.ai_state = "stale".into());
             return;
         }
         let offer = Offer {
@@ -3473,7 +3977,251 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             target,
             origin: OfferOrigin::Ai,
         };
-        show_ai_offer(&app, offer, caret, font_px, font_style, dark);
+        let shown = show_ai_offer(&app, offer, caret, font_px, font_style, dark);
+        diag_update(|value| value.ai_state = if shown { "ready" } else { "stale" }.into());
+    });
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProofEdit {
+    start: usize,
+    end: usize,
+    replacement: String,
+}
+
+fn word_spans(text: &str) -> Vec<(usize, usize, &str)> {
+    let mut out = Vec::new();
+    let mut start: Option<usize> = None;
+    for (index, ch) in text.char_indices() {
+        if ch.is_whitespace() {
+            if let Some(begin) = start.take() {
+                out.push((begin, index, &text[begin..index]));
+            }
+        } else if start.is_none() {
+            start = Some(index);
+        }
+    }
+    if let Some(begin) = start {
+        out.push((begin, text.len(), &text[begin..]));
+    }
+    out
+}
+
+/// Convert a corrected line into exact single-token fixes. A fix can only be
+/// offered when the replacement is one contiguous word span, so its preview
+/// (`old → new`) is the exact text that accepting inserts. No-op, token-count
+/// changes, cross-script rewrites, and large rewrites are rejected. Returned
+/// edits are sorted nearest the end of the line first.
+fn proofread_edits(base: &str, corrected: &str) -> Vec<ProofEdit> {
+    let corrected = corrected.trim();
+    if corrected.is_empty() {
+        return Vec::new();
+    }
+    let left = word_spans(base);
+    let right = word_spans(corrected);
+    if left.is_empty() || left.len() != right.len() {
+        return Vec::new();
+    }
+    let mut edits = Vec::new();
+    for ((start, end, before), (_, _, after)) in left.iter().zip(right.iter()) {
+        if before == after {
+            continue;
+        }
+        if before.chars().count() > 40
+            || after.chars().count() > 40
+            || after.chars().any(char::is_control)
+            || lekhok_core::tokenizer::script_of(before) != lekhok_core::tokenizer::script_of(after)
+        {
+            return Vec::new();
+        }
+        edits.push(ProofEdit {
+            start: *start,
+            end: *end,
+            replacement: (*after).to_string(),
+        });
+    }
+    if edits.len() > 4 {
+        return Vec::new();
+    }
+    edits.sort_by(|a, b| b.start.cmp(&a.start));
+    edits
+}
+
+fn proofread_offers(
+    base: &str,
+    suffix: &str,
+    corrected: &str,
+    exact: bool,
+    app_id: &str,
+    target: isize,
+) -> Vec<Offer> {
+    if !exact || base.trim().is_empty() {
+        return Vec::new();
+    }
+    let corrected_chars = corrected.trim().chars().count();
+    if corrected_chars == 0 || corrected_chars > base.chars().count().saturating_mul(2) + 120 {
+        return Vec::new();
+    }
+    proofread_edits(base, corrected)
+        .into_iter()
+        .filter_map(|edit| {
+            if edit.end > base.len()
+                || !base.is_char_boundary(edit.start)
+                || !base.is_char_boundary(edit.end)
+            {
+                return None;
+            }
+            let mut replacement = String::with_capacity(
+                base.len() - (edit.end - edit.start) + edit.replacement.len(),
+            );
+            replacement.push_str(&base[..edit.start]);
+            replacement.push_str(&edit.replacement);
+            replacement.push_str(&base[edit.end..]);
+            (replacement != base).then_some(Offer {
+                base: base.to_string(),
+                replacement,
+                suffix: suffix.to_string(),
+                allow_replace: true,
+                app_id: app_id.to_string(),
+                target,
+                origin: OfferOrigin::AiFix,
+            })
+        })
+        .collect()
+}
+
+/// Separate opt-in proofreading lane. It runs after a longer idle pause, asks
+/// the configured model for corrected text only, and appends exact span fixes
+/// as AI alternates. Local offers and visible fix chips remain untouched.
+fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
+    let assist = prefs(app);
+    if !assist.proofread_on || assist.incognito {
+        return;
+    }
+    if idle < PROOFREAD_IDLE || !field.exact {
+        return;
+    }
+    if current_offer().is_some_and(|offer| ghost_text(&offer).1) {
+        return;
+    }
+    let focus_chars = field.line.chars().count() + field.context.chars().count();
+    if focus_chars < AI_MIN_CHARS || app_disabled(app, &field.app_id) {
+        return;
+    }
+    if state().ai_busy.load(Ordering::SeqCst) {
+        // One model request at a time, so a local pack is not asked to run
+        // continuation and proofreading simultaneously.
+        return;
+    }
+    let local = assist.ai_source == "local";
+    if !local {
+        let config = crate::load_ai_config(app);
+        if !config.enabled || config.active_model().trim().is_empty() {
+            diag_update(|value| value.proofread_state = "no-config".into());
+            return;
+        }
+    }
+    let reference = ai_reference(field);
+    let policy = PrivacyPolicy::default();
+    let privacy_text = if reference.is_empty() {
+        field.line.clone()
+    } else {
+        format!("{reference}\n{}", field.line)
+    };
+    if policy
+        .check(field.field_kind, Some(&field.app_id), &privacy_text, true)
+        .is_some()
+        || prose_has_sensitive_data(&privacy_text)
+    {
+        diag_update(|value| value.proofread_state = "privacy-blocked".into());
+        return;
+    }
+    let key = format!("proofread\n{}", ai_key(field, &reference));
+    if let Ok(last) = state().last_proofread.lock() {
+        if let Some(memo) = last.as_ref() {
+            if memo.key == key || memo.at.elapsed() < PROOFREAD_MIN_INTERVAL {
+                return;
+            }
+        }
+    }
+    if state().proofread_busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let generation = state().generation.load(Ordering::SeqCst);
+    if let Ok(mut last) = state().last_proofread.lock() {
+        *last = Some(AiMemo {
+            at: Instant::now(),
+            key,
+        });
+    }
+    let app = app.clone();
+    let base = field.line.clone();
+    let suffix = field.suffix.clone();
+    let app_id = field.app_id.clone();
+    let target = field.target;
+    let caret = field.caret;
+    let font_px = field.font_px;
+    let font_style = field.font_style.clone();
+    let dark = field.dark;
+    let window_context = field.window_context.clone();
+    state().proofread_cancel.store(false, Ordering::SeqCst);
+    let prompt_reference = tail_chars(&reference, GHOST_CONTEXT_CHARS).to_string();
+    diag_update(|value| value.proofread_state = "requesting".into());
+    std::thread::spawn(move || {
+        let request = AiActionRequest {
+            action: AiAction::Grammar,
+            text: base.clone(),
+            context: (!prompt_reference.trim().is_empty()).then_some(prompt_reference),
+            instruction: None,
+        };
+        let result = run_caret_ai(&app, &request);
+        state().proofread_busy.store(false, Ordering::SeqCst);
+        if state().proofread_cancel.load(Ordering::SeqCst) {
+            diag_update(|value| value.proofread_state = "cancelled".into());
+            return;
+        }
+        let Some(corrected) = result else {
+            diag_update(|value| value.proofread_state = "failed".into());
+            return;
+        };
+        if state().generation.load(Ordering::SeqCst) != generation
+            && !visible_offer_matches(&base, &suffix)
+        {
+            diag_update(|value| value.proofread_state = "stale".into());
+            return;
+        }
+        if let Some(current) = current_offer() {
+            if current.base.trim_end() != base.trim_end() || current.suffix != suffix {
+                diag_update(|value| value.proofread_state = "stale".into());
+                return;
+            }
+        }
+        let Some(fresh) = read_focused_field() else {
+            diag_update(|value| value.proofread_state = "stale".into());
+            return;
+        };
+        if fresh.app_id != app_id
+            || fresh.target != target
+            || fresh.line.trim_end() != base.trim_end()
+            || fresh.suffix != suffix
+            || fresh.window_context != window_context
+        {
+            diag_update(|value| value.proofread_state = "stale".into());
+            return;
+        }
+        let offers = proofread_offers(&base, &suffix, &corrected, fresh.exact, &app_id, target);
+        if offers.is_empty() {
+            diag_update(|value| value.proofread_state = "no-change".into());
+            return;
+        }
+        let shown = show_ai_fixes(&app, offers, caret, font_px, font_style, dark);
+        diag_update(|value| {
+            value.proofread_state = if shown {
+                "ready".into()
+            } else {
+                "stale".into()
+            }
+        });
     });
 }
 
@@ -4647,11 +5395,11 @@ fn run_ai(
         call_config.opencode_go_model = GHOST_GO_MODEL.to_string();
     }
     trace(format!(
-        "AI request model={:?} base={:?} max_tokens={} timeout={}s",
+        "AI request model={:?} max_tokens={} timeout={}s base_chars={}",
         call_config.active_model(),
-        call_config.active_base_url(),
         call_config.max_tokens,
-        call_config.timeout_secs
+        call_config.timeout_secs,
+        call_config.active_base_url().chars().count()
     ));
     if let Err(error) = ai::prepare(&call_config, &key, &request) {
         trace(format!("AI prepare failed: {error}"));
@@ -5051,7 +5799,9 @@ fn focused_field_refused() -> bool {
     if has_editable_pattern(&element) {
         return false;
     }
-    let Some(child) = editable_descendant(&automation, &element) else {
+    let Some(child) = editable_descendant(&automation, &element)
+        .or_else(|| editable_descendant_raw(&automation, &element))
+    else {
         return false;
     };
     let child_name = unsafe { child.CurrentName() }
@@ -5181,6 +5931,38 @@ fn editable_descendant(
                     return Some(node);
                 }
                 if visited < 128 {
+                    pending.push(node.clone());
+                } else {
+                    return None;
+                }
+                child = walker.GetNextSiblingElement(&node).ok();
+            }
+        }
+    }
+    None
+}
+
+/// Chromium contenteditables (WhatsApp Web, chat composers) sometimes hide the
+/// real editable node in the raw view behind a Group/Pane with no control-view
+/// children. Walk a small bounded raw subtree as a fallback; every returned
+/// node still goes through password, field-kind and site gates.
+#[cfg(windows)]
+fn editable_descendant_raw(
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    element: &windows::Win32::UI::Accessibility::IUIAutomationElement,
+) -> Option<windows::Win32::UI::Accessibility::IUIAutomationElement> {
+    unsafe {
+        let walker = automation.RawViewWalker().ok()?;
+        let mut pending = vec![element.clone()];
+        let mut visited = 0usize;
+        while let Some(parent) = pending.pop() {
+            let mut child = walker.GetFirstChildElement(&parent).ok();
+            while let Some(node) = child {
+                visited = visited.saturating_add(1);
+                if has_editable_pattern(&node) {
+                    return Some(node);
+                }
+                if visited < 48 {
                     pending.push(node.clone());
                 } else {
                     return None;
@@ -5441,7 +6223,9 @@ fn read_caret_surface(read_selection_text: bool) -> Option<CaretSurface> {
     }
 
     if !has_editable_pattern(&element) {
-        match editable_descendant(&automation, &element) {
+        match editable_descendant(&automation, &element)
+            .or_else(|| editable_descendant_raw(&automation, &element))
+        {
             Some(child) => {
                 element = child;
                 let child_name = unsafe { element.CurrentName() }
@@ -6001,7 +6785,9 @@ fn read_whole_text_for_surface(surface: &CaretSurface) -> (Option<String>, bool)
     if let Some(result) = read_element(&element) {
         return result;
     }
-    if let Some(child) = editable_descendant(&automation, &element) {
+    if let Some(child) = editable_descendant(&automation, &element)
+        .or_else(|| editable_descendant_raw(&automation, &element))
+    {
         if unsafe { child.CurrentIsPassword().ok() }
             .map(|value| value.as_bool())
             .unwrap_or(true)
@@ -6044,21 +6830,25 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
 
     let automation = automation().or_else(|| {
         trace("uia unavailable");
+        note_read_issue("uia-unavailable");
         None
     })?;
     let mut element = unsafe { automation.GetFocusedElement().ok() }.or_else(|| {
         trace("no focused element");
+        note_read_issue("no-focused-element");
         None
     })?;
     let pid = match unsafe { element.CurrentProcessId() } {
         Ok(pid) => pid as u32,
         Err(error) => {
             trace(format!("no process id: {error}"));
+            note_read_issue("no-process-id");
             return None;
         }
     };
     if pid == std::process::id() {
         trace("own window");
+        note_read_issue("own-window");
         return None;
     }
     let app_id = process_name(pid).unwrap_or_else(|| format!("pid:{pid}"));
@@ -6075,11 +6865,13 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
     match unsafe { element.CurrentIsPassword() } {
         Ok(password) if password.as_bool() => {
             trace("password field");
+            note_read_issue("password-field");
             return None;
         }
         Ok(_) => {}
         Err(error) => {
             trace(format!("password check failed: {error}"));
+            note_read_issue("password-check-failed");
             return None;
         }
     }
@@ -6093,6 +6885,7 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
     let site = crate::site_rules::classify(&app_id, &title, &name, field_kind);
     if site.blocked {
         trace(format!("site rule blocked: {}", site.label));
+        note_read_issue("site-blocked");
         return None;
     }
     // Scintilla (Notepad++, SciTE) exposes no TextPattern and surfaces as a
@@ -6101,12 +6894,15 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
     if let Some(field) =
         native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id, with_whole))
     {
+        clear_read_issue();
         return Some(field);
     }
     // Any control type is eligible when it exposes an editable text/value
     // pattern. Pane/Group wrappers are searched for the real editable child.
     if !has_editable_pattern(&element) {
-        match editable_descendant(&automation, &element) {
+        match editable_descendant(&automation, &element)
+            .or_else(|| editable_descendant_raw(&automation, &element))
+        {
             Some(child) => {
                 element = child;
                 // The editable child carries the real label and role. Recheck
@@ -6124,15 +6920,18 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
                     classify_field_text(&app_id, &child_name, &child_automation_id, &child_class);
                 if field_kind.is_sensitive() {
                     trace("sensitive editable descendant");
+                    note_read_issue("sensitive-descendant");
                     return None;
                 }
                 if unsafe { element.CurrentIsPassword().ok()?.as_bool() } {
                     trace("password editable descendant");
+                    note_read_issue("password-descendant");
                     return None;
                 }
                 let site = crate::site_rules::classify(&app_id, &title, &child_name, field_kind);
                 if site.blocked {
                     trace(format!("site rule blocked: {}", site.label));
+                    note_read_issue("site-blocked");
                     return None;
                 }
             }
@@ -6141,6 +6940,7 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
                     .map(|value| value.0)
                     .unwrap_or(0);
                 trace(format!("no editable pattern (control type {control})"));
+                note_read_issue("no-editable-pattern");
                 return None;
             }
         }
@@ -6189,6 +6989,7 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
             }
             None => {
                 trace("text pattern gave no line");
+                note_read_issue("text-pattern-unreadable");
                 return None;
             }
         }
@@ -6196,6 +6997,7 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
         unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
     {
         if unsafe { pattern.CurrentIsReadOnly().ok()?.as_bool() } {
+            note_read_issue("value-read-only");
             return None;
         }
         let value = unsafe { pattern.CurrentValue().ok()?.to_string() };
@@ -6224,24 +7026,29 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
             }
             None => {
                 trace("value pattern gave no line");
+                note_read_issue("value-empty");
                 return None;
             }
         }
     } else if let Some(field) =
         native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id, with_whole))
     {
+        clear_read_issue();
         return Some(field);
     } else {
         trace("no text or value pattern");
+        note_read_issue("no-text-or-value-pattern");
         return None;
     };
     if line.trim().is_empty() {
         trace("empty line");
+        note_read_issue("empty-line");
         return None;
     }
     let caret = text_caret.or_else(|| caret_rect(&element));
     let (caret_px, dark) = caret.map(text_metrics).unwrap_or((15.0, false));
     let font_px = font_px_hint.unwrap_or(caret_px);
+    clear_read_issue();
     Some(FocusedField {
         line,
         selection: None,
@@ -6577,9 +7384,26 @@ fn read_scintilla_whole_text(hwnd: windows::Win32::Foundation::HWND) -> (Option<
     bound_menu_text(&text)
 }
 
+/// Split a Scintilla line buffer at the caret byte offset. Scintilla works in
+/// UTF-8 byte positions; keep both halves valid and bounded.
+fn split_scintilla_line(bytes: &[u8], caret_offset: usize) -> (String, String) {
+    let mut cut = caret_offset.min(bytes.len());
+    while cut > 0 && std::str::from_utf8(&bytes[..cut]).is_err() {
+        cut -= 1;
+    }
+    let line = String::from_utf8_lossy(&bytes[..cut])
+        .trim_end_matches(['\r', '\n'])
+        .to_string();
+    let suffix = String::from_utf8_lossy(&bytes[cut..])
+        .trim_end_matches(['\r', '\n'])
+        .to_string();
+    (line, suffix)
+}
+
 /// Scintilla (Notepad++, SciTE) answers none of the UIA text patterns, so the
-/// line, caret and line height come from its own window messages. Only a caret
-/// at the end of a line is offered, matching the other surfaces.
+/// line, suffix, caret and line height come from its own window messages.
+/// Mid-line carets are supported: replacement/fix offers preserve the suffix
+/// and append-only ghost painting is refused later by the offer contract.
 #[cfg(windows)]
 fn read_scintilla_field(
     hwnd: windows::Win32::Foundation::HWND,
@@ -6623,10 +7447,6 @@ fn read_scintilla_field(
             Some(LPARAM(0)),
         )
         .0 as isize;
-        if position != line_end {
-            trace("scintilla caret mid-line");
-            return None;
-        }
         let line_index = SendMessageW(
             hwnd,
             SCI_LINEFROMPOSITION,
@@ -6642,11 +7462,14 @@ fn read_scintilla_field(
         )
         .0 as isize;
         // Custom messages pass by value across processes, so the line is read
-        // one byte at a time instead of through SCI_GETLINE's pointer.
-        let from = line_start.max(line_end - MAX_LINE_CHARS as isize);
-        let mut bytes = Vec::with_capacity((line_end - from).max(0) as usize);
+        // one byte at a time instead of through SCI_GETLINE's pointer. Read
+        // before and after the caret (bounded per side) so mid-line fixes and
+        // suffix-safe replacements are possible.
+        let from = line_start.max(position - MAX_LINE_CHARS as isize);
+        let to = line_end.min(position + MAX_LINE_CHARS as isize);
+        let mut bytes = Vec::with_capacity((to - from).max(0) as usize);
         let mut at = from;
-        while at < line_end {
+        while at < to {
             let byte = SendMessageW(
                 hwnd,
                 SCI_GETCHARAT,
@@ -6659,9 +7482,8 @@ fn read_scintilla_field(
         }
         // Keep the trailing space for the same reason as the UIA path: it is
         // what tells the engine the word is finished and a prediction is wanted.
-        let line = String::from_utf8_lossy(&bytes)
-            .trim_end_matches(['\r', '\n'])
-            .to_string();
+        let (line, suffix) =
+            split_scintilla_line(&bytes, position.saturating_sub(from).max(0) as usize);
         if line.trim().is_empty() {
             return None;
         }
@@ -6722,13 +7544,17 @@ fn read_scintilla_field(
             (None, false)
         };
         let (font_px, dark) = text_metrics(caret);
-        trace(format!("scintilla line {} chars", line.chars().count()));
+        trace(format!(
+            "scintilla line {} chars, suffix {} chars",
+            line.chars().count(),
+            suffix.chars().count()
+        ));
         Some(FocusedField {
             line,
             selection: None,
             context,
             window_context: String::new(),
-            suffix: String::new(),
+            suffix,
             whole_text,
             whole_text_too_long,
             caret: Some(caret),
@@ -6858,6 +7684,17 @@ fn behind_is_dark(_caret: RECT) -> bool {
     false
 }
 
+fn secondary_display_chars(secondary: &SecondaryPayload) -> f64 {
+    if secondary.state == "drafting" && secondary.text.is_empty() {
+        return 14.0;
+    }
+    if secondary.fix {
+        secondary.label.chars().count() as f64 + 12.0
+    } else {
+        secondary.text.chars().count() as f64 + 4.0
+    }
+}
+
 fn place_window(window: &tauri::WebviewWindow, caret: RECT, payload: &AssistPayload) {
     let scale = window.scale_factor().unwrap_or(1.0);
     let font = payload.font_px;
@@ -6868,7 +7705,7 @@ fn place_window(window: &tauri::WebviewWindow, caret: RECT, payload: &AssistPayl
         &payload.text
     };
     let chars = shown.chars().count() as f64;
-    let desired = if payload.fix {
+    let active_desired = if payload.fix {
         // The fix chip shows the whole change (`dont → doesn't`), so it must
         // be as wide as that text plus the Tab key.
         (chars * font * 0.62 + 118.0).clamp(96.0, 420.0)
@@ -6878,6 +7715,17 @@ fn place_window(window: &tauri::WebviewWindow, caret: RECT, payload: &AssistPayl
         // or third line instead of cutting the sentence off mid-word.
         chars * font * 0.62 + 46.0
     };
+    let secondary_chars = payload
+        .secondary
+        .as_ref()
+        .map(secondary_display_chars)
+        .unwrap_or(0.0);
+    let secondary_desired = (secondary_chars * font * 0.58 + 24.0).clamp(96.0, 640.0);
+    let desired = active_desired.max(if secondary_chars > 0.0 {
+        secondary_desired
+    } else {
+        0.0
+    });
     let mut x = caret.left;
     // The provider sometimes reports a caret rectangle that is taller than one
     // line (Notepad 11 reports two line heights). Anchoring to the bottom keeps
@@ -6898,11 +7746,19 @@ fn place_window(window: &tauri::WebviewWindow, caret: RECT, payload: &AssistPayl
     }
     let width_css = (desired * scale).min(available) / scale;
     let width = (width_css * scale).round().max(1.0) as i32;
-    let lines = if payload.fix {
+    let active_lines = if payload.fix {
         1.0
     } else {
-        (desired / width_css).ceil().clamp(1.0, 5.0)
+        (active_desired / width_css).ceil().clamp(1.0, 5.0)
     };
+    let secondary_lines = match payload.secondary.as_ref() {
+        None => 0.0,
+        Some(secondary) if secondary.fix => 1.0,
+        Some(_) => (secondary_chars * font * 0.58 / width_css)
+            .ceil()
+            .clamp(1.0, 2.0),
+    };
+    let lines = active_lines + secondary_lines;
     let height = ((line * lines) * scale).round().max(1.0) as i32;
     if let Some((left, top, right, bottom)) = area {
         x = x.clamp(left, (right - width).max(left));
@@ -7413,8 +8269,10 @@ fn apply_offer(app: &AppHandle, offer: &Offer) -> bool {
     }
     let (backspaces, insert) = replacement_plan(&offer.base, &offer.replacement);
     trace(format!(
-        "accept rewrites {:?} -> {:?}: {backspaces} backspaces, insert {insert:?}",
-        offer.base, offer.replacement
+        "accept rewrites base_chars={} replacement_chars={}: {backspaces} backspaces, insert_chars={}",
+        offer.base.chars().count(),
+        offer.replacement.chars().count(),
+        insert.chars().count()
     ));
     // Remember this transition before typing it. The assist poll can run while
     // a long continuation is still being injected; it must not learn the model's
@@ -8846,5 +9704,186 @@ mod tests {
         let next = offer("I will get ba", "I will get back");
         assert_eq!(ghost_text(&next), ("ck".to_string(), false));
         assert_eq!(local_accept_learning_text(&next).as_deref(), Some("back"));
+    }
+
+    #[test]
+    fn proofread_edits_are_exact_single_token_changes() {
+        let edits = super::proofread_edits("i has a apple ", "I have an apple");
+        assert_eq!(edits.len(), 3, "got {edits:?}");
+        // Nearest the end of the line first.
+        assert_eq!(edits[0].replacement, "an");
+        assert_eq!(edits[1].replacement, "have");
+        assert_eq!(edits[2].replacement, "I");
+
+        let offers =
+            super::proofread_offers("i has a apple ", "", "I have an apple", true, "notepad", 7);
+        assert_eq!(offers.len(), 3);
+        assert!(offers
+            .iter()
+            .all(|offer| offer.origin == OfferOrigin::AiFix));
+        let article = offers
+            .iter()
+            .find(|offer| offer.replacement == "i has an apple ")
+            .expect("article fix");
+        let (backspaces, insert) = replacement_plan(&article.base, &article.replacement);
+        assert_eq!(backspaces, " apple ".len());
+        assert_eq!(insert, "n apple ");
+        assert_eq!(format!("{}{}", "i has a", insert), article.replacement);
+
+        // No-op, token-count changes, rewrites and cross-script outputs are
+        // not converted into fix chips.
+        assert!(super::proofread_edits("I am fine", "I am fine").is_empty());
+        assert!(super::proofread_edits("I will send", "I will send the file.").is_empty());
+        assert!(super::proofread_edits("This is wrong", "Completely different").is_empty());
+        assert!(super::proofread_edits("আমি ভালো", "ami bhalo").is_empty());
+        assert!(
+            super::proofread_offers("I am fine", "", "I am fine", true, "notepad", 1).is_empty()
+        );
+        // Value fields cannot replace earlier words.
+        assert!(super::proofread_offers(
+            "i has a apple",
+            "",
+            "I have an apple",
+            false,
+            "notepad",
+            1
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn secondary_slot_shows_ai_draft_and_final_ai_alternate() {
+        let local = offer("I will get ba", "I will get back");
+        let ai = Offer {
+            base: "I will get ba".into(),
+            replacement: "I will get ba tomorrow.".into(),
+            suffix: String::new(),
+            allow_replace: true,
+            app_id: "notepad".into(),
+            target: 1,
+            origin: OfferOrigin::Ai,
+        };
+        let shown = super::Shown {
+            offers: vec![local.clone(), ai.clone()],
+            index: 0,
+            caret: RECT {
+                left: 0,
+                top: 0,
+                right: 1,
+                bottom: 18,
+            },
+            font_px: 15.0,
+            font_style: FontStyle::default(),
+            dark: false,
+            ai_draft: None,
+        };
+        let ready = super::secondary_for(&shown).expect("AI alternate preview");
+        assert_eq!(ready.state, "ready");
+        assert_eq!(ready.source, "ai");
+        assert_eq!(ready.text, " tomorrow.");
+
+        let mut drafting = shown.clone();
+        drafting.ai_draft = Some(String::new());
+        let drafting = super::secondary_for(&drafting).expect("drafting placeholder");
+        assert_eq!(drafting.state, "drafting");
+        assert!(drafting.text.is_empty());
+
+        let mut streaming = shown.clone();
+        streaming.ai_draft = Some(" tomorrow".into());
+        let streaming = super::secondary_for(&streaming).expect("streaming draft");
+        assert_eq!(streaming.state, "streaming");
+        assert_eq!(streaming.text, " tomorrow");
+
+        // When AI itself is primary, no secondary slot duplicates it.
+        let mut ai_active = shown;
+        ai_active.index = 1;
+        assert!(super::secondary_for(&ai_active).is_none());
+        assert_eq!(super::source_label(OfferOrigin::Local), "local");
+        assert_eq!(super::source_label(OfferOrigin::AiFix), "ai-fix");
+    }
+
+    #[test]
+    fn split_scintilla_line_preserves_midline_suffix() {
+        let bytes = "hello world".as_bytes();
+        assert_eq!(
+            super::split_scintilla_line(bytes, 5),
+            ("hello".to_string(), " world".to_string())
+        );
+        let bengali = "আমি ভালো আছি".as_bytes();
+        let cut = "আমি".len();
+        let (before, after) = super::split_scintilla_line(bengali, cut);
+        assert_eq!(before, "আমি");
+        assert_eq!(after, " ভালো আছি");
+        let (trailing, empty) = super::split_scintilla_line(b"hello \r\n", 6);
+        assert_eq!(trailing, "hello ");
+        assert_eq!(empty, "");
+        assert_eq!(
+            super::split_scintilla_line(b"", 0),
+            (String::new(), String::new())
+        );
+    }
+
+    #[test]
+    fn write_anywhere_diagnostics_are_metadata_only() {
+        let value = serde_json::to_value(super::WriteAnywhereDiagnostics {
+            enabled: true,
+            app_id: "notepad++".into(),
+            app_name: "Notepad++".into(),
+            field_kind: "normal".into(),
+            reader: "scintilla".into(),
+            gate: "eligible".into(),
+            line_chars: 12,
+            has_caret: true,
+            exact: true,
+            learned_words: 4,
+            local_offers: 1,
+            alternatives: 2,
+            active_source: "local".into(),
+            ai_state: "streaming".into(),
+            proofread_state: "idle".into(),
+            last_local_us: 120,
+            last_ai_first_token_ms: 842,
+            last_hide_reason: String::new(),
+        })
+        .expect("diagnostics serialize");
+        let object = value.as_object().expect("diagnostics object");
+        for forbidden in [
+            "text",
+            "line",
+            "suffix",
+            "title",
+            "windowTitle",
+            "url",
+            "selection",
+            "key",
+            "replacement",
+            "prompt",
+        ] {
+            assert!(
+                !object.contains_key(forbidden),
+                "diagnostics must not include {forbidden}"
+            );
+        }
+        assert_eq!(object["appId"], "notepad++");
+        assert_eq!(object["reader"], "scintilla");
+    }
+
+    #[test]
+    fn whatsapp_web_message_is_chat_and_not_site_blocked() {
+        assert_eq!(
+            classify_field_text("chrome", "Type a message", "", "Document"),
+            FieldKind::Chat
+        );
+        assert_eq!(
+            classify_field_text("msedge", "Type a message", "", "Group"),
+            FieldKind::Chat
+        );
+        let decision = crate::site_rules::classify(
+            "chrome",
+            "WhatsApp - Google Chrome",
+            "Type a message",
+            FieldKind::Chat,
+        );
+        assert!(!decision.blocked);
     }
 }

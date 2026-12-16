@@ -125,12 +125,30 @@ Both send `Authorization: Bearer`, an identifiable User-Agent and a stable
 AI never runs on a keystroke. Explicit actions send the selected text and show a
 review panel. The opt-in Write-anywhere assist is local-first: learned words and
 phrases from the local profile (including known word completion after two
-characters) paint immediately and remain the primary ghost. When AI is enabled
-it runs after the selected idle delay and either adds a cycle alternate beside a
-local suggestion or fills the ghost when no local suggestion exists; it sends
-focused text plus read-only nearby context and only offers a suffix-safe
-replacement the writer must accept. A visible fix chip is never overwritten, and
-streaming AI partials never repaint over a local primary.
+characters) paint on the first observed line change and remain the primary
+ghost. Learned prefix buckets bound completion lookup as the profile grows, and
+completed words are observed on word boundaries so chat editors that clear on
+Send still feed the profile when learning is enabled.
+
+When AI is enabled it runs after the selected idle delay and either streams
+into a visible secondary slot beside a local suggestion (showing `AI drafting…`
+then the streamed text and a ready alternate) or fills the primary ghost when
+no local suggestion exists; it sends focused text plus read-only nearby context
+and only offers a suffix-safe replacement the writer must accept. A visible fix
+chip is never overwritten, and streaming AI partials never repaint over a local
+primary.
+
+A separate opt-in **Proofread with AI** lane waits for a longer idle pause and
+one-at-a-time model availability, then requests corrected text only. The
+alignment accepts exact single-token replacements, emits them as `AI fix`
+span-scoped chips with the same preview/accept contract, and rejects token-count
+rewrites, no-ops, cross-script changes, value-only fields, sensitive content and
+stale results. AI fix offers keep `OfferOrigin::AiFix`, so accepting one never
+learns model text. The overlay payload carries active source (`local`, `ai`,
+`ai-fix`, `phonetic`, `review`) plus an optional secondary preview and drafting
+or streaming state. Settings diagnostics is metadata-only: app, reader path,
+gate, line length flags, counts, timing and hide reason, with no field text,
+titles, URLs, keys or paths; debug traces were scrubbed to lengths/metadata.
 
 The desktop shell also enforces an explicit app allow-list: an app is silent
 unless enabled in Settings, regardless of the engine's legacy blocklist. A
@@ -244,7 +262,14 @@ the timer when hidden or idle. After a line-end accept, the native shell
 verifies through UIA that the target caret advanced with the inserted text and
 sends End once only when it positively sees the text sitting after an unmoved
 caret; it never changes text. An empty field can use the clipboard as the
-source through an explicit checkbox. The desktop CSP is restrictive
+source through an explicit checkbox. The Scintilla reader (`read_scintilla_field`)
+now reads bounded text before the caret and the suffix after it, so Notepad++
+and SciTE can receive span-safe mid-line fix chips while append ghosts are
+suppressed when suffix text is present. Chromium contenteditables such as
+WhatsApp Web get a bounded raw-view fallback (48 nodes) when the control view
+has no editable pattern; WhatsApp's "Type a message" composer classifies as
+Chat, while the same privacy/site gates still run before reading. Diagnostics
+and trace output are metadata-only. The desktop CSP is restrictive
 rather than `null`. It is not a TSF/IME service:
 direct Bengali keystrokes in other apps still come from `windows-ime/`, and
 browser-host scoping beyond Gmail plus text-change events instead of polling

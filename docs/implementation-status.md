@@ -3,8 +3,10 @@
 **Snapshot date:** 2026-12-16 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
 **Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The Write-anywhere ghost is local-first: learned words, two-character word completions and phrase continuations from the local profile paint immediately and stay the primary suggestion, while an opt-in AI pass for uncommon continuations adds a secondary cycle alternate instead of overwriting the local primary. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
+**Latest desktop slice (v0.1.15-preview, 2026-12-16):** learned prefix buckets bound completion lookup in the shared core; local offers paint on the first observed line change and completed words are also learned at word boundaries (chat Send capture). The overlay shows `Local` / `AI` / `AI fix` source badges and a visible secondary AI lane (drafting placeholder, streamed continuation, then ready alternate) while a local suggestion stays primary. A separate opt-in **Proofread with AI** pass aligns corrected text into exact single-token `old → new` fix chips (`OfferOrigin::AiFix`, never learned, never replacing local/fix chips; multi-token/word-count rewrites rejected). Metadata-only diagnostics (`assist_diagnostics`) report app, reader, gate, counts, timing and hide reasons with no text/titles/URLs/keys/paths; text-bearing traces were scrubbed. Notepad++ Scintilla reads text before the caret and its suffix for span-safe mid-line fixes; Chromium contenteditables (WhatsApp Web) gain a bounded raw-view fallback and Chat classification. No live named-app UI acceptance was run for this slice.
+
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.14-preview (Tauri v2, Windows), Android IME v0.1.14-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
+**Build:** desktop v0.1.15-preview (Tauri v2, Windows), Android IME v0.1.15-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -22,6 +24,57 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-16 - v0.1.15-preview local-first streaming, proofreading diagnostics and surface fixes
+
+- **Shared core:** learned-word prefix buckets maintain completion lookup in
+  O(words sharing the first two characters), rebuilt on profile replacement and
+  invalidated by raw-map access; tests cover observe/forget/replace/raw
+  invalidation. High-confidence typo fixes expanded across common transpositions
+  and misspellings; contraction grammar rules expanded. Rank order remains
+  deterministic; Android native libraries were rebuilt from the same core
+  (`scripts/build-android-core.ps1 -SkipBindings`) and `android/core-artifacts.json`
+  refreshed; Kotlin bindings are unchanged.
+- **Local paint and learning:** the OS-wide loop no longer skips a stable tick
+  after a line change, so local offers paint on the first observed change;
+  trailing-whitespace word boundaries now commit completed words to local
+  learning (privacy/accepted-line guards unchanged) so chat editors that clear
+  on Send can still feed the profile when learning is opted in.
+- **Visible AI parallel lane:** overlay payload includes `source` and optional
+  `secondary` (text/label/fix/source/state). While a local offer is primary, AI
+  starts with an `AI drafting…` secondary placeholder, streams the continuation
+  there without changing active offers, then shows the AI alternate with its
+  source badge; duplicate/stale/cancel guards remain. When AI is primary, no
+  duplicate secondary is shown.
+- **Opt-in AI proofreading:** new `assistProofread` setting (default false),
+  separate request after a longer pause and only when the continuation lane is
+  not busy. Corrected text is aligned into exact single-token replacements;
+  multi-token changes, token-count changes, no-ops, cross-script changes,
+  value-only fields, sensitive text, disabled apps, incognito and stale results
+  are refused. AI fixes use `OfferOrigin::AiFix`, preview exact `old → new`
+  spans, never overwrite local/fix chips and are never learned.
+- **Surfaces:** Notepad++ Scintilla reads before-caret and suffix text bounded
+  per side and supports span-safe mid-line fixes; append ghosts remain refused
+  when alphanumeric suffix text occupies the caret. Chromium contenteditable
+  fallback uses a bounded 48-node raw-view walk; WhatsApp Web's "Type a message"
+  classifies as Chat and stays eligible; Gmail header/search blocks unchanged.
+- **Diagnostics/privacy:** metadata-only `assist_diagnostics` command plus
+  Settings → Ghost activity panel (no text, titles, URLs, keys or paths);
+  text-bearing trace messages now log lengths/metadata only.
+- **Local gate:** core **172 passed / 2 ignored** (`predict_bench` p50 0.1438 ms
+  / p95 0.1891 ms); bench **PASS** (175 samples, p50 0.004 ms / p95 0.008 ms /
+  p99 0.030 ms; typos 100%/100%, grammar F0.5 1.000, LID 99.1%, Bengali typos
+  100%/100%, Bengali grammar F0.5 1.000); desktop **112 passed / 5 ignored**;
+  caret icon **23 passed / 2 ignored**; FFI **12 passed / 1 ignored + 2
+  conformance passed**; Windows IME **23** passed + release DLL built; mobile
+  core **143 passed**; Android debug **BUILD SUCCESSFUL**; Android JVM tests
+  rerun **29 passed**, 0 failed (instrumented-test Kotlin compiled); npm build
+  PASS and **15** tests passed; fmt, core sync and version `0.1.15-preview` /
+  `115` PASS.
+- **Live status:** no installed or named-app UI checks were run. Real WhatsApp
+  Web (Chrome/Edge), Notepad++ (end-of-line and mid-line), Notepad, Word, Excel,
+  Gmail/Docs, Edge, WhatsApp Desktop, Slack, Teams, VS Code, installed public
+  artifact and clean-profile checks remain pending; no workflow is Verified.
 
 ## 2026-12-16 - v0.1.14-preview local-first learned ghost with AI alternate
 

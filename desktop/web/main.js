@@ -55,6 +55,7 @@ const bengaliInput = element("bengaliInput");
 const quickBengaliLayout = element("quickBengaliLayout");
 const assistEnabled = element("assistEnabled");
 const assistAi = element("assistAi");
+const assistProofread = element("assistProofread");
 const assistAiSource = element("assistAiSource");
 const assistDelay = element("assistDelay");
 const assistLength = element("assistLength");
@@ -118,6 +119,9 @@ const ghostModelCounts = element("ghostModelCounts");
 const ghostStatsRefresh = element("ghostStatsRefresh");
 const ghostStatsReset = element("ghostStatsReset");
 const ghostStatsStatus = element("ghostStatsStatus");
+const assistDiagnosticsRefresh = element("assistDiagnosticsRefresh");
+const assistDiagnostics = element("assistDiagnostics");
+const assistDiagnosticsStatus = element("assistDiagnosticsStatus");
 const appsStatus = element("appsStatus");
 const appsList = element("appsList");
 const appsRefresh = element("appsRefresh");
@@ -202,6 +206,7 @@ let desktopSettings = {
     bengaliInput: "phonetic",
     assistEnabled: false,
     assistAi: false,
+    assistProofread: false,
     assistAiSource: "remote",
     assistDelay: "balanced",
     assistLength: "medium",
@@ -301,7 +306,8 @@ function refreshAssistTuning() {
     const assistOn = assistEnabled.checked;
     // AI stays a separate opt-in; enabling Write anywhere must not turn it on.
     assistAi.disabled = !assistOn;
-    assistAiSource.disabled = !assistOn || !assistAi.checked;
+    assistProofread.disabled = !assistOn;
+    assistAiSource.disabled = !assistOn || (!assistAi.checked && !assistProofread.checked);
     [
         assistDelay,
         assistLength,
@@ -343,6 +349,7 @@ function renderDesktopSettings(settings) {
     quickBengaliLayout.value = scheme;
     assistEnabled.checked = settings.assistEnabled;
     assistAi.checked = settings.assistAi;
+    assistProofread.checked = Boolean(settings.assistProofread);
     assistAiSource.value = settings.assistAiSource || "remote";
     assistDelay.value = settings.assistDelay || "balanced";
     assistLength.value = settings.assistLength || "medium";
@@ -463,6 +470,7 @@ function collectDesktopSettings() {
         bengaliInput: bengaliInput.value,
         assistEnabled: assistEnabled.checked,
         assistAi: assistAi.checked,
+        assistProofread: assistProofread.checked,
         assistAiSource: assistAiSource.value,
         assistDelay: assistDelay.value,
         assistLength: assistLength.value,
@@ -1712,6 +1720,9 @@ function wireEvents() {
     ghostStatsReset.addEventListener("click", () => {
         void resetGhostMetrics();
     });
+    assistDiagnosticsRefresh.addEventListener("click", () => {
+        void loadAssistDiagnostics(true);
+    });
     assistContextPreviewButton.addEventListener("click", () => {
         void (async () => {
             try {
@@ -2100,6 +2111,9 @@ function wireEvents() {
         refreshAssistTuning();
     });
     assistAi.addEventListener("change", () => {
+        refreshAssistTuning();
+    });
+    assistProofread.addEventListener("change", () => {
         refreshAssistTuning();
     });
     assistOpacity.addEventListener("input", () => {
@@ -2576,6 +2590,22 @@ async function resetGhostMetrics() {
     }
     catch (error) {
         ghostStatsStatus.textContent = String(error);
+    }
+}
+async function loadAssistDiagnostics(announce = false) {
+    if (!window.__TAURI__)
+        return;
+    try {
+        const value = await invoke("assist_diagnostics");
+        // Metadata only. The backend snapshot contains no field text or titles.
+        assistDiagnostics.textContent = JSON.stringify(value, null, 2);
+        assistDiagnostics.hidden = false;
+        assistDiagnosticsStatus.textContent = announce
+            ? "Write-anywhere diagnostics refreshed (metadata only)."
+            : "";
+    }
+    catch (error) {
+        assistDiagnosticsStatus.textContent = String(error);
     }
 }
 let catalogModels = [];

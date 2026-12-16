@@ -23,7 +23,9 @@
         right: 1px;
         height: 100%;
         display: flex;
+        flex-direction: column;
         align-items: flex-start;
+        gap: 2px;
         color: #9aa4ad;
         font-family: "Segoe UI Variable Text", "Segoe UI", "Nirmala UI",
           "Noto Sans Bengali", system-ui, sans-serif;
@@ -33,6 +35,13 @@
       }
       html[data-dark="true"] .ghost {
         color: #89939e;
+      }
+      .primary,
+      .secondary {
+        display: flex;
+        align-items: flex-start;
+        min-width: 0;
+        max-width: 100%;
       }
       /* A fix is not a continuation: it names the exact change that Tab makes,
          so it is drawn as a readable label instead of faint ghost text. */
@@ -44,7 +53,28 @@
         color: #eef3f8;
       }
       /* A ranked list keeps the ghost tiny; this badge says which one is
-         painted so the cycle key has visible feedback. */
+         painted and where it came from. */
+      .source,
+      .secondary-source {
+        margin-left: 6px;
+        padding: 0 4px;
+        border-radius: 4px;
+        background: rgba(120, 132, 145, 0.18);
+        font: 600 9px "Segoe UI", system-ui, sans-serif;
+        line-height: 1.5;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #9aa4ad;
+        white-space: nowrap;
+      }
+      .secondary-source {
+        margin-left: 0;
+      }
+      html[data-dark="true"] .source,
+      html[data-dark="true"] .secondary-source {
+        color: #8b95a1;
+        background: rgba(170, 180, 190, 0.16);
+      }
       .alt {
         margin-left: 6px;
         font: 600 9px "Segoe UI", system-ui, sans-serif;
@@ -52,6 +82,7 @@
         letter-spacing: 0.04em;
         color: #9aa4ad;
         opacity: 0.9;
+        white-space: nowrap;
       }
       html[data-dark="true"] .alt {
         color: #8b95a1;
@@ -65,6 +96,32 @@
         overflow-wrap: break-word;
         opacity: 0;
         animation: ghost-in 90ms ease-out forwards;
+      }
+      .secondary {
+        gap: 6px;
+        align-items: baseline;
+        color: #87919b;
+        font-size: 0.86em;
+        opacity: 0.9;
+      }
+      html[data-dark="true"] .secondary {
+        color: #7f8993;
+      }
+      .secondary[data-fix="true"] .secondary-text {
+        color: #cbd5df;
+        font-weight: 600;
+      }
+      html[data-dark="true"] .secondary[data-fix="true"] .secondary-text {
+        color: #dce5ee;
+      }
+      .secondary[data-state="drafting"] .secondary-text {
+        font-style: italic;
+        opacity: 0.78;
+      }
+      .secondary-text {
+        min-width: 0;
+        white-space: pre-wrap;
+        overflow-wrap: break-word;
       }
       @keyframes ghost-in {
         to {
@@ -81,6 +138,7 @@
         line-height: 1.45;
         color: #aeb7bf;
         letter-spacing: 0.02em;
+        white-space: nowrap;
       }
       html[data-dark="true"] .key {
         color: #8b95a1;
@@ -96,9 +154,16 @@
   </head>
   <body>
     <div class="ghost" id="ghost" hidden>
-      <span class="text" id="text"></span>
-      <span class="alt" id="alt" hidden></span>
-      <span class="key" id="key">Tab</span>
+      <div class="primary">
+        <span class="text" id="text"></span>
+        <span class="source" id="source" hidden></span>
+        <span class="alt" id="alt" hidden></span>
+        <span class="key" id="key">Tab</span>
+      </div>
+      <div class="secondary" id="secondary" hidden>
+        <span class="secondary-source" id="secondarySource">AI</span>
+        <span class="secondary-text" id="secondaryText"></span>
+      </div>
     </div>
     <script>
       (function () {
@@ -107,6 +172,10 @@
         var text = document.getElementById("text");
         var key = document.getElementById("key");
         var alt = document.getElementById("alt");
+        var source = document.getElementById("source");
+        var secondary = document.getElementById("secondary");
+        var secondarySource = document.getElementById("secondarySource");
+        var secondaryText = document.getElementById("secondaryText");
         // Seven color-blind-safe palettes plus auto. Each entry has a light and
         // a dark value so the ghost keeps a readable contrast in both themes.
         var COLORS = {
@@ -117,6 +186,13 @@
           amber: { light: "#967a3f", dark: "#d6b878" },
           violet: { light: "#7a6f9e", dark: "#b3a7dc" },
           rose: { light: "#966d7c", dark: "#d6a8b8" },
+        };
+        var SOURCES = {
+          local: "Local",
+          ai: "AI",
+          "ai-fix": "AI fix",
+          phonetic: "Phonetic",
+          review: "Review",
         };
 
         function show(payload) {
@@ -165,6 +241,9 @@
             // inline ghost; the shortcut is documented in Settings.
             key.hidden = true;
           }
+          var sourceLabel = SOURCES[payload.source] || "";
+          source.textContent = sourceLabel;
+          source.hidden = sourceLabel === "";
           var total = Number(payload.alternatives) || 1;
           var index = Number(payload.alternativeIndex) || 0;
           if (total > 1) {
@@ -173,6 +252,27 @@
           } else {
             alt.hidden = true;
           }
+          if (payload.secondary) {
+            var next = payload.secondary;
+            var state = String(next.state || "ready");
+            secondary.dataset.state = state;
+            if (next.fix) {
+              secondary.dataset.fix = "true";
+              secondarySource.textContent = "AI fix";
+              secondaryText.textContent = next.label || next.text || "Fix";
+            } else {
+              delete secondary.dataset.fix;
+              secondarySource.textContent = "AI";
+              secondaryText.textContent =
+                state === "drafting" && !next.text ? "drafting…" : next.text || "drafting…";
+            }
+            secondary.hidden = false;
+          } else {
+            secondary.hidden = true;
+            secondaryText.textContent = "";
+            delete secondary.dataset.fix;
+            delete secondary.dataset.state;
+          }
           ghost.hidden = false;
         }
 
@@ -180,6 +280,12 @@
           ghost.hidden = true;
           text.textContent = "";
           alt.hidden = true;
+          source.hidden = true;
+          secondary.hidden = true;
+          secondaryText.textContent = "";
+          delete ghost.dataset.fix;
+          delete secondary.dataset.fix;
+          delete secondary.dataset.state;
         }
 
         if (bridge && bridge.event) {
