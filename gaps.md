@@ -221,6 +221,15 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
+**Revision 32 (2026-12-16, v0.1.19-preview release prep):**
+PR #77 merged (`c9702cc`) with the Offline Dictionary online pack catalog and
+verified download slice. Version bumped to `0.1.19-preview`
+(`version_code=119`) across core/desktop/Android manifests, lockfiles and
+Android/desktop config; Android native core rebuilt 3 ABIs and
+`android/core-artifacts.json` synced; release notes
+`docs/release-notes/0.1.19-preview.md` added. Preview only (no signing
+secrets, no Verified workflows); tag/publish pending the release run.
+
 **Revision 31 (2026-12-16, Offline Dictionary online pack catalog and verified download):**
 The Settings → Offline Dictionary panel now shows an **Available packs to
 download** list backed by `dictionary_catalog`, starting with

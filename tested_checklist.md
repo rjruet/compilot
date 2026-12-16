@@ -4,6 +4,11 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-16 - v0.1.19-preview release prep
+
+- [x] Release prep: PR #77 merged (`c9702cc`); version `0.1.19-preview` / `119` verified (`scripts/verify-version.mjs`); Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced + core sync PASS; release notes `docs/release-notes/0.1.19-preview.md` written.
+- [ ] Public `v0.1.19-preview` release tag/publish evidence pending the release run.
+
 ## 2026-12-16 - Offline Dictionary online pack catalog and verified download
 
 - [x] Settings → Offline Dictionary lists **Available packs to download** from `dictionary_catalog` with `lekhok-open-bn-en` 2026.12.16 metadata, license/attribution/source/SHA-256, Installed/update badges, Download & install / Download update, Release page, progress bar/text, Refresh and `role="status"` status (`dictionary-meaning.test.mjs`, `settings-layout.test.mjs`).
