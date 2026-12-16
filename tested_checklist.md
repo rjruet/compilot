@@ -19,6 +19,7 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] Licensed compact EN/BN lexicon is still absent (no license-reviewed dataset bundled); correction hierarchy is learned memory → deterministic grammar/typo table → AI.
 - [ ] DPAPI profile encryption is still absent; learning remains opt-in/off by default and plaintext.
 - [ ] `FullCorpusInstrumentedTest` was not run on a device/emulator for the rebuilt Android `.so` files.
+- [x] Release prep: feature PR #67 merged (`d7892bf`); version `0.1.16-preview` / `116` verified across manifests; Android native libs rebuilt for 3 ABIs and core sync PASS; preview release notes written; release tag/publish recorded below after the release run.
 
 ## 2026-12-16 - v0.1.15-preview local-first streaming, proofreading diagnostics and surface fixes
 
