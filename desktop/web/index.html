@@ -323,6 +323,10 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.7 12h16.6M12 3.5c2.4 2.3 3.7 5.1 3.7 8.5s-1.3 6.2-3.7 8.5c-2.4-2.3-3.7-5.1-3.7-8.5S9.6 5.8 12 3.5z"/></svg>
               <span>Writing language</span>
             </button>
+            <button class="settings-nav-item" type="button" data-settings-target="dictionary">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h10a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3V4.5z"/><path d="M5 17a3 3 0 0 1 3-3h10M9 8h5M9 11h4"/></svg>
+              <span>Offline Dictionary</span>
+            </button>
             <button class="settings-nav-item" type="button" data-settings-target="shortcuts">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.2"/><path d="M7 10h1M11 10h2M15 10h2M7 14h10"/></svg>
               <span>Keyboard shortcuts</span>
@@ -527,6 +531,56 @@
                     </select>
                   </div>
                 </div>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="dictionary" role="region" aria-label="Offline Dictionary" hidden>
+              <section class="sheet-section" id="dictionarySection">
+                <div class="sheet-section-head">
+                  <h3>Offline dictionary</h3>
+                  <span class="muted" id="dictionaryStatus">No pack installed</span>
+                </div>
+                <p class="ai-note">
+                  Install an openly licensed <code>.lekhokdict</code> pack
+                  (for example Wiktionary CC BY-SA data with attribution).
+                  Lookups and typo suggestions run entirely on this computer;
+                  no text is sent until you explicitly use the meaning shortcut
+                  and AI fallback is enabled.
+                </p>
+                <div class="row">
+                  <button class="ghost" id="dictionaryInstall" type="button">Install dictionary pack…</button>
+                  <button class="ghost" id="dictionaryReverify" type="button">Reverify</button>
+                  <button class="ghost" id="dictionaryRemove" type="button">Remove</button>
+                  <button class="ghost" id="dictionaryRefresh" type="button">Refresh</button>
+                </div>
+                <p class="ai-note" id="dictionaryLicense"></p>
+                <label class="toggle-row">
+                  <input id="dictionaryMeanings" type="checkbox" />
+                  <span>
+                    <strong>Offline dictionary meanings</strong>
+                    <small>
+                      Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>`</kbd> on a selected word
+                      or the word at the caret. Local dictionary first; if the word is
+                      missing and AI is explicitly enabled, the configured model is asked
+                      for a concise meaning. Off by default.
+                    </small>
+                  </span>
+                </label>
+                <label class="toggle-row">
+                  <input id="dictionaryTypos" type="checkbox" />
+                  <span>
+                    <strong>Dictionary typo suggestions</strong>
+                    <small>
+                      Use the installed dictionary's valid-word list and frequency data
+                      for explicit typo fix chips. Valid words, names, URLs and secrets
+                      are never changed automatically. Off by default.
+                    </small>
+                  </span>
+                </label>
+                <p class="ai-note" id="dictionaryHint">
+                  Local lookup shortcut: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>`</kbd>.
+                  AI fallback runs only after an explicit shortcut on a local miss.
+                </p>
               </section>
             </section>
 
@@ -1302,6 +1356,22 @@
         </div>
       </section>
     </div>
+
+    <section class="meaning-popup" id="meaningPopup" role="dialog" aria-label="Word meaning" hidden>
+      <header class="meaning-head">
+        <div>
+          <strong id="meaningWord">Meaning</strong>
+          <span class="meaning-badge" id="meaningSource" hidden></span>
+        </div>
+        <button class="icon-button" id="meaningClose" type="button" aria-label="Close meaning">✕</button>
+      </header>
+      <p class="meaning-status" id="meaningStatus" role="status" aria-live="polite"></p>
+      <div class="meaning-body" id="meaningBody"></div>
+      <footer class="meaning-foot">
+        <span class="muted" id="meaningAttribution"></span>
+        <button class="ghost" id="meaningCopy" type="button">Copy</button>
+      </footer>
+    </section>
 
     <script type="module" src="main.js"></script>
   </body>

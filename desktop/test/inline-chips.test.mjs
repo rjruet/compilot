@@ -30,8 +30,9 @@ test("inline corrections are local-first with learned/grammar/typo/AI sources", 
   assert.match(main, /demoFieldKind !== "normal" && demoFieldKind !== "chat"/);
   assert.match(main, /assistIncognito/);
   assert.match(main, /if \(fix\.source !== "ai"\)/);
-  assert.match(main, /180\)/);
-  assert.match(main, /1300\)/);
+  assert.match(main, /INLINE_LOCAL_IDLE_MS = 300/);
+  assert.match(main, /INLINE_AI_IDLE_MS = 1800/);
+  assert.match(main, /TYPING_QUIET_MS = 70/);
   assert.match(main, /split\(\/\\s\+\/\)\.length < 2/);
 });
 

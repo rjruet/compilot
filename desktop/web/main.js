@@ -49,6 +49,23 @@ const settingsPanelTitle = element("settingsPanelTitle");
 const settingsPanelDescription = element("settingsPanelDescription");
 const settingsBody = element("settingsBody");
 const aboutVersion = element("aboutVersion");
+const dictionaryStatus = element("dictionaryStatus");
+const dictionaryLicense = element("dictionaryLicense");
+const dictionaryInstall = element("dictionaryInstall");
+const dictionaryReverify = element("dictionaryReverify");
+const dictionaryRemove = element("dictionaryRemove");
+const dictionaryRefresh = element("dictionaryRefresh");
+const dictionaryMeanings = element("dictionaryMeanings");
+const dictionaryTypos = element("dictionaryTypos");
+const dictionaryHint = element("dictionaryHint");
+const meaningPopup = element("meaningPopup");
+const meaningWord = element("meaningWord");
+const meaningSource = element("meaningSource");
+const meaningStatus = element("meaningStatus");
+const meaningBody = element("meaningBody");
+const meaningClose = element("meaningClose");
+const meaningCopy = element("meaningCopy");
+const meaningAttribution = element("meaningAttribution");
 const startWithWindows = element("startWithWindows");
 const startMinimized = element("startMinimized");
 const aiFindModels = element("aiFindModels");
@@ -180,6 +197,15 @@ let currentSuggestion = null;
 let visibleSuggestions = [];
 let demoFieldKind = "normal";
 let refreshTimer = 0;
+let refreshSeq = 0;
+let refreshInFlight = false;
+let refreshQueued = false;
+let lastInputAt = 0;
+let keydownValue = "";
+let compositionActive = false;
+let ghostRenderKey = "";
+let inlineChipsMounted = false;
+let scrollRenderQueued = false;
 // Inline bracket corrections. Local learned/deterministic results render
 // immediately after a short typing pause; an opt-in AI pass runs only after a
 // longer idle pause and only adds spans that local rules did not resolve.
@@ -192,6 +218,9 @@ let inlineLocalSeq = 0;
 let inlineAiSeq = 0;
 let inlineAiBusy = false;
 let lastInlineAiValue = "";
+const INLINE_LOCAL_IDLE_MS = 300;
+const INLINE_AI_IDLE_MS = 1800;
+const TYPING_QUIET_MS = 70;
 // Phase 0 paint telemetry. Only keystroke-driven paints are sampled; an
 // occasional sample keeps the invoke overhead off the normal typing path.
 let keystrokeAt = null;
@@ -252,6 +281,8 @@ let desktopSettings = {
     suggestAllApps: true,
     disabledApps: [],
     floatingAiEnabled: false,
+    dictionaryMeanings: false,
+    dictionaryTypos: false,
     autoUpdate: false,
 };
 let recordingShortcut = false;
@@ -395,6 +426,8 @@ function renderDesktopSettings(settings) {
     setForceShortcutField(settings.forceKey || DEFAULT_FORCE_SHORTCUT);
     refreshAssistTuning();
     floatingAiEnabled.checked = settings.floatingAiEnabled;
+    dictionaryMeanings.checked = Boolean(settings.dictionaryMeanings);
+    dictionaryTypos.checked = Boolean(settings.dictionaryTypos);
     barLanguage.value = barLanguageValue(settings);
     if (!recordingShortcut) {
         setShortcutField(settings.languageShortcut);
@@ -517,6 +550,8 @@ function collectDesktopSettings() {
         // only persist opt-outs while all-apps mode is on.
         disabledApps: suggestAllApps ? [...disabledApps] : [],
         floatingAiEnabled: floatingAiEnabled.checked,
+        dictionaryMeanings: dictionaryMeanings.checked,
+        dictionaryTypos: dictionaryTypos.checked,
         autoUpdate: Boolean(desktopSettings.autoUpdate),
     };
 }
@@ -924,6 +959,10 @@ const SETTINGS_PANELS = {
         title: "Writing language",
         description: "Autocomplete follows the script and keyboard you choose.",
     },
+    dictionary: {
+        title: "Offline Dictionary",
+        description: "Install an open-license dictionary pack for local meanings and typo fixes.",
+    },
     shortcuts: {
         title: "Keyboard shortcuts",
         description: "Rebind global shortcuts and ghost-line keys.",
@@ -977,6 +1016,7 @@ const SETTINGS_DEEP_LINKS = {
     appearance: "appearance",
     "ghost-appearance": "ghost-appearance",
     "writing-language": "writing-language",
+    dictionary: "dictionary",
     shortcuts: "shortcuts",
     startup: "startup",
     "lekhok-ai": "lekhok-ai",
@@ -1264,6 +1304,220 @@ function wireSettingsNavigation() {
             : Math.max(0, index - 1);
         buttons[next]?.focus();
     });
+}
+function renderDictionaryStatus(status) {
+    if (status.installed) {
+        const entryLabel = `${status.entryCount} ${status.entryCount === 1 ? "entry" : "entries"}`;
+        const formsLabel = `${status.validWordCount} valid forms`;
+        const sha = status.sha256 ? `SHA-256 ${status.sha256.slice(0, 16)}…` : "";
+        dictionaryStatus.textContent = `${status.id} ${status.version}`.trim();
+        dictionaryLicense.textContent = [entryLabel, formsLabel, status.license, status.attribution, status.source, sha]
+            .filter(Boolean)
+            .join(" · ");
+        dictionaryReverify.disabled = false;
+        dictionaryRemove.disabled = false;
+    }
+    else {
+        dictionaryStatus.textContent = "No pack installed";
+        dictionaryLicense.textContent =
+            "No dictionary pack installed. Install a .lekhokdict file with license, attribution and source metadata.";
+        dictionaryReverify.disabled = true;
+        dictionaryRemove.disabled = true;
+    }
+}
+async function loadDictionaryStatus(announce = false) {
+    if (!window.__TAURI__)
+        return;
+    try {
+        const status = await invoke("dictionary_status");
+        renderDictionaryStatus(status);
+        if (announce) {
+            dictionaryHint.textContent = status.installed
+                ? "Dictionary pack verified."
+                : "No dictionary pack installed.";
+        }
+    }
+    catch (error) {
+        dictionaryLicense.textContent = String(error);
+    }
+}
+async function installDictionaryPack() {
+    if (!window.__TAURI__)
+        return;
+    try {
+        const path = await invoke("dictionary_pick");
+        if (!path)
+            return;
+        dictionaryHint.textContent = "Installing and verifying dictionary pack…";
+        const status = await invoke("dictionary_install", { path });
+        renderDictionaryStatus(status);
+        dictionaryHint.textContent = `Installed ${status.id} ${status.version}.`;
+    }
+    catch (error) {
+        dictionaryHint.textContent = String(error);
+    }
+}
+async function reverifyDictionaryPack() {
+    if (!window.__TAURI__)
+        return;
+    try {
+        const status = await invoke("dictionary_reverify");
+        renderDictionaryStatus(status);
+        dictionaryHint.textContent = status.installed
+            ? "Dictionary pack verified."
+            : "No dictionary pack installed.";
+    }
+    catch (error) {
+        dictionaryHint.textContent = String(error);
+    }
+}
+async function removeDictionaryPack() {
+    if (!window.__TAURI__)
+        return;
+    try {
+        const status = await invoke("dictionary_remove");
+        renderDictionaryStatus(status);
+        dictionaryHint.textContent = "Dictionary pack removed.";
+    }
+    catch (error) {
+        dictionaryHint.textContent = String(error);
+    }
+}
+let meaningSeq = 0;
+let lastMeaningText = "";
+function hideMeaningPopup() {
+    meaningSeq += 1;
+    meaningPopup.hidden = true;
+    meaningBody.replaceChildren();
+    meaningStatus.textContent = "";
+    meaningAttribution.textContent = "";
+    meaningSource.hidden = true;
+    lastMeaningText = "";
+    meaningCopy.disabled = true;
+}
+function meaningWordChar(ch) {
+    return /[\p{L}\p{N}\u0980-\u09FF'’]/u.test(ch);
+}
+function currentMeaningQuery() {
+    const value = editor.value;
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    if (end > start)
+        return value.slice(start, end).trim();
+    if (!value)
+        return "";
+    let left = start;
+    let right = start;
+    while (left > 0 && meaningWordChar(value[left - 1]))
+        left -= 1;
+    while (right < value.length && meaningWordChar(value[right]))
+        right += 1;
+    return value.slice(left, right).trim();
+}
+function renderMeaningResult(result, fallbackQuery) {
+    meaningWord.textContent = result.query || fallbackQuery || "Meaning";
+    meaningBody.replaceChildren();
+    lastMeaningText = "";
+    meaningSource.hidden = true;
+    meaningAttribution.textContent = "";
+    if (result.source === "local") {
+        meaningSource.textContent = "Local dictionary";
+        meaningSource.hidden = false;
+        meaningStatus.textContent = "";
+        meaningAttribution.textContent = [result.license, result.attribution]
+            .filter(Boolean)
+            .join(" · ");
+        for (const entry of result.entries) {
+            const article = document.createElement("article");
+            article.className = "meaning-entry";
+            const heading = document.createElement("h4");
+            heading.textContent = entry.headword;
+            if (entry.pos) {
+                const pos = document.createElement("span");
+                pos.className = "meaning-pos";
+                pos.textContent = entry.pos;
+                heading.append(pos);
+            }
+            const lines = [...entry.meanings, ...entry.translations].filter((line, index, list) => line.trim() && list.indexOf(line) === index);
+            if (lines.length > 0) {
+                const list = document.createElement("ul");
+                for (const line of lines) {
+                    const item = document.createElement("li");
+                    item.textContent = line;
+                    list.append(item);
+                }
+                article.append(heading, list);
+            }
+            else {
+                article.append(heading);
+            }
+            meaningBody.append(article);
+        }
+        lastMeaningText = Array.from(meaningBody.querySelectorAll(".meaning-entry"))
+            .map((node) => {
+            const head = node.querySelector("h4")?.textContent?.trim() ?? "";
+            const lines = Array.from(node.querySelectorAll("li"))
+                .map((li) => li.textContent?.trim() ?? "")
+                .filter(Boolean);
+            return [head, ...lines.map((line) => `- ${line}`)].join("\n");
+        })
+            .join("\n\n");
+    }
+    else if (result.source === "ai") {
+        meaningSource.textContent = `AI · ${result.model || "model"}`;
+        meaningSource.hidden = false;
+        meaningStatus.textContent =
+            "Not in the local dictionary — answered by the configured AI model.";
+        const text = document.createElement("p");
+        text.className = "meaning-ai-text";
+        text.textContent = result.text;
+        meaningBody.append(text);
+        lastMeaningText = result.text;
+        meaningAttribution.textContent = "AI result · not stored or learned";
+    }
+    else {
+        meaningStatus.textContent = result.message || "No meaning found.";
+    }
+    meaningCopy.disabled = lastMeaningText.length === 0;
+}
+async function lookupMeaningFromEditor() {
+    if (!meaningPopup.hidden) {
+        hideMeaningPopup();
+        return;
+    }
+    const query = currentMeaningQuery();
+    meaningPopup.hidden = false;
+    meaningWord.textContent = query || "Word meaning";
+    meaningSource.hidden = true;
+    meaningAttribution.textContent = "";
+    meaningBody.replaceChildren();
+    meaningCopy.disabled = true;
+    lastMeaningText = "";
+    if (!query) {
+        meaningStatus.textContent =
+            "Select a word or place the caret on a word in the editor.";
+        return;
+    }
+    meaningStatus.textContent = "Looking up…";
+    const seq = ++meaningSeq;
+    if (!window.__TAURI__) {
+        meaningStatus.textContent = "Meaning lookup needs the desktop app.";
+        return;
+    }
+    try {
+        const result = await invoke("dictionary_lookup", {
+            query,
+            fieldKind: demoFieldKind,
+        });
+        if (seq !== meaningSeq || meaningPopup.hidden)
+            return;
+        renderMeaningResult(result, query);
+    }
+    catch (error) {
+        if (seq !== meaningSeq || meaningPopup.hidden)
+            return;
+        meaningStatus.textContent = String(error);
+    }
 }
 function openSettingsSection(section) {
     const key = SETTINGS_DEEP_LINKS[section] ?? "appearance";
@@ -1627,6 +1881,7 @@ function openSettings(focusAi = false) {
     void loadUpdateState();
     clearSettingsSearch(false);
     buildSettingsSearchIndex();
+    void loadDictionaryStatus();
     activateSettingsPanel(focusAi ? "cloud-ai" : activeSettingsPanel);
     element("settingsClose").focus();
 }
@@ -1839,9 +2094,18 @@ function finishPaintMeasurement(renderStart) {
 }
 /** Draw the rest of the sentence inline, like ghost text in the reference app. */
 function renderGhost() {
-    const suffix = ghostSuffix();
+    const suffix = document.hidden || compositionActive || document.activeElement !== editor
+        ? null
+        : ghostSuffix();
+    const key = suffix
+        ? `${editor.value}\u0000${suffix}\u0000${editor.scrollTop}`
+        : "";
+    if (key === ghostRenderKey)
+        return;
+    ghostRenderKey = key;
     if (!suffix) {
-        ghostContent.replaceChildren();
+        if (ghostContent.childNodes.length > 0)
+            ghostContent.replaceChildren();
         return;
     }
     const prefix = document.createElement("span");
@@ -1871,9 +2135,13 @@ function validInlineSpan(fix, cps) {
         fix.replacement.length > 0);
 }
 function clearInlineChips() {
+    const hadState = inlineLocal.length > 0 || inlineAi.length > 0 || inlineCorrections.length > 0;
     inlineLocal = [];
     inlineAi = [];
     inlineCorrections = [];
+    if (!inlineChipsMounted && !hadState)
+        return;
+    inlineChipsMounted = false;
     chipsMirror.replaceChildren();
     chipsLayer
         .querySelectorAll(".correction-chip")
@@ -1894,6 +2162,32 @@ function mergeInlineLists() {
     merged.sort((a, b) => a.start - b.start || a.end - b.end);
     inlineCorrections = merged;
 }
+function inlineCorrectionRank(fix) {
+    if (fix.source === "learned" ||
+        fix.source === "typo" ||
+        fix.source === "dictionary") {
+        return 0;
+    }
+    if (fix.source === "grammar")
+        return 1;
+    if (fix.source === "ai")
+        return 2;
+    return 3;
+}
+/** Tab priority: typo/learned first, then grammar/punctuation, then AI. */
+function nextInlineCorrection() {
+    let best = null;
+    for (const fix of inlineCorrections) {
+        if (!best ||
+            inlineCorrectionRank(fix) < inlineCorrectionRank(best) ||
+            (inlineCorrectionRank(fix) === inlineCorrectionRank(best) &&
+                (fix.start < best.start ||
+                    (fix.start === best.start && fix.end < best.end)))) {
+            best = fix;
+        }
+    }
+    return best;
+}
 function sourceBadge(source) {
     if (source === "ai")
         return "AI";
@@ -1901,6 +2195,8 @@ function sourceBadge(source) {
         return "learned";
     if (source === "grammar")
         return "grammar";
+    if (source === "dictionary")
+        return "dictionary";
     return "typo";
 }
 function renderInlineChips() {
@@ -1908,6 +2204,7 @@ function renderInlineChips() {
         .querySelectorAll(".correction-chip")
         .forEach((node) => node.remove());
     chipsMirror.replaceChildren();
+    inlineChipsMounted = false;
     if (inlineCorrections.length === 0)
         return;
     const value = editor.value;
@@ -1956,6 +2253,7 @@ function renderInlineChips() {
         });
         chipsLayer.append(button);
     }
+    inlineChipsMounted = chipsLayer.querySelector(".correction-chip") !== null;
 }
 function utf16IndexForCodePoint(value, target) {
     let count = 0;
@@ -1969,7 +2267,7 @@ function utf16IndexForCodePoint(value, target) {
     return index;
 }
 function acceptInlineCorrection(target) {
-    const fix = target ?? inlineCorrections[0];
+    const fix = target ?? nextInlineCorrection();
     if (!fix)
         return false;
     const value = editor.value;
@@ -1994,11 +2292,23 @@ function acceptInlineCorrection(target) {
             replacement: fix.replacement,
         }).catch(() => undefined);
     }
-    clearInlineChips();
+    // Keep the remaining chips usable immediately for repeated Tab presses
+    // instead of waiting for another idle check.
+    const delta = codePoints(fix.replacement).length - (fix.end - fix.start);
+    const shift = (items) => items
+        .filter((item) => item !== fix)
+        .map((item) => item.start >= fix.end
+        ? { ...item, start: item.start + delta, end: item.end + delta }
+        : item);
+    inlineLocal = shift(inlineLocal);
+    inlineAi = shift(inlineAi);
+    inlineCorrections = shift(inlineCorrections);
+    mergeInlineLists();
     renderGhost();
     hideSuggestion();
+    renderInlineChips();
     scheduleInlineCheck();
-    scheduleRefresh(true);
+    scheduleRefresh();
     return true;
 }
 async function runLocalInline(mode) {
@@ -2007,6 +2317,8 @@ async function runLocalInline(mode) {
         clearInlineChips();
         return;
     }
+    if (compositionActive || document.hidden)
+        return;
     const value = editor.value;
     if (!value.trim() || codePoints(value).length > 8000) {
         inlineLocal = [];
@@ -2023,6 +2335,8 @@ async function runLocalInline(mode) {
         });
         if (seq !== inlineLocalSeq || editor.value !== value)
             return;
+        if (compositionActive || document.hidden)
+            return;
         const cps = codePoints(value);
         let local = fixes.filter((fix) => validInlineSpan(fix, cps));
         if (mode === "grammar") {
@@ -2034,6 +2348,8 @@ async function runLocalInline(mode) {
         inlineLocal = local;
         mergeInlineLists();
         renderInlineChips();
+        if (mode === undefined)
+            scheduleAutoAiInline(value);
     }
     catch {
         /* local core unavailable: leave no chips */
@@ -2150,6 +2466,32 @@ function alignCorrections(original, corrected) {
     }
     return out;
 }
+function scheduleAutoAiInline(value) {
+    if (inlineAiTimer !== null) {
+        window.clearTimeout(inlineAiTimer);
+        inlineAiTimer = null;
+    }
+    if (!inlineAiAllowed() || compositionActive)
+        return;
+    if (inlineLocal.length > 0)
+        return;
+    if (!value.trim() || value === lastInlineAiValue)
+        return;
+    if (codePoints(value).length > 8000)
+        return;
+    if (value.trim().split(/\s+/).length < 2)
+        return;
+    inlineAiTimer = window.setTimeout(() => {
+        inlineAiTimer = null;
+        if (document.hidden || compositionActive)
+            return;
+        if (editor.value !== value || document.activeElement !== editor)
+            return;
+        if (inlineLocal.length > 0)
+            return;
+        void runAiInline();
+    }, INLINE_AI_IDLE_MS);
+}
 async function runAiInline() {
     if (!inlineAiAllowed()) {
         inlineAi = [];
@@ -2157,7 +2499,9 @@ async function runAiInline() {
         renderInlineChips();
         return;
     }
-    if (inlineAiBusy)
+    if (inlineLocal.length > 0)
+        return;
+    if (inlineAiBusy || compositionActive || document.hidden)
         return;
     const value = editor.value;
     if (!value.trim() || value === lastInlineAiValue)
@@ -2178,6 +2522,8 @@ async function runAiInline() {
             local,
         });
         if (seq !== inlineAiSeq || editor.value !== value)
+            return;
+        if (compositionActive || document.hidden)
             return;
         lastInlineAiValue = value;
         const cps = codePoints(value);
@@ -2205,16 +2551,16 @@ function scheduleInlineCheck() {
         clearInlineChips();
         return;
     }
+    if (compositionActive)
+        return;
     inlineLocalTimer = window.setTimeout(() => {
         inlineLocalTimer = null;
+        if (document.hidden || compositionActive)
+            return;
+        if (document.activeElement !== editor)
+            return;
         void runLocalInline();
-    }, 180);
-    if (inlineAiAllowed()) {
-        inlineAiTimer = window.setTimeout(() => {
-            inlineAiTimer = null;
-            void runAiInline();
-        }, 1300);
-    }
+    }, INLINE_LOCAL_IDLE_MS);
 }
 async function runExplicitInline(mode) {
     if (inlineLocalTimer !== null) {
@@ -2226,7 +2572,7 @@ async function runExplicitInline(mode) {
         inlineAiTimer = null;
     }
     await runLocalInline(mode);
-    if (inlineAiAllowed()) {
+    if (inlineAiAllowed() && inlineLocal.length === 0) {
         lastInlineAiValue = "";
         await runAiInline();
     }
@@ -2273,9 +2619,29 @@ function labelForKind(kind) {
     }
 }
 function hideSuggestion() {
+    refreshSeq += 1;
+    refreshQueued = false;
     currentSuggestion = null;
     visibleSuggestions = [];
     renderSuggestions();
+}
+/** Hide stale visuals synchronously on a keystroke without layout work. */
+function dismissSuggestionImmediately() {
+    refreshSeq += 1;
+    refreshQueued = false;
+    currentSuggestion = null;
+    visibleSuggestions = [];
+    ghostRenderKey = "";
+    if (ghostContent.childNodes.length > 0)
+        ghostContent.replaceChildren();
+    if (!suggestionBar.hidden)
+        suggestionBar.hidden = true;
+    if (!alternatives.hidden || alternatives.childNodes.length > 0) {
+        alternatives.hidden = true;
+        alternatives.replaceChildren();
+    }
+    if (!blockedBanner.hidden)
+        blockedBanner.hidden = true;
 }
 function debounceForTiming(timing) {
     if (timing === "immediate")
@@ -2286,56 +2652,87 @@ function debounceForTiming(timing) {
 }
 function scheduleRefresh(immediate = false) {
     window.clearTimeout(refreshTimer);
-    const delay = immediate
-        ? 0
-        : debounceForTiming(preferences?.timing ?? "balanced");
+    const base = immediate ? 0 : debounceForTiming(preferences?.timing ?? "balanced");
+    const delay = compositionActive
+        ? 180
+        : Math.max(base, TYPING_QUIET_MS);
     refreshTimer = window.setTimeout(() => {
+        refreshTimer = 0;
         void refresh();
     }, delay);
 }
 async function refresh() {
     if (!window.__TAURI__)
         return;
+    if (document.hidden || compositionActive || document.activeElement !== editor) {
+        return;
+    }
+    if (refreshInFlight) {
+        refreshQueued = true;
+        return;
+    }
+    refreshInFlight = true;
+    const seq = ++refreshSeq;
+    const value = editor.value;
     const caret = editor.selectionStart;
-    // Keep the keystroke path bounded. The editor still gets useful surrounding
-    // context, but a long document never turns every prediction into a scan of
-    // the whole buffer. Align the window to a word so a truncated token is not
-    // mistaken for a typo.
-    let focusStart = Math.max(0, caret - 600);
-    while (focusStart > 0 && !/\s/.test(editor.value[focusStart - 1] ?? "")) {
-        focusStart -= 1;
-    }
-    const contextStart = Math.max(0, focusStart - 1200);
-    const context = editor.value.slice(contextStart, focusStart);
-    const textBefore = editor.value.slice(focusStart, caret);
-    let prediction;
     try {
-        prediction = await invoke("predict", {
-            request: {
-                textBefore,
-                context,
-                appId: "app.lekhok.desktop",
-                fieldKind: demoFieldKind,
-            },
-        });
-    }
-    catch {
-        setEngineState("Core unavailable", false);
-        return;
-    }
-    if (prediction.blocked) {
+        // Keep the keystroke path bounded. The editor still gets useful surrounding
+        // context, but a long document never turns every prediction into a scan of
+        // the whole buffer. Align the window to a word so a truncated token is not
+        // mistaken for a typo.
+        let focusStart = Math.max(0, caret - 600);
+        while (focusStart > 0 && !/\s/.test(value[focusStart - 1] ?? "")) {
+            focusStart -= 1;
+        }
+        const contextStart = Math.max(0, focusStart - 1200);
+        const context = value.slice(contextStart, focusStart);
+        const textBefore = value.slice(focusStart, caret);
+        let prediction;
+        try {
+            prediction = await invoke("predict", {
+                request: {
+                    textBefore,
+                    context,
+                    appId: "app.lekhok.desktop",
+                    fieldKind: demoFieldKind,
+                },
+            });
+        }
+        catch {
+            if (seq === refreshSeq)
+                setEngineState("Core unavailable", false);
+            return;
+        }
+        if (seq !== refreshSeq ||
+            editor.value !== value ||
+            editor.selectionStart !== caret ||
+            document.activeElement !== editor ||
+            compositionActive ||
+            document.hidden) {
+            return;
+        }
+        if (prediction.blocked) {
+            const renderStart = performance.now();
+            hideSuggestion();
+            showBlocked(prediction.blocked);
+            finishPaintMeasurement(renderStart);
+            return;
+        }
         const renderStart = performance.now();
-        hideSuggestion();
-        showBlocked(prediction.blocked);
+        hideBlocked();
+        visibleSuggestions = prediction.suggestions;
+        currentSuggestion = prediction.suggestions[0] ?? null;
+        renderSuggestions();
         finishPaintMeasurement(renderStart);
-        return;
     }
-    const renderStart = performance.now();
-    hideBlocked();
-    visibleSuggestions = prediction.suggestions;
-    currentSuggestion = prediction.suggestions[0] ?? null;
-    renderSuggestions();
-    finishPaintMeasurement(renderStart);
+    finally {
+        refreshInFlight = false;
+        if (refreshQueued) {
+            refreshQueued = false;
+            if (!document.hidden && !compositionActive)
+                scheduleRefresh();
+        }
+    }
 }
 async function acceptSuggestion(firstWordOnly) {
     const suggestion = currentSuggestion;
@@ -2499,6 +2896,48 @@ function wireDragHandles() {
 }
 function wireEvents() {
     wireSettingsNavigation();
+    dictionaryInstall.addEventListener("click", () => {
+        void installDictionaryPack();
+    });
+    dictionaryReverify.addEventListener("click", () => {
+        void reverifyDictionaryPack();
+    });
+    dictionaryRemove.addEventListener("click", () => {
+        void removeDictionaryPack();
+    });
+    dictionaryRefresh.addEventListener("click", () => {
+        void loadDictionaryStatus(true);
+    });
+    meaningClose.addEventListener("click", () => {
+        hideMeaningPopup();
+    });
+    meaningCopy.addEventListener("click", () => {
+        if (!lastMeaningText)
+            return;
+        const clipboard = navigator.clipboard;
+        if (!clipboard) {
+            meaningStatus.textContent = "Could not copy to clipboard.";
+            return;
+        }
+        void clipboard
+            .writeText(lastMeaningText)
+            .then(() => {
+            meaningStatus.textContent = "Copied.";
+        })
+            .catch(() => {
+            meaningStatus.textContent = "Could not copy to clipboard.";
+        });
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !meaningPopup.hidden) {
+            event.preventDefault();
+            hideMeaningPopup();
+        }
+    });
+    window.__TAURI__?.event?.listen("lekhok-meaning-shortcut", () => {
+        void lookupMeaningFromEditor();
+    });
+    void loadDictionaryStatus();
     window.addEventListener("resize", () => renderInlineChips());
     window.__TAURI__?.event?.listen("lekhok-inline-shortcut", (event) => {
         const mode = event.payload?.mode === "typo" ? "typo" : "grammar";
@@ -2531,6 +2970,7 @@ function wireEvents() {
     editor.addEventListener("input", (event) => {
         if (applyingBijoy)
             return;
+        lastInputAt = performance.now();
         if (keystrokeAt === null)
             beginPaintMeasurement();
         void invoke("record_keystroke").catch(() => undefined);
@@ -2539,7 +2979,13 @@ function wireEvents() {
         const caret = editor.selectionStart;
         const before = caret > 0 ? value[caret - 1] : "";
         const inserted = input.data ?? "";
+        // Typing priority: hide stale ghost/chips at once without layout work.
+        if (!meaningPopup.hidden)
+            hideMeaningPopup();
+        dismissSuggestionImmediately();
         clearInlineChips();
+        inlineLocalSeq += 1;
+        inlineAiSeq += 1;
         scheduleInlineCheck();
         const inserting = !input.inputType.startsWith("delete") &&
             !input.inputType.startsWith("history");
@@ -2549,7 +2995,6 @@ function wireEvents() {
             // are accepted here too.
             if (/^[A-Za-z+]$/.test(before) && inserted.length <= 1) {
                 handleLivePhoneticInput(before);
-                renderGhost();
                 scheduleRefresh();
                 return;
             }
@@ -2560,7 +3005,6 @@ function wireEvents() {
                 else {
                     void convertWordEndingAt(caret);
                 }
-                renderGhost();
                 scheduleRefresh();
                 return;
             }
@@ -2569,18 +3013,27 @@ function wireEvents() {
             phoneticSession = null;
             bijoySession = null;
         }
-        renderGhost();
         scheduleRefresh();
     });
     editor.addEventListener("scroll", () => {
-        renderGhost();
-        renderInlineChips();
+        if (scrollRenderQueued)
+            return;
+        scrollRenderQueued = true;
+        window.requestAnimationFrame(() => {
+            scrollRenderQueued = false;
+            renderGhost();
+            if (inlineChipsMounted)
+                renderInlineChips();
+        });
     });
     editor.addEventListener("click", () => {
         phoneticSession = null;
         bijoySession = null;
+        dismissSuggestionImmediately();
+        scheduleRefresh();
     });
     editor.addEventListener("keydown", (event) => {
+        keydownValue = editor.value;
         if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) {
             beginPaintMeasurement();
         }
@@ -2631,6 +3084,16 @@ function wireEvents() {
         if (event.key === "Escape") {
             if (inlineCorrections.length > 0) {
                 event.preventDefault();
+                if (inlineLocalTimer !== null) {
+                    window.clearTimeout(inlineLocalTimer);
+                    inlineLocalTimer = null;
+                }
+                if (inlineAiTimer !== null) {
+                    window.clearTimeout(inlineAiTimer);
+                    inlineAiTimer = null;
+                }
+                inlineLocalSeq += 1;
+                inlineAiSeq += 1;
                 clearInlineChips();
                 return;
             }
@@ -2659,12 +3122,62 @@ function wireEvents() {
             }
         }
     });
-    for (const eventName of ["click", "keyup"]) {
-        editor.addEventListener(eventName, () => {
-            renderGhost();
-            scheduleRefresh(true);
-        });
-    }
+    editor.addEventListener("keyup", (event) => {
+        if (![
+            "ArrowLeft",
+            "ArrowRight",
+            "ArrowUp",
+            "ArrowDown",
+            "Home",
+            "End",
+            "PageUp",
+            "PageDown",
+        ].includes(event.key)) {
+            return;
+        }
+        if (editor.value !== keydownValue)
+            return;
+        dismissSuggestionImmediately();
+        scheduleRefresh();
+    });
+    editor.addEventListener("compositionstart", () => {
+        compositionActive = true;
+        lastInputAt = performance.now();
+        dismissSuggestionImmediately();
+        if (inlineLocalTimer !== null) {
+            window.clearTimeout(inlineLocalTimer);
+            inlineLocalTimer = null;
+        }
+        if (inlineAiTimer !== null) {
+            window.clearTimeout(inlineAiTimer);
+            inlineAiTimer = null;
+        }
+        inlineLocalSeq += 1;
+        inlineAiSeq += 1;
+        clearInlineChips();
+    });
+    editor.addEventListener("compositionend", () => {
+        compositionActive = false;
+        lastInputAt = performance.now();
+        scheduleRefresh();
+        scheduleInlineCheck();
+    });
+    editor.addEventListener("focus", () => {
+        if (lastInputAt > 0 && !compositionActive)
+            scheduleRefresh();
+    });
+    editor.addEventListener("blur", () => {
+        if (inlineLocalTimer !== null) {
+            window.clearTimeout(inlineLocalTimer);
+            inlineLocalTimer = null;
+        }
+        if (inlineAiTimer !== null) {
+            window.clearTimeout(inlineAiTimer);
+            inlineAiTimer = null;
+        }
+        inlineLocalSeq += 1;
+        inlineAiSeq += 1;
+    });
     fieldKindSelect.addEventListener("change", () => {
         demoFieldKind = fieldKindSelect.value;
         clearInlineChips();

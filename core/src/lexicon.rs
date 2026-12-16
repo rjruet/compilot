@@ -1,0 +1,523 @@
+//! Open offline dictionary pack: compact lookup index, valid-word set and
+//! deterministic Tier 0 dictionary-backed typo candidates.
+//!
+//! The shell verifies and parses a `.lekhokdict` pack and passes its data in
+//! through explicit APIs. The core never reads files or opens sockets here.
+
+use std::collections::{HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+/// One dictionary meaning record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DictionaryEntry {
+    pub headword: String,
+    /// `en` or `bn`.
+    #[serde(default)]
+    pub language: String,
+    #[serde(default)]
+    pub pos: Option<String>,
+    #[serde(default)]
+    pub meanings: Vec<String>,
+    #[serde(default)]
+    pub translations: Vec<String>,
+}
+
+/// Raw pack payload accepted from the desktop/Android shell after manifest,
+/// hash and license verification. Kept deliberately simple (JSON) so packs
+/// remain inspectable and reproducible.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DictionaryPackData {
+    #[serde(default)]
+    pub schema: u32,
+    pub id: String,
+    pub version: String,
+    pub license: String,
+    #[serde(default)]
+    pub source: String,
+    pub attribution: String,
+    #[serde(default)]
+    pub entries: Vec<DictionaryEntry>,
+    /// Extra valid forms (inflections, variants) beyond headwords.
+    #[serde(default)]
+    pub valid_words: Vec<String>,
+    /// Optional frequency rank; higher means more frequent.
+    #[serde(default)]
+    pub frequency: Vec<(String, u32)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DictionaryTypoFix {
+    /// Character offsets (Unicode scalar values).
+    pub start: usize,
+    pub end: usize,
+    pub original: String,
+    pub replacement: String,
+}
+
+const MAX_ENTRIES: usize = 250_000;
+const MAX_VALID_WORDS: usize = 400_000;
+const MAX_WORD_CHARS: usize = 40;
+const MIN_TYPO_CHARS: usize = 4;
+const MAX_TYPO_FIXES: usize = 4;
+/// Query bounds for meaning lookup. Larger selections are refused rather than
+/// truncated silently.
+pub const MAX_LOOKUP_CHARS: usize = 160;
+pub const MAX_LOOKUP_WORDS: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum ScriptKind {
+    Latin,
+    Bengali,
+    Other,
+}
+
+fn script_of_char(ch: char) -> ScriptKind {
+    if ch.is_ascii_alphabetic() {
+        ScriptKind::Latin
+    } else if ('\u{0980}'..='\u{09FF}').contains(&ch) {
+        ScriptKind::Bengali
+    } else {
+        ScriptKind::Other
+    }
+}
+
+fn word_script(word: &str) -> ScriptKind {
+    let mut found: Option<ScriptKind> = None;
+    for ch in word.chars() {
+        if !ch.is_alphabetic() && !('\u{0980}'..='\u{09FF}').contains(&ch) {
+            continue;
+        }
+        let kind = script_of_char(ch);
+        if kind == ScriptKind::Other {
+            return ScriptKind::Other;
+        }
+        match found {
+            None => found = Some(kind),
+            Some(existing) if existing != kind => return ScriptKind::Other,
+            _ => {}
+        }
+    }
+    found.unwrap_or(ScriptKind::Other)
+}
+
+fn normalize_text(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Trim surrounding punctuation that users commonly include with a selection,
+/// while keeping internal apostrophes/hyphens and Bengali danda semantics.
+fn clean_lookup_query(query: &str) -> String {
+    let cleaned: String = query
+        .trim()
+        .trim_matches(|ch: char| {
+            matches!(
+                ch,
+                '.' | ',' | '!' | '?' | ';' | ':' | '"' | '\'' | '(' | ')' | '[' | ']' | '।'
+            ) || ch.is_whitespace()
+        })
+        .to_string();
+    normalize_text(&cleaned)
+}
+
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric()
+        || ('\u{0980}'..='\u{09FF}').contains(&ch)
+        || ch == '\''
+        || ch == '\u{2019}'
+}
+
+fn has_digit(word: &str) -> bool {
+    word.chars()
+        .any(|ch| ch.is_ascii_digit() || ch.is_numeric())
+}
+
+fn has_upper(word: &str) -> bool {
+    word.chars().next().is_some_and(|ch| ch.is_uppercase())
+}
+
+fn qwerty_neighbors(a: char, b: char) -> bool {
+    const ROWS: [&str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+    let (Some(a), Some(b)) = (
+        a.to_ascii_lowercase().to_string().chars().next(),
+        b.to_ascii_lowercase().to_string().chars().next(),
+    ) else {
+        return false;
+    };
+    for row in ROWS {
+        let Some(ia) = row.find(a) else { continue };
+        let Some(ib) = row.find(b) else { continue };
+        return ia.abs_diff(ib) == 1;
+    }
+    false
+}
+
+/// Optimal-string-alignment Damerau-Levenshtein distance (transposition cost 1).
+fn damerau_distance(a: &[char], b: &[char], max: usize) -> usize {
+    if a.len().abs_diff(b.len()) > max {
+        return max + 1;
+    }
+    let cols = b.len() + 1;
+    let mut prev2 = vec![0usize; cols];
+    let mut prev = vec![0usize; cols];
+    let mut cur = vec![0usize; cols];
+    for (j, slot) in prev.iter_mut().enumerate() {
+        *slot = j;
+    }
+    for i in 1..=a.len() {
+        cur[0] = i;
+        let mut row_min = cur[0];
+        for j in 1..=b.len() {
+            let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
+            let mut value = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                value = value.min(prev2[j - 2] + 1);
+            }
+            cur[j] = value;
+            row_min = row_min.min(value);
+        }
+        if row_min > max {
+            return max + 1;
+        }
+        std::mem::swap(&mut prev2, &mut prev);
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[b.len()]
+}
+
+fn adjacency_bonus(typed: &[char], candidate: &[char]) -> u32 {
+    let mut bonus = 0u32;
+    let common = typed.len().min(candidate.len());
+    for index in 0..common {
+        let a = typed[index];
+        let b = candidate[index];
+        if a != b && qwerty_neighbors(a, b) {
+            bonus += 1;
+        }
+    }
+    if typed.len() == candidate.len() {
+        for index in 0..typed.len().saturating_sub(1) {
+            if typed[index] == candidate[index + 1]
+                && typed[index + 1] == candidate[index]
+                && qwerty_neighbors(typed[index], typed[index + 1])
+            {
+                bonus += 1;
+            }
+        }
+    }
+    bonus
+}
+
+/// In-memory read-only dictionary index. Built once after the shell verifies a
+/// pack and handed into core APIs; missing/invalid packs yield `None` in the
+/// shell so existing behavior is preserved.
+#[derive(Debug, Clone, Default)]
+pub struct DictionaryLexicon {
+    entries: HashMap<String, Vec<DictionaryEntry>>,
+    valid: HashSet<String>,
+    frequency: HashMap<String, u32>,
+    by_length: HashMap<usize, Vec<String>>,
+    entry_count: usize,
+}
+
+impl DictionaryLexicon {
+    pub fn from_data(data: &DictionaryPackData) -> Result<Self, String> {
+        if data.id.trim().is_empty()
+            || data.version.trim().is_empty()
+            || data.license.trim().is_empty()
+            || data.attribution.trim().is_empty()
+        {
+            return Err("Dictionary pack is missing id, version, license or attribution.".into());
+        }
+        if data.entries.len() > MAX_ENTRIES || data.valid_words.len() > MAX_VALID_WORDS {
+            return Err("Dictionary pack exceeds size limits.".into());
+        }
+        let mut entries: HashMap<String, Vec<DictionaryEntry>> = HashMap::new();
+        let mut valid: HashSet<String> = HashSet::new();
+        let mut by_length: HashMap<usize, Vec<String>> = HashMap::new();
+        let mut entry_count = 0usize;
+        for entry in &data.entries {
+            let key = normalize_text(&entry.headword);
+            if key.is_empty() || key.chars().count() > MAX_WORD_CHARS.max(MAX_LOOKUP_CHARS) {
+                continue;
+            }
+            valid.insert(key.clone());
+            entry_count += 1;
+            entries.entry(key).or_default().push(entry.clone());
+        }
+        for word in &data.valid_words {
+            let key = normalize_text(word);
+            if key.is_empty() || key.chars().count() > MAX_WORD_CHARS {
+                continue;
+            }
+            if !valid.contains(&key) {
+                let chars = key.chars().count();
+                by_length.entry(chars).or_default().push(key.clone());
+            }
+            valid.insert(key);
+        }
+        // Headwords are valid words too; index only those that can be typo
+        // targets (single token, reasonable length).
+        for key in &valid {
+            if key.contains(char::is_whitespace) || key.chars().count() > MAX_WORD_CHARS {
+                continue;
+            }
+            let chars = key.chars().count();
+            let bucket = by_length.entry(chars).or_default();
+            if !bucket.contains(key) {
+                bucket.push(key.clone());
+            }
+        }
+        for bucket in by_length.values_mut() {
+            bucket.sort();
+            bucket.dedup();
+        }
+        let mut frequency = HashMap::new();
+        for (word, rank) in &data.frequency {
+            let key = normalize_text(word);
+            if !key.is_empty() {
+                frequency.insert(key, *rank);
+            }
+        }
+        if entry_count == 0 && valid.is_empty() {
+            return Err("Dictionary pack has no usable entries.".into());
+        }
+        Ok(Self {
+            entries,
+            valid,
+            frequency,
+            by_length,
+            entry_count,
+        })
+    }
+
+    pub fn entry_count(&self) -> usize {
+        self.entry_count
+    }
+
+    pub fn valid_word_count(&self) -> usize {
+        self.valid.len()
+    }
+
+    pub fn is_valid_word(&self, word: &str) -> bool {
+        let key = normalize_text(word);
+        self.valid.contains(&key)
+    }
+
+    /// Auto-direction lookup. Latin queries search English headwords; Bengali
+    /// queries search Bengali headwords. Multi-word selections look up the
+    /// phrase first and otherwise collect matches for each word.
+    pub fn lookup(&self, query: &str) -> Vec<DictionaryEntry> {
+        let cleaned = clean_lookup_query(query);
+        if cleaned.is_empty() || cleaned.chars().count() > MAX_LOOKUP_CHARS {
+            return Vec::new();
+        }
+        if let Some(found) = self.entries.get(&cleaned) {
+            return found.iter().take(8).cloned().collect();
+        }
+        let words: Vec<&str> = cleaned.split_whitespace().collect();
+        if words.len() <= 1 || words.len() > MAX_LOOKUP_WORDS {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for word in words {
+            if let Some(found) = self.entries.get(word) {
+                for entry in found {
+                    if out.len() >= 12 {
+                        return out;
+                    }
+                    out.push(entry.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// Deterministic dictionary typo candidates. OOV only; proper nouns,
+    /// acronyms, digits, mixed-script tokens, contractions and valid words are
+    /// untouched. Ties at the best weighted score produce no suggestion.
+    pub fn typo_fixes(&self, text: &str) -> Vec<DictionaryTypoFix> {
+        let mut fixes = Vec::new();
+        let chars: Vec<char> = text.chars().collect();
+        let mut index = 0usize;
+        while index < chars.len() && fixes.len() < MAX_TYPO_FIXES {
+            if !is_word_char(chars[index]) {
+                index += 1;
+                continue;
+            }
+            let start = index;
+            while index < chars.len() && is_word_char(chars[index]) {
+                index += 1;
+            }
+            let end = index;
+            let original: String = chars[start..end].iter().collect();
+            if original.contains('\'') || original.contains('\u{2019}') {
+                continue;
+            }
+            let before = start.checked_sub(1).and_then(|i| chars.get(i)).copied();
+            let after = chars.get(end).copied();
+            if matches!(before, Some('@' | '/' | '\\'))
+                || matches!(after, Some('@' | '/' | '\\'))
+                || (after == Some('.') && chars.get(end + 1).is_some_and(|ch| ch.is_alphanumeric()))
+                || (before == Some('.') && start >= 2 && chars[start - 2].is_alphanumeric())
+            {
+                // URL, email or domain fragment: never rewrite.
+                continue;
+            }
+            let len = original.chars().count();
+            if !(MIN_TYPO_CHARS..=MAX_WORD_CHARS).contains(&len)
+                || has_digit(&original)
+                || has_upper(&original)
+            {
+                continue;
+            }
+            let script = word_script(&original);
+            if !matches!(script, ScriptKind::Latin | ScriptKind::Bengali) {
+                continue;
+            }
+            let lower = original.to_lowercase();
+            if self.valid.contains(&lower) {
+                continue;
+            }
+            let typed: Vec<char> = lower.chars().collect();
+            let max_dist = if len >= 8 { 2 } else { 1 };
+            let mut best: Option<(usize, u32, u32, String)> = None;
+            let mut tied = false;
+            let min_len = len.saturating_sub(max_dist).max(1);
+            let max_len = len + max_dist;
+            for candidate_len in min_len..=max_len {
+                let Some(bucket) = self.by_length.get(&candidate_len) else {
+                    continue;
+                };
+                for candidate in bucket {
+                    if candidate.chars().next().map(script_of_char) != Some(script) {
+                        continue;
+                    }
+                    let cand_chars: Vec<char> = candidate.chars().collect();
+                    let distance = damerau_distance(&typed, &cand_chars, max_dist);
+                    if distance == 0 || distance > max_dist {
+                        continue;
+                    }
+                    let bonus = adjacency_bonus(&typed, &cand_chars);
+                    let freq = self.frequency.get(candidate).copied().unwrap_or(0);
+                    let better = match &best {
+                        None => true,
+                        Some((bd, bb, bf, _)) => {
+                            (distance, std::cmp::Reverse(bonus), std::cmp::Reverse(freq))
+                                < (*bd, std::cmp::Reverse(*bb), std::cmp::Reverse(*bf))
+                        }
+                    };
+                    if better {
+                        best = Some((distance, bonus, freq, candidate.clone()));
+                        tied = false;
+                    } else if let Some((bd, bb, bf, _)) = &best {
+                        if (distance, bonus, freq) == (*bd, *bb, *bf) {
+                            tied = true;
+                        }
+                    }
+                }
+            }
+            if tied {
+                continue;
+            }
+            if let Some((_, _, _, replacement)) = best {
+                let replacement = apply_word_case(&original, &replacement);
+                if replacement.to_lowercase() != lower {
+                    fixes.push(DictionaryTypoFix {
+                        start,
+                        end,
+                        original,
+                        replacement,
+                    });
+                }
+            }
+        }
+        fixes
+    }
+}
+
+fn apply_word_case(original: &str, replacement: &str) -> String {
+    // Capitalized tokens are skipped during candidate generation; this helper
+    // preserves all-lowercase replacements and is kept for future variants.
+    let _ = original;
+    replacement.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_pack() -> DictionaryPackData {
+        DictionaryPackData {
+            schema: 1,
+            id: "test-open".into(),
+            version: "1.0".into(),
+            license: "CC-BY-SA-4.0".into(),
+            source: "https://example.invalid/source".into(),
+            attribution: "Test contributors".into(),
+            entries: vec![
+                DictionaryEntry {
+                    headword: "receive".into(),
+                    language: "en".into(),
+                    pos: Some("verb".into()),
+                    meanings: vec!["গ্রহণ করা".into()],
+                    translations: vec!["গ্রহণ করা".into()],
+                },
+                DictionaryEntry {
+                    headword: "বাংলা".into(),
+                    language: "bn".into(),
+                    pos: Some("noun".into()),
+                    meanings: vec!["Bengali language".into()],
+                    translations: vec!["Bengali".into()],
+                },
+            ],
+            valid_words: vec![
+                "hello".into(),
+                "world".into(),
+                "cart".into(),
+                "cant".into(),
+                "spelling".into(),
+            ],
+            frequency: vec![("receive".into(), 100), ("spelling".into(), 50)],
+        }
+    }
+
+    #[test]
+    fn validates_manifest_fields_and_lookup() {
+        let mut bad = sample_pack();
+        bad.license.clear();
+        assert!(DictionaryLexicon::from_data(&bad).is_err());
+        let lexicon = DictionaryLexicon::from_data(&sample_pack()).unwrap();
+        assert_eq!(lexicon.lookup("ReCeive.").len(), 1);
+        assert_eq!(lexicon.lookup("বাংলা").len(), 1);
+        assert!(lexicon.lookup("missing-word").is_empty());
+        assert!(lexicon.lookup(&"x ".repeat(200)).is_empty());
+        assert!(lexicon.is_valid_word("Hello"));
+    }
+
+    #[test]
+    fn dictionary_typo_fixes_only_unknown_lowercase_tokens() {
+        let lexicon = DictionaryLexicon::from_data(&sample_pack()).unwrap();
+        let fixes = lexicon.typo_fixes("I recieve it");
+        assert_eq!(fixes.len(), 1);
+        assert_eq!(fixes[0].original, "recieve");
+        assert_eq!(fixes[0].replacement, "receive");
+        assert!(lexicon.typo_fixes("I receive it").is_empty());
+        assert!(lexicon.typo_fixes("Recieve it").is_empty());
+        assert!(lexicon.typo_fixes("recieve@example.com").is_empty());
+        assert!(lexicon.typo_fixes("recieve123").is_empty());
+    }
+
+    #[test]
+    fn ties_and_short_tokens_produce_no_suggestion() {
+        let lexicon = DictionaryLexicon::from_data(&sample_pack()).unwrap();
+        // "caat" is distance 1 from both "cart" and "cast" with equal weight.
+        assert!(lexicon.typo_fixes("caat").is_empty());
+        assert!(lexicon.typo_fixes("teh").is_empty());
+    }
+}

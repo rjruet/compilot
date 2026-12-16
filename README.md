@@ -639,14 +639,39 @@ repository:
   local profile file.
 - Stats: words saved, keystrokes saved, acceptance rate, typos fixed, WPM.
 - **Structured Settings with global search.** Settings opens as a two-pane dialog:
-  a left sidebar with Search and fifteen sections (Appearance, Ghost appearance,
-  Writing language, Keyboard shortcuts, Startup & window, Lekhok AI settings,
-  Local AI Model, Cloud AI Model and BYOK, Network & Proxy, Apps accession
-  permission, Update, Ghost activity & diagnostics, Issues, About, Help) and the
-  selected section on the right. Search matches section names, control labels,
-  helper text and options, highlights matches in the sidebar, and jumps to and
-  briefly highlights the control; `Ctrl+F` focuses search and `Esc` clears it
-  before closing Settings. All controls keep their existing behavior and IDs.
+  a left sidebar with Search and sixteen sections (Appearance, Ghost appearance,
+  Writing language, Offline Dictionary, Keyboard shortcuts, Startup & window,
+  Lekhok AI settings, Local AI Model, Cloud AI Model and BYOK, Network & Proxy,
+  Apps accession permission, Update, Ghost activity & diagnostics, Issues,
+  About, Help) and the selected section on the right. Search matches section
+  names, control labels, helper text and options, highlights matches in the
+  sidebar, and jumps to and briefly highlights the control; `Ctrl+F` focuses
+  search and `Esc` clears it before closing Settings. All controls keep their
+  existing behavior and IDs.
+- **Responsive typing with correction priority.** Ghost prediction, grammar
+  checks, typo checks and chip rendering never run synchronously on a
+  keystroke: input hides stale visuals immediately, prediction is coalesced
+  with stale-response guards, keyup only refreshes navigation when text did not
+  change, and local/AI checks wait for quiet idle time (300 ms local, 1800 ms AI
+  only after local fixes are empty and the editor is focused). Composition/IME
+  pauses everything. Correction acceptance priority is typo/learned/dictionary
+  first, then grammar/punctuation, then AI, then ghost suggestion; `Tab`
+  accepts pending corrections one-by-one with remaining chips shifting in place.
+  Background assist/caret-icon loops skip UIA reads while Lekhok's own window
+  is focused and sleep longer when disabled.
+- **Offline open dictionary and meaning shortcut.** Settings → **Offline
+  Dictionary** installs and verifies openly licensed `.lekhokdict` packs
+  (Wiktionary/Kaikki CC BY-SA or CC0/CC BY 4.0 open data; license, source and
+  attribution are required and shown). Two toggles are off by default:
+  **Offline dictionary meanings** and **Dictionary typo suggestions**.
+  `Ctrl+Shift+\`` looks up the selected word(s) or the word at the caret in the
+  editor: local dictionary meanings appear first in a non-activating popup with
+  headword/POS/translations and attribution; only on a local miss, when AI is
+  explicitly configured and the field is not sensitive/incognito, it asks the
+  configured model for a concise meaning (labeled with the model, memory-only,
+  never learned). Maintainers can build deterministic packs with
+  `scripts/build-dictionary-pack.mjs` from normalized entries, valid words and
+  frequency data.
 - Settings: suggestion length (1–18 words), suggestions shown (1–3), timing,
   pause 30 min / 1 hour.
 - Saving settings never fails because a global shortcut is taken: the other
@@ -988,21 +1013,25 @@ cd ..\..\bench
 cargo run --release -- --check
 ```
 
-`core` covers the predictor (including learned prefix buckets), bilingual
-ranking, transliteration, the sign-first UniBijoy and historical UniBijoy Old
-composers, privacy gates, caret-scoped grammar edits, disabled-app blocking and
-the forgotten-word profile rule (179 tests with the AI feature, plus two ignored
-live OpenCode catalogue tests; 147 without default features). `desktop` covers
-the assist offer/apply plans, ghost key bindings and continuation clamping,
-ghost punctuation/space preview parity, local-first primary with visible
-secondary AI streaming, editor inline bracket correction chips, automatic
-AI grammar/typo, metadata-only diagnostics, stable caret-popup keys and
-read-only selection surfaces, Scintilla mid-line splitting, OpenCode lane
-migration and shared-key handling, verified model-pack storage and fail-closed
-runtime, host font sanitising, the prose PII guard and the caret-popup
-whole-field/selection contracts (114 tests, plus five ignored local-model/
-live-release probes). The standalone caret-icon crate has 23 unit tests and a
-manually exercised Windows native-window contract.
+`core` covers the predictor (including learned prefix buckets), open dictionary
+lexicon lookup/typo guards, bilingual ranking, transliteration, the sign-first
+UniBijoy and historical UniBijoy Old composers, privacy gates, caret-scoped
+grammar edits, disabled-app blocking and the forgotten-word profile rule (182
+tests with the AI feature, plus two ignored live OpenCode catalogue tests; 150
+without default features). `desktop` covers the assist offer/apply plans, ghost
+key bindings and continuation clamping, ghost punctuation/space preview parity,
+local-first primary with visible secondary AI streaming, editor inline bracket
+correction chips, typo-first acceptance priority, typing responsiveness and
+idle scheduling, offline dictionary pack loading/lookup, meaning shortcut
+local/AI fallback, automatic AI grammar/typo, metadata-only diagnostics, stable
+caret-popup keys and read-only selection surfaces, Scintilla mid-line
+splitting, OpenCode lane migration and shared-key handling, verified
+model-pack storage and fail-closed runtime, host font sanitising, the prose
+PII guard and the caret-popup whole-field/selection contracts (115 tests, plus
+five ignored local-model/live-release probes). Web/npm tests cover settings
+search/layout, inline chips, typing responsiveness and dictionary meaning (37
+tests). The standalone caret-icon crate has 23 unit tests and a manually
+exercised Windows native-window contract.
 
 `bench` is the accuracy and latency gate: it runs the real core over JSONL
 corpora, reports top-1/top-3/MRR, keystroke savings, spelling and grammar
@@ -1029,7 +1058,10 @@ These are product rules, not settings:
    switch states whether the line goes to a downloaded local model or to a cloud
    endpoint. A learned local suggestion stays primary; AI only adds a cycle
    alternate or fills the ghost when no local suggestion exists. Plain typing
-   never reaches a model otherwise.
+   never reaches a model otherwise. The dictionary meaning shortcut is explicit:
+   it checks the local open dictionary pack first and sends only the selected
+   word(s) to AI on a local miss when AI is enabled and the field is not
+   sensitive/incognito; results are never stored or learned.
 5. Android declares no `INTERNET` permission; the mobile keyboard cannot make
    network calls.
 

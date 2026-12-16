@@ -25,6 +25,90 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-16 - Typing responsiveness, correction priority and offline dictionary meaning shortcut
+
+- **Typing responsiveness (editor):** `input` now hides stale ghost/chips
+  synchronously with minimal DOM work, clears mounted chips only when needed,
+  and schedules no prediction, layout measurement, or inline scan on the key
+  event itself. The blanket `keyup → immediate refresh` loop was removed;
+  keyup refreshes only for caret-navigation keys when text did not change.
+  Prediction is coalesced (one in-flight request, queued latest state,
+  sequence + text/caret/focus stale guards) with a 70 ms typing quiet floor
+  (`TYPING_QUIET_MS`). Local inline checks wait 300 ms idle
+  (`INLINE_LOCAL_IDLE_MS`); automatic AI inline checks wait 1800 ms idle
+  (`INLINE_AI_IDLE_MS`), only when local corrections are empty, editor is
+  focused/visible and not composing. Composition/input/blur cancel pending
+  timers. Scroll redraws are rAF-throttled; ghost rendering is cached by
+  value/suffix/scroll key; AI auto calls are skipped while local fixes exist.
+- **Background loop overhead:** the Write-anywhere assist loop skips the UIA
+  `GetFocusedElement` path while Lekhok's own window is foreground (cheap PID
+  check) and sleeps 90 ms there, sleeps 250 ms while assist is disabled, and
+  the caret-icon loop skips its UIA read in the own process with extra sleep
+  (80 ms) and sleeps longer when disabled (190 ms extra). Features and UIA
+  fallback latency policy remain unchanged.
+- **Correction priority:** inline chips still render above their spans in
+  document order, but acceptance priority is now `learned`/`typo`/
+  `dictionary` (typo rank) → `grammar`/punctuation → `ai` → ghost suggestion.
+  `Tab` picks the highest-priority pending correction first; after accepting a
+  chip, remaining chip offsets shift in place so repeated `Tab` accepts
+  corrections one-by-one immediately. A ghost suggestion never outranks a
+  pending correction chip.
+- **Open dictionary core:** new `core/src/lexicon.rs` defines the
+  open-license `.lekhokdict` payload schema (`DictionaryPackData`,
+  `DictionaryEntry`), validates id/version/license/attribution, builds an
+  in-memory headword/wordform/frequency index, script-aware auto-direction
+  lookup (Latin → EN→BN; Bengali → BN→EN/BN→BN; multi-word selections),
+  and deterministic dictionary typo candidates using OSA Damerau–Levenshtein,
+  QWERTY adjacency bonus, frequency tie-break, and strict tie rejection.
+  Proper-noun/capitalized tokens, digits, contractions, URLs/emails, mixed
+  scripts, valid words and short tokens are skipped. Tests cover manifest
+  validation, lookup, unknown-token-only fixes, valid-word preservation and
+  tie rejection.
+- **Pack builder and desktop loader:** new
+  `scripts/build-dictionary-pack.mjs` builds deterministic `.lekhokdict` packs
+  from normalized JSONL entries, valid-word and frequency files with required
+  license/source/attribution metadata and an open-license allowlist; tested
+  with a synthetic pack. New `desktop/src-tauri/src/dictionary.rs` verifies
+  manifest fields, enforces a 64 MB cap, computes SHA-256 status, installs
+  atomically into app data, and supports status/reverify/remove/lookup/typo
+  fixes. New commands: `dictionary_status`, `dictionary_pick`,
+  `dictionary_install`, `dictionary_reverify`, `dictionary_remove`,
+  `dictionary_lookup`. `inline_corrections` merges opt-in dictionary typo
+  spans (`dictionary_typos`, off by default) with source `"dictionary"` after
+  existing local fixes and only after the privacy gate passes.
+- **Settings:** new **Offline Dictionary** sidebar/panel (16th item; settings
+  search auto-indexes it) with pack status/entry/valid-form/license/attribution/
+  SHA display, Install/Reverify/Remove/Refresh buttons, and two opt-in toggles
+  off by default: `Offline dictionary meanings` and `Dictionary typo
+  suggestions`. `DesktopSettings` persists `dictionary_meanings` and
+  `dictionary_typos` with serde defaults.
+- **Meaning shortcut:** global `Ctrl+Shift+\`` (Backquote) registered in the
+  desktop shell; when the main window is focused it emits
+  `lekhok-meaning-shortcut`. The editor popup uses the selected word(s) or the
+  word at the caret, calls `dictionary_lookup`, and shows a non-focus-stealing
+  popup (`Local dictionary` with headword/POS/meanings/translations +
+  license/attribution, or `AI · <model>` with a clear fallback note). Local
+  hit never calls AI; local miss calls AI only when meanings are enabled, AI is
+  explicitly configured, not incognito, not sensitive/secret/URL/email, and
+  sends only the bounded query with no document context. AI results are
+  memory-only and never learned. `Esc` closes; Copy copies definition; typing
+  resumes and hides the popup. External-app lookup currently shows an
+  informational issue toast (editor-selection lookup only; external UIA
+  selection popup is still open).
+- **Local gate run:** core **182 passed / 2 ignored** (`--features ai`; 4 new
+  lexicon tests) and **150 passed** with `--no-default-features`; bench
+  `--check` **PASS** (175 samples; p50 0.002 ms / p95 0.004 ms / p99 0.012 ms;
+  typos/grammar 100%, LID 99.1%); desktop **115 passed / 5 ignored** (new
+  dictionary pack tests); caret icon **23 passed / 2 ignored**; FFI **12 passed
+  / 1 ignored + 2 conformance**; Windows IME **23 passed**; npm build + **37
+  tests** PASS (new dictionary-meaning and typing-responsiveness tests);
+  formatting PASS for core/desktop; Android privacy guard PASS; Android core
+  rebuilt for all 3 ABIs, core sync **PASS**, debug APK **BUILD SUCCESSFUL** and
+  JVM 29-test report UP-TO-DATE. Not yet done: real license-reviewed open
+  dictionary data pack bundled/installed, ≥500 EN/BN typo benchmark,
+  external-app meaning popup, live named-app UI checks, Android instrumented
+  device run, and release. No workflow is Verified.
+
 ## 2026-12-16 - Structured settings sidebar and global search (frontend-only)
 
 - **Layout:** `desktop/web/index.html` settings sheet is now a two-pane dialog

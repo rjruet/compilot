@@ -2,6 +2,7 @@
 
 mod ai_profiles;
 mod assist;
+mod dictionary;
 mod local_model;
 mod site_rules;
 mod updater;
@@ -63,6 +64,35 @@ fn grammar_check_shortcut() -> Shortcut {
 
 fn typo_check_shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyT)
+}
+
+/// Ctrl+Shift+` opens the explicit local dictionary meaning lookup (AI fallback
+/// only on a local miss when AI is enabled).
+fn meaning_shortcut() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Backquote)
+}
+
+fn trigger_meaning_shortcut(app: &tauri::AppHandle) {
+    let main_focused = app
+        .get_webview_window("main")
+        .map(|window| window.is_focused().unwrap_or(false) && window.is_visible().unwrap_or(false))
+        .unwrap_or(false);
+    if main_focused {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.emit("lekhok-meaning-shortcut", ());
+        }
+    } else {
+        // The editor holds the active selection for now; external selection
+        // lookup remains an explicit partial gap tracked in gaps.md.
+        crate::report_issue(
+            app,
+            "dictionary.external-selection",
+            "info",
+            "Meaning lookup is available in the Lekhok editor selection. Select a word there and press Ctrl+Shift+`.",
+            "details",
+            "",
+        );
+    }
 }
 
 fn trigger_inline_check(app: &tauri::AppHandle, mode: &str) {
@@ -138,6 +168,12 @@ struct DesktopSettings {
     /// Show a small AI entry icon beside editable carets. Metadata-only; it
     /// never reads field text until the user opens the assistant.
     floating_ai_enabled: bool,
+    /// Opt-in: show local dictionary meanings in the explicit meaning popup
+    /// triggered by Ctrl+Shift+`. Off by default.
+    dictionary_meanings: bool,
+    /// Opt-in: let the open dictionary pack add explicit typo fix chips.
+    /// Off by default; existing learned/grammar/high-confidence rules remain.
+    dictionary_typos: bool,
     /// Ghost appearance and pacing. Defaults preserve the previous behaviour:
     /// full-strength grey, medium length, a 520 ms pause before a model call.
     assist_opacity: f64,
@@ -218,6 +254,8 @@ impl Default for DesktopSettings {
             // start sending the focused text to a model.
             assist_ai: false,
             floating_ai_enabled: false,
+            dictionary_meanings: false,
+            dictionary_typos: false,
             assist_opacity: 1.0,
             assist_bold: false,
             assist_ghost_color: "auto".into(),
@@ -397,17 +435,49 @@ fn predict(state: State<'_, AppState>, request: PredictRequest) -> Prediction {
 #[tauri::command]
 fn inline_corrections(
     state: State<'_, AppState>,
+    desktop: State<'_, DesktopState>,
+    dictionary: State<'_, dictionary::DictionaryState>,
     text: String,
     context: Option<String>,
     field_kind: FieldKind,
     app_id: Option<String>,
 ) -> Vec<TextCorrection> {
-    state.engine.lock().unwrap().inline_corrections(
-        &text,
-        context.as_deref(),
-        field_kind,
-        app_id.as_deref(),
-    )
+    let typos_enabled = desktop
+        .settings
+        .lock()
+        .map(|settings| settings.dictionary_typos)
+        .unwrap_or(false);
+    let (mut corrections, allowed) = {
+        let engine = state.engine.lock().unwrap();
+        let allowed = engine.gate(field_kind, app_id.as_deref(), &text).is_none()
+            && !lekhok_core::privacy::PrivacyPolicy::default().contains_secret(&text);
+        if allowed {
+            (
+                engine.inline_corrections(&text, context.as_deref(), field_kind, app_id.as_deref()),
+                true,
+            )
+        } else {
+            (Vec::new(), false)
+        }
+    };
+    if allowed && typos_enabled {
+        for fix in dictionary.typo_fixes(&text) {
+            if corrections
+                .iter()
+                .any(|existing| fix.start < existing.end && existing.start < fix.end)
+            {
+                continue;
+            }
+            corrections.push(TextCorrection {
+                start: fix.start,
+                end: fix.end,
+                original: fix.original,
+                replacement: fix.replacement,
+                source: "dictionary".into(),
+            });
+        }
+    }
+    corrections
 }
 
 /// Remember an explicitly accepted local correction chip. AI-origin chips are
@@ -497,6 +567,225 @@ async fn inline_ai_grammar(
     })
     .await
     .map_err(|error| format!("AI task failed: {error}"))?
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DefinitionResult {
+    /// `local`, `ai` or `none`.
+    source: String,
+    query: String,
+    entries: Vec<lekhok_core::lexicon::DictionaryEntry>,
+    /// AI definition text when source is `ai`.
+    text: String,
+    /// Model/source label shown by the popup.
+    model: String,
+    license: String,
+    attribution: String,
+    message: String,
+}
+
+const DICTIONARY_PROMPT: &str = "Give a concise dictionary-style meaning for the selected word or words. Include the part of speech if known. If the word is English, give Bangla meaning(s) and a short English definition; if it is Bengali, give a short Bengali explanation and an English gloss. Return only the definition text, with no preamble, quotes, markdown or unrelated commentary.";
+
+fn validate_meaning_query(query: &str) -> Result<String, String> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Err("Select a word or place the caret on a word.".into());
+    }
+    if trimmed.chars().count() > lekhok_core::lexicon::MAX_LOOKUP_CHARS
+        || trimmed.split_whitespace().count() > lekhok_core::lexicon::MAX_LOOKUP_WORDS
+    {
+        return Err("Select a shorter word or phrase (up to 8 words / 160 characters).".into());
+    }
+    if trimmed.contains("://") || trimmed.contains('@') {
+        return Err("Select a word or short phrase, not a URL or email address.".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+#[tauri::command]
+fn dictionary_status(
+    state: State<'_, dictionary::DictionaryState>,
+) -> dictionary::DictionaryStatus {
+    state.status()
+}
+
+#[tauri::command]
+fn dictionary_pick(window: tauri::Window) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    window
+        .dialog()
+        .file()
+        .add_filter("Lekhok dictionary pack", &["lekhokdict"])
+        .blocking_pick_file()
+        .and_then(|path| path.into_path().ok())
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn dictionary_install(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<dictionary::DictionaryStatus, String> {
+    let app_for = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app_for.state::<dictionary::DictionaryState>();
+        state.install_from_path(&app_for, Path::new(&path))
+    })
+    .await
+    .map_err(|error| format!("Dictionary task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn dictionary_reverify(
+    app: tauri::AppHandle,
+) -> Result<dictionary::DictionaryStatus, String> {
+    let app_for = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app_for.state::<dictionary::DictionaryState>();
+        state.reverify_existing(&app_for)
+    })
+    .await
+    .map_err(|error| format!("Dictionary task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn dictionary_remove(app: tauri::AppHandle) -> Result<dictionary::DictionaryStatus, String> {
+    let app_for = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app_for.state::<dictionary::DictionaryState>();
+        state.remove(&app_for)
+    })
+    .await
+    .map_err(|error| format!("Dictionary task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn dictionary_lookup(
+    app: tauri::AppHandle,
+    query: String,
+    field_kind: Option<FieldKind>,
+) -> Result<DefinitionResult, String> {
+    let query = validate_meaning_query(&query)?;
+    let field_kind = field_kind.unwrap_or(FieldKind::Normal);
+    let policy = lekhok_core::privacy::PrivacyPolicy::default();
+    if policy
+        .check(field_kind, Some("app.lekhok.desktop"), &query, true)
+        .is_some()
+    {
+        return Err("Lookup is disabled in this field type.".into());
+    }
+    if policy.contains_secret(&query) {
+        return Err("Sensitive text is never looked up.".into());
+    }
+    let (meanings_enabled, incognito, local_source) = {
+        let desktop = app.state::<DesktopState>();
+        let settings = desktop
+            .settings
+            .lock()
+            .map_err(|_| "Settings unavailable.".to_string())?;
+        (
+            settings.dictionary_meanings,
+            settings.assist_incognito,
+            settings.assist_ai_source == "local",
+        )
+    };
+    if !meanings_enabled {
+        return Ok(DefinitionResult {
+            source: "none".into(),
+            query,
+            message:
+                "Offline dictionary meanings is off. Turn it on in Settings → Offline Dictionary."
+                    .into(),
+            ..Default::default()
+        });
+    }
+
+    // Local dictionary pack first; never touches AI/network on a hit.
+    let local = {
+        let dictionary = app.state::<dictionary::DictionaryState>();
+        dictionary.lookup(&query)
+    };
+    if let Some((status, entries)) = local {
+        return Ok(DefinitionResult {
+            source: "local".into(),
+            query,
+            entries,
+            license: status.license,
+            attribution: status.attribution,
+            ..Default::default()
+        });
+    }
+
+    if incognito {
+        return Ok(DefinitionResult {
+            source: "none".into(),
+            query,
+            message: "Not in the local dictionary. Incognito is on, so AI lookup is unavailable."
+                .into(),
+            ..Default::default()
+        });
+    }
+
+    let model_label = if local_source {
+        let runtime_ready = app
+            .try_state::<Arc<local_model::LocalModelRuntime>>()
+            .is_some();
+        if !runtime_ready {
+            return Ok(DefinitionResult {
+                source: "none".into(),
+                query,
+                message: "Not in the local dictionary, and the local model runtime is unavailable."
+                    .into(),
+                ..Default::default()
+            });
+        }
+        "Local model pack".to_string()
+    } else {
+        let config = load_ai_config(&app);
+        if !config.enabled || config.active_model().trim().is_empty() {
+            return Ok(DefinitionResult {
+                source: "none".into(),
+                query,
+                message: "Not in the local dictionary. Enable AI in Settings → Cloud AI Model and BYOK, or install/update the offline dictionary pack.".into(),
+                ..Default::default()
+            });
+        }
+        config.active_model().trim().to_string()
+    };
+
+    let request = AiActionRequest {
+        action: AiAction::Custom,
+        text: query.clone(),
+        context: None,
+        instruction: Some(DICTIONARY_PROMPT.to_string()),
+    };
+    let app_for = app.clone();
+    let result =
+        tauri::async_runtime::spawn_blocking(move || assist::run_caret_ai(&app_for, &request))
+            .await
+            .map_err(|error| format!("AI task failed: {error}"))?;
+    match result {
+        Ok(text) if !text.trim().is_empty() => Ok(DefinitionResult {
+            source: "ai".into(),
+            query,
+            text: text.trim().to_string(),
+            model: model_label,
+            ..Default::default()
+        }),
+        Ok(_) => Ok(DefinitionResult {
+            source: "none".into(),
+            query,
+            message: "The AI model returned no definition.".into(),
+            ..Default::default()
+        }),
+        Err(error) => Ok(DefinitionResult {
+            source: "none".into(),
+            query,
+            message: format!("Not in the local dictionary, and AI lookup failed: {error}"),
+            ..Default::default()
+        }),
+    }
 }
 
 #[tauri::command]
@@ -2839,6 +3128,10 @@ fn main() {
                         trigger_inline_check(app, "typo");
                         return;
                     }
+                    if *shortcut == meaning_shortcut() {
+                        trigger_meaning_shortcut(app);
+                        return;
+                    }
                     let is_assist =
                         Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP);
                     if *shortcut == is_assist {
@@ -2936,6 +3229,9 @@ fn main() {
             app.manage(DesktopState {
                 settings: Mutex::new(settings.clone()),
             });
+            let dictionary_state = dictionary::DictionaryState::new();
+            dictionary_state.load_existing(app.handle());
+            app.manage(dictionary_state);
             build_tray(app.handle())?;
 
             // The ghost-suggestion overlay is created once and stays hidden.
@@ -2961,6 +3257,7 @@ fn main() {
             // show inline bracket chips and never open the action popup.
             let _ = app.global_shortcut().register(grammar_check_shortcut());
             let _ = app.global_shortcut().register(typo_check_shortcut());
+            let _ = app.global_shortcut().register(meaning_shortcut());
 
             // Ctrl+Alt+P pauses or resumes the ghost line from anywhere.
             let assist_toggle =
@@ -3037,6 +3334,12 @@ fn main() {
             inline_corrections,
             record_correction,
             inline_ai_grammar,
+            dictionary_status,
+            dictionary_pick,
+            dictionary_install,
+            dictionary_reverify,
+            dictionary_remove,
+            dictionary_lookup,
             accept,
             observe,
             record_keystroke,

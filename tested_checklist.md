@@ -4,6 +4,22 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-16 - Typing responsiveness, correction priority and offline dictionary meaning shortcut
+
+- [x] Non-blocking typing: input hides stale ghost/chips immediately without prediction/layout work; blanket keyup refresh removed; navigation-only keyup with value-unchanged guard; coalesced single in-flight `predict` + sequence/text/caret/focus guards; 70 ms typing quiet floor; 300 ms local inline idle; 1800 ms AI idle only after local empty + focused; composition/input/blur timer cancellation; rAF scroll; cached ghost render; fast chip clear (`typing-responsiveness.test.mjs`).
+- [x] Background loop overhead reduced: assist loop skips UIA in own process (90 ms cadence) and sleeps 250 ms disabled; caret-icon loop skips own-process UIA and sleeps longer disabled; no feature/policy latency change.
+- [x] Correction priority: typo/learned/dictionary > grammar/punctuation > AI > ghost; Tab accepts priority-first; remaining chip offsets shift in place for immediate one-by-one acceptance; ghost never outranks pending corrections (`typing-responsiveness.test.mjs`, `inline-chips.test.mjs`).
+- [x] Core open dictionary lexicon (`core/src/lexicon.rs`): manifest field validation, auto-direction lookup (EN↔BN/multi-word), valid-word/frequency index, deterministic Damerau–Levenshtein typo candidates with QWERTY adjacency, tie rejection, proper-noun/digit/URL/email/mixed-script/secret guards; 4 core lexicon tests pass (core total 182 passed / 2 ignored).
+- [x] Pack builder script `scripts/build-dictionary-pack.mjs`: deterministic pack from JSONL entries + valid words + frequency with required id/version/license/source/attribution and recognized open-license allowlist; synthetic pack build successful.
+- [x] Desktop dictionary pack loader/commands (`desktop/src-tauri/src/dictionary.rs`, 115 desktop tests / 5 ignored): `.lekhokdict` verify, 64 MB cap, SHA-256 status, atomic app-data install, status/pick/install/reverify/remove/lookup, dictionary typo tier opt-in after privacy gate; Android native core rebuilt 3 ABIs and sync PASS.
+- [x] Settings Offline Dictionary panel + 16th sidebar item, search-indexed; pack status/license/attribution/SHA, install/reverify/remove/refresh, `Offline dictionary meanings` and `Dictionary typo suggestions` default off and persisted; `dictionary-meaning.test.mjs` + updated `settings-layout.test.mjs`.
+- [x] Meaning shortcut/popup in editor: global `Ctrl+Shift+\`` registered; selection or caret word; local dictionary first; AI fallback only on miss with meanings enabled, AI explicitly configured, not incognito/sensitive/secret/URL/email; labels local vs AI model; memory-only no learning; Esc/Copy/typing-hide behavior (`dictionary-meaning.test.mjs`).
+- [x] Local gate executed: core 182 passed / 2 ignored (`--features ai`) and 150 passed (`--no-default-features`); bench `--check` PASS (175 samples; p50 0.002 ms / p95 0.004 ms / p99 0.012 ms; typos/grammar 100%, LID 99.1%); desktop 115 passed / 5 ignored; caret 23 / 2 ignored; FFI 12 passed / 1 ignored + 2 conformance; Windows IME 23 passed; npm build + 37 tests PASS; fmt core/desktop PASS; Android privacy + core sync PASS; Android debug APK BUILD SUCCESSFUL; JVM 29-test report UP-TO-DATE.
+- [ ] Real open-license dictionary pack (Wiktionary/Kaikki CC BY-SA + CC0/CC BY 4.0 as selected) not yet built/installed in this change; only synthetic pack and loader tests exist.
+- [ ] ≥500 EN/BN typo benchmark + valid-word false-correction suite not yet added/run; lookup p95 <10 ms and typing <50 ms benchmark pending.
+- [ ] External-app meaning lookup via UIA selection popup is still pending (global shortcut outside main window currently reports an info toast); no live named-app UI validation run; no workflow Verified.
+- [ ] Android 3-ABI .so labels/tests were synced; `FullCorpusInstrumentedTest` not rerun on device/emulator.
+
 ## 2026-12-16 - Structured settings sidebar and global search (frontend-only)
 
 - [x] Settings two-pane layout: left sidebar with Search + 15 nav entries in order (Appearance, Ghost appearance, Writing language, Keyboard shortcuts, Startup & window, Lekhok AI settings, Local AI Model, Cloud AI Model and BYOK, Network & Proxy, Apps accession permission, Update, Ghost activity & diagnostics, Issues, About, Help) and one visible panel on the right (`settings-layout.test.mjs`).

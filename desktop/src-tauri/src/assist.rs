@@ -1633,13 +1633,28 @@ pub fn start(app: &AppHandle) {
                     value.proofread_state = "off".into();
                     value.last_hide_reason = "assist-off".into();
                 });
+                // Nothing to read while disabled; wake slowly instead of
+                // polling UIA twenty-five times a second.
+                adaptive_tick = Duration::from_millis(250);
                 continue;
             }
+            // While the writer is in Lekhok's own editor, the OS-wide UIA
+            // reader is not useful (own windows are skipped by policy). Avoid
+            // the COM read entirely and keep the loop light so typing stays
+            // responsive.
+            let own_window = foreground_pid() == Some(std::process::id());
             let read_started = Instant::now();
-            let field_result = read_focused_field();
+            let field_result = if own_window {
+                note_read_issue("own-window");
+                None
+            } else {
+                read_focused_field()
+            };
             let read_us = read_started.elapsed().as_micros().min(u64::MAX as u128) as u64;
             let busy = Duration::from_micros(read_us);
-            adaptive_tick = if busy >= TICK {
+            adaptive_tick = if own_window {
+                Duration::from_millis(90)
+            } else if busy >= TICK {
                 Duration::from_millis(8)
             } else {
                 TICK.saturating_sub(busy).max(Duration::from_millis(12))
@@ -2006,6 +2021,17 @@ pub fn start_caret_icon(app: &AppHandle) {
                 if let Ok(mut slot) = LAST_SURFACE.lock() {
                     *slot = None;
                 }
+                std::thread::sleep(Duration::from_millis(190));
+                continue;
+            }
+            if foreground_pid() == Some(std::process::id()) {
+                // Own editor/window: skip the expensive UIA read and let the
+                // caret icon stay hidden while we call attention to it.
+                hide_caret_icon();
+                last_surface = None;
+                last_placement = None;
+                icon_visible = false;
+                std::thread::sleep(Duration::from_millis(80));
                 continue;
             }
             let surface = match read_caret_surface(false) {
@@ -7257,6 +7283,13 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
         note_read_issue("uia-unavailable");
         None
     })?;
+    // Fast own-process check before the expensive UIA element fetch. This
+    // loop is only a fallback for the editor's own input path.
+    if foreground_pid() == Some(std::process::id()) {
+        trace("own window");
+        note_read_issue("own-window");
+        return None;
+    }
     let mut element = unsafe { automation.GetFocusedElement().ok() }.or_else(|| {
         trace("no focused element");
         note_read_issue("no-focused-element");
