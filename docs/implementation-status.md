@@ -35,6 +35,18 @@ setup.
   added at `docs/release-notes/0.1.19-preview.md`. Preview release only (no
   signing secrets; no Verified workflows); tag/publish recorded after the
   release run.
+- **Preview release published (v0.1.19-preview, 2026-12-16):** PR #78 merged
+  as `482e423`; tag `v0.1.19-preview` pushed; release run **49862637589**
+  succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.19-preview as a
+  pre-release (2026-12-16T17:52:45Z). Every downloaded asset matched
+  `SHA256SUMS.txt`: installer `b5b02ea1…` 11,425,191 bytes; portable ZIP
+  `ae3792fb…` 5,430,532 bytes (contains `lekhok-desktop.exe`); APK
+  `b9e05c28…` 20,099,671 bytes; standalone EXE `5ed8266d…` 15,742,464 bytes.
+  Standalone EXE `--build-info` reports `version=0.1.19-preview` /
+  `ghost_model=gpt-6-luna`; Authenticode `NotSigned`; signing notes
+  `Unsigned preview` / `Debug key (preview only)`. Installed public-artifact UI
+  and clean-profile checks remain pending; no workflow is Verified.
 
 ## 2026-12-16 - Offline Dictionary online pack catalog and verified download
 
