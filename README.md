@@ -233,15 +233,15 @@ flowchart LR
 
 **Goal:** Connect Lekhok to a cloud BYOK provider or local server safely.
 
-1. Open Settings → **AI model & key**.
+1. Open Settings → **Cloud AI Model and BYOK**.
 2. Pick a provider/format: OpenCode Zen/Go, OpenRouter, OpenAI, Anthropic, Google, DeepSeek, Ollama, LM Studio, llama.cpp or Custom.
 3. Fill base URL and model; OpenCode lanes keep separate URLs/models.
 4. Enter the key and **Save config**. The key goes to Windows Credential Manager; only a masked hint remains in config.
-5. Optionally enable **Use proxy**, enter host/port, run **Test proxy**, then **Test AI**. Tick **Enable AI actions** when ready; **Remove key** deletes the credential.
+5. Optionally enable **Use proxy** under Network & Proxy, enter host/port, run **Test proxy**, then **Test AI** back in Cloud AI Model and BYOK. Tick **Enable AI actions** under Lekhok AI settings when ready; **Remove key** deletes the credential.
 
 ```mermaid
 flowchart LR
-  A["Settings → AI model & key"] --> B["Choose provider + format + URL/model"]
+  A["Settings → Cloud AI Model and BYOK"] --> B["Choose provider + format + URL/model"]
   B --> C["Enter key + Save config"]
   C --> D["Key stored in Credential Manager"]
   D --> E{"Use proxy?"}
@@ -341,7 +341,7 @@ flowchart LR
 
 **Goal:** Control where OS-wide suggestions are allowed.
 
-1. Open Settings → **Write anywhere** and enable **Assist outside Lekhok**.
+1. Open Settings → **Apps accession permission** and enable **Assist outside Lekhok**.
 2. In **Apps**, detected apps appear after focusing a text field. In the preview, all eligible apps are on by default.
 3. Switch individual apps off to opt out, or use explicit allow-list mode and enable selected apps.
 4. Password managers, finance apps and sensitive fields stay blocked regardless of switches.
@@ -424,7 +424,7 @@ flowchart LR
 
 1. While a ghost/fix is visible: **Tab** accepts, **→** takes one word, **Esc** dismisses, and the configured cycle key (default `Alt+→`) cycles local/AI alternatives.
 2. Use configured **Suggest now** (`Ctrl+Space`) to force a ghost; `Ctrl+Alt+F` reviews the focused line.
-3. Settings → Write anywhere adjusts opacity, bold, color palette, suggestion length, timing, keys, AI source, incognito, learning opt-in and window-context opt-in (with exact context preview).
+3. Settings sidebar splits these controls: **Ghost appearance** (opacity, bold, color palette), **Keyboard shortcuts** (ghost keys, Suggest now), **Lekhok AI settings** (AI source, timing, length) and **Apps accession permission** (incognito, learning opt-in, window-context opt-in with exact context preview).
 4. Changing learning/context toggles applies on the next refresh; conflicting shortcut choices fall back safely.
 5. Every preview is built from the same base/replacement/suffix plan that accept uses; a stale line or suffix drops the offer.
 
@@ -447,7 +447,7 @@ flowchart LR
 
 **Goal:** Find out why an app or field is silent or which path is active, without exposing text.
 
-1. Open Settings → **Ghost activity**.
+1. Open Settings → **Ghost activity & diagnostics**.
 2. Refresh **Ghost activity** metrics: shown/accepted/dismissed, acceptance rate, model outcomes, first-token p50/p95.
 3. Refresh **Write-anywhere diagnostics**: app id/name, field kind, reader path (`uia-text`, `uia-value`, `scintilla`), gate/failure reason, line flags, offer counts, source, AI fix state, UIA read/local timing (`lastUiaReadUs`, `lastLocalUs`) and learned-word count.
 4. If an operation fails, check Settings → **Issues** and adjust app access, settings or model config.
@@ -455,7 +455,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  A["Settings → Ghost activity"] --> B["Refresh diagnostics + metrics"]
+  A["Settings → Ghost activity & diagnostics"] --> B["Refresh diagnostics + metrics"]
   B --> C["Read app, reader, gate, source, timing"]
   C --> D{"Problem?"}
   D -->|Reader unsupported / blocked| E["Check Apps / privacy / field type"]
@@ -525,7 +525,7 @@ flowchart LR
 
 1. Use the **system tray** menu: Open, Floating bar, Pause 30 minutes, Quit. Closing the window hides to tray.
 2. Settings → **Startup & window**: **Start with Windows** and **Start minimized**.
-3. Settings → **Appearance**: Dark, Light or Colorful theme and window mode.
+3. Settings → **Appearance**: Dark, Light or Colorful theme; window and startup options live under **Startup & window**.
 4. Shortcut fields capture language (`Ctrl+Alt+L`), layout (`Ctrl+Alt+B`), force suggestion (`Ctrl+Space`) and pause (`Ctrl+Alt+P`).
 5. On save, reserved or already-held shortcuts are rejected and a safe fallback is kept with a warning.
 
@@ -550,7 +550,7 @@ flowchart LR
 **Goal:** Notify about a newer build and install a verified update.
 
 1. On launch and every six hours, the background updater reads the public release Atom feed. No user text is sent.
-2. If a newer compatible build exists, a non-activating notice appears; **Update** opens Settings → **Updates**.
+2. If a newer compatible build exists, a non-activating notice appears; **Update** opens Settings → **Update**.
 3. **Update now** downloads the standalone EXE and checks it against `SHA256SUMS.txt` over HTTPS.
 4. After verification, a helper waits for the app to exit, replaces the EXE and restarts with `--updated`.
 5. Optional **Auto-update: Off/On** enables automatic verified install. Preview builds show unsigned status; dev builds disable install controls.
@@ -561,7 +561,7 @@ flowchart LR
   B --> C{"Newer compatible version?"}
   C -->|No| D["Stay quiet"]
   C -->|Yes| E["Show update notice"]
-  E --> F["Open Settings → Updates"]
+  E --> F["Open Settings → Update"]
   F --> G{"Update action"}
   G -->|Update now| H["Download EXE + SHA256SUMS over HTTPS"]
   G -->|Auto-update on| H
@@ -638,6 +638,15 @@ repository:
 - On-device learning with an inspectable phrase list, "Forget a word", and a
   local profile file.
 - Stats: words saved, keystrokes saved, acceptance rate, typos fixed, WPM.
+- **Structured Settings with global search.** Settings opens as a two-pane dialog:
+  a left sidebar with Search and fifteen sections (Appearance, Ghost appearance,
+  Writing language, Keyboard shortcuts, Startup & window, Lekhok AI settings,
+  Local AI Model, Cloud AI Model and BYOK, Network & Proxy, Apps accession
+  permission, Update, Ghost activity & diagnostics, Issues, About, Help) and the
+  selected section on the right. Search matches section names, control labels,
+  helper text and options, highlights matches in the sidebar, and jumps to and
+  briefly highlights the control; `Ctrl+F` focuses search and `Esc` clears it
+  before closing Settings. All controls keep their existing behavior and IDs.
 - Settings: suggestion length (1–18 words), suggestions shown (1–3), timing,
   pause 30 min / 1 hour.
 - Saving settings never fails because a global shortcut is taken: the other
@@ -652,7 +661,7 @@ repository:
   lanes: separate base URLs and models, one shared Console key, and the required
   session header. *Find models* lists the active endpoint's catalogue grouped
   into **Free**, **Paid** and unpriced models.
-- **Recommended model, one click.** Settings → Recommended on-device model lists
+- **Recommended model, one click.** Settings → Local AI Model → Recommended on-device model lists
   Qwen3 0.6B / 1.7B / 4B and Qwen2.5 1.5B; the recommended row is chosen from
   this PC's RAM. The download is streamed with progress, checked for exact size
   and SHA-256, and installed through the same verifier.
@@ -674,7 +683,7 @@ repository:
   The extracted GGUF is hashed once per session and reused; it is not
   re-extracted on every action. Measured Qwen3 0.6B Q8_0 memory: 1,125 MB CPU
   / 1,679 MB Vulkan loaded, with 8 MB / 243 MB retained after idle unload.
-- **A tone for each app.** Settings → Apps has a per-app tone menu
+- **A tone for each app.** Settings → Apps accession permission has a per-app tone menu
   (Neutral, Professional, Friendly, Concise, Warm, Direct). Only non-neutral
   choices are stored; the ghost instruction gets one tone line.
 - **Caret action menu.** Click the caret icon or press `Ctrl+Shift+Space` in an
@@ -732,7 +741,7 @@ repository:
   that was in front when it opened.
 - The mic dictates on this PC (see **Voice writing** below). The language pill
   switches Auto / English / বাংলা without opening settings.
-- Settings → Apps lists every app with a switch, so suggestions can be turned
+- Settings → Apps accession permission lists every app with a switch, so suggestions can be turned
   off per app.
 - Sending is the only moment Lekhok types into another app; there is no global key
   logger.
@@ -744,14 +753,14 @@ repository:
 
 ### Write anywhere — the inline ghost line
 
-- Opt-in in Settings → **Write anywhere**. After you pause, Lekhok reads the text
+- Opt-in in Settings → **Apps accession permission**. After you pause, Lekhok reads the text
   before and after the caret, plus up to 600 characters of nearby context where
   Windows exposes it, through UI Automation. It draws a grey ghost continuation
   **at the caret**, in the size of the text you are typing. `Tab` accepts it as
   real keystrokes, `→` takes one word, `Alt+→` cycles the best three, and `Esc`
   dismisses it. There is no popup and no panel. If Windows cannot report the caret
   rectangle, the ghost stays hidden rather than painting in the wrong place.
-- **Tuned to your eye.** Settings → Write anywhere has ghost opacity, bold, seven
+- **Tuned to your eye.** Settings → Apps accession permission accession permission has ghost opacity, bold, seven
   color-blind-safe palettes (light and dark), short/medium/long suggestion length,
   and instant/balanced/on-pause model timing. Accept, next-word, dismiss and cycle
   keys are rebindable, including Shift/Ctrl chords (Tab / → / Esc / Alt+→ by
@@ -761,7 +770,7 @@ repository:
   Where Windows exposes it, the ghost also copies the host font's family, weight,
   italic and underline, and the model pass is withheld when the focused prose holds
   a link, an email address, a card/account number or a long opaque token.
-- **Only the apps you enable.** Settings → Apps starts every app off. Apps you
+- **Only the apps you enable.** Settings → Apps accession permission starts every app off. Apps you
   focus while Write anywhere is on appear in the list (id and display name only);
   enable the ones you trust. Password managers and finance apps stay blocked by
   policy whatever the switch says.
@@ -774,7 +783,7 @@ repository:
   emails, card numbers and long tokens are never learned. The profile is a
   plain JSON file on this PC; review or forget learned phrases in the editor's
   "Learned here" list.
-- **Metadata-only diagnostics.** Settings -> Ghost activity includes a
+- **Metadata-only diagnostics.** Settings -> Ghost activity & diagnostics includes a
   Write-anywhere diagnostics panel showing app, reader path, gate, field kind,
   counts, active source, AI/fix state, timing and the last no-offer reason. It
   never displays or stores field text, titles, URLs, keys or paths.
@@ -805,7 +814,7 @@ repository:
   text boxes, WhatsApp Desktop, AI chat, Sheets' cell editor. Fields Windows does not
   expose (some canvas apps) are skipped rather than guessed. Compatibility is still
   being verified app by app — see [docs/implementation-status.md](docs/implementation-status.md).
-- **Per-app control.** Settings → Apps switches suggestions off for a named app; the
+- **Per-app control.** Settings → Apps accession permission switches suggestions off for a named app; the
   process name is also checked against the password-manager and finance block list
   before anything is read or offered.
 - **Caret AI icon.** Settings can show a small native icon beside an editable

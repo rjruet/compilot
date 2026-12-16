@@ -22,7 +22,8 @@ test("frontend wires update commands and status events", () => {
     assert.match(main, new RegExp(`"${command}"`));
   }
   assert.match(main, /"lekhok-update-status"/);
-  assert.match(main, /updates: "updatesSection"/);
+  assert.match(main, /updates: "update"/);
+  assert.match(main, /SETTINGS_DEEP_LINKS/);
 });
 
 test("update notice opens the updates section", () => {

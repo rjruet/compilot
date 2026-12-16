@@ -334,6 +334,7 @@ const learnedCount = element<HTMLSpanElement>("learnedCount");
 const cleanLearned = element<HTMLButtonElement>("cleanLearned");
 const forgetInput = element<HTMLInputElement>("forgetInput");
 const profilePath = element<HTMLElement>("profilePath");
+const aboutProfilePath = element<HTMLElement>("aboutProfilePath");
 
 const ghostContent = element<HTMLDivElement>("ghostContent");
 const chipsLayer = element<HTMLDivElement>("chipsLayer");
@@ -345,6 +346,14 @@ const barContext = element<HTMLDivElement>("barContext");
 const barPower = element<HTMLButtonElement>("barPower");
 const settingsSheet = element<HTMLDivElement>("settingsSheet");
 const settingsStatus = element<HTMLSpanElement>("settingsStatus");
+const settingsNav = element<HTMLElement>("settingsNav");
+const settingsSearch = element<HTMLInputElement>("settingsSearch");
+const settingsSearchClear = element<HTMLButtonElement>("settingsSearchClear");
+const settingsSearchResults = element<HTMLDivElement>("settingsSearchResults");
+const settingsPanelTitle = element<HTMLElement>("settingsPanelTitle");
+const settingsPanelDescription = element<HTMLElement>("settingsPanelDescription");
+const settingsBody = element<HTMLDivElement>("settingsBody");
+const aboutVersion = element<HTMLElement>("aboutVersion");
 const startWithWindows = element<HTMLInputElement>("startWithWindows");
 const startMinimized = element<HTMLInputElement>("startMinimized");
 const aiFindModels = element<HTMLButtonElement>("aiFindModels");
@@ -1163,6 +1172,7 @@ function setUpdateStatus(message: string, tone: "idle" | "ok" | "warn" = "idle")
 function applyUpdateState(state: UpdateState): void {
   updateDevBuild = Boolean(state.devBuild);
   updateVersion.textContent = `Version ${state.currentVersion}`;
+  aboutVersion.textContent = `Version ${state.currentVersion}`;
   desktopSettings.autoUpdate = Boolean(state.autoUpdate);
   renderUpdateAuto();
   updateAuto.disabled = updateDevBuild;
@@ -1296,20 +1306,449 @@ async function clearIssues(): Promise<void> {
   }
 }
 
+type SettingsPanelKey =
+  | "appearance"
+  | "ghost-appearance"
+  | "writing-language"
+  | "shortcuts"
+  | "startup"
+  | "lekhok-ai"
+  | "local-ai"
+  | "cloud-ai"
+  | "network"
+  | "apps"
+  | "update"
+  | "diagnostics"
+  | "issues"
+  | "about"
+  | "help";
+
+interface SettingsPanelInfo {
+  title: string;
+  description: string;
+}
+
+const SETTINGS_PANELS: Record<SettingsPanelKey, SettingsPanelInfo> = {
+  appearance: {
+    title: "Appearance",
+    description: "Choose the theme you write in.",
+  },
+  "ghost-appearance": {
+    title: "Ghost appearance",
+    description: "Adjust the inline ghost line opacity, color and weight.",
+  },
+  "writing-language": {
+    title: "Writing language",
+    description: "Autocomplete follows the script and keyboard you choose.",
+  },
+  shortcuts: {
+    title: "Keyboard shortcuts",
+    description: "Rebind global shortcuts and ghost-line keys.",
+  },
+  startup: {
+    title: "Startup & window",
+    description: "Control how Lekhok starts, hides to the tray and opens the floating bar.",
+  },
+  "lekhok-ai": {
+    title: "Lekhok AI settings",
+    description: "Control when Lekhok asks a model for continuations, grammar and typos.",
+  },
+  "local-ai": {
+    title: "Local AI Model",
+    description: "On-device models, verified local packs and offline runtime options.",
+  },
+  "cloud-ai": {
+    title: "Cloud AI Model and BYOK",
+    description: "Choose a provider, endpoint and API key. Keys stay in Windows Credential Manager.",
+  },
+  network: {
+    title: "Network & Proxy",
+    description: "Manual proxy settings and endpoint tests for cloud AI and model downloads.",
+  },
+  apps: {
+    title: "Apps accession permission",
+    description: "Choose where Write anywhere may read the focused field and what stays private.",
+  },
+  update: {
+    title: "Update",
+    description: "Check for a newer build and choose whether preview updates install automatically.",
+  },
+  diagnostics: {
+    title: "Ghost activity & diagnostics",
+    description: "Session-only ghost metrics and metadata-only Write-anywhere diagnostics.",
+  },
+  issues: {
+    title: "Issues",
+    description: "Last 20 cloud, proxy or surface errors. No text is stored.",
+  },
+  about: {
+    title: "About",
+    description: "Lekhok — a private, on-device Bengali + English predictive writer.",
+  },
+  help: {
+    title: "Help",
+    description: "Quick reference for search, shortcuts, privacy rules and troubleshooting.",
+  },
+};
+
+const SETTINGS_DEEP_LINKS: Record<string, SettingsPanelKey> = {
+  appearance: "appearance",
+  "ghost-appearance": "ghost-appearance",
+  "writing-language": "writing-language",
+  shortcuts: "shortcuts",
+  startup: "startup",
+  "lekhok-ai": "lekhok-ai",
+  "local-ai": "local-ai",
+  local: "local-ai",
+  "cloud-ai": "cloud-ai",
+  ai: "cloud-ai",
+  network: "network",
+  apps: "apps",
+  update: "update",
+  updates: "update",
+  diagnostics: "diagnostics",
+  issues: "issues",
+  details: "issues",
+  about: "about",
+  help: "help",
+};
+
+interface SettingsSearchEntry {
+  panel: SettingsPanelKey;
+  label: string;
+  context: string;
+  haystack: string;
+  element: HTMLElement;
+}
+
+let activeSettingsPanel: SettingsPanelKey = "appearance";
+let settingsSearchEntries: SettingsSearchEntry[] = [];
+
+const SETTINGS_SEARCH_SELECTOR = [
+  ".toggle-row",
+  ".shortcut-row",
+  ".theme-option",
+  ".choice",
+  ".field",
+  ".preset-group",
+  ".app-master",
+  ".app-toggle",
+  ".local-model",
+  ".local-runtime",
+  ".stat-grid",
+  ".settings-about-card",
+  ".settings-help-card",
+  ".sheet-section-head",
+  ".row",
+].join(",");
+
+function normalizeSettingsText(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function settingsEntryLabel(element: HTMLElement): string {
+  const primary = element.querySelector<HTMLElement>(
+    ":scope > span > strong, :scope > .shortcut-label > strong, :scope > .app-toggle-text > strong, :scope > strong, :scope > .sheet-section-head > h3, :scope > .preset-label",
+  );
+  if (primary?.textContent?.trim()) {
+    return normalizeSettingsText(primary.textContent);
+  }
+  if (element.matches(".field")) {
+    const span = element.querySelector<HTMLElement>(":scope > span");
+    if (span?.textContent?.trim()) {
+      return normalizeSettingsText(span.textContent).slice(0, 72);
+    }
+  }
+  if (element.matches(".stat-grid")) return "Ghost activity statistics";
+  if (element.matches(".local-runtime")) return "Local runtime status";
+  if (element.matches(".row")) {
+    const button = element.querySelector<HTMLButtonElement>("button");
+    if (button?.textContent?.trim()) {
+      return normalizeSettingsText(button.textContent);
+    }
+  }
+  const fallback = element.querySelector<HTMLElement>("strong, h3, .preset-label");
+  if (fallback?.textContent?.trim()) {
+    return normalizeSettingsText(fallback.textContent);
+  }
+  return normalizeSettingsText(element.textContent ?? "").slice(0, 64);
+}
+
+function buildSettingsSearchIndex(): void {
+  const entries: SettingsSearchEntry[] = [];
+  settingsBody
+    .querySelectorAll<HTMLElement>(".settings-panel")
+    .forEach((panel) => {
+      const key = panel.dataset.settingsPanel as SettingsPanelKey | undefined;
+      if (!key || !SETTINGS_PANELS[key]) return;
+      const info = SETTINGS_PANELS[key];
+      panel
+        .querySelectorAll<HTMLElement>(SETTINGS_SEARCH_SELECTOR)
+        .forEach((element) => {
+          if (element.closest(".settings-panel") !== panel) return;
+          const hiddenAncestor = element.closest("[hidden]");
+          if (
+            hiddenAncestor &&
+            !hiddenAncestor.classList.contains("settings-panel")
+          ) {
+            return;
+          }
+          const label = settingsEntryLabel(element);
+          if (!label) return;
+          const attributeText = Array.from(
+            element.querySelectorAll<HTMLElement>(
+              "input, select, textarea, button",
+            ),
+          )
+            .map(
+              (node) =>
+                `${node.getAttribute("aria-label") ?? ""} ${
+                  node.getAttribute("placeholder") ?? ""
+                } ${node.getAttribute("title") ?? ""}`,
+            )
+            .join(" ");
+          const haystack = normalizeSettingsText(
+            `${info.title} ${info.description} ${label} ${
+              element.textContent ?? ""
+            } ${attributeText}`,
+          ).toLowerCase();
+          const context = normalizeSettingsText(
+            element.closest(".sheet-section")?.querySelector(
+              ".sheet-section-head .muted",
+            )?.textContent ??
+              info.description,
+          );
+          entries.push({
+            panel: key,
+            label,
+            context,
+            haystack,
+            element,
+          });
+        });
+    });
+  settingsSearchEntries = entries;
+}
+
+function escapeSettingsSearchTerm(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function appendHighlightedSettingsText(
+  parent: HTMLElement,
+  text: string,
+  query: string,
+): void {
+  const terms = query
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(escapeSettingsSearchTerm);
+  if (terms.length === 0) {
+    parent.textContent = text;
+    return;
+  }
+  const regex = new RegExp(`(${terms.join("|")})`, "gi");
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > last) {
+      parent.append(document.createTextNode(text.slice(last, match.index)));
+    }
+    const mark = document.createElement("mark");
+    mark.textContent = match[0];
+    parent.append(mark);
+    last = match.index + match[0].length;
+    if (match[0].length === 0) regex.lastIndex += 1;
+  }
+  if (last < text.length) {
+    parent.append(document.createTextNode(text.slice(last)));
+  }
+}
+
+function clearSettingsSearch(focusInput: boolean): void {
+  settingsSearch.value = "";
+  settingsSearchClear.hidden = true;
+  settingsNav.hidden = false;
+  settingsSearchResults.hidden = true;
+  settingsSearchResults.replaceChildren();
+  if (focusInput) settingsSearch.focus();
+}
+
+function renderSettingsSearch(): void {
+  const query = settingsSearch.value.trim();
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  settingsSearchClear.hidden = query.length === 0;
+  if (terms.length === 0) {
+    clearSettingsSearch(false);
+    return;
+  }
+  if (settingsSearchEntries.length === 0) buildSettingsSearchIndex();
+  settingsNav.hidden = true;
+  settingsSearchResults.hidden = false;
+  settingsSearchResults.replaceChildren();
+
+  const matches = settingsSearchEntries
+    .filter((entry) => terms.every((term) => entry.haystack.includes(term)))
+    .slice(0, 48);
+  if (matches.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "settings-result-empty";
+    empty.textContent = `No settings match “${query}”.`;
+    settingsSearchResults.append(empty);
+    return;
+  }
+
+  const groupCounts = new Map<string, number>();
+  for (const entry of matches) {
+    const count = groupCounts.get(entry.panel) ?? 0;
+    if (count >= 8) continue;
+    if (count === 0) {
+      const heading = document.createElement("p");
+      heading.className = "settings-result-group";
+      heading.textContent = SETTINGS_PANELS[entry.panel].title;
+      settingsSearchResults.append(heading);
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "settings-result";
+    const label = document.createElement("strong");
+    appendHighlightedSettingsText(label, entry.label, query);
+    const context = document.createElement("small");
+    appendHighlightedSettingsText(
+      context,
+      entry.context.slice(0, 110),
+      query,
+    );
+    button.append(label, context);
+    button.addEventListener("click", () => {
+      clearSettingsSearch(false);
+      activateSettingsPanel(entry.panel, entry.element);
+    });
+    settingsSearchResults.append(button);
+    groupCounts.set(entry.panel, count + 1);
+  }
+}
+
+function activateSettingsPanel(
+  key: SettingsPanelKey,
+  scrollTarget?: HTMLElement,
+): void {
+  const panelKey: SettingsPanelKey = SETTINGS_PANELS[key]
+    ? key
+    : "appearance";
+  activeSettingsPanel = panelKey;
+  settingsNav
+    .querySelectorAll<HTMLButtonElement>(".settings-nav-item")
+    .forEach((button) => {
+      if (button.dataset.settingsTarget === panelKey) {
+        button.setAttribute("aria-current", "true");
+      } else {
+        button.removeAttribute("aria-current");
+      }
+    });
+  settingsBody
+    .querySelectorAll<HTMLElement>(".settings-panel")
+    .forEach((panel) => {
+      panel.hidden = panel.dataset.settingsPanel !== panelKey;
+    });
+  const info = SETTINGS_PANELS[panelKey];
+  settingsPanelTitle.textContent = info.title;
+  settingsPanelDescription.textContent = info.description;
+  if (!scrollTarget) {
+    settingsBody.scrollTop = 0;
+    return;
+  }
+  window.requestAnimationFrame(() => {
+    const reducedMotion =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ??
+      false;
+    scrollTarget.scrollIntoView({
+      behavior: reducedMotion ? "auto" : "smooth",
+      block: "center",
+    });
+    scrollTarget.classList.remove("settings-highlight");
+    void scrollTarget.offsetWidth;
+    scrollTarget.classList.add("settings-highlight");
+    window.setTimeout(
+      () => scrollTarget.classList.remove("settings-highlight"),
+      1400,
+    );
+  });
+}
+
+function wireSettingsNavigation(): void {
+  settingsNav.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
+      ".settings-nav-item",
+    );
+    const key = button?.dataset.settingsTarget as SettingsPanelKey | undefined;
+    if (!key || !SETTINGS_PANELS[key]) return;
+    clearSettingsSearch(false);
+    activateSettingsPanel(key);
+  });
+
+  settingsSearch.addEventListener("focus", () => {
+    buildSettingsSearchIndex();
+  });
+
+  settingsSearch.addEventListener("input", () => {
+    renderSettingsSearch();
+  });
+
+  settingsSearchClear.addEventListener("click", () => {
+    clearSettingsSearch(true);
+  });
+
+  settingsSearch.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      const first =
+        settingsSearchResults.querySelector<HTMLButtonElement>(
+          ".settings-result",
+        );
+      if (first) {
+        event.preventDefault();
+        first.click();
+      }
+    } else if (event.key === "ArrowDown") {
+      const first =
+        settingsSearchResults.querySelector<HTMLButtonElement>(
+          ".settings-result",
+        );
+      if (first) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  });
+
+  settingsSearchResults.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const buttons = Array.from(
+      settingsSearchResults.querySelectorAll<HTMLButtonElement>(
+        ".settings-result",
+      ),
+    );
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (index < 0) return;
+    if (event.key === "ArrowUp" && index === 0) {
+      event.preventDefault();
+      settingsSearch.focus();
+      return;
+    }
+    event.preventDefault();
+    const next =
+      event.key === "ArrowDown"
+        ? Math.min(buttons.length - 1, index + 1)
+        : Math.max(0, index - 1);
+    buttons[next]?.focus();
+  });
+}
+
 function openSettingsSection(section: string): void {
+  const key = SETTINGS_DEEP_LINKS[section] ?? "appearance";
   openSettings(false);
-  const ids: Record<string, string> = {
-    network: "networkSection",
-    ai: "aiSettingsSection",
-    apps: "appsSection",
-    local: "localPackSection",
-    details: "issuesSection",
-    updates: "updatesSection",
-  };
-  const id = ids[section] ?? "networkSection";
-  window.setTimeout(() => {
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, 30);
+  activateSettingsPanel(key);
   void loadIssues();
 }
 
@@ -1689,14 +2128,9 @@ function openSettings(focusAi = false): void {
   settingsSheet.hidden = false;
   void loadIssues();
   void loadUpdateState();
-  if (focusAi) {
-    window.setTimeout(() => {
-      element("aiSettingsSection").scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
-    }, 30);
-  }
+  clearSettingsSearch(false);
+  buildSettingsSearchIndex();
+  activateSettingsPanel(focusAi ? "cloud-ai" : activeSettingsPanel);
   element<HTMLButtonElement>("settingsClose").focus();
 }
 
@@ -2545,6 +2979,7 @@ function applyStatus(status: Status): void {
   wpmLabel.textContent =
     status.wpm > 0.5 ? `${Math.round(status.wpm)} wpm` : "— wpm";
   profilePath.textContent = status.profilePath || "profile not configured";
+  aboutProfilePath.textContent = status.profilePath || "profile not configured";
 
   if (status.paused) {
     setEngineState("Paused", false);
@@ -2642,6 +3077,7 @@ function wireDragHandles(): void {
 }
 
 function wireEvents(): void {
+  wireSettingsNavigation();
   window.addEventListener("resize", () => renderInlineChips());
   window.__TAURI__?.event?.listen<{ mode?: string }>(
     "lekhok-inline-shortcut",
@@ -3160,7 +3596,26 @@ function wireEvents(): void {
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !settingsSheet.hidden) {
+    if (settingsSheet.hidden) return;
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      event.key.toLowerCase() === "f"
+    ) {
+      event.preventDefault();
+      settingsSearch.focus();
+      settingsSearch.select();
+      return;
+    }
+    if (event.key === "Escape") {
+      if (
+        settingsSearch.value.trim() !== "" ||
+        !settingsSearchResults.hidden
+      ) {
+        event.preventDefault();
+        clearSettingsSearch(true);
+        return;
+      }
       closeSettings();
     }
   });

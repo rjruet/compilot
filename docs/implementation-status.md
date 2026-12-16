@@ -25,6 +25,39 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-16 - Structured settings sidebar and global search (frontend-only)
+
+- **Layout:** `desktop/web/index.html` settings sheet is now a two-pane dialog
+  with a 248 px left sidebar (search bar + navigation) and a scrollable right
+  pane showing one section at a time. Sidebar order: Appearance, Ghost
+  appearance, Writing language, Keyboard shortcuts, Startup & window, Lekhok AI
+  settings, Local AI Model, Cloud AI Model and BYOK, Network & Proxy, Apps
+  accession permission, Update, Ghost activity & diagnostics, Issues, About,
+  Help. Existing controls were only moved into their mapped panels; every
+  existing element ID and event listener is preserved.
+- **Global search:** filters an index built from panel titles/descriptions,
+  control labels, helper text, option text and input aria/placeholder metadata.
+  Results are grouped by panel with matched text highlighted; clicking a result
+  opens that panel, scrolls to the control and pulses a highlight. Empty state
+  reports no matches. `Ctrl+F` focuses search while Settings is open; `Esc`
+  clears the search first, then closes Settings; Enter opens the first result
+  and arrow keys move through results.
+- **No backend changes:** `desktop/src-tauri/**` is untouched; existing save,
+  cancel, update, proxy, AI, shortcut, apps and diagnostics behavior is
+  unchanged. About reuses existing status/update state for version and profile
+  path display. About/Help include static privacy and shortcut guidance.
+- **Styling:** `desktop/web/styles.css` adds the two-pane layout, sidebar
+  search/nav, active state, grouped results, highlight pulse, About/Help cards,
+  responsive single-column layout at <=760 px and reduced-motion handling; all
+  colors use the existing dark/light/colorful theme variables.
+- **Tests:** new `desktop/test/settings-layout.test.mjs` verifies the 15 nav
+  items and order, matching panels, mapped controls, unique IDs, CSS layout
+  rules, search/navigation wiring and deep-link mapping; `updates.test.mjs`
+  updated for the new section keys. `npm run build` PASS; `npm test` **25
+  passed / 0 failed**; desktop `cargo test` **114 passed / 5 ignored**.
+- **Live check:** no installed/live visual UI check was run for the rearranged
+  settings dialog; no compatibility workflow is Verified.
+
 ## 2026-12-16 - v4 Windows correction/UX slice (branch `feat/windows-ai-errors-popup-inline`, commit `56e3073`, pushed; CI run 49811955023 success)
 
 - **Inline square-bracket correction chips:** `Engine::inline_corrections`

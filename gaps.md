@@ -190,6 +190,21 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
 
+**Revision 27 (2026-12-16, structured settings sidebar and global search, frontend-only):**
+The desktop Settings dialog is rearranged as a two-pane UI: a 248 px left
+sidebar with a global search bar and fifteen ordered navigation sections
+(Appearance, Ghost appearance, Writing language, Keyboard shortcuts, Startup &
+window, Lekhok AI settings, Local AI Model, Cloud AI Model and BYOK, Network &
+Proxy, Apps accession permission, Update, Ghost activity & diagnostics, Issues,
+About, Help), plus a scrollable right pane showing one panel at a time.
+Existing controls were moved without changing their IDs, behavior or any Rust
+backend code (`desktop/src-tauri/**` untouched). Search indexes panel titles,
+descriptions, control labels/helper text/options and aria metadata, renders
+grouped highlighted results, navigates/scrolls/highlights the matched control,
+and supports Ctrl+F focus plus Esc clear-then-close. Tests: npm build PASS,
+npm tests 25 passed, desktop cargo tests 114/5 ignored. Live visual verification
+of the new layout remains pending; no workflow Verified.
+
 **Revision 26 (2026-12-16, v4 correction/UX slice, branch `feat/windows-ai-errors-popup-inline`, commit `56e3073`):**
 Shared core adds learned correction memory (`corrections`), recency clocks
 (`recency`), bounded profile pruning and `inline_corrections` span results.

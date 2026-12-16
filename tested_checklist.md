@@ -4,6 +4,16 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-16 - Structured settings sidebar and global search (frontend-only)
+
+- [x] Settings two-pane layout: left sidebar with Search + 15 nav entries in order (Appearance, Ghost appearance, Writing language, Keyboard shortcuts, Startup & window, Lekhok AI settings, Local AI Model, Cloud AI Model and BYOK, Network & Proxy, Apps accession permission, Update, Ghost activity & diagnostics, Issues, About, Help) and one visible panel on the right (`settings-layout.test.mjs`).
+- [x] All existing settings controls moved into mapped panels with every original ID preserved; no duplicate IDs; `desktop/src-tauri/**` unchanged.
+- [x] Global search indexes panel titles/descriptions, control labels, helper text, options and input aria/placeholder metadata; grouped highlighted results, click navigation/scroll/highlight pulse, Ctrl+F focus, Esc clears search then closes, Enter/arrow key result navigation.
+- [x] Styling: 248 px sidebar grid, search bar/results, active nav state, About/Help cards, responsive <=760 px layout, reduced-motion fallback and existing dark/light/colorful theme variables.
+- [x] About shows version and profile path from existing update/status state; Help provides static shortcut/privacy/troubleshooting guidance; no new backend commands.
+- [x] `updates.test.mjs` updated for new deep-link keys (`updates: "update"` etc.) and `settings-layout.test.mjs` added; `npm run build` PASS, `npm test` **25 passed**, desktop `cargo test` **114 passed / 5 ignored**.
+- [ ] Live visual check of the rearranged Settings dialog in the running desktop app (all themes, narrow width, search result navigation) remains pending; no workflow Verified.
+
 ## 2026-12-16 - v4 Windows correction/UX slice (branch `feat/windows-ai-errors-popup-inline`, commit `56e3073`, CI run 49811955023 success)
 
 - [x] Core inline correction spans: `inline_corrections` returns learned correction memory → deterministic grammar → high-confidence typo spans with char offsets and `learned`/`grammar`/`typo` sources; sensitive/blocked fields return empty (`inline_corrections_return_spans_for_grammar_and_typos`, `inline_corrections_prefer_user_correction_memory`).
