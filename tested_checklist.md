@@ -4,6 +4,25 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-16 - v0.1.13-preview stable whole-field caret popup and animated busy icon
+
+- [x] Popup stability: while visible, icon loop keeps the popup pinned across transient UIA misses, own-panel focus and stale surfaces; closes only on toggle/Esc/key dismissal, foreground target loss, or explicit sensitive/password/site-blocked refusal.
+- [x] Opening chord stability: `Ctrl+Shift+Space` auto-repeat is swallowed by the temporary menu hook until the keys release (`MENU_CHORD_ARMED` watcher), instead of closing the freshly opened popup.
+- [x] Whole-field read: no-selection popup reads complete focused field text through UIA TextPattern `DocumentRange`, ValuePattern, or Scintilla value messages, bounded to 8,000 characters; over-limit fields set `fieldTooLong` and never truncate.
+- [x] Whole-field Run/Apply: rewrite actions transform the entire field (Extend merges whole-field continuation), preview in the popup with Apply enabled, and Apply replaces all field text only after re-validating app/target/foreground and exact whole-field text before and after hiding the panel.
+- [x] Scoped Apply path: UIA `DocumentRange.Select()` + insertion, Scintilla `SCI_SETSEL(0,-1)` + Unicode insertion, or ValuePattern `SetValue` with verification; no blanket Ctrl+A shortcut and no write on stale/unreadable/refused targets.
+- [x] Selection scope preserved: real selection still drives Run/Apply/Copy and Apply replaces only the selection, preserving surrounding field text.
+- [x] Learning guard: whole-field acceptance keeps the app out of incremental learning for the 30 s guard window (`accepted_text_keeps_its_line_out_of_learning` extended with `whole_field`).
+- [x] Presentation: replayable entry animation, scope/char summary, thinking orb and wave bars, accented result card with word count, selectable preview, Copy feedback label, solid palette styles and reduced-motion handling; all three themes parse and render.
+- [x] Native icon animation: caret-icon worker runs a 90 ms busy timer while visible and busy, cycles three staggered bounce/size phases, stops when hidden or idle; `AiBusyGuard` reference-counts overlapping AI requests so auto ghost, Suggest now/review and popup Run all animate until the last request ends.
+- [x] Unit tests updated/added: `pending_result_validation_checks_selection_and_whole_field_identity`, `whole_field_text_is_bounded_without_truncation`, `field_extension_merges_long_fields_but_rejects_rewrites`, `busy_counter_stays_busy_until_the_last_release`, `menu_actions_apply_only_with_a_real_change`; caret-icon `busy_dots_animate_and_repeat_every_period`.
+- [x] Headless Chromium at 368×436 (dark/light/colorful): client/scroll width 368, panel 352×420, result 322×181, buttons inside panel; ready/working/result/selection/too-long states measured; after result Apply enabled and primary on keyboard focus, Copy enabled; too-long state disables Run with explanation.
+- [x] Local gate: core **170 passed / 2 ignored** (`predict_bench` p50 0.2005 ms / p95 0.4235 ms); bench harness **10 + 1** assistant corpus; bench **PASS** (175 samples, p50 0.005 ms / p95 0.019 ms / p99 0.050 ms), language-ID **100%** accuracy / **100%** coverage, Tier 1 ablation delta **0.0**; desktop **104 passed / 5 ignored**; caret **23 passed / 2 ignored**; FFI **12 + 2** (1 ignored); Windows IME **23** + release DLL; mobile core **141**; Android debug **BUILD SUCCESSFUL**, Android JVM **29 passed** (rerun), instrumented compile; web build + **11** npm tests PASS; fmt/sync/version `0.1.13-preview`/`113` PASS.
+- [ ] Real installed/named-app popup stability, whole-field Apply, selection Apply/Copy and animated native icon checks in Chrome, WhatsApp Desktop, OpenCode and native apps are not yet exercised in a live UI session; the headless render is not a compatibility result.
+- [ ] Word and Excel remain untested; no compatibility workflow becomes Verified.
+- [ ] Public `v0.1.13-preview` release and installed artifact/clean-profile check pending.
+- [ ] Scintilla surfaces retain the existing end-of-line eligibility rule; whole-field actions are limited to 8,000 characters (select a shorter passage for longer fields).
+
 ## 2026-12-15 - v0.1.12-preview Tab caret landing and themed caret popup
 
 - [x] Editor Tab accept focuses the editor before setting selection, places the caret after the accepted text, and scrolls to the accepted end of line.

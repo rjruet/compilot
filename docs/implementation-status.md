@@ -1,10 +1,10 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-12-15 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
+**Snapshot date:** 2026-12-16 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-15):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a themed non-activating caret action popup with preview/Apply/Copy and selection actions, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
-**Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon, themed caret popup and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.12-preview (Tauri v2, Windows), Android IME v0.1.12-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
+**Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
+**Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
+**Build:** desktop v0.1.13-preview (Tauri v2, Windows), Android IME v0.1.13-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -22,6 +22,68 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-16 - v0.1.13-preview stable whole-field caret popup and animated busy icon
+
+- **Stable pinned popup:** while the caret action menu is visible, the icon
+  loop no longer treats a transient UIA miss, own WebView focus, or a stale
+  surface as a reason to close it. It stays pinned while the foreground target
+  is unchanged, freezes the icon position, and closes only on the toggle/Esc/
+  other action key, a real foreground change, or focus landing on a
+  sensitive/password/site-blocked field (checked explicitly with
+  `focused_field_refused`). The opening `Ctrl+Shift+Space` chord is ignored by
+  the temporary hook until the keys are released (`MENU_CHORD_ARMED` watcher),
+  so auto-repeat cannot open and immediately close the popup.
+- **Whole-field scope:** `read_menu_field`/`read_focused_field_inner(true)`
+  capture the complete focused field text through UIA TextPattern
+  `DocumentRange`, ValuePattern, or Scintilla value messages, bounded to
+  `MENU_FIELD_MAX_CHARS = 8000`. Longer fields open with `fieldTooLong`, a
+  disabled Run button and an explicit explanation; text is never truncated.
+  With no selection, **Run** sends the entire field (or extends the whole field
+  for Extend) and returns the full generated text for preview/Copy/Apply. With
+  a real selection, Run and Apply continue to operate on the selection only.
+- **Explicit whole-field Apply:** `PendingMenuAction::WholeField` validates
+  app, target, foreground PID and exact whole-field text before and after
+  hiding the panel. Apply selects only the UIA document range (or Scintilla
+  selection messages) and inserts the exact preview, or uses ValuePattern
+  `SetValue`; it verifies the selection/value and never uses a blanket Ctrl+A.
+  Failures or stale text close/restore the panel without writing text. Whole-
+  field acceptance marks the app out of incremental learning for the guard
+  window so multi-line model output cannot be learned line by line.
+- **Polished working/result presentation:** the popup has a replayable entry
+  animation, scope/character summary in the header, animated thinking orb and
+  wave bars while running, an accented result card with word count, selectable
+  preview text, primary Apply/Copy state, and a temporary **Copied** button
+  label. All three themes, solid surfaces and reduced-motion disabling remain.
+- **Animated native busy icon:** the caret-icon Win32 worker now runs a 90 ms
+  timer while visible and busy, cycling three staggered bounce/size dot phases
+  and stopping the timer when hidden or idle. `AiBusyGuard` reference-counts
+  overlapping AI requests (automatic ghost, forced Suggest now/review and
+  popup Run) so the animation starts immediately and stays on until the last
+  request ends.
+- **Visual check:** headless Chromium at 368×436 for dark/light/colorful showed
+  no horizontal overflow (`scrollWidth` 368 = `clientWidth` 368), panel
+  352×420, result card 322×181, buttons inside the panel, Apply enabled and
+  primary after a generated result on keyboard focus, Copy enabled, running
+  orb/bars visible, selection scope labelled, and the too-long state disabling
+  Run with its explanatory status. This is a static WebView render, not an
+  installed/named-app UI check.
+- **Local gate:** core **170 passed / 2 ignored** (`predict_bench` p50 0.2005 ms
+  / p95 0.4235 ms); desktop **104 passed / 5 ignored**; caret **23 passed /
+  2 ignored**; FFI **12 + 2** conformance (1 ignored); Windows IME **23** and
+  release DLL; mobile core **141**; bench harness **10 + 1** assistant corpus,
+  bench **PASS** (175 samples, p50 0.005 ms / p95 0.019 ms / p99 0.050 ms),
+  language-ID **100%** accuracy / **100%** coverage, Tier 1 ablation delta
+  **0.0**; web build PASS and npm tests **11 passed** (3 paint + 5 caret-menu +
+  3 updates UI/wiring); fmt PASS; Android debug **BUILD SUCCESSFUL**, Android
+  JVM **29 passed** (rerun), instrumented tests compile, Android core sync PASS
+  (version-only fingerprint; `.so` hashes and Kotlin bindings unchanged);
+  `verify-version` reports `0.1.13-preview` / `version_code=113`.
+- **Live status:** no installed or named-app live UI acceptance was run for
+  this slice. Real-app popup stability, whole-field Apply, selection Apply/Copy,
+  native animated busy icon, Word/Excel, clean-profile install and the
+  five-device Android run remain pending; no workflow is Verified. Public
+  `v0.1.13-preview` release pending.
 
 ## 2026-12-15 - v0.1.12-preview Tab caret landing and themed caret popup
 

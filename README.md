@@ -125,20 +125,25 @@ repository:
   choices are stored; the ghost instruction gets one tone line.
 - **Caret action menu.** Click the caret icon or press `Ctrl+Shift+Space` in an
   enabled app. The non-activating popup follows the app's dark, light or
-  colorful theme, pins the focused field (or a real text selection) in memory
-  and offers Neutral/Friendly/Professional/Concise/Extend/Rephrase/Proofread/
-  Summarize/Expand in one custom picker; picking an action never closes the
-  popup. **Run** shows the suggestion inside the popup and
-  changes nothing in the target; **Apply** commits that exact preview and
-  **Copy** puts it on the clipboard. Both buttons stay available; Copy is the
-  primary button for mouse/selection focus and Apply for keyboard/caret focus.
-  Summarize, Expand, Rephrase, Proofread and the tone rewrites use the selected
-  text when there is one, otherwise the current line. `←`/`→` cycle actions,
-  Enter runs or applies, `Ctrl+C` copies, Esc closes, and any other key dismisses
-  the popup before reaching the app. Apply re-checks the app, field, line and
-  selection and refuses a stale target instead of pasting into changed text. An
-  empty field can use the clipboard as the source through an explicit checkbox
-  (bounded and filtered, never stored).
+  colorful theme and stays pinned to its target across transient UIA misses;
+  the opening shortcut cannot be closed by key auto-repeat. It works on the
+  selected text when there is one, otherwise on the entire focused field (up to
+  8,000 characters; longer fields ask for a shorter selection instead of
+  truncating). It offers Neutral/Friendly/Professional/Concise/Extend/Rephrase/
+  Proofread/Summarize/Expand in one custom picker, and picking an action never
+  closes the popup. **Run** shows the generated result in the popup with a
+  working animation and changes nothing in the target; **Apply** commits that
+  exact preview (replacing the whole field, or only the selection) and **Copy**
+  puts it on the clipboard for reading elsewhere. Both buttons stay available;
+  Copy is the primary button for mouse/selection focus and Apply for keyboard/
+  caret focus. `←`/`→` cycle actions, Enter runs or applies, `Ctrl+C` copies,
+  Esc closes, and any other key dismisses the popup before reaching the app.
+  Apply re-checks the app, foreground target, and full field text or selection
+  and refuses a stale target instead of pasting into changed text; sensitive
+  or blocked fields close the popup and are never changed. The caret icon
+  animates three busy dots while any AI request runs (automatic ghosts, forced
+  suggestions and popup Run). An empty field can use the clipboard as the
+  source through an explicit checkbox (bounded and filtered, never stored).
 - **Ghost activity, not telemetry.** Settings shows this session’s ghosts shown,
   accepted, dismissed, acceptance rate, model outcomes, and first-token p50/p95
   for local calls. Counters stay in memory and never leave the PC.
@@ -227,8 +232,10 @@ repository:
   before anything is read or offered.
 - **Caret AI icon.** Settings can show a small native icon beside an editable
   caret. It uses only app/field/caret metadata, never reads text, and stays hidden
-  in sensitive or disabled apps. Clicking it opens the same AI Assist panel as
-  `Ctrl+Alt+A` without stealing the caret while the icon is merely visible.
+  in sensitive or disabled apps. Clicking it opens the caret action menu without
+  stealing the caret or focus; while an AI response is in progress the icon
+  animates its three busy dots. `Ctrl+Alt+A` remains the separate text-only
+  AI Assist panel.
 - **Fix grammar and continue with AI** sends the focused text and read-only nearby
   context to the model configured in Settings after a short pause. English and
   Bengali are handled independently, including mixed text. Choose **Local model
@@ -373,10 +380,10 @@ grammar edits, disabled-app blocking and the forgotten-word profile rule (170
 tests, plus two ignored live OpenCode catalogue tests). `desktop` covers the assist offer/apply
 plans, ghost key bindings and continuation clamping, OpenCode lane migration and
 shared-key handling, verified model-pack storage and fail-closed runtime, host
-font sanitising, the prose PII guard, and the caret icon integration (37 tests,
-plus one ignored real-model smoke that was run separately). The standalone
-caret-icon crate has 21 unit tests and a manually exercised Windows native-window
-contract.
+font sanitising, the prose PII guard, the caret-popup whole-field/selection and
+safety contracts, and the caret icon integration (104 tests, plus five ignored
+local-model/live-release probes). The standalone caret-icon crate has 23 unit
+tests and a manually exercised Windows native-window contract.
 
 `bench` is the accuracy and latency gate: it runs the real core over JSONL
 corpora, reports top-1/top-3/MRR, keystroke savings, spelling and grammar

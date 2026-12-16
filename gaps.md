@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-15 (v0.1.12-preview)
+**Last revised:** 2026-12-16 (v0.1.13-preview)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -189,6 +189,39 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 `RELEASE_REPO_TOKEN` now publishes end to end; the installed first paint is
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
+
+**Revision 23 (2026-12-16, v0.1.13-preview stable whole-field popup):** the
+caret action popup now stays pinned while visible: the icon loop ignores
+transient UIA misses, own-panel focus and stale surfaces, closes only on
+toggle/Esc/key dismissal, foreground target loss or explicit
+sensitive/password/site-blocked refusal, and the opening `Ctrl+Shift+Space`
+chord is armed only after the keys release so auto-repeat cannot close it.
+With no selection, Run reads the complete focused field up to 8,000 characters
+(over-limit fields open with a disabled Run and clear message, never truncated),
+sends the whole field or merges the whole-field continuation, previews the
+generated text with an animated working orb/wave bars and accented result card,
+and enables Apply; Apply re-validates app/target/foreground and exact field text
+before and after hiding the panel and replaces the whole field through UIA
+document-range selection, Scintilla `SCI_SETSEL` or ValuePattern `SetValue`
+(verified, no blanket Ctrl+A). Selections keep selection-only scope. Stale,
+unreadable or sensitive targets write nothing; a whole-field acceptance keeps
+the app out of incremental learning for the guard window. The native caret icon
+now animates its three busy dots on a 90 ms timer for automatic ghosts, forced
+shortcuts and popup Run, with reference-counted overlapping AI requests.
+Gates: core 170/2 ignored (predict_bench p50 0.2005 ms / p95 0.4235 ms), bench
+harness 10 + 1 assistant corpus, bench PASS (175 samples, p50 0.005 ms / p95
+0.019 ms / p99 0.050 ms, language-ID 100%/100%, ablation 0.0), desktop
+104/5 ignored, caret 23/2 ignored, FFI 12+2 (1 ignored), IME 23 + release DLL,
+mobile 141, Android debug BUILD SUCCESSFUL, JVM 29 passed (rerun), instrumented
+compile, web build + 11 npm tests PASS, fmt/sync/version `0.1.13-preview`/113.
+Headless Chromium at 368×436 showed no horizontal overflow, panel 352×420,
+Apply enabled/primary after result and too-long Run disabled with explanation.
+No installed/named-app live UI acceptance was run: real-app popup stability,
+whole-field Apply, selection Apply/Copy, animated icon, Word/Excel,
+clean-profile install and five-device Android run remain pending; Scintilla
+keeps its existing end-of-line eligibility rule and fields over 8,000 chars
+require a shorter selection. Public `v0.1.13-preview` release pending; no
+workflow Verified.
 
 **Revision 22 (2026-12-15, v0.1.12-preview caret/theme fix):** Tab accept now
 lands the caret at the end of the line: the desktop editor focuses before

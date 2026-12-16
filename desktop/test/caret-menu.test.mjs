@@ -43,6 +43,34 @@ test("caret menu styles all three desktop themes", () => {
   assert.match(html, /--accent-text/);
 });
 
+test("caret menu shows whole-field scope and a polished working/result state", () => {
+  for (const id of [
+    "resultCount",
+    "workingLabel",
+    "resultRunning",
+    "resultEmpty",
+    "resultBody",
+  ]) {
+    assert.match(html, new RegExp(`id="${id}"`));
+  }
+  assert.match(html, /Entire field/);
+  assert.match(html, /Selection/);
+  assert.match(html, /fieldTooLong/);
+  assert.match(html, /fieldReady/);
+  assert.match(html, /fieldChars/);
+  assert.match(html, /result\.classList\.add\("has-result"\)/);
+  assert.match(html, /resultCount\.textContent/);
+  assert.match(html, /thinking-orb/);
+  assert.match(html, /thinking-bars/);
+  assert.match(html, /@keyframes panel-enter/);
+  assert.match(html, /@keyframes result-enter/);
+  assert.match(html, /@keyframes orb-breathe/);
+  assert.match(html, /@keyframes bar-wave/);
+  assert.match(html, /lekhok-caret-menu-reveal/);
+  assert.match(html, /replayOpenAnimation/);
+  assert.match(html, /prefers-reduced-motion: reduce/);
+});
+
 test("caret menu script parses", () => {
   const match = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(match, "inline script exists");

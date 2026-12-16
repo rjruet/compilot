@@ -18,14 +18,14 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos,
-    GetMessageW, GetWindowLongPtrW, GetWindowRect, LoadCursorW, PostQuitMessage,
-    PostThreadMessageW, RegisterClassExW, SetCursor, SetLayeredWindowAttributes, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TranslateMessage, UnregisterClassW, CS_HREDRAW, CS_VREDRAW,
-    GWLP_USERDATA, HCURSOR, HWND_TOPMOST, IDC_HAND, LWA_COLORKEY, MA_NOACTIVATE, MSG,
+    GetMessageW, GetWindowLongPtrW, GetWindowRect, KillTimer, LoadCursorW, PostQuitMessage,
+    PostThreadMessageW, RegisterClassExW, SetCursor, SetLayeredWindowAttributes, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, UnregisterClassW, CS_HREDRAW,
+    CS_VREDRAW, GWLP_USERDATA, HCURSOR, HWND_TOPMOST, IDC_HAND, LWA_COLORKEY, MA_NOACTIVATE, MSG,
     SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_NULL, WM_PAINT,
-    WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    WM_SETCURSOR, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::{
@@ -223,6 +223,8 @@ struct WindowState {
     appearance: Cell<Appearance>,
     accent: Cell<Option<crate::Rgb>>,
     busy: Cell<bool>,
+    busy_phase: Cell<u32>,
+    timer_on: Cell<bool>,
     cursor: HCURSOR,
     wants_visible: Cell<bool>,
     visible: Cell<bool>,
@@ -239,6 +241,21 @@ struct WindowState {
 /// Pointer movement in pixels below this is treated as a click jitter, not a
 /// deliberate drag of the caret icon.
 const DRAG_THRESHOLD_PX: i32 = 8;
+/// Native busy animation: three dots breathe and bounce in a loop while a
+/// model call or action runs. 90 ms is smooth at 28 px without waking the UI
+/// more than about eleven times a second.
+const BUSY_TIMER_ID: usize = 1;
+const BUSY_FRAME_MS: u32 = 90;
+const BUSY_PHASE_PERIOD: u32 = 8;
+
+// The phase tables are pure so the animation can be tested without a window.
+const BUSY_LIFT: [i32; BUSY_PHASE_PERIOD as usize] = [0, 2, 3, 2, 0, -1, -2, -1];
+const BUSY_SIZE: [u32; BUSY_PHASE_PERIOD as usize] = [80, 95, 115, 130, 115, 95, 80, 70];
+
+fn busy_dot_frame(phase: u32, index: usize) -> (i32, u32) {
+    let cycle = (phase + index as u32 * 2) % BUSY_PHASE_PERIOD;
+    (BUSY_LIFT[cycle as usize], BUSY_SIZE[cycle as usize])
+}
 
 fn drag_exceeded_threshold(dx: i32, dy: i32) -> bool {
     dx.abs() > DRAG_THRESHOLD_PX || dy.abs() > DRAG_THRESHOLD_PX
@@ -356,6 +373,8 @@ impl NativeWindow {
             appearance: Cell::new(self.appearance),
             accent: Cell::new(None),
             busy: Cell::new(false),
+            busy_phase: Cell::new(0),
+            timer_on: Cell::new(false),
             cursor,
             wants_visible: Cell::new(false),
             visible: Cell::new(false),
@@ -452,6 +471,10 @@ impl NativeWindow {
             }
             Command::SetBusy { busy, reply } => {
                 state.busy.set(busy);
+                if busy {
+                    state.busy_phase.set(0);
+                }
+                self.sync_busy_timer(state);
                 if state.visible.get() {
                     // SAFETY: invalidation only requests a paint on our window.
                     unsafe {
@@ -474,6 +497,7 @@ impl NativeWindow {
             }
             Command::Close { reply } => {
                 state.visible.set(false);
+                self.stop_busy_timer(state);
                 let result = self.destroy_window();
                 let _ = reply.send(result);
                 // SAFETY: WM_QUIT ends this worker's GetMessageW loop.
@@ -484,6 +508,35 @@ impl NativeWindow {
             }
         }
         true
+    }
+
+    fn start_busy_timer(&self, state: &WindowState) {
+        if state.timer_on.get() {
+            return;
+        }
+        // SAFETY: the window handle is owned by this worker and the id is
+        // unique within it. A null callback posts WM_TIMER to this window.
+        let started = unsafe { SetTimer(self.hwnd, BUSY_TIMER_ID, BUSY_FRAME_MS, None) };
+        state.timer_on.set(started != 0);
+    }
+
+    fn stop_busy_timer(&self, state: &WindowState) {
+        if !state.timer_on.get() {
+            return;
+        }
+        // SAFETY: kills only the timer id installed on this worker window.
+        unsafe {
+            KillTimer(self.hwnd, BUSY_TIMER_ID);
+        }
+        state.timer_on.set(false);
+    }
+
+    fn sync_busy_timer(&self, state: &WindowState) {
+        if state.busy.get() && state.visible.get() {
+            self.start_busy_timer(state);
+        } else {
+            self.stop_busy_timer(state);
+        }
     }
 
     fn refresh_placement(&mut self, state: &WindowState) -> Result<(), CaretIconError> {
@@ -550,14 +603,17 @@ impl NativeWindow {
         }
         state.visible.set(true);
         state.last_bounds.set(Some(bounds));
+        self.sync_busy_timer(state);
         set_circular_region(self.hwnd, bounds.width, bounds.height)
     }
 
     fn hide_window(&mut self, state: &WindowState) -> Result<(), CaretIconError> {
         if !state.visible.get() {
+            self.stop_busy_timer(state);
             return Ok(());
         }
 
+        self.stop_busy_timer(state);
         // SAFETY: hides only this worker's window.
         let result = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
         state.visible.set(false);
@@ -636,10 +692,26 @@ unsafe extern "system" fn window_proc(
                 paint_icon(
                     hwnd,
                     state.busy.get(),
+                    state.busy_phase.get(),
                     state.accent.get().unwrap_or(state.appearance.get().color()),
                 );
             }
             0
+        }
+        WM_TIMER => {
+            if wparam == BUSY_TIMER_ID {
+                if let Some(state) = state {
+                    if state.busy.get() && state.visible.get() {
+                        state.busy_phase.set(state.busy_phase.get().wrapping_add(1));
+                        // SAFETY: invalidation only requests a paint on our window.
+                        unsafe {
+                            InvalidateRect(hwnd, std::ptr::null(), 0);
+                        }
+                    }
+                }
+                return 0;
+            }
+            unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
         }
         WM_SETCURSOR => {
             if let Some(state) = state {
@@ -800,7 +872,7 @@ fn hide_topmost(hwnd: HWND) {
     }
 }
 
-fn paint_icon(hwnd: HWND, busy: bool, accent_color: crate::Rgb) {
+fn paint_icon(hwnd: HWND, busy: bool, busy_phase: u32, accent_color: crate::Rgb) {
     let mut paint = unsafe { std::mem::zeroed::<PAINTSTRUCT>() };
     // SAFETY: BeginPaint/EndPaint are paired for WM_PAINT on a valid window.
     let hdc = unsafe { BeginPaint(hwnd, &mut paint) };
@@ -842,17 +914,24 @@ fn paint_icon(hwnd: HWND, busy: bool, accent_color: crate::Rgb) {
                 let cy = (height - 1) / 2;
                 let old_brush = SelectObject(hdc, mark);
                 if busy {
-                    // Three dots: the model is working. This is painted on the
-                    // non-activating caret icon, so it cannot cancel the stream.
-                    let radius = (size * 0.075).max(1.5) as i32;
+                    // Three bouncing dots: the model is working. The worker
+                    // invalidates on a 90 ms timer while visible and busy, so
+                    // both automatic ghosts and explicit Run/shortcut actions
+                    // animate without activating the icon or cancelling input.
+                    let base_radius = (size * 0.075).max(1.5);
                     let gap = (size * 0.18).max(4.0) as i32;
-                    for offset in [-gap, 0, gap] {
+                    let lift_unit = (size / 28.0).max(1.0);
+                    for (index, offset) in [-gap, 0, gap].into_iter().enumerate() {
+                        let (lift, size_percent) = busy_dot_frame(busy_phase, index);
+                        let radius = (base_radius * size_percent as f32 / 100.0) as i32;
+                        let radius = radius.max(1);
+                        let dy = (lift as f32 * lift_unit).round() as i32;
                         Ellipse(
                             hdc,
                             cx + offset - radius,
-                            cy - radius,
+                            cy + dy - radius,
                             cx + offset + radius + 1,
-                            cy + radius + 1,
+                            cy + dy + radius + 1,
                         );
                     }
                 } else {
@@ -937,7 +1016,7 @@ fn to_wide(value: &str) -> Vec<u16> {
 
 #[cfg(test)]
 mod tests {
-    use super::drag_exceeded_threshold;
+    use super::{busy_dot_frame, drag_exceeded_threshold, BUSY_PHASE_PERIOD};
 
     #[test]
     fn click_jitter_does_not_start_a_drag() {
@@ -947,5 +1026,25 @@ mod tests {
         assert!(drag_exceeded_threshold(9, 0));
         assert!(drag_exceeded_threshold(0, -9));
         assert!(drag_exceeded_threshold(-12, 2));
+    }
+
+    #[test]
+    fn busy_dots_animate_and_repeat_every_period() {
+        // Each painted frame changes at least one dot's lift or size; the
+        // frames wrap cleanly after the period so no timer phase can stall.
+        let frame = |phase: u32| {
+            [
+                busy_dot_frame(phase, 0),
+                busy_dot_frame(phase, 1),
+                busy_dot_frame(phase, 2),
+            ]
+        };
+        assert_eq!(frame(0), frame(BUSY_PHASE_PERIOD));
+        assert_ne!(frame(0), frame(1));
+        assert_ne!(frame(1), frame(2));
+        assert_ne!(frame(2), frame(3));
+        // Index phases are offset so the three dots are not synchronized.
+        assert_ne!(busy_dot_frame(0, 0), busy_dot_frame(0, 1));
+        assert_ne!(busy_dot_frame(0, 1), busy_dot_frame(0, 2));
     }
 }
