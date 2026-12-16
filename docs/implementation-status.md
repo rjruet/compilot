@@ -58,12 +58,28 @@ setup.
   tests **11 passed**; fmt PASS; Android core sync PASS (version-only
   fingerprint; `.so` hashes and Kotlin bindings unchanged); `verify-version`
   reports `0.1.14-preview` / `version_code=114`.
+- **Public release:** release run **49759233639** published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.14-preview
+  (verify, Windows, Android and publish jobs passed). Every downloaded asset
+  matched `SHA256SUMS.txt`: installer **11,232,436 bytes** SHA-256
+  `75df14094c888010e0d1a831949c0c7de1ce935adcdbc86cf64df9a1513ea1c4`;
+  portable ZIP **5,169,838 bytes** SHA-256
+  `30543567bb1c7c97c76181dbad4c02fc07cc174aee56b66e84c6fbfb2d4e9a19`;
+  APK **19,722,839 bytes** SHA-256
+  `e762f375ed5db69d49c89d1d732de501f4ac84a3908951d549a06505ef3dea06`;
+  standalone EXE **15,002,112 bytes** SHA-256
+  `80f30550550c4364b0f50afb3b596702b8ebe49d9396e5fa0714ab091ec9835c`,
+  `NotSigned`, and `--build-info` reported `version=0.1.14-preview` /
+  `ghost_model=gpt-6-luna`. The portable ZIP contains that standalone EXE.
+  Signing notes: `Unsigned preview` (Windows) and `Debug key (preview only)`
+  (Android).
 - **Live status:** no installed or named-app live UI acceptance was run for this
   slice. Real Notepad/Chrome/Gmail/Word/WhatsApp/OpenCode checks for learned
   primary + AI alternate cycling, two-character learned completion, busy-icon
   timing, plus previously pending popup/update/Word/Excel/clean-profile and
-  five-device Android checks remain pending; no workflow is Verified. Public
-  `v0.1.14-preview` release pending.
+  five-device Android checks remain pending; no workflow is Verified. The public
+  `v0.1.14-preview` release was published; installed public artifact and
+  clean-profile checks remain pending.
 
 ## 2026-12-16 - v0.1.13-preview stable whole-field caret popup and animated busy icon
 

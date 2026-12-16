@@ -215,7 +215,18 @@ updater runtime code unchanged (`android/core-artifacts.json` version-only
 fingerprint). No installed/named-app live UI acceptance was run: learned
 primary + AI alternate cycling, two-character learned completion, icon timing,
 and previously open popup/update/Word/Excel/clean-profile/Android device checks
-remain pending. Public `v0.1.14-preview` release pending; no workflow Verified.
+remain pending. Public release is recorded below; no workflow Verified.
+
+**Public release (v0.1.14-preview, run 49759233639):** published at
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.14-preview. Every
+downloaded asset matched `SHA256SUMS.txt`: installer `75df1409…` (11,232,436
+bytes), portable ZIP `30543567…` (5,169,838 bytes), APK `e762f375…`
+(19,722,839 bytes), standalone EXE `80f30550…` (15,002,112 bytes), with signing
+notes `Unsigned preview` / `Debug key (preview only)`. The standalone EXE is
+`NotSigned` and `--build-info` reports `version=0.1.14-preview` /
+`ghost_model=gpt-6-luna`; the portable ZIP contains that standalone EXE.
+Installed public UI and clean-profile checks remain pending; no workflow is
+Verified.
 
 **Revision 23 (2026-12-16, v0.1.13-preview stable whole-field popup):** the
 caret action popup now stays pinned while visible: the icon loop ignores

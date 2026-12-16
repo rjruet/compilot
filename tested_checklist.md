@@ -14,7 +14,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] New unit tests: `learned_two_char_prefix_completes_from_local_engine`, `ai_alternate_never_replaces_local_primary`, `short_completion_probe_detects_two_char_word_prefix`.
 - [x] Local gate: core **170 passed / 2 ignored** (`predict_bench` p50 0.1810 ms / p95 0.3603 ms); bench harness **10 + 1** assistant corpus; bench **PASS** (175 samples, p50 0.004 ms / p95 0.009 ms / p99 0.025 ms), language-ID **100%** accuracy / **100%** coverage, Tier 1 ablation delta **0.0**; desktop **107 passed / 5 ignored**; caret **23 passed / 2 ignored**; FFI **12 + 2** (1 ignored); Windows IME **23** + release DLL; mobile core **141**; Android debug **BUILD SUCCESSFUL**, Android JVM **29 passed** (rerun), instrumented compile; web build + **11** npm tests PASS; fmt/sync/version `0.1.14-preview`/`114` PASS.
 - [ ] Real installed/named-app checks for learned-primary + AI-alternate cycling, two-character learned completion, busy-icon timing, and previously pending popup/update/Word/Excel/clean-profile checks remain pending; no compatibility workflow becomes Verified.
-- [ ] Public `v0.1.14-preview` release and installed artifact check pending.
+- [x] Public `v0.1.14-preview` release run **49759233639** published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.14-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `75df1409…` 11,232,436 bytes, portable ZIP `30543567…` 5,169,838 bytes, APK `e762f375…` 19,722,839 bytes, standalone EXE `80f30550…` 15,002,112 bytes). The portable ZIP contains the standalone EXE.
+- [x] Public standalone EXE `--build-info` reports `version=0.1.14-preview`, `ghost_model=gpt-6-luna`; Authenticode `NotSigned`; signing notes are `Unsigned preview` / `Debug key (preview only)`.
+- [ ] Installed public artifact UI check and clean-profile install for `v0.1.14-preview` remain pending.
 
 ## 2026-12-16 - v0.1.13-preview stable whole-field caret popup and animated busy icon
 

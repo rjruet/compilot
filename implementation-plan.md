@@ -682,39 +682,41 @@ Release cuts are phase exits, not dates.
 | **v0.4 — Multilingual** | Phases 3–4 | 20 languages with published scores; LID ≥ 98%; grammar F0.5 and false-fix gates |
 | **v1.0 — Five platforms** | Phases 6–8 plus Phase 9 proof | Signed/notarized/rollback; 80+ languages; WCAG 2.2 AA; crash-free ≥ 99.7%; public scorecard |
 
-**Current release truth (2026-12-16):** `v0.1.13-preview` remains the latest
-published preview at
-https://github.com/rjruet/compilot-release/releases/tag/v0.1.13-preview (run
-49739670651; all assets matched `SHA256SUMS.txt`; standalone EXE
-`09c3e1c9…`). The `v0.1.14-preview` candidate makes Windows Write-anywhere
-local-first with an AI alternate: learned words/two-character completions and
-phrase/next-word continuations paint immediately and stay primary; fix chips
-remain protected; when **Use AI for uncommon continuations** is enabled, AI
-runs after the delay and adds a secondary cycle alternate (appended or updated
-in place) instead of replacing the local primary, while no-local cases keep the
-streaming AI fallback. Duplicate/stale AI results are ignored and AI offers
-retain `OfferOrigin::Ai` so model text is not learned. Windows settings copy now
-explains the routing and actual delay modes. Local gate: core **170/2 ignored**
-(predict_bench p50 0.1810 ms / p95 0.3603 ms), bench harness **10 + 1**
-assistant corpus, bench **PASS** (175 samples, p50 0.004 ms / p95 0.009 ms /
-p99 0.025 ms; language-ID 100%/100%, ablation 0.0), desktop **107/5 ignored**,
-caret **23/2**, FFI **12+2** (1 ignored), Windows IME **23** + release DLL,
-mobile core **141**, Android debug **BUILD SUCCESSFUL**, Android JVM **29
-passed** (rerun), instrumented compile, web build + **11** npm tests PASS,
-fmt/sync/version `0.1.14-preview`/114 PASS. No new installed/DevTools live
-acceptance was run for `v0.1.14-preview`: learned-primary/AI-alternate cycling,
-two-character learned completion, busy-icon timing, popup stability, whole-field
-Apply, selection Apply/Copy, Tab-accept caret placement, themed popup in a
-running app and end-to-end update/restart remain pending; Word and Excel are
-untested; Scintilla keeps its end-of-line rule and fields over 8,000 chars
-require a shorter selection. The previously published `v0.1.12-preview` (run
-49451561958) assets matched `SHA256SUMS.txt`; the public `v0.1.10-preview`
-installer's TSF hook hung, the installed IME DLL is `BF9ABAEF…`, and a clean
-TSF reinstall/registration check remains pending. Physical `Ctrl+Alt+B` is
-unverified. The five-device instrumented run, clean-profile install and
-installed public UI check are pending. The v0.2 gate remains unmet: no
-compatibility workflow is Verified; the installer is not publisher-signed;
-clean-profile install/rollback and three Verified workflows remain unproven.
+**Current release truth (2026-12-16):** `v0.1.14-preview` is published at
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.14-preview (run
+49759233639; verify, Windows, Android and publish jobs passed; all assets
+matched `SHA256SUMS.txt`; standalone EXE `80f30550…`, 15,002,112 bytes,
+`NotSigned`, `--build-info` `0.1.14-preview`/`gpt-6-luna`; signing notes
+`Unsigned preview` / `Debug key (preview only)`). It makes Windows
+Write-anywhere local-first with an AI alternate: learned words/two-character
+completions and phrase/next-word continuations paint immediately and stay
+primary; fix chips remain protected; when **Use AI for uncommon continuations**
+is enabled, AI runs after the delay and adds a secondary cycle alternate
+(appended or updated in place) instead of replacing the local primary, while
+no-local cases keep the streaming AI fallback. Duplicate/stale AI results are
+ignored and AI offers retain `OfferOrigin::Ai` so model text is not learned.
+Windows settings copy now explains the routing and actual delay modes. Local
+gate: core **170/2 ignored** (predict_bench p50 0.1810 ms / p95 0.3603 ms),
+bench harness **10 + 1** assistant corpus, bench **PASS** (175 samples, p50
+0.004 ms / p95 0.009 ms / p99 0.025 ms; language-ID 100%/100%, ablation 0.0),
+desktop **107/5 ignored**, caret **23/2**, FFI **12+2** (1 ignored), Windows IME
+**23** + release DLL, mobile core **141**, Android debug **BUILD SUCCESSFUL**,
+Android JVM **29 passed** (rerun), instrumented compile, web build + **11** npm
+tests PASS, fmt/sync/version `0.1.14-preview`/114 PASS. No new installed/DevTools
+live acceptance was run for `v0.1.14-preview`: learned-primary/AI-alternate
+cycling, two-character learned completion, busy-icon timing, popup stability,
+whole-field Apply, selection Apply/Copy, Tab-accept caret placement, themed
+popup in a running app and end-to-end update/restart remain pending; Word and
+Excel are untested; Scintilla keeps its end-of-line rule and fields over 8,000
+chars require a shorter selection. The previously published `v0.1.13-preview`
+(run 49739670651) assets matched `SHA256SUMS.txt`; the public
+`v0.1.10-preview` installer's TSF hook hung, the installed IME DLL is
+`BF9ABAEF…`, and a clean TSF reinstall/registration check remains pending.
+Physical `Ctrl+Alt+B` is unverified. The five-device instrumented run,
+clean-profile install and installed public UI check are pending. The v0.2 gate
+remains unmet: no compatibility workflow is Verified; the installer is not
+publisher-signed; clean-profile install/rollback and three Verified workflows
+remain unproven.
 
 ---
 
@@ -1052,7 +1054,8 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-12-12 | Ghost streaming + latency | SSE streaming for OpenAI-compatible endpoints, first-partial offer creation, 256-token/600-char/8 s ghost caps, 250 ms idle delay, shared HTTP agent, and `gpt-6-luna` ghost model; endpoint first token 832 ms vs 2,106 ms before; in-app first token 920–1,403 ms, total 1,204–1,493 ms; caret icon follows caret with busy dots, pinned panel + Ctrl+Shift+Space, theme-aware icon/bar; core 159/2, desktop 72/3; installed check pending |
 | 2026-12-12 | v0.1.6-preview release | Tag/version + Android + Windows build jobs PASS; `RELEASE_REPO_TOKEN` configured and workflow run 48980839657 published end to end; public assets matched `SHA256SUMS.txt`; installed public installer `0.1.6-preview` passed caret icon/panel/shortcut checks; installed first paint 2.8–2.9 s, so the 1 s target remains open |
 | 2026-12-12 | v0.1.7-preview published | Default-on eligible apps (policy B.1), one app gate, UIA caret-follow, empty-field panel, 28 px icon, build-info probe; release run 48992273548 published installer `3948dd79…`, portable ZIP `72131235…`, APK `49972e1b…`; public assets matched `SHA256SUMS.txt`; installed public build reports `gpt-6-luna`, OpenCode icon/panel PASS; public first token 1,606 ms; 1 s end-to-end target not met; signing and Verified workflows open |
-| 2026-12-16 | v0.1.14-preview candidate | Windows-only local-first learned ghost with AI alternate: learned words/two-char completions and phrase/next-word continuations stay primary; AI appends/updates cycle alternate (streaming partials never overwrite local/fix chips), duplicate/stale refused, AI origin keeps no-learning guard; short-line completion probe without AI; settings copy updated; core 170/2 (predict_bench p50 0.1810 ms / p95 0.3603 ms), bench 10+1 + PASS (p50 0.004 ms / p95 0.009 ms / p99 0.025 ms, langpacks 100%/100%, ablation 0.0), desktop 107/5, caret 23/2, FFI 12+2 (1 ignored), IME 23 + release DLL, mobile 141, Android debug + JVM 29 (rerun) + instrumented compile, web build + 11 npm tests, fmt/sync/version PASS; no installed/named-app live UI acceptance; public release pending |
+| 2026-12-16 | v0.1.14-preview published | Release run 49759233639 published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.14-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `75df1409…` 11,232,436 bytes, portable ZIP `30543567…` 5,169,838 bytes, APK `e762f375…` 19,722,839 bytes, standalone EXE `80f30550…` 15,002,112 bytes); standalone EXE `--build-info` `0.1.14-preview`/`gpt-6-luna`, `NotSigned`; portable ZIP contains standalone EXE; installed public UI and clean-profile checks pending |
+| 2026-12-16 | v0.1.14-preview candidate | Windows-only local-first learned ghost with AI alternate: learned words/two-char completions and phrase/next-word continuations stay primary; AI appends/updates cycle alternate (streaming partials never overwrite local/fix chips), duplicate/stale refused, AI origin keeps no-learning guard; short-line completion probe without AI; settings copy updated; core 170/2 (predict_bench p50 0.1810 ms / p95 0.3603 ms), bench 10+1 + PASS (p50 0.004 ms / p95 0.009 ms / p99 0.025 ms, langpacks 100%/100%, ablation 0.0), desktop 107/5, caret 23/2, FFI 12+2 (1 ignored), IME 23 + release DLL, mobile 141, Android debug + JVM 29 (rerun) + instrumented compile, web build + 11 npm tests, fmt/sync/version PASS; no installed/named-app live UI acceptance; candidate gate passed, published in the next row |
 | 2026-12-16 | v0.1.13-preview published | Release run 49739670651 published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.13-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `c76382e2…` 11,230,980 bytes, portable ZIP `f054352e…` 5,177,923 bytes, APK `2a6b3e1c…` 19,722,839 bytes, standalone EXE `09c3e1c9…` 15,031,808 bytes); standalone EXE `--build-info` `0.1.13-preview`/`gpt-6-luna`, `NotSigned`; portable ZIP contains standalone EXE; installed public UI and clean-profile checks pending |
 | 2026-12-16 | v0.1.13-preview candidate | Stable pinned caret popup across transient UIA misses/opening chord auto-repeat; whole focused-field scope up to 8,000 chars (or selection-only) with explicit whole-field Apply via UIA document-range/Scintilla/ValuePattern after fresh validation, stale/sensitive refusal, animation/result presentation; native caret icon animated busy-dot timer for ghosts, shortcuts and popup Run with busy guard; core 170/2 (predict_bench p50 0.2005 ms / p95 0.4235 ms), bench 10+1 + PASS (p50 0.005 ms / p95 0.019 ms / p99 0.050 ms, langpacks 100%/100%, ablation 0.0), desktop 104/5, caret 23/2, FFI 12+2 (1 ignored), IME 23 + release DLL, mobile 141, Android debug + JVM 29 (rerun) + instrumented compile, web build + 11 npm tests, fmt/sync/version PASS; headless Chrome 368×436 no overflow; no installed/named-app live UI acceptance; candidate gate passed, published in the next row |
 | 2026-12-15 | v0.1.12-preview published | Release run 49451561958 published at https://github.com/rjruet/compilot-release/releases/tag/v0.1.12-preview; every downloaded asset matched `SHA256SUMS.txt` (installer `d3b90d08…` 11,222,436 bytes, portable ZIP `b42475ce…` 5,142,459 bytes, APK `0b340af0…` 19,722,839 bytes, standalone EXE `cc2cd7d3…` 14,920,192 bytes); standalone EXE `--build-info` `0.1.12-preview`/`gpt-6-luna`, `NotSigned`; portable ZIP contains standalone EXE; both live updater probes passed again against published v0.1.12-preview feed/assets (3.3 s); installed public UI and clean-profile checks pending |
