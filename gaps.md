@@ -221,13 +221,21 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
-**Revision 30 (2026-12-16, v0.1.18-preview release prep):**
+**Revision 30 (2026-12-16, v0.1.18-preview release prep and publication):**
 PR #74 merged (`3962479`) with the open EN↔BN dictionary pack builder/core
 fixes. Version bumped to `0.1.18-preview` (`version_code=118`) across
 core/desktop/Android manifests, lockfiles and Android/desktop config; Android
 native core rebuilt 3 ABIs and `android/core-artifacts.json` synced; release
-notes `docs/release-notes/0.1.18-preview.md` added. Preview only (no signing
-secrets, no Verified workflows); tag/publish pending the release run.
+notes `docs/release-notes/0.1.18-preview.md` added. PR #75 merged (`84472c1`),
+tag `v0.1.18-preview` pushed, release run **49855027120** succeeded and
+published pre-release
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.18-preview; all
+downloaded assets matched `SHA256SUMS.txt` (installer `39468daa…` 11,416,124
+bytes, portable ZIP `ec4ba30e…` 5,419,389 bytes, APK `a4dca9e6…` 20,099,671
+bytes, standalone EXE `44bb11ed…` 15,732,224 bytes; `--build-info`
+`0.1.18-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` /
+`Debug key (preview only)`). Installed public-artifact UI/clean-profile checks
+remain pending; preview only (unsigned/debug, no Verified workflows).
 
 **Revision 29 (2026-12-16, open offline EN↔BN dictionary pack built, verified and published):**
 The open dictionary data gap is now closed at pack level: `scripts/build-open-dictionary-pack.mjs`
