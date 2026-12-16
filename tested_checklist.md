@@ -19,7 +19,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] Licensed compact EN/BN lexicon is still absent (no license-reviewed dataset bundled); correction hierarchy is learned memory → deterministic grammar/typo table → AI.
 - [ ] DPAPI profile encryption is still absent; learning remains opt-in/off by default and plaintext.
 - [ ] `FullCorpusInstrumentedTest` was not run on a device/emulator for the rebuilt Android `.so` files.
-- [x] Release prep: feature PR #67 merged (`d7892bf`); version `0.1.16-preview` / `116` verified across manifests; Android native libs rebuilt for 3 ABIs and core sync PASS; preview release notes written; release tag/publish recorded below after the release run.
+- [x] Release prep: feature PR #67 merged (`d7892bf`); version `0.1.16-preview` / `116` verified across manifests; Android native libs rebuilt for 3 ABIs and core sync PASS; preview release notes written.
+- [x] Public `v0.1.16-preview` release run **49816031946** published https://github.com/rjruet/compilot-release/releases/tag/v0.1.16-preview from release-prep merge `8fbb7e3`; every downloaded asset matched `SHA256SUMS.txt` (installer `9c5314b8…` 11,347,304 bytes, portable ZIP `2de34269…` 5,303,256 bytes, APK `6c5b6a72…` 20,099,671 bytes, standalone EXE `80b26ca1…` 15,362,048 bytes); standalone EXE `--build-info` `0.1.16-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` / `Debug key (preview only)`; portable ZIP contains the standalone EXE.
+- [ ] Installed public artifact UI check and clean-profile install for `v0.1.16-preview` remain pending; no workflow is Verified.
 
 ## 2026-12-16 - v0.1.15-preview local-first streaming, proofreading diagnostics and surface fixes
 
