@@ -24,6 +24,555 @@ rewriting is a separate, explicit action using **your own API key**.
 | Windows TSF IME — Avro phonetic, Bijoy Classic Unicode, English suggestions | ✅ Developer preview; Notepad smoke checks pass |
 | Optional AI layer (OpenCode Zen/Go, other BYOK endpoints, verified local packs) | ✅ Desktop only; authenticated OpenCode inference awaiting a user-key live check |
 
+## Use cases — Windows desktop app
+
+This section lists the **20 primary user-facing use cases** of the current
+Windows desktop app. Related settings and actions are grouped into one use
+case. Android IME and Windows TSF IME are separate input surfaces and are not
+counted here.
+
+| Group | Use cases | Count |
+|---|---|---:|
+| A. Writing in the Lekhok editor | UC-01 to UC-06 | 6 |
+| B. Optional AI and local models | UC-07 to UC-11 | 5 |
+| C. Write anywhere in other apps | UC-12 to UC-16 | 5 |
+| D. Floating bar, voice and system | UC-17 to UC-20 | 4 |
+| **Total** |  | **20** |
+
+```mermaid
+flowchart LR
+  W["Writer"] --> E["Lekhok editor"]
+  W --> O["Other Windows apps"]
+  W --> B["Floating bar / tray"]
+  E --> U1["UC-01-06: writing, fixing, learning"]
+  E --> U2["UC-07-10: AI actions and models"]
+  O --> U3["UC-11-16: caret AI + Write anywhere"]
+  B --> U4["UC-17-20: voice, bar, system, updates"]
+```
+
+### A. Writing in the Lekhok editor
+
+<details>
+<summary><strong>UC-01 — Choose writing language and Bengali layout</strong></summary>
+
+**Goal:** Set the prediction language and Bengali keyboard scheme.
+
+1. Open Settings → **Writing language** (or use the floating-bar language pill).
+2. Choose **Auto**, **English**, or **বাংলা**.
+3. For বাংলা choose **Avro phonetic**, **UniBijoy**, or **UniBijoy Old**.
+4. Save. Shortcuts are registered; a conflicting shortcut keeps a safe fallback and shows a warning.
+5. The editor, floating bar, predictions and transliteration use that choice. `Ctrl+Alt+B` cycles Bengali boards.
+
+```mermaid
+flowchart LR
+  A["Open Writing language"] --> B["Pick Auto / English / বাংলা"]
+  B --> C["Pick Avro / UniBijoy / UniBijoy Old"]
+  C --> D["Save settings"]
+  D --> E{"Shortcut available?"}
+  E -->|Yes| F["Apply language + board"]
+  E -->|No| G["Keep fallback + show warning"]
+  G --> F
+```
+
+</details>
+
+<details>
+<summary><strong>UC-02 — Type in the editor and receive local suggestions</strong></summary>
+
+**Goal:** Get inline ghost text, the suggestion bar and ranked alternatives from the local engine.
+
+1. Click in the prediction editor and type.
+2. The UI records paint/keystroke timing and calls the local `predict` command with text before the caret, context and field kind.
+3. The privacy gate runs first. A blocked demo field shows the blocked banner instead of suggestions.
+4. The Rust core returns completion, next-word, phrase or correction candidates.
+5. The UI shows ghost text, suggestion bar and clickable alternatives. No AI is called on this path.
+
+```mermaid
+flowchart LR
+  A["Writer types in editor"] --> B["Debounced local predict"]
+  B --> C{"Privacy gate"}
+  C -->|Blocked| D["Show blocked banner"]
+  C -->|Allowed| E["Shared Rust core predicts"]
+  E --> F["Paint ghost + suggestion bar"]
+  F --> G["Show ranked alternatives"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-03 — Accept, word-accept, dismiss or choose an alternative</strong></summary>
+
+**Goal:** Apply or reject the displayed editor suggestion.
+
+1. A suggestion is visible.
+2. **Tab** accepts the whole suggestion; **→** at the end of text accepts only the next word.
+3. **Esc** dismisses it.
+4. Click an alternative chip to choose a different ranked suggestion.
+5. Statistics update only after a real acceptance.
+
+```mermaid
+flowchart LR
+  A["Suggestion visible"] --> B{"Writer action"}
+  B -->|Tab| C["Accept full suggestion"]
+  B -->|Right arrow| D["Accept next word"]
+  B -->|Esc| E["Dismiss"]
+  B -->|Click chip| F["Choose ranked alternative"]
+  C --> G["Update text + stats"]
+  D --> G
+  E --> H["Hide suggestion"]
+  F --> G
+```
+
+</details>
+
+<details>
+<summary><strong>UC-04 — Apply a typo or grammar fix chip</strong></summary>
+
+**Goal:** Fix a detected spelling or grammar mistake without rewriting the whole line.
+
+1. Type a mistake detected by the local high-confidence typo table or grammar rules.
+2. The core returns a span-scoped correction; the UI shows an `old → new` fix chip.
+3. Review the exact change.
+4. Press **Tab** or click the chip to accept only that span.
+5. Only the wrong span is replaced; surrounding words and sentence structure stay intact. Nothing is silently auto-corrected.
+
+```mermaid
+flowchart LR
+  A["Typed mistake"] --> B["Local core returns span correction"]
+  B --> C["Show fix chip: old → new"]
+  C --> D{"Accept?"}
+  D -->|Tab / click| E["Replace only that span"]
+  D -->|Ignore / keep typing| F["Leave text unchanged"]
+  E --> G["Stats: correction accepted"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-05 — Learn, review, forget and clean words/phrases</strong></summary>
+
+**Goal:** Manage the local dictionary/profile that powers local suggestions.
+
+1. Type and finish lines in the editor. Committed local text is learned; AI-inserted text, sensitive fields and non-learnable content are excluded.
+2. **Learned here** shows repeated learned phrases; status shows learned word counts.
+3. Enter a word in **Forget a word** and apply it to remove the word and its n-grams from the profile.
+4. **Clean learned words** backs up the old profile and resets learned personalization while keeping settings, apps and AI credentials.
+5. External-app learning follows the separate Write-anywhere opt-in in UC-15.
+
+```mermaid
+flowchart LR
+  A["Finish local lines"] --> B["Core observes words/phrases"]
+  B --> C["Update local profile + Learned here"]
+  C --> D{"Management action"}
+  D -->|Forget word| E["Remove word + related n-grams"]
+  D -->|Clean learned words| F["Backup old profile, reset personalization"]
+  E --> C
+  F --> C
+```
+
+</details>
+
+<details>
+<summary><strong>UC-06 — Pause/resume, incognito and privacy field simulation</strong></summary>
+
+**Goal:** Stop suggestions temporarily and verify that sensitive fields stay silent.
+
+1. Press **Pause 30 min / 1 hour** or `Ctrl+Alt+P`; prediction returns paused and no suggestion is shown.
+2. Press **Resume** or wait for expiry to restore predictions.
+3. Turn on **Incognito** to keep Tier 0 local prediction while suppressing every model call.
+4. Use the editor's **Demo field** selector: normal, chat, search, password, email address or number.
+5. Search, password, email and number fields block prediction and learning and show the privacy banner.
+
+```mermaid
+flowchart LR
+  A["Writer"] --> B{"Mode"}
+  B -->|Pause| C["Set pause window"]
+  C --> D["predict returns Paused"]
+  B -->|Resume| E["Clear pause"]
+  B -->|Incognito| F["Use Tier 0 only; block model calls"]
+  B -->|Demo field| G{"Sensitive kind?"}
+  G -->|Yes| H["Show blocked banner; no learning"]
+  G -->|No| I["Normal local suggestions"]
+  E --> I
+```
+
+</details>
+
+### B. Optional AI and local models
+
+<details>
+<summary><strong>UC-07 — Run an explicit AI action in the editor</strong></summary>
+
+**Goal:** Rewrite, expand, shorten, fix grammar, translate or run a custom instruction on selected editor text or the whole editor.
+
+1. Select text, or leave no selection to use the whole editor.
+2. Choose **Run with**: configured provider/server or **Verified local pack**.
+3. Choose an action: Rewrite, Expand, Shorten, Fix grammar, Translate to English, Translate to Bengali or Custom.
+4. Press **Run on selection**. Privacy/secret checks and request budget run before the call.
+5. Preview the result, then click **Replace selection** to insert it or **Copy** to copy it. Nothing changes before an explicit action.
+
+```mermaid
+flowchart LR
+  A["Select text or use whole editor"] --> B["Choose source + action (+ custom instruction)"]
+  B --> C["Press Run on selection"]
+  C --> D{"Privacy + budget checks"}
+  D -->|Blocked| E["Show safe error"]
+  D -->|OK| F["Configured model or local pack runs"]
+  F --> G["Show result preview"]
+  G --> H{"Action"}
+  H -->|Replace selection| I["Insert result + mark as AI text"]
+  H -->|Copy| J["Copy to clipboard"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-08 — Configure AI provider, key, proxy and test connection</strong></summary>
+
+**Goal:** Connect Lekhok to a cloud BYOK provider or local server safely.
+
+1. Open Settings → **AI model & key**.
+2. Pick a provider/format: OpenCode Zen/Go, OpenRouter, OpenAI, Anthropic, Google, DeepSeek, Ollama, LM Studio, llama.cpp or Custom.
+3. Fill base URL and model; OpenCode lanes keep separate URLs/models.
+4. Enter the key and **Save config**. The key goes to Windows Credential Manager; only a masked hint remains in config.
+5. Optionally enable **Use proxy**, enter host/port, run **Test proxy**, then **Test AI**. Tick **Enable AI actions** when ready; **Remove key** deletes the credential.
+
+```mermaid
+flowchart LR
+  A["Settings → AI model & key"] --> B["Choose provider + format + URL/model"]
+  B --> C["Enter key + Save config"]
+  C --> D["Key stored in Credential Manager"]
+  D --> E{"Use proxy?"}
+  E -->|Yes| F["Host/port → Test proxy"]
+  E -->|No| G["Test AI"]
+  F --> G
+  G --> H["Enable AI actions"]
+  H --> I["Ready for explicit actions"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-09 — Discover and select models</strong></summary>
+
+**Goal:** List models available from the configured endpoint and choose an active model.
+
+1. Configure the endpoint and key (if required).
+2. Press **Find models**.
+3. Lekhok requests the endpoint model list (OpenAI-style or Ollama-style).
+4. Results are grouped into **Free**, **Paid** and **Unpriced/Other**.
+5. Pick a model or type an id; save, and the active model appears in the AI summary.
+
+```mermaid
+flowchart LR
+  A["Configure endpoint"] --> B["Press Find models"]
+  B --> C["GET endpoint /models"]
+  C --> D{"Parse response"}
+  D -->|OpenAI data or Ollama models| E["Group Free / Paid / Other"]
+  D -->|Error or unsupported| F["Show sanitized error"]
+  E --> G["Select model or type id"]
+  G --> H["Save + show active model"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-10 — Install/select a local model pack and optionally enable GPU</strong></summary>
+
+**Goal:** Run AI fully on this PC with a verified pack or recommended Qwen model.
+
+1. **Verified local pack:** click **Install pack…** and choose a `.lekhokmodel` ZIP.
+2. **Recommended on-device model:** open the catalog and install a RAM-compatible model.
+3. Catalog downloads stream progress and verify exact size and SHA-256 before install.
+4. Manual packs verify schema, size, SHA-256, RAM, languages and capabilities; failures install nothing.
+5. Select the active pack and optionally enable **Use GPU when available** (falls back to CPU if Vulkan/model load fails). Use **Load/Unload now** and **Refresh** to manage the runtime. Packs load lazily for explicit actions or the local ghost.
+
+```mermaid
+flowchart LR
+  A["Choose install path"] --> B["Catalog download"]
+  A --> C["Pick .lekhokmodel ZIP"]
+  B --> D["Stream + verify size/SHA-256"]
+  C --> E["Verify schema/size/SHA/RAM/languages"]
+  D --> F{"Valid?"}
+  E --> F
+  F -->|No| G["Reject; no partial install"]
+  F -->|Yes| H["Store + select active pack"]
+  H --> I["Optional GPU toggle"]
+  I --> J["Lazy load on AI action / local ghost"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-11 — Use the caret AI popup on another app's field</strong></summary>
+
+**Goal:** Run an AI action on the focused app's selected text or whole field without stealing focus.
+
+1. Focus an enabled editable field in another app.
+2. Click the native **caret AI icon** or press `Ctrl+Shift+Space`.
+3. The non-activating themed popup opens pinned to the target and reads the selection or the whole focused field up to 8,000 characters.
+4. Choose one of nine actions: Neutral, Friendly, Professional, Concise, Extend, Rephrase, Proofread, Summarize or Expand.
+5. Press **Run** to preview the result in the popup; the target text is untouched.
+6. **Apply** re-validates app, target and exact selection/field text, then replaces only that exact preview. **Copy** copies it. Stale or sensitive targets and over-limit fields are refused.
+
+```mermaid
+flowchart LR
+  A["Focus field in another app"] --> B["Click caret icon or Ctrl+Shift+Space"]
+  B --> C["Pinned popup reads selection / whole field"]
+  C --> D["Choose one of 9 actions"]
+  D --> E["Run"]
+  E --> F["Show preview in popup"]
+  F --> G{"Decision"}
+  G -->|Apply| H{"Re-validate app/target/text"}
+  H -->|Matches| I["Replace exact selection or whole field"]
+  H -->|Stale/sensitive| J["Refuse; no text change"]
+  G -->|Copy| K["Copy preview"]
+```
+
+</details>
+
+### C. Write anywhere in other apps
+
+<details>
+<summary><strong>UC-12 — Enable Write anywhere and manage eligible apps/tones</strong></summary>
+
+**Goal:** Control where OS-wide suggestions are allowed.
+
+1. Open Settings → **Write anywhere** and enable **Assist outside Lekhok**.
+2. In **Apps**, detected apps appear after focusing a text field. In the preview, all eligible apps are on by default.
+3. Switch individual apps off to opt out, or use explicit allow-list mode and enable selected apps.
+4. Password managers, finance apps and sensitive fields stay blocked regardless of switches.
+5. Optionally set a per-app tone: Neutral, Professional, Friendly, Concise, Warm or Direct.
+
+```mermaid
+flowchart LR
+  A["Enable Write anywhere"] --> B["Focus field in an app"]
+  B --> C["App appears in Apps list (id/name only)"]
+  C --> D{"App mode"}
+  D -->|All eligible| E["On by default; switch off to exclude"]
+  D -->|Explicit list| F["Enable chosen apps only"]
+  E --> G["Optional per-app tone"]
+  F --> G
+  G --> H["Policy gate still blocks sensitive apps/fields"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-13 — Use local-first ghost with concurrent AI streaming in another app</strong></summary>
+
+**Goal:** See learned local suggestions instantly while AI works in parallel.
+
+1. Focus an eligible, non-sensitive field in another app and type.
+2. The UIA/Scintilla reader collects the line before the caret, suffix and nearby context.
+3. The local engine immediately paints a learned word/phrase completion as the primary ghost; fix chips are protected.
+4. If **Use AI for uncommon continuations** is on, AI shows `AI drafting…` in a visible secondary slot, then streams there. It never replaces the local primary.
+5. With no local suggestion, AI streams as the primary ghost; with AI off/unavailable, local stays only.
+6. The cycle key reaches the AI alternate when present; stale/cancelled AI results are dropped. Source badges show `Local`, `AI` and `AI fix`.
+
+```mermaid
+flowchart LR
+  A["Type in eligible field"] --> B["Read focused line + suffix + context"]
+  B --> C["Local engine predicts immediately"]
+  C --> D{"Local offer exists?"}
+  D -->|Yes| E["Paint local primary; keep fix chips protected"]
+  D -->|No| F["No local primary"]
+  E --> G{"AI continuation enabled?"}
+  F --> G
+  G -->|Yes| H["AI drafts in secondary slot, then streams"]
+  H --> I["Cycle key reaches AI alternate; local primary never overwritten"]
+  G -->|Off/unavailable| J["Local suggestion remains only"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-14 — Enable and use opt-in AI proofreading in another app</strong></summary>
+
+**Goal:** Get AI spelling/grammar corrections without automatic rewriting.
+
+1. Enable **Proofread with AI** in Write anywhere settings and configure a model source.
+2. Focus an exact-caret editable field (value-only fields are excluded) and type.
+3. After the longer idle pause, while no continuation request is busy, the focused line and context are sent for proofreading.
+4. The response is aligned into exact single-token `old → new` AI fix chips. Token-count changes, no-ops, cross-script rewrites, sensitive content and stale results are rejected.
+5. Cycle to an **AI fix** chip and press the accept key. Only that exact span is replaced; local primary/fix chips are never overwritten and AI fixes are never learned.
+
+```mermaid
+flowchart LR
+  A["Enable Proofread with AI + type"] --> B["Longer pause"]
+  B --> C{"Continuation busy / sensitive / incognito?"}
+  C -->|Yes| D["Skip this pass"]
+  C -->|No| E["Request corrected text"]
+  E --> F["Align single-token edits"]
+  F --> G{"Safe exact edits?"}
+  G -->|No| H["Reject / no AI fix chip"]
+  G -->|Yes| I["Append AI fix chips"]
+  I --> J["Cycle to chip + accept exact span"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-15 — Use ghost keyboard controls and tune ghost behaviour</strong></summary>
+
+**Goal:** Accept, cycle or dismiss OS-wide suggestions and adjust how they appear and work.
+
+1. While a ghost/fix is visible: **Tab** accepts, **→** takes one word, **Esc** dismisses, and the configured cycle key (default `Alt+→`) cycles local/AI alternatives.
+2. Use configured **Suggest now** (`Ctrl+Space`) to force a ghost; `Ctrl+Alt+F` reviews the focused line.
+3. Settings → Write anywhere adjusts opacity, bold, color palette, suggestion length, timing, keys, AI source, incognito, learning opt-in and window-context opt-in (with exact context preview).
+4. Changing learning/context toggles applies on the next refresh; conflicting shortcut choices fall back safely.
+5. Every preview is built from the same base/replacement/suffix plan that accept uses; a stale line or suffix drops the offer.
+
+```mermaid
+flowchart LR
+  A["Ghost or fix visible"] --> B{"Key / setting"}
+  B -->|Tab| C["Accept full offer"]
+  B -->|Right arrow| D["Accept next word"]
+  B -->|Esc| E["Dismiss"]
+  B -->|Cycle key| F["Cycle local / AI alternates"]
+  B -->|Ctrl+Space| G["Force Suggest now"]
+  B -->|Settings| H["Adjust look, timing, keys, context, learning"]
+  H --> I["Save + refresh assist loop"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-16 — Debug app/field behaviour with diagnostics, issues and activity</strong></summary>
+
+**Goal:** Find out why an app or field is silent or which path is active, without exposing text.
+
+1. Open Settings → **Ghost activity**.
+2. Refresh **Ghost activity** metrics: shown/accepted/dismissed, acceptance rate, model outcomes, first-token p50/p95.
+3. Refresh **Write-anywhere diagnostics**: app id/name, field kind, reader path (`uia-text`, `uia-value`, `scintilla`), gate/failure reason, line flags, offer counts, source, AI/proofreading state, latency and learned-word count.
+4. If an operation fails, check Settings → **Issues** and adjust app access, settings or model config.
+5. Diagnostics never contain field text, titles, URLs, keys or paths.
+
+```mermaid
+flowchart LR
+  A["Settings → Ghost activity"] --> B["Refresh diagnostics + metrics"]
+  B --> C["Read app, reader, gate, source, timing"]
+  C --> D{"Problem?"}
+  D -->|Reader unsupported / blocked| E["Check Apps / privacy / field type"]
+  D -->|AI or proofread failed| F["Check model source, config, Issues"]
+  D -->|No problem| G["Use selected app"]
+  E --> H["Change setting + retest"]
+  F --> H
+  H --> B
+```
+
+</details>
+
+### D. Floating bar, voice and system
+
+<details>
+<summary><strong>UC-17 — Toggle the floating bar and switch language/layout</strong></summary>
+
+**Goal:** Use the compact always-on-top control strip without opening full Settings.
+
+1. Press `Ctrl+Alt+K` to show the floating bar from anywhere.
+2. Drag the bar by its toolbar/footer handle.
+3. Use the language pill to switch Auto / English / বাংলা with Avro, UniBijoy or UniBijoy Old.
+4. The bar shows context/privacy state and voice status; it has no text field of its own.
+5. Press the hide/power button to hide to tray, or right-click the tray icon for more actions.
+
+```mermaid
+flowchart LR
+  A["Ctrl+Alt+K"] --> B["Show compact floating bar"]
+  B --> C{"Bar action"}
+  C -->|Language pill| D["Change language / Bengali board"]
+  C -->|Drag handle| E["Move bar"]
+  C -->|Mic| F["Start/stop voice (UC-18)"]
+  C -->|Hide/power| G["Hide to tray"]
+  C -->|Tray right-click| H["Open bar / pause / quit"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-18 — Dictate with voice</strong></summary>
+
+**Goal:** Turn speech into text in the previously focused app.
+
+1. Open the floating bar and choose the dictation language.
+2. Click the microphone.
+3. Lekhok restores the previous app and starts Windows' on-device speech recognizer.
+4. Speak; recognized text is inserted into that app as Unicode input with a trailing space.
+5. Click the mic again or leave the bar to stop; a pending sentence is discarded. Missing engines/languages show a named error; no audio is stored or uploaded.
+
+```mermaid
+flowchart LR
+  A["Open bar + pick language"] --> B["Click mic"]
+  B --> C["Restore previous app"]
+  C --> D["Start Windows on-device speech"]
+  D --> E{"Recognized or stopped?"}
+  E -->|Recognized sentence| F["Type Unicode text into previous app"]
+  E -->|Stop / leave bar| G["Discard pending sentence"]
+  E -->|Missing engine / error| H["Show named error"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-19 — Manage tray, startup, theme and shortcuts</strong></summary>
+
+**Goal:** Control desktop behaviour and global shortcuts.
+
+1. Use the **system tray** menu: Open, Floating bar, Pause 30 minutes, Quit. Closing the window hides to tray.
+2. Settings → **Startup & window**: **Start with Windows** and **Start minimized**.
+3. Settings → **Appearance**: Dark, Light or Colorful theme and window mode.
+4. Shortcut fields capture language (`Ctrl+Alt+L`), layout (`Ctrl+Alt+B`), force suggestion (`Ctrl+Space`) and pause (`Ctrl+Alt+P`).
+5. On save, reserved or already-held shortcuts are rejected and a safe fallback is kept with a warning.
+
+```mermaid
+flowchart LR
+  A["Writer"] --> B{"System task"}
+  B -->|Tray menu| C["Open / bar / pause 30 min / quit"]
+  B -->|Startup & window| D["Start with Windows / minimized"]
+  B -->|Appearance| E["Dark / Light / Colorful theme"]
+  B -->|Shortcuts| F["Capture global keys + save"]
+  F --> G{"Allowed and free?"}
+  G -->|Yes| H["Register shortcuts"]
+  G -->|No| I["Keep fallback + show warning"]
+  C --> J["App remains in tray or exits"]
+```
+
+</details>
+
+<details>
+<summary><strong>UC-20 — Check and install updates</strong></summary>
+
+**Goal:** Notify about a newer build and install a verified update.
+
+1. On launch and every six hours, the background updater reads the public release Atom feed. No user text is sent.
+2. If a newer compatible build exists, a non-activating notice appears; **Update** opens Settings → **Updates**.
+3. **Update now** downloads the standalone EXE and checks it against `SHA256SUMS.txt` over HTTPS.
+4. After verification, a helper waits for the app to exit, replaces the EXE and restarts with `--updated`.
+5. Optional **Auto-update: Off/On** enables automatic verified install. Preview builds show unsigned status; dev builds disable install controls.
+
+```mermaid
+flowchart LR
+  A["Launch / 6-hour timer"] --> B["Read public release Atom feed"]
+  B --> C{"Newer compatible version?"}
+  C -->|No| D["Stay quiet"]
+  C -->|Yes| E["Show update notice"]
+  E --> F["Open Settings → Updates"]
+  F --> G{"Update action"}
+  G -->|Update now| H["Download EXE + SHA256SUMS over HTTPS"]
+  G -->|Auto-update on| H
+  H --> I{"SHA-256 matches?"}
+  I -->|No| J["Refuse install; report issue"]
+  I -->|Yes| K["Replace EXE + restart with --updated"]
+```
+
+</details>
+
+### Use-case notes
+
+- **Not counted separately:** theme, startup, shortcuts, proxy, app tones, context preview, diagnostics and forgetting words are part of the 20 workflows above.
+- **Not active in the current UI:** the backend `desktop_insert_text` command exists, but the current frontend has no trigger for “send editor text to another app”; the footer mention of `Ctrl+Enter` is stale. It is not counted as an active use case.
+- **Separate products:** Android IME and Windows TSF IME have their own use-case lists.
+
 ### Public builds
 
 The source is public at
