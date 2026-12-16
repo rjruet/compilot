@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "note": "Recorded by scripts/check-android-core-sync.mjs --update after scripts/build-android-core.ps1 -SkipBindings on 2026-12-16 (0.1.18-preview release prep; Android .so hashes changed with the version bump). Host FFI conformance, Android JVM tests and debug APK passed previously; FullCorpusInstrumentedTest on a device/emulator is still pending and must be rerun when device coverage is available.",
+  "note": "Recorded by scripts/check-android-core-sync.mjs --update after scripts/build-android-core.ps1 -SkipBindings on 2026-12-16 (0.1.19-preview release prep; Android .so hashes changed with the version bump). Host FFI conformance, Android JVM tests and debug APK passed previously; FullCorpusInstrumentedTest on a device/emulator is still pending and must be rerun when device coverage is available.",
   "recorded_at": "2026-12-16",
-  "core_version": "0.1.18-preview",
-  "source_sha256": "f469bea1de581db986dfe1fa65f04c4d7c5099baf7e62a2e15daae2f780a56df",
+  "core_version": "0.1.19-preview",
+  "source_sha256": "0f6075390613d145d1b20a6bff041f5bcc59eddb7f5060edfb9fe7ed2199b591",
   "source_files": 25,
   "bindings_sha256": "79173e82b96a75f27810d8a9bf3fadf3831cf5899f8ec93a5b293cbfdc1bd435",
   "artifacts": {
-    "arm64-v8a": "fda7f9023ce66d71ebd3612133edd55718ecd9467bde9a2a2097e8213bba757f",
-    "armeabi-v7a": "8032fdd7b07c7119e7fe2ebcae896eb6dcbdbfdedd06dbd65ee6f1cee9c72ed0",
-    "x86_64": "15b453a22580b075935bb97e4a4fd59f311365552b0638089ac5a3330dd5af67"
+    "arm64-v8a": "97fcf75d8a41771def6e08116d1442a4648cc3985c9bbc7259367c5fbf3f6883",
+    "armeabi-v7a": "f885840c759268416da385e60be695b58ea7cd2cc27cca135976a9a094ac42b6",
+    "x86_64": "e111df069ae6e9672e8088a7d0747dbf4c34d53a84f44f20e7bf3bf3a4658722"
   }
 }
