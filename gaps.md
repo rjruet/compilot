@@ -190,6 +190,33 @@ web build and fmt PASS. The installed `v0.1.6-preview` UI check passed and
 2.8–2.9 s, so the 1 s latency target remains open. **No workflow becomes
 Verified.**
 
+**Revision 28 (2026-12-16, typing responsiveness, correction priority and offline dictionary meaning shortcut):**
+Typing is decoupled from prediction and correction work: input hides stale
+ghost/chips without layout/prediction, keyup only refreshes navigation when
+text is unchanged, prediction is single-flight/coalesced with stale guards and
+a 70 ms quiet floor, local inline checks wait 300 ms and AI inline 1800 ms only
+after local empty/focus; composition/blur cancels timers; scroll uses rAF and
+ghost rendering is cached. Assist/caret-icon loops skip own-process UIA reads
+and sleep longer while disabled. Tab acceptance priority is typo/learned/
+dictionary → grammar/punctuation → AI → ghost with immediate offset shifting
+for remaining chips. New core `lexicon.rs` adds an open-license dictionary
+index, auto-direction lookup, valid-word/frequency data and deterministic
+Damerau–Levenshtein typo candidates with strict tie/proper-noun/URL/secret
+guards; new desktop `.lekhokdict` loader/verifier and commands support atomic
+pack install/reverify/remove/lookup; `scripts/build-dictionary-pack.mjs`
+builds deterministic packs requiring explicit open license/source/attribution.
+Settings adds Offline Dictionary panel with both toggles off by default.
+Ctrl+Shift+` meaning popup uses editor selection/caret word, local dictionary
+first, and explicit AI fallback only on a local miss when AI is configured and
+not incognito/sensitive/secret. Gates: core 182/2 ignored, desktop 115/5
+ignored, npm build + 37 tests PASS, bench PASS (175 samples; p95 0.004 ms),
+IME 23, FFI 12/1+2 conformance, Android 3-ABI core rebuilt and sync PASS;
+fmt/privacy PASS.
+Still open: real open dictionary data pack not yet built/bundled, ≥500 EN/BN
+typo/false-correction benchmark not yet added, external-app meaning popup not
+implemented (info toast only), live named-app UI checks and instrumented
+Android test pending; no workflow Verified.
+
 **Revision 27 (2026-12-16, structured settings sidebar and global search, frontend-only):**
 The desktop Settings dialog is rearranged as a two-pane UI: a 248 px left
 sidebar with a global search bar and fifteen ordered navigation sections

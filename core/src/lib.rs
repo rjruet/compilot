@@ -16,6 +16,7 @@ pub mod grammar;
 pub mod langpack;
 pub mod language;
 pub mod layout;
+pub mod lexicon;
 pub mod metrics;
 pub mod model;
 pub mod model_manager;
