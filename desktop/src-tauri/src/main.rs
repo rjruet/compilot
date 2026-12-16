@@ -47,7 +47,9 @@ static LAYOUT_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
 /// Explicit "Suggest now" shortcut: paints the inline ghost immediately
 /// instead of waiting for the assist loop's pause. Configurable in Settings.
 const DEFAULT_FORCE_SHORTCUT: &str = "Ctrl+Space";
+const DEFAULT_MEANING_SHORTCUT: &str = "Ctrl+Shift+`";
 static FORCE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
+static MEANING_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
 
 /// Global shortcut that opens or closes the caret action panel. It is separate
 /// from the force-suggestion key so the panel is reachable without reading text.
@@ -70,6 +72,109 @@ fn typo_check_shortcut() -> Shortcut {
 /// only on a local miss when AI is enabled).
 fn meaning_shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Backquote)
+}
+
+fn parse_meaning_shortcut(value: &str) -> Result<Shortcut, String> {
+    let parsed = parse_global_shortcut(value, DEFAULT_MEANING_SHORTCUT)?;
+    let reserved = [
+        (
+            "Ctrl+Alt+K",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK),
+            "opens the floating bar",
+        ),
+        (
+            "Ctrl+Alt+P",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP),
+            "pauses the ghost line",
+        ),
+        (
+            "Ctrl+Alt+A",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA),
+            "opens AI Assist",
+        ),
+        (
+            "Ctrl+Alt+F",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyF),
+            "reviews the focused line",
+        ),
+        (
+            "Ctrl+Alt+L",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL),
+            "changes the suggestion language",
+        ),
+        (
+            "Ctrl+Alt+B",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyB),
+            "cycles the Bengali layout",
+        ),
+        (
+            "Ctrl+Alt+G",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyG),
+            "suggests now",
+        ),
+        (
+            "Ctrl+Space",
+            Shortcut::new(Some(Modifiers::CONTROL), Code::Space),
+            "suggests now",
+        ),
+        (
+            "Ctrl+Shift+Space",
+            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space),
+            "opens the caret action panel",
+        ),
+    ];
+    for (label, shortcut, purpose) in reserved {
+        if parsed == shortcut {
+            return Err(format!(
+                "{label} already {purpose}. Pick another combination."
+            ));
+        }
+    }
+    Ok(parsed)
+}
+
+fn register_meaning_shortcut(app: &tauri::AppHandle, value: &str) -> Result<String, String> {
+    let parsed = parse_meaning_shortcut(value)?;
+    let label = accelerator_label(parsed);
+    for (other, label_other, purpose) in [
+        (
+            &LANGUAGE_SHORTCUT,
+            "language shortcut",
+            "changes the suggestion language",
+        ),
+        (
+            &LAYOUT_SHORTCUT,
+            "layout shortcut",
+            "cycles the Bengali layout",
+        ),
+        (&FORCE_SHORTCUT, "Suggest now shortcut", "suggests now"),
+    ] {
+        if other.lock().map(|slot| *slot).unwrap_or(None) == Some(parsed) {
+            return Err(format!(
+                "{label} already {purpose} ({label_other}). Pick another combination."
+            ));
+        }
+    }
+    let previous = MEANING_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None);
+    if previous == Some(parsed) {
+        return Ok(label);
+    }
+    if app.global_shortcut().register(parsed).is_err() {
+        if !app.global_shortcut().is_registered(parsed) {
+            return Err(format!(
+                "{label} is already in use by another application. Quit that app, or choose a different combination."
+            ));
+        }
+    }
+    if let Some(old) = previous {
+        if old != parsed {
+            let _ = app.global_shortcut().unregister(old);
+        }
+    }
+    if let Ok(mut slot) = MEANING_SHORTCUT.lock() {
+        *slot = Some(parsed);
+    }
+    Ok(label)
 }
 
 fn trigger_meaning_shortcut(app: &tauri::AppHandle) {
@@ -208,6 +313,8 @@ struct DesktopSettings {
     cycle_key: String,
     /// Global shortcut that forces the inline ghost/autocomplete immediately.
     force_key: String,
+    /// Global shortcut that opens local word-meaning lookup in the editor.
+    meaning_shortcut: String,
     /// Apps the writer explicitly enabled for Write anywhere. Used only when
     /// `suggest_all_apps` is off. The engine's own disabled list can still veto
     /// one. This is what makes the explicit-mode promise "only these apps"
@@ -272,6 +379,7 @@ impl Default for DesktopSettings {
             dismiss_key: "esc".into(),
             cycle_key: "alt+right".into(),
             force_key: DEFAULT_FORCE_SHORTCUT.into(),
+            meaning_shortcut: DEFAULT_MEANING_SHORTCUT.into(),
             enabled_apps: Vec::new(),
             settings_version: 3,
             suggest_all_apps: true,
@@ -617,6 +725,23 @@ fn dictionary_catalog(
     state.catalog()
 }
 
+fn enable_dictionary_meanings(app: &tauri::AppHandle) {
+    let Some(desktop) = app.try_state::<DesktopState>() else {
+        return;
+    };
+    let snapshot = {
+        let Ok(mut settings) = desktop.settings.lock() else {
+            return;
+        };
+        if settings.dictionary_meanings {
+            return;
+        }
+        settings.dictionary_meanings = true;
+        settings.clone()
+    };
+    let _ = save_desktop_settings(app, &snapshot);
+}
+
 #[tauri::command]
 fn dictionary_open_release(id: String) -> Result<(), String> {
     let entry = dictionary::catalog_entry(&id)
@@ -645,6 +770,41 @@ fn dictionary_open_release(id: String) -> Result<(), String> {
     }
 }
 
+fn developer_url(kind: &str) -> Result<&'static str, String> {
+    match kind {
+        "website" => Ok("https://rjruet.github.io/"),
+        "github" => Ok("https://github.com/rjruet"),
+        "linkedin" => Ok("https://www.linkedin.com/in/md-rabiul-alam-6382a833/"),
+        _ => Err("Unknown developer link.".into()),
+    }
+}
+
+#[tauri::command]
+fn open_developer_link(kind: String) -> Result<(), String> {
+    let url = developer_url(&kind)?;
+    #[cfg(windows)]
+    {
+        hidden_command(Path::new("cmd.exe"))
+            .args(["/C", "start", "", url])
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Could not open the developer page: {error}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let program = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        Command::new(program)
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Could not open the developer page: {error}"))
+    }
+}
+
 #[tauri::command]
 fn dictionary_pick(window: tauri::Window) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
@@ -663,12 +823,16 @@ async fn dictionary_install(
     path: String,
 ) -> Result<dictionary::DictionaryStatus, String> {
     let app_for = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
         let state = app_for.state::<dictionary::DictionaryState>();
         state.install_from_path(&app_for, Path::new(&path))
     })
     .await
-    .map_err(|error| format!("Dictionary task failed: {error}"))?
+    .map_err(|error| format!("Dictionary task failed: {error}"))?;
+    if outcome.is_ok() {
+        enable_dictionary_meanings(&app);
+    }
+    outcome
 }
 
 #[tauri::command]
@@ -693,6 +857,9 @@ async fn dictionary_download_install(
                 "message": error,
             }),
         );
+    }
+    if outcome.is_ok() {
+        enable_dictionary_meanings(&app);
     }
     outcome
 }
@@ -847,6 +1014,159 @@ async fn dictionary_lookup(
             ..Default::default()
         }),
     }
+}
+
+#[tauri::command]
+fn learned_data_snapshot(
+    state: State<'_, AppState>,
+    query: Option<String>,
+    limit: Option<usize>,
+) -> lekhok_core::engine::LearnedDataView {
+    state
+        .engine
+        .lock()
+        .map(|engine| engine.learned_data(query.as_deref().unwrap_or(""), limit.unwrap_or(200)))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn learned_word_update(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    original: String,
+    word: String,
+    count: u32,
+) -> Result<(), String> {
+    let result = {
+        let mut engine = state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        engine.update_learned_word(&original, &word, count)
+    };
+    if result.is_ok() {
+        assist::refresh(&app);
+    }
+    result
+}
+
+#[tauri::command]
+fn learned_word_remove(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    word: String,
+    forget_permanently: Option<bool>,
+) -> Result<(), String> {
+    let result = {
+        let mut engine = state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        engine.remove_learned_word(&word, forget_permanently.unwrap_or(false))
+    };
+    if result.is_ok() {
+        assist::refresh(&app);
+    }
+    result
+}
+
+#[tauri::command]
+fn learned_phrase_update(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    original: String,
+    phrase: String,
+    count: u32,
+) -> Result<(), String> {
+    let result = {
+        let mut engine = state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        engine.update_learned_phrase(&original, &phrase, count)
+    };
+    if result.is_ok() {
+        assist::refresh(&app);
+    }
+    result
+}
+
+#[tauri::command]
+fn learned_phrase_remove(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    phrase: String,
+) -> Result<(), String> {
+    let result = {
+        let mut engine = state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        engine.remove_learned_phrase(&phrase)
+    };
+    if result.is_ok() {
+        assist::refresh(&app);
+    }
+    result
+}
+
+#[tauri::command]
+fn learned_correction_update(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    original: String,
+    typed: String,
+    replacement: String,
+) -> Result<(), String> {
+    let result = {
+        let mut engine = state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        engine.update_learned_correction(&original, &typed, &replacement)
+    };
+    if result.is_ok() {
+        assist::refresh(&app);
+    }
+    result
+}
+
+#[tauri::command]
+fn learned_correction_remove(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    typed: String,
+) -> Result<(), String> {
+    let result = {
+        let mut engine = state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        engine.remove_learned_correction(&typed)
+    };
+    if result.is_ok() {
+        assist::refresh(&app);
+    }
+    result
+}
+
+#[tauri::command]
+fn learned_data_clear(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    kind: String,
+) -> Result<(), String> {
+    let result = {
+        let mut engine = state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        engine.clear_learned_data(&kind)
+    };
+    if result.is_ok() {
+        assist::refresh(&app);
+    }
+    result
 }
 
 #[tauri::command]
@@ -1101,6 +1421,9 @@ fn migrate_desktop_settings(mut settings: DesktopSettings) -> DesktopSettings {
     if settings.layout_shortcut.trim().is_empty() {
         settings.layout_shortcut = DEFAULT_LAYOUT_SHORTCUT.into();
     }
+    if settings.meaning_shortcut.trim().is_empty() {
+        settings.meaning_shortcut = DEFAULT_MEANING_SHORTCUT.into();
+    }
     settings
 }
 
@@ -1232,6 +1555,9 @@ fn parse_global_shortcut(value: &str, example: &str) -> Result<Shortcut, String>
 
 fn parse_language_shortcut(value: &str) -> Result<Shortcut, String> {
     let parsed = parse_global_shortcut(value, "Ctrl+Alt+L")?;
+    if parsed == meaning_shortcut() {
+        return Err("Ctrl+Shift+` opens word meaning. Pick another combination.".into());
+    }
     let toggle = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK);
     if parsed == toggle {
         return Err("Ctrl+Alt+K already opens the floating bar. Pick another combination.".into());
@@ -1266,6 +1592,9 @@ fn parse_language_shortcut(value: &str) -> Result<Shortcut, String> {
 
 fn parse_force_shortcut(value: &str) -> Result<Shortcut, String> {
     let parsed = parse_global_shortcut(value, "Ctrl+Space")?;
+    if parsed == meaning_shortcut() {
+        return Err("Ctrl+Shift+` opens word meaning. Pick another combination.".into());
+    }
     let reserved = [
         (
             "Ctrl+Alt+K",
@@ -1315,6 +1644,9 @@ fn parse_force_shortcut(value: &str) -> Result<Shortcut, String> {
 
 fn parse_layout_shortcut(value: &str) -> Result<Shortcut, String> {
     let parsed = parse_global_shortcut(value, "Ctrl+Alt+B")?;
+    if parsed == meaning_shortcut() {
+        return Err("Ctrl+Shift+` opens word meaning. Pick another combination.".into());
+    }
     let reserved = [
         (
             "Ctrl+Alt+K",
@@ -1384,6 +1716,10 @@ fn accelerator_label(shortcut: Shortcut) -> String {
         parts.push("Win".into());
     }
     let raw = format!("{:?}", shortcut.key);
+    if raw == "Backquote" {
+        parts.push("`".into());
+        return parts.join("+");
+    }
     let key = raw
         .strip_prefix("Key")
         .or_else(|| raw.strip_prefix("Digit"))
@@ -1399,6 +1735,11 @@ fn register_language_shortcut(app: &tauri::AppHandle, value: &str) -> Result<Str
     if LAYOUT_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None) == Some(parsed) {
         return Err(format!(
             "{label} already cycles the Bengali layout. Pick another combination."
+        ));
+    }
+    if MEANING_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None) == Some(parsed) {
+        return Err(format!(
+            "{label} already opens word meaning. Pick another combination."
         ));
     }
     let previous = LANGUAGE_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None);
@@ -1434,6 +1775,11 @@ fn register_force_shortcut(app: &tauri::AppHandle, value: &str) -> Result<String
             "{label} already cycles the Bengali layout. Pick another combination."
         ));
     }
+    if MEANING_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None) == Some(parsed) {
+        return Err(format!(
+            "{label} already opens word meaning. Pick another combination."
+        ));
+    }
     let previous = FORCE_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None);
     if previous == Some(parsed) {
         return Ok(label);
@@ -1467,6 +1813,11 @@ fn register_layout_shortcut(app: &tauri::AppHandle, value: &str) -> Result<Strin
     if FORCE_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None) == Some(parsed) {
         return Err(format!(
             "{label} already suggests now. Pick another combination."
+        ));
+    }
+    if MEANING_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None) == Some(parsed) {
+        return Err(format!(
+            "{label} already opens word meaning. Pick another combination."
         ));
     }
     let previous = LAYOUT_SHORTCUT.lock().map(|slot| *slot).unwrap_or(None);
@@ -2234,6 +2585,25 @@ fn desktop_save_settings(
         }
     }
 
+    match register_meaning_shortcut(&app, &settings.meaning_shortcut) {
+        Ok(label) => settings.meaning_shortcut = label,
+        Err(error) => {
+            let active = MEANING_SHORTCUT.lock().ok().and_then(|slot| *slot);
+            settings.meaning_shortcut = active
+                .map(accelerator_label)
+                .unwrap_or_else(|| DEFAULT_MEANING_SHORTCUT.to_string());
+            remember_shortcut_warning(match active {
+                Some(shortcut) => format!(
+                    "{error} {} is still active.",
+                    accelerator_label(shortcut)
+                ),
+                None => format!(
+                    "{error} No meaning shortcut is active - pick a free combination and save again."
+                ),
+            });
+        }
+    }
+
     match register_layout_shortcut(&app, &settings.layout_shortcut) {
         Ok(label) => settings.layout_shortcut = label,
         Err(error) => {
@@ -2400,6 +2770,7 @@ fn desktop_shortcut_state() -> Vec<String> {
         format!("language={}", label(&LANGUAGE_SHORTCUT)),
         format!("layout={}", label(&LAYOUT_SHORTCUT)),
         format!("force={}", label(&FORCE_SHORTCUT)),
+        format!("meaning={}", label(&MEANING_SHORTCUT)),
     ]
 }
 
@@ -3189,7 +3560,11 @@ fn main() {
                         trigger_inline_check(app, "typo");
                         return;
                     }
-                    if *shortcut == meaning_shortcut() {
+                    let is_meaning = MEANING_SHORTCUT
+                        .lock()
+                        .map(|slot| *slot == Some(*shortcut))
+                        .unwrap_or(false);
+                    if is_meaning {
                         trigger_meaning_shortcut(app);
                         return;
                     }
@@ -3318,7 +3693,32 @@ fn main() {
             // show inline bracket chips and never open the action popup.
             let _ = app.global_shortcut().register(grammar_check_shortcut());
             let _ = app.global_shortcut().register(typo_check_shortcut());
-            let _ = app.global_shortcut().register(meaning_shortcut());
+            if let Err(error) = register_meaning_shortcut(app.handle(), &settings.meaning_shortcut)
+            {
+                if settings.meaning_shortcut != DEFAULT_MEANING_SHORTCUT
+                    && register_meaning_shortcut(app.handle(), DEFAULT_MEANING_SHORTCUT).is_ok()
+                {
+                    crate::report_issue(
+                        app.handle(),
+                        "shortcut.meaning",
+                        "warning",
+                        &format!(
+                            "Saved meaning shortcut was unavailable; restored {DEFAULT_MEANING_SHORTCUT}."
+                        ),
+                        "shortcuts",
+                        "",
+                    );
+                } else {
+                    crate::report_issue(
+                        app.handle(),
+                        "shortcut.meaning",
+                        "warning",
+                        &format!("Meaning shortcut is unavailable: {error}"),
+                        "shortcuts",
+                        "",
+                    );
+                }
+            }
 
             // Ctrl+Alt+P pauses or resumes the ghost line from anywhere.
             let assist_toggle =
@@ -3398,12 +3798,21 @@ fn main() {
             dictionary_status,
             dictionary_catalog,
             dictionary_open_release,
+            open_developer_link,
             dictionary_pick,
             dictionary_install,
             dictionary_download_install,
             dictionary_reverify,
             dictionary_remove,
             dictionary_lookup,
+            learned_data_snapshot,
+            learned_word_update,
+            learned_word_remove,
+            learned_phrase_update,
+            learned_phrase_remove,
+            learned_correction_update,
+            learned_correction_remove,
+            learned_data_clear,
             accept,
             observe,
             record_keystroke,
@@ -3702,5 +4111,53 @@ mod shortcut_tests {
         assert!(parse_language_shortcut("Ctrl+Alt+F").is_err());
         assert!(parse_language_shortcut("Ctrl+Alt+G").is_err());
         assert!(parse_language_shortcut("Ctrl+Space").is_err());
+    }
+
+    #[test]
+    fn meaning_shortcut_defaults_and_rejects_conflicts() {
+        let default = parse_meaning_shortcut("Ctrl+Shift+`").expect("default meaning shortcut");
+        assert_eq!(accelerator_label(default), "Ctrl+Shift+`");
+        assert!(parse_meaning_shortcut("Ctrl+Shift+Backquote").is_ok());
+        assert!(parse_meaning_shortcut("Ctrl+Alt+Y").is_ok());
+        assert!(parse_meaning_shortcut("Ctrl+Alt+L").is_err());
+        assert!(parse_meaning_shortcut("Ctrl+Alt+B").is_err());
+        assert!(parse_meaning_shortcut("Ctrl+Shift+Space").is_err());
+        assert!(parse_meaning_shortcut("Ctrl+Space").is_err());
+        assert!(parse_meaning_shortcut("Ctrl+Alt+G").is_err());
+        assert!(parse_meaning_shortcut("Ctrl+Shift+G").is_err());
+        assert!(parse_meaning_shortcut("Ctrl+Shift+T").is_err());
+        assert!(parse_meaning_shortcut("`").is_err());
+        let settings = DesktopSettings::default();
+        assert_eq!(settings.meaning_shortcut, DEFAULT_MEANING_SHORTCUT);
+        assert!(!settings.dictionary_meanings);
+        assert!(!settings.dictionary_typos);
+    }
+
+    #[test]
+    fn settings_migration_fills_an_empty_meaning_shortcut() {
+        let migrated = migrate_desktop_settings(DesktopSettings {
+            settings_version: 3,
+            meaning_shortcut: String::new(),
+            ..DesktopSettings::default()
+        });
+        assert_eq!(migrated.meaning_shortcut, DEFAULT_MEANING_SHORTCUT);
+    }
+
+    #[test]
+    fn developer_links_are_fixed_https_urls() {
+        assert_eq!(
+            developer_url("website").unwrap(),
+            "https://rjruet.github.io/"
+        );
+        assert_eq!(
+            developer_url("github").unwrap(),
+            "https://github.com/rjruet"
+        );
+        assert_eq!(
+            developer_url("linkedin").unwrap(),
+            "https://www.linkedin.com/in/md-rabiul-alam-6382a833/"
+        );
+        assert!(developer_url("http://example.invalid").is_err());
+        assert!(developer_url("").is_err());
     }
 }

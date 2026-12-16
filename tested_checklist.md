@@ -4,6 +4,17 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-17 - Meaning shortcut fixes, Learned Data menu and Developer card
+
+- [x] Meaning shortcut: `DesktopSettings.meaning_shortcut` default ``Ctrl+Shift+` ``, empty-value migration, `MEANING_SHORTCUT` registration at startup/Save with collision checks and visible warnings, `desktop_shortcut_state` includes `meaning=`; desktop tests 120 passed / 5 ignored (`parse_meaning_shortcut`, migration, developer URLs, plus earlier shortcut tests).
+- [x] Settings -> Keyboard shortcuts row `meaningShortcut` with recording/Reset/hint; Settings reloads saved settings on open; popup 250 ms shortcut debounce and 120 ms open-input guard; Esc/Close/typing still hide; explicit pack install/download turns meanings on while typo suggestions stay off (static tests in `dictionary-meaning.test.mjs`, `npm build` + 45 tests PASS).
+- [x] Core learned-data validation/mutations: update/rename/remove words, update/remove phrases, update/remove corrections, clear words/phrases/corrections/all, sensitive/duplicate/count-zero validation, bucket rebuild, n-gram/phrase cleanup, forgotten guard, atomic save/reload; core **187 passed / 2 ignored** (`--all-targets`) and **155 passed** (`--no-default-features`).
+- [x] Desktop learned-data commands/UI: snapshot (query/limit/summary/path/bytes), update/remove/forget/clear commands, 17th sidebar panel Learned Data with search, tabs, inline edit, single remove, selection + Select all shown / Remove selected, clear confirmations; main editor learned card refreshes.
+- [x] About developer card: exact name/role/location/bio, visible fixed HTTPS website/GitHub/LinkedIn links, `open_developer_link` rejects unknown targets and only opens on click; settings search indexes it; no network or typing-path calls.
+- [x] Full local gate: core 187/2 ignored + predict_bench 640 calls p50 0.3291 ms / p95 1.0000 ms / mean 0.4160 ms; bench `--check` PASS (175 samples, p50 0.002 ms / p95 0.005 ms / p99 0.012 ms; typos/grammar 100%, LID 99.1%, 20 domains), langpacks PASS 100%, ablation PASS 0.0; desktop 120 passed / 5 ignored; npm build + 45 tests; FFI 12 passed / 1 ignored + 2 conformance; Windows IME 23 passed + release DLL; caret icon 23 passed / 2 ignored; Android 29 JVM tests passed, debug APK BUILD SUCCESSFUL, 3-ABI core rebuild + sync PASS, privacy PASS; fmt PASS.
+- [ ] Live named-app UI check of the meaning shortcut (select/caret lookup, popup stays open, Esc/typing closes, off message), Keyboard shortcuts recording/Reset, Learned Data edit/remove/clear live refresh, About link clicks and offline dictionary install auto-enable pending; installed public artifact check pending; no workflow is Verified.
+- [ ] External-app selection popup (global shortcut outside the Lekhok window currently shows a clear info notice) remains unimplemented; >=500 EN/BN typo benchmark and Android instrumented rerun remain pending; plaintext profile encryption remains open.
+
 ## 2026-12-16 - v0.1.19-preview release prep
 
 - [x] Release prep: PR #77 merged (`c9702cc`); version `0.1.19-preview` / `119` verified (`scripts/verify-version.mjs`); Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced + core sync PASS; release notes `docs/release-notes/0.1.19-preview.md` written.

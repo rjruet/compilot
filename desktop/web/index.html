@@ -327,6 +327,10 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h10a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3V4.5z"/><path d="M5 17a3 3 0 0 1 3-3h10M9 8h5M9 11h4"/></svg>
               <span>Offline Dictionary</span>
             </button>
+            <button class="settings-nav-item" type="button" data-settings-target="learned-data">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5c-2-1.6-4.6-1.9-7-1.3v13c2.4-.6 5-.3 7 1.3 2-1.6 4.6-1.9 7-1.3v-13c-2.4-.6-5-.3-7 1.3z"/><path d="M12 5.5v13"/></svg>
+              <span>Learned Data</span>
+            </button>
             <button class="settings-nav-item" type="button" data-settings-target="shortcuts">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.2"/><path d="M7 10h1M11 10h2M15 10h2M7 14h10"/></svg>
               <span>Keyboard shortcuts</span>
@@ -598,6 +602,43 @@
               </section>
             </section>
 
+            <section class="settings-panel" data-settings-panel="learned-data" role="region" aria-label="Learned Data" hidden>
+              <section class="sheet-section" id="learnedDataSection">
+                <div class="sheet-section-head">
+                  <h3>Learned data</h3>
+                  <span class="muted" id="learnedDataSummary">0 words · 0 phrases</span>
+                </div>
+                <p class="ai-note">
+                  Words, phrases and correction memory learned on this computer.
+                  Edit or remove entries below; changes apply immediately to local
+                  suggestions and ghost completion. The profile file is currently
+                  plaintext JSON (encrypted storage is pending).
+                </p>
+                <p class="profile-path" id="learnedDataProfilePath">profile not configured</p>
+                <div class="row">
+                  <input id="learnedDataSearch" type="search" placeholder="Search learned words, phrases, corrections…" aria-label="Search learned data" />
+                  <button class="ghost" id="learnedDataRefresh" type="button">Refresh</button>
+                </div>
+                <div class="row" id="learnedDataTabs" role="tablist" aria-label="Learned data categories">
+                  <button class="ghost active" id="learnedTabWords" type="button" data-learned-kind="words">Words</button>
+                  <button class="ghost" id="learnedTabPhrases" type="button" data-learned-kind="phrases">Phrases</button>
+                  <button class="ghost" id="learnedTabCorrections" type="button" data-learned-kind="corrections">Corrections</button>
+                </div>
+                <div class="learned-data-list" id="learnedDataList"></div>
+                <div class="row">
+                  <button class="ghost" id="learnedDataSelectAll" type="button" disabled>Select all shown</button>
+                  <button class="ghost" id="learnedDataRemoveSelected" type="button" disabled>Remove selected (0)</button>
+                </div>
+                <p class="ai-note" id="learnedDataStatus" role="status" aria-live="polite"></p>
+                <div class="row">
+                  <button class="ghost" id="learnedDataClearWords" type="button">Clear words</button>
+                  <button class="ghost" id="learnedDataClearPhrases" type="button">Clear phrases</button>
+                  <button class="ghost" id="learnedDataClearCorrections" type="button">Clear corrections</button>
+                  <button class="ghost" id="learnedDataClearAll" type="button">Clear all learned data</button>
+                </div>
+              </section>
+            </section>
+
             <section class="settings-panel" data-settings-panel="shortcuts" role="region" aria-label="Keyboard shortcuts" hidden>
               <section class="sheet-section">
                 <div class="sheet-section-head">
@@ -644,6 +685,28 @@
                 </div>
                 <p class="ai-note" id="layoutShortcutHint">
                   Click the field, then press the keys you want — for example Ctrl+Alt+B.
+                </p>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>Meaning lookup shortcut</strong>
+                    <small>
+                      Opens local dictionary meaning for the selected word or the word
+                      at the caret in the editor. Defaults to Ctrl+Shift+`.
+                    </small>
+                  </div>
+                  <div class="shortcut-input">
+                    <input
+                      id="meaningShortcut"
+                      type="text"
+                      readonly
+                      spellcheck="false"
+                      aria-label="Meaning lookup shortcut"
+                    />
+                    <button class="ghost" id="meaningShortcutReset" type="button">Reset</button>
+                  </div>
+                </div>
+                <p class="ai-note" id="meaningShortcutHint">
+                  Click the field, then press the keys you want — default Ctrl+Shift+`.
                 </p>
               </section>
 
@@ -1327,6 +1390,16 @@
                   <article class="settings-about-card">
                     <strong>Build &amp; signing</strong>
                     <p>Preview builds are unsigned. A stable release requires signing secrets and verified launch workflows; no workflow is Verified yet.</p>
+                  </article>
+                  <article class="settings-about-card" id="aboutDeveloperCard">
+                    <strong>Developer</strong>
+                    <p><strong>Md. Rabiul Alam</strong> · Software Engineer at Islami Bank Bangladesh PLC</p>
+                    <p>Based in Bangladesh. Creator of Lekhok and BirdsEye; builds offline-first tools in Rust, Dart and Go.</p>
+                    <div class="row">
+                      <button class="ghost" id="openDeveloperWebsite" type="button" aria-label="Open developer website https://rjruet.github.io/">https://rjruet.github.io/</button>
+                      <button class="ghost" id="openDeveloperGithub" type="button" aria-label="Open developer GitHub github.com/rjruet">github.com/rjruet</button>
+                      <button class="ghost" id="openDeveloperLinkedin" type="button" aria-label="Open developer LinkedIn profile">linkedin.com/in/md-rabiul-alam-6382a833/</button>
+                    </div>
                   </article>
                 </div>
               </section>

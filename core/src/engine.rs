@@ -71,6 +71,52 @@ pub struct Status {
     pub top_learned: Vec<(String, u32)>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnedWordView {
+    pub word: String,
+    pub count: u32,
+    pub recency: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnedPhraseView {
+    pub phrase: String,
+    pub word_count: usize,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnedCorrectionView {
+    pub typed: String,
+    pub replacement: String,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnedDataSummary {
+    pub words: usize,
+    pub phrases: usize,
+    pub bigrams: usize,
+    pub trigrams: usize,
+    pub corrections: usize,
+    pub forgotten: usize,
+    pub profile_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnedDataView {
+    pub summary: LearnedDataSummary,
+    pub words: Vec<LearnedWordView>,
+    pub phrases: Vec<LearnedPhraseView>,
+    pub corrections: Vec<LearnedCorrectionView>,
+    pub profile_path: String,
+    pub truncated: bool,
+}
+
 /// The single entry point both shells talk to.
 ///
 /// Everything the product needs for MVP lives behind this type:
@@ -689,6 +735,175 @@ impl Engine {
         let _ = self.save();
     }
 
+    fn reject_sensitive_learned(value: &str) -> Result<(), String> {
+        if crate::privacy::PrivacyPolicy::default().contains_secret(value) {
+            return Err("Sensitive-looking text cannot be stored in learned data.".into());
+        }
+        Ok(())
+    }
+
+    pub fn learned_data(&self, query: &str, limit: usize) -> LearnedDataView {
+        let needle = query.trim().to_lowercase();
+        let limit = limit.clamp(1, 500);
+        let counts = self.predictor.counts();
+        let mut words: Vec<LearnedWordView> = counts
+            .words
+            .iter()
+            .filter(|(word, _)| needle.is_empty() || word.to_lowercase().contains(&needle))
+            .map(|(word, count)| LearnedWordView {
+                word: word.clone(),
+                count: *count,
+                recency: self.predictor.recency().get(word).copied().unwrap_or(0),
+            })
+            .collect();
+        words.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.word.cmp(&b.word)));
+        let mut phrases: Vec<LearnedPhraseView> = counts
+            .phrases
+            .iter()
+            .filter(|(phrase, _)| needle.is_empty() || phrase.to_lowercase().contains(&needle))
+            .map(|(phrase, count)| LearnedPhraseView {
+                phrase: phrase.clone(),
+                word_count: phrase.split(' ').filter(|part| !part.is_empty()).count(),
+                count: *count,
+            })
+            .collect();
+        phrases.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.phrase.cmp(&b.phrase)));
+        let mut corrections: Vec<LearnedCorrectionView> = self
+            .predictor
+            .corrections()
+            .iter()
+            .filter(|(typed, fixed)| {
+                needle.is_empty()
+                    || typed.to_lowercase().contains(&needle)
+                    || fixed.to_lowercase().contains(&needle)
+            })
+            .map(|(typed, replacement)| LearnedCorrectionView {
+                typed: typed.clone(),
+                replacement: replacement.clone(),
+            })
+            .collect();
+        corrections.sort_by(|a, b| a.typed.cmp(&b.typed));
+        let mut truncated = false;
+        if words.len() > limit {
+            words.truncate(limit);
+            truncated = true;
+        }
+        if phrases.len() > limit {
+            phrases.truncate(limit);
+            truncated = true;
+        }
+        if corrections.len() > limit {
+            corrections.truncate(limit);
+            truncated = true;
+        }
+        LearnedDataView {
+            summary: LearnedDataSummary {
+                words: counts.words.len(),
+                phrases: counts.phrases.len(),
+                bigrams: counts.bigrams.len(),
+                trigrams: counts.trigrams.len(),
+                corrections: self.predictor.corrections().len(),
+                forgotten: self.forgotten.len(),
+                profile_bytes: self
+                    .profile_path
+                    .as_ref()
+                    .and_then(|path| std::fs::metadata(path).ok())
+                    .map(|metadata| metadata.len())
+                    .unwrap_or(0),
+            },
+            words,
+            phrases,
+            corrections,
+            profile_path: self
+                .profile_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_default(),
+            truncated,
+        }
+    }
+
+    pub fn update_learned_word(
+        &mut self,
+        original: &str,
+        word: &str,
+        count: u32,
+    ) -> Result<(), String> {
+        Self::reject_sensitive_learned(word)?;
+        self.predictor.update_word(original, word, count)?;
+        self.stats.learned_words = self.predictor.counts().words.len() as u64;
+        let _ = self.save();
+        Ok(())
+    }
+
+    pub fn remove_learned_word(
+        &mut self,
+        word: &str,
+        forget_permanently: bool,
+    ) -> Result<(), String> {
+        let key = word.trim().to_string();
+        if !self.predictor.counts().words.contains_key(&key) {
+            return Err("That learned word no longer exists.".into());
+        }
+        if forget_permanently {
+            self.forgotten.insert(key.to_lowercase());
+            self.predictor.forget(&key);
+        } else {
+            self.predictor.remove_word(&key)?;
+        }
+        self.stats.learned_words = self.predictor.counts().words.len() as u64;
+        let _ = self.save();
+        Ok(())
+    }
+
+    pub fn update_learned_phrase(
+        &mut self,
+        original: &str,
+        phrase: &str,
+        count: u32,
+    ) -> Result<(), String> {
+        Self::reject_sensitive_learned(phrase)?;
+        self.predictor.update_phrase(original, phrase, count)?;
+        let _ = self.save();
+        Ok(())
+    }
+
+    pub fn remove_learned_phrase(&mut self, phrase: &str) -> Result<(), String> {
+        self.predictor.remove_phrase(phrase)?;
+        let _ = self.save();
+        Ok(())
+    }
+
+    pub fn update_learned_correction(
+        &mut self,
+        original: &str,
+        typed: &str,
+        replacement: &str,
+    ) -> Result<(), String> {
+        Self::reject_sensitive_learned(typed)?;
+        Self::reject_sensitive_learned(replacement)?;
+        self.predictor
+            .update_correction(original, typed, replacement)?;
+        let _ = self.save();
+        Ok(())
+    }
+
+    pub fn remove_learned_correction(&mut self, typed: &str) -> Result<(), String> {
+        self.predictor.remove_correction(typed)?;
+        let _ = self.save();
+        Ok(())
+    }
+
+    pub fn clear_learned_data(&mut self, kind: &str) -> Result<(), String> {
+        self.predictor.clear_learned(kind)?;
+        if kind == "all" {
+            self.forgotten.clear();
+        }
+        self.stats.learned_words = self.predictor.counts().words.len() as u64;
+        let _ = self.save();
+        Ok(())
+    }
+
     pub fn disabled_apps(&self) -> Vec<String> {
         let mut apps: Vec<String> = self.disabled_apps.iter().cloned().collect();
         apps.sort();
@@ -881,6 +1096,92 @@ mod tests {
             .iter()
             .all(|suggestion| suggestion.text != "evil"));
         assert!(matches!(outcome, ShadowOutcome::Changed { .. }));
+    }
+
+    #[test]
+    fn learned_data_can_be_viewed_updated_and_removed() {
+        let mut engine = Engine::new();
+        engine.observe("good morning friend");
+        assert!(engine
+            .update_learned_word("friend", "4111 1111 1111 1111", 2)
+            .is_err());
+        assert!(engine
+            .update_learned_word("friend", "two words", 2)
+            .is_err());
+        assert!(engine.update_learned_word("friend", "friend2", 0).is_err());
+        engine
+            .update_learned_phrase("good morning friend", "good evening friend", 3)
+            .unwrap();
+        let view = engine.learned_data("evening", 10);
+        assert_eq!(view.phrases.len(), 1);
+        assert_eq!(view.phrases[0].phrase, "good evening friend");
+        assert_eq!(view.phrases[0].count, 3);
+        engine.remove_learned_phrase("good evening friend").unwrap();
+        engine.update_learned_word("friend", "buddy", 7).unwrap();
+        let view = engine.learned_data("", 100);
+        assert!(view
+            .words
+            .iter()
+            .any(|word| word.word == "buddy" && word.count == 7));
+        assert!(!view.words.iter().any(|word| word.word == "friend"));
+        engine.record_correction("teh", "the");
+        engine
+            .update_learned_correction("teh", "recieve", "receive")
+            .unwrap();
+        let view = engine.learned_data("recieve", 10);
+        assert_eq!(view.corrections.len(), 1);
+        assert_eq!(view.corrections[0].replacement, "receive");
+        engine.remove_learned_correction("recieve").unwrap();
+        engine.remove_learned_word("buddy", false).unwrap();
+        let view = engine.learned_data("", 50);
+        assert!(!view.words.iter().any(|word| word.word == "buddy"));
+        assert_eq!(view.summary.phrases, 0);
+        assert_eq!(view.summary.corrections, 0);
+        engine.observe("hello world");
+        assert!(engine.learned_data("", 50).summary.words > 0);
+        engine.clear_learned_data("all").unwrap();
+        let view = engine.learned_data("", 50);
+        assert_eq!(view.summary.words, 0);
+        assert_eq!(view.summary.phrases, 0);
+    }
+
+    #[test]
+    fn learned_data_edits_persist_across_profile_reload() {
+        let path = std::env::temp_dir().join(format!(
+            "lekhok-learned-edit-{}-{}.json",
+            std::process::id(),
+            now_ms()
+        ));
+        let _ = fs::remove_file(&path);
+        {
+            let mut engine = Engine::with_profile(Some(path.clone()));
+            engine.observe("alpha beta gamma");
+            engine
+                .update_learned_phrase("alpha beta gamma", "one two three", 4)
+                .unwrap();
+            engine.update_learned_word("beta", "delta", 9).unwrap();
+            engine.record_correction("adn", "and");
+            engine
+                .update_learned_correction("adn", "recieve", "receive")
+                .unwrap();
+            assert!(engine.learned_data("", 20).summary.profile_bytes > 0);
+        }
+        let reloaded = Engine::with_profile(Some(path.clone()));
+        let view = reloaded.learned_data("", 50);
+        assert!(view
+            .words
+            .iter()
+            .any(|word| word.word == "delta" && word.count == 9));
+        assert!(!view.words.iter().any(|word| word.word == "beta"));
+        assert!(view
+            .phrases
+            .iter()
+            .any(|phrase| phrase.phrase == "one two three"));
+        assert!(view
+            .corrections
+            .iter()
+            .any(|pair| pair.typed == "recieve" && pair.replacement == "receive"));
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

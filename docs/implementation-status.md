@@ -1,6 +1,6 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-12-16 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
+**Snapshot date:** 2026-12-17 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
 **Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The Write-anywhere ghost is local-first: learned words, two-character word completions and phrase continuations from the local profile paint immediately and stay the primary suggestion, while an opt-in AI pass for uncommon continuations adds a secondary cycle alternate instead of overwriting the local primary. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Latest desktop slice (v0.1.15-preview, 2026-12-16):** learned prefix buckets bound completion lookup in the shared core; local offers paint on the first observed line change and completed words are also learned at word boundaries (chat Send capture). The overlay shows `Local` / `AI` / `AI fix` source badges and a visible secondary AI lane (drafting placeholder, streamed continuation, then ready alternate) while a local suggestion stays primary. A separate opt-in **Proofread with AI** pass aligns corrected text into exact single-token `old → new` fix chips (`OfferOrigin::AiFix`, never learned, never replacing local/fix chips; multi-token/word-count rewrites rejected). Metadata-only diagnostics (`assist_diagnostics`) report app, reader, gate, counts, timing and hide reasons with no text/titles/URLs/keys/paths; text-bearing traces were scrubbed. Notepad++ Scintilla reads text before the caret and its suffix for span-safe mid-line fixes; Chromium contenteditables (WhatsApp Web) gain a bounded raw-view fallback and Chat classification. No live named-app UI acceptance was run for this slice.
@@ -24,6 +24,71 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-17 - Meaning shortcut fixes, Learned Data menu and Developer card
+
+- **Meaning shortcut reliability:** `DesktopSettings.meaning_shortcut` persists
+  (default ``Ctrl+Shift+` ``; empty saved values migrate to the default) and the
+  new `MEANING_SHORTCUT` registration slot registers it at startup and on Save
+  with collision checks against language/layout/suggest-now and fixed global
+  shortcuts. Registration failures are no longer ignored: startup records a
+  `shortcut.meaning` warning (and restores the default when possible), Save
+  keeps the active shortcut and returns a Settings warning naming the meaning
+  field, and `desktop_shortcut_state` reports `meaning=...`.
+- **Shortcut in Settings -> Keyboard shortcuts:** the left-sidebar Keyboard
+  shortcuts panel now has a **Meaning lookup shortcut** row with recording,
+  Reset, hint text and default ``Ctrl+Shift+` `` (the existing shortcut-row UI
+  pattern); the `Backquote` accelerator label normalizes back to `` ` `` so
+  Save/reopen shows the same chord. Settings reloads saved desktop settings when
+  opened, so the Offline dictionary toggles reflect backend state.
+- **Meaning popup behavior:** editor selection/caret lookup remains local
+  dictionary first, AI only on a local miss when meanings are on, AI is
+  configured and the field is not incognito/sensitive/secret/URL/email;
+  findings are memory-only. A 250 ms shortcut-event debounce and 120 ms
+  popup-open input guard keep the shortcut's own key/input echo from closing a
+  freshly opened popup, while real typing/Esc/Close still hide it. Pack install
+  or catalog download now turns **Offline dictionary meanings** on explicitly;
+  **Dictionary typo suggestions** remains off by default. Outside the Lekhok
+  window the shortcut records a clear info notice instead of selecting text;
+  the external-app selection popup remains unimplemented and documented.
+- **Learned Data backend:** `Engine::learned_data` returns bounded, searchable
+  words/phrases/corrections plus summary counts, profile path and profile byte
+  size. New `Engine`/`Predictor` methods update/rename/remove words, phrases and
+  corrections (single-token/word-count/control-char validation, sensitive-text
+  rejection, duplicate/count-zero errors, prefix-index rebuild, n-gram/phrase
+  cleanup, forgotten-word guard) and clear words/phrases/corrections/all. Every
+  mutation updates the in-memory predictor, saves `lekhok-profile.json`
+  atomically and refreshes assist; commands are `learned_data_snapshot`,
+  `learned_word_update`, `learned_word_remove`, `learned_phrase_update`,
+  `learned_phrase_remove`, `learned_correction_update`,
+  `learned_correction_remove` and `learned_data_clear`. Settings, apps,
+  dictionary packs and the AI credential stay untouched.
+- **Learned Data UI:** new 17th Settings sidebar item/panel **Learned Data**
+  (`data-settings-target="learned-data"`) with summary, profile path/size,
+  search, Words/Phrases/Corrections tabs, inline Edit/Save/Cancel, Remove,
+  Forget (never relearn), row checkboxes, Select all shown, Remove selected
+  with confirmation, category Clear buttons and Clear all; the main editor
+  learned card refreshes after changes. Search index and deep links include the
+  panel. The plaintext JSON profile remains a known encryption gap.
+- **About -> Developer card:** inside the existing About panel,
+  `aboutDeveloperCard` shows Md. Rabiul Alam, Software Engineer at Islami Bank
+  Bangladesh PLC, Bangladesh, creator of Lekhok and BirdsEye, with visible
+  fixed HTTPS links for website/GitHub/LinkedIn. `open_developer_link` maps only
+  the three known targets (unknown rejected) and opens the system browser only
+  on click; no network runs on typing. Search indexes the card text.
+- **Tests/gate:** desktop Rust **120 passed / 5 ignored** (+3 shortcut/
+  migration/developer tests); npm build + **45 tests** PASS (+3 static UI/
+  wiring tests); core **187 passed / 2 ignored** (`--all-targets`, +5 learned
+  data/validation/save-reload/bucket tests) and **155 passed** (`--no-default-
+  features`); `predict_bench` 640 calls, p50 0.3291 ms / p95 1.0000 ms / mean
+  0.4160 ms (210 non-empty); bench `--check` PASS (175 samples, p50 0.002 ms /
+  p95 0.005 ms / p99 0.012 ms; typos/grammar 100%, LID 99.1%, 20 domains),
+  langpacks LID gate PASS 100% and ablation PASS 0.0 delta; FFI **12 passed /
+  1 ignored + 2 conformance**; Windows IME **23 passed** + release DLL built;
+  caret icon **23 passed / 2 ignored**; Android **29 JVM tests** passed, debug
+  APK **BUILD SUCCESSFUL**, privacy guard PASS, 3-ABI native core rebuilt and
+  sync PASS. Not run: live named-app UI check for the meaning shortcut/panels
+  and installed public artifact check; no workflow is **Verified**.
 
 ## 2026-12-16 - v0.1.19-preview release prep
 
