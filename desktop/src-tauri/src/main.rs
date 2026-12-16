@@ -103,6 +103,10 @@ struct DesktopSettings {
     /// Let the configured model correct and continue the current line while
     /// assisting. Only reachable when `assist_enabled` is on.
     assist_ai: bool,
+    /// Opt-in: ask the model to proofread the current line and append exact
+    /// span-scoped fix chips. Separate from continuation so cost and privacy
+    /// are explicit. Off by default.
+    assist_proofread: bool,
     /// Show a small AI entry icon beside editable carets. Metadata-only; it
     /// never reads field text until the user opens the assistant.
     floating_ai_enabled: bool,
@@ -185,6 +189,7 @@ impl Default for DesktopSettings {
             // A separate opt-in. Enabling Write anywhere must not silently
             // start sending the focused text to a model.
             assist_ai: false,
+            assist_proofread: false,
             floating_ai_enabled: false,
             assist_opacity: 1.0,
             assist_bold: false,
@@ -1494,6 +1499,12 @@ fn assist_detected_apps() -> Vec<assist::DetectedApp> {
 #[tauri::command]
 fn assist_current_context() -> Option<assist::AssistContext> {
     assist::current_context()
+}
+
+/// Metadata-only diagnostics for Settings; never includes field text.
+#[tauri::command]
+fn assist_diagnostics(app: tauri::AppHandle) -> assist::WriteAnywhereDiagnostics {
+    assist::diagnostics(&app)
 }
 
 #[tauri::command]
@@ -2899,6 +2910,7 @@ fn main() {
             set_ghost_mode,
             assist_detected_apps,
             assist_current_context,
+            assist_diagnostics,
             assist_preview_context,
             assist_metrics,
             assist_metrics_reset,
@@ -3016,6 +3028,7 @@ mod shortcut_tests {
         let settings: DesktopSettings =
             serde_json::from_str(r#"{"enabledApps":["notepad"],"assistEnabled":true}"#).unwrap();
         assert_eq!(settings.settings_version, 1);
+        assert!(!settings.assist_proofread);
         let migrated = migrate_desktop_settings(settings);
         assert!(migrated.suggest_all_apps);
         assert_eq!(migrated.enabled_apps, vec!["notepad"]);

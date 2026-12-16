@@ -22,25 +22,92 @@ pub struct Candidate {
 /// The key is the lowercase typed form; the value is the normal spelling.
 const HIGH_CONFIDENCE_FIXES: &[(&str, &str)] = &[
     ("teh", "the"),
+    ("hte", "the"),
+    ("adn", "and"),
+    ("nad", "and"),
+    ("taht", "that"),
+    ("thta", "that"),
+    ("jsut", "just"),
+    ("waht", "what"),
+    ("yuo", "you"),
+    ("thsi", "this"),
+    ("tihs", "this"),
+    ("wiht", "with"),
+    ("iwth", "with"),
+    ("woudl", "would"),
+    ("shoudl", "should"),
+    ("coudl", "could"),
+    ("wnat", "want"),
+    ("haev", "have"),
+    ("ahve", "have"),
+    ("abotu", "about"),
     ("recieve", "receive"),
+    ("recieved", "received"),
+    ("recieving", "receiving"),
     ("thier", "their"),
     ("freind", "friend"),
+    ("freinds", "friends"),
     ("seperate", "separate"),
+    ("seperated", "separated"),
     ("definately", "definitely"),
     ("occured", "occurred"),
+    ("occuring", "occurring"),
     ("becuase", "because"),
+    ("becasue", "because"),
+    ("beacuse", "because"),
     ("wich", "which"),
     ("tomorow", "tomorrow"),
+    ("tommorow", "tomorrow"),
     ("mesage", "message"),
     ("metting", "meeting"),
     ("reponse", "response"),
     ("attachement", "attachment"),
+    ("neccessary", "necessary"),
+    ("necesary", "necessary"),
+    ("accomodate", "accommodate"),
+    ("untill", "until"),
+    ("alwasy", "always"),
+    ("allways", "always"),
+    ("thign", "thing"),
+    ("thigns", "things"),
+    ("somethign", "something"),
+    ("everthing", "everything"),
+    ("evrything", "everything"),
+    ("quesiton", "question"),
+    ("questoin", "question"),
+    ("buisness", "business"),
+    ("busines", "business"),
+    ("enviroment", "environment"),
+    ("goverment", "government"),
+    ("developement", "development"),
+    ("managment", "management"),
+    ("experiance", "experience"),
+    ("expierence", "experience"),
+    ("importent", "important"),
+    ("diffrent", "different"),
+    ("differnt", "different"),
+    ("undrstand", "understand"),
     ("ধন্নবাদ", "ধন্যবাদ"),
     ("বাংলাদেস", "বাংলাদেশ"),
 ];
 
 pub struct Predictor {
     counts: Counts,
+    /// Two-character prefix buckets over `counts.words`, rebuilt on profile
+    /// load and updated on new words/forget. Completion only scans the
+    /// learned words sharing the current prefix instead of the whole profile.
+    prefix_buckets: HashMap<String, Vec<String>>,
+    index_ready: bool,
+}
+
+fn prefix_bucket_key(word: &str) -> Option<String> {
+    let mut chars = word.chars();
+    let first = chars.next()?;
+    let second = chars.next()?;
+    let mut key = String::with_capacity(first.len_utf8() + second.len_utf8());
+    key.push(first);
+    key.push(second);
+    Some(key)
 }
 
 impl Default for Predictor {
@@ -53,7 +120,35 @@ impl Predictor {
     pub fn new() -> Self {
         Predictor {
             counts: Counts::default(),
+            prefix_buckets: HashMap::new(),
+            index_ready: true,
         }
+    }
+
+    fn index_word(&mut self, word: &str) {
+        if !self.index_ready {
+            return;
+        }
+        let Some(key) = prefix_bucket_key(word) else {
+            return;
+        };
+        let bucket = self.prefix_buckets.entry(key).or_default();
+        if !bucket.iter().any(|existing| existing == word) {
+            bucket.push(word.to_string());
+        }
+    }
+
+    fn rebuild_prefix_index(&mut self) {
+        self.prefix_buckets.clear();
+        for word in self.counts.words.keys() {
+            if let Some(key) = prefix_bucket_key(word) {
+                self.prefix_buckets
+                    .entry(key)
+                    .or_default()
+                    .push(word.clone());
+            }
+        }
+        self.index_ready = true;
     }
 
     pub fn counts(&self) -> &Counts {
@@ -61,11 +156,16 @@ impl Predictor {
     }
 
     pub fn counts_mut(&mut self) -> &mut Counts {
+        // A caller mutating the raw maps invalidates the derived bucket index;
+        // completion falls back to a full scan until the next load/replacement.
+        self.index_ready = false;
+        self.prefix_buckets.clear();
         &mut self.counts
     }
 
     pub fn replace_counts(&mut self, counts: Counts) {
         self.counts = counts;
+        self.rebuild_prefix_index();
     }
 
     /// Learn from committed text. Words in `skip` are never learned again.
@@ -77,7 +177,11 @@ impl Predictor {
             }
             for word in &words {
                 if !skip.contains(word) {
+                    let is_new = !self.counts.words.contains_key(word);
                     *self.counts.words.entry(word.clone()).or_insert(0) += 1;
+                    if is_new {
+                        self.index_word(word);
+                    }
                 }
             }
             for pair in words.windows(2) {
@@ -116,12 +220,12 @@ impl Predictor {
         let previous = context.last();
         let target = tokenizer::script_of(&prefix_lc);
         let mut out = Vec::new();
-        for (word, &count) in &self.counts.words {
+        let push_candidate = |word: &String, count: u32, out: &mut Vec<Candidate>| {
             if word == &prefix_lc
                 || !word.starts_with(&prefix_lc)
                 || !script_compatible(word, target)
             {
-                continue;
+                return;
             }
             let mut score = count as f32;
             if let Some(prev) = previous {
@@ -134,6 +238,23 @@ impl Predictor {
                 score,
                 kind: SuggestionKind::WordCompletion,
             });
+        };
+        let bucket = if self.index_ready {
+            prefix_bucket_key(&prefix_lc).and_then(|key| self.prefix_buckets.get(&key))
+        } else {
+            None
+        };
+        if let Some(bucket) = bucket {
+            for word in bucket {
+                let count = self.counts.words.get(word).copied().unwrap_or(0);
+                if count > 0 {
+                    push_candidate(word, count, &mut out);
+                }
+            }
+        } else {
+            for (word, &count) in &self.counts.words {
+                push_candidate(word, count, &mut out);
+            }
         }
         out.sort_by(|a, b| {
             b.score
@@ -474,6 +595,11 @@ impl Predictor {
     pub fn forget(&mut self, word: &str) {
         let word = word.to_lowercase();
         self.counts.words.remove(&word);
+        if let Some(key) = prefix_bucket_key(&word) {
+            if let Some(bucket) = self.prefix_buckets.get_mut(&key) {
+                bucket.retain(|existing| existing != &word);
+            }
+        }
         self.counts
             .bigrams
             .retain(|(a, b), _| a != &word && b != &word);
@@ -588,6 +714,66 @@ mod tests {
         assert_eq!(fix.map(|c| c.text), Some("receive".to_string()));
         let fix = predictor.spellfix("ধন্নবাদ", &[]);
         assert_eq!(fix.map(|c| c.text), Some("ধন্যবাদ".to_string()));
+    }
+
+    #[test]
+    fn high_confidence_table_covers_common_transpositions() {
+        let predictor = Predictor::new();
+        for (typo, expected) in [
+            ("teh", "the"),
+            ("adn", "and"),
+            ("taht", "that"),
+            ("waht", "what"),
+            ("recieve", "receive"),
+            ("seperate", "separate"),
+            ("becasue", "because"),
+            ("neccessary", "necessary"),
+            ("goverment", "government"),
+        ] {
+            let fix = predictor
+                .spellfix_high_confidence(typo)
+                .unwrap_or_else(|| panic!("{typo} should be in the high-confidence table"));
+            assert_eq!(fix.text, expected, "{typo}");
+        }
+        assert!(predictor.spellfix_high_confidence("renspose").is_none());
+    }
+
+    #[test]
+    fn prefix_index_tracks_observe_forget_replace_and_raw_invalidation() {
+        let mut predictor = Predictor::new();
+        predictor.observe("meeting message market", &HashSet::new());
+        let first = predictor.complete("me", &[], 8);
+        assert!(first.iter().any(|c| c.text == "meeting"), "got {first:?}");
+        assert!(first.iter().any(|c| c.text == "message"), "got {first:?}");
+        assert!(first.iter().all(|c| c.text.starts_with("me")));
+
+        predictor.forget("meeting");
+        let after_forget = predictor.complete("me", &[], 8);
+        assert!(!after_forget.iter().any(|c| c.text == "meeting"));
+
+        let mut counts = Counts::default();
+        counts.words.insert("memo".into(), 4);
+        counts.words.insert("mental".into(), 2);
+        predictor.replace_counts(counts);
+        let replaced = predictor.complete("me", &[], 8);
+        assert!(
+            replaced.iter().any(|c| c.text == "memo"),
+            "got {replaced:?}"
+        );
+        assert!(!replaced.iter().any(|c| c.text == "market"));
+
+        // Direct raw-map mutation invalidates the index and falls back to a
+        // full scan without missing candidates.
+        predictor.counts_mut().words.insert("mercury".into(), 3);
+        let fallback = predictor.complete("me", &[], 8);
+        assert!(
+            fallback.iter().any(|c| c.text == "mercury"),
+            "got {fallback:?}"
+        );
+        assert!(
+            fallback.iter().any(|c| c.text == "memo"),
+            "got {fallback:?}"
+        );
     }
 
     #[test]

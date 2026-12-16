@@ -487,10 +487,19 @@ fn contraction(word: &str) -> Option<&'static str> {
         "hasnt" => "hasn't",
         "havent" => "haven't",
         "hadnt" => "hadn't",
+        "couldve" => "could've",
+        "shouldve" => "should've",
+        "wouldve" => "would've",
+        "mustnt" => "mustn't",
+        "neednt" => "needn't",
+        "mightnt" => "mightn't",
+        "aint" => "ain't",
         "im" => "I'm",
         "ive" => "I've",
         "youre" => "you're",
+        "youve" => "you've",
         "theyre" => "they're",
+        "theyve" => "they've",
         "weve" => "we've",
         "whats" => "what's",
         "wheres" => "where's",
@@ -601,6 +610,9 @@ mod tests {
         assert_eq!(fixed("I dont know "), "I don't know ");
         assert_eq!(fixed("youre right "), "you're right ");
         assert_eq!(fixed("Im here "), "I'm here ");
+        assert_eq!(fixed("we couldve waited "), "we could've waited ");
+        assert_eq!(fixed("theyve arrived "), "they've arrived ");
+        assert_eq!(fixed("you mustnt go "), "you mustn't go ");
     }
 
     #[test]

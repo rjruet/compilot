@@ -208,11 +208,18 @@ repository:
   policy whatever the switch says.
 - **Learns only what you opt into.** **Learn my finished sentences here** is off
   by default. When on, your own completed words and short phrases are learned
-  incrementally as you pause or finish a sentence in an enabled app, and locally
-  accepted suggestions add only the new word/phrase they inserted. Model text,
-  incognito, sensitive fields, disabled apps, links, emails, card numbers and
-  long tokens are never learned. The profile is a plain JSON file on this PC;
-  review or forget learned phrases in the editor's “Learned here” list.
+  incrementally on word boundaries, pauses or sentence punctuation in an
+  enabled app (so chat editors that clear on Send still capture completed
+  words), and locally accepted suggestions add only the new word/phrase they
+  inserted. Model text, incognito, sensitive fields, disabled apps, links,
+  emails, card numbers and long tokens are never learned. The profile is a
+  plain JSON file on this PC; review or forget learned phrases in the editor's
+  "Learned here" list.
+- **Metadata-only diagnostics.** Settings -> Ghost activity includes a
+  Write-anywhere diagnostics panel showing app, reader path, gate, field kind,
+  local/alternate counts, active source, AI/proofreading state, timing and the
+  last no-offer reason. It never displays or stores field text, titles, URLs,
+  keys or paths.
 - **Works mid-sentence.** The text after the caret is preserved: accepting at
   `hel| world` produces `hello world`, never `hellolo world`. A caret inside a word
   only gets a change that replaces typed text, not an append.
@@ -236,16 +243,31 @@ repository:
   stealing the caret or focus; while an AI response is in progress the icon
   animates its three busy dots. `Ctrl+Alt+A` remains the separate text-only
   AI Assist panel.
-- **Local-first suggestions with an AI alternate.** Learned words and phrases from
-  your local profile paint immediately and stay the primary ghost (known word
-  completion can start after two characters). When **Use AI for uncommon
-  continuations** is on, AI runs in the background only as a secondary cycle
-  alternate beside a local suggestion, or fills the ghost when no local suggestion
-  exists, sending the focused text and read-only nearby context to the model
-  selected in Settings after the chosen delay. English and Bengali are handled
-  independently, including mixed text. Choose **Local model pack** to run a
-  verified `.lekhokmodel` download entirely offline, or **Cloud endpoint** for the
-  BYOK configuration. Off by default.
+- **Local-first suggestions with a visible AI parallel lane.** Learned words and
+  phrases from your local profile paint on the first observed line change and
+  stay the primary ghost (known word completion can start after two characters;
+  two-character prefix buckets keep the lookup bounded as the profile grows).
+  When **Use AI for uncommon continuations** is on, AI runs after the chosen
+  delay and streams its full-sentence draft into a visible secondary slot
+  (`AI drafting…`, then the streamed text) while the local suggestion remains
+  primary; the cycle key switches to it. If no local suggestion exists, AI
+  fills the primary ghost. Source badges show `Local`, `AI` and `AI fix`.
+  Sending the focused text and read-only nearby context happens only for this
+  explicit opt-in. Choose **Local model pack** to run a verified
+  `.lekhokmodel` download entirely offline, or **Cloud endpoint** for the BYOK
+  configuration. Off by default.
+- **Proofread with AI (opt-in).** A separate toggle sends the focused line to
+  the selected model source after a longer pause for spelling, grammar and
+  punctuation. Non-streaming responses are aligned into exact single-token
+  `old → new` AI fix chips; multi-token rewrites, no-op, cross-script, value-only
+  fields, sensitive content, incognito and disabled apps are rejected. AI fixes
+  never replace a local primary or visible fix chip and are never learned.
+- **Notepad++ and WhatsApp Web.** The Scintilla reader now reads the text before
+  the caret and the suffix after it, allowing span-safe mid-line fixes while
+  suppressing append ghosts where real text follows the caret. Chromium
+  contenteditables have a bounded raw-view editable fallback, and WhatsApp Web's
+  "Type a message" composer is classified as Chat and stays eligible. Real
+  live checks in those apps remain pending.
 - **Ctrl+Alt+P** pauses or resumes the ghost line from anywhere. Password fields,
   Lekhok's own windows and non-text controls are never read; keystrokes are never
   recorded.
@@ -379,17 +401,18 @@ cd ..\..\bench
 cargo run --release -- --check
 ```
 
-`core` covers the predictor, bilingual ranking, transliteration, the sign-first
-UniBijoy and historical UniBijoy Old composers, privacy gates, caret-scoped
-grammar edits, disabled-app blocking and the forgotten-word profile rule (170
-tests, plus two ignored live OpenCode catalogue tests). `desktop` covers the assist offer/apply
-plans, ghost key bindings and continuation clamping, OpenCode lane migration and
-shared-key handling, verified model-pack storage and fail-closed runtime, host
-font sanitising, the prose PII guard, the local-first/AI-alternate arbitration,
-the caret-popup whole-field/selection and safety contracts, and the caret icon
-integration (107 tests, plus five ignored local-model/live-release probes). The
-standalone caret-icon crate has 23 unit tests and a manually exercised Windows
-native-window contract.
+`core` covers the predictor (including learned prefix buckets), bilingual
+ranking, transliteration, the sign-first UniBijoy and historical UniBijoy Old
+composers, privacy gates, caret-scoped grammar edits, disabled-app blocking and
+the forgotten-word profile rule (172 tests, plus two ignored live OpenCode
+catalogue tests). `desktop` covers the assist offer/apply plans, ghost key
+bindings and continuation clamping, local-first primary with visible secondary
+AI streaming, AI proofreading span alignment, metadata-only diagnostics,
+Scintilla mid-line splitting, OpenCode lane migration and shared-key handling,
+verified model-pack storage and fail-closed runtime, host font sanitising, the
+prose PII guard and the caret-popup whole-field/selection contracts (112 tests,
+plus five ignored local-model/live-release probes). The standalone caret-icon
+crate has 23 unit tests and a manually exercised Windows native-window contract.
 
 `bench` is the accuracy and latency gate: it runs the real core over JSONL
 corpora, reports top-1/top-3/MRR, keystroke savings, spelling and grammar

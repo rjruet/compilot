@@ -79,6 +79,7 @@ interface DesktopSettings {
   bengaliInput: BengaliInput;
   assistEnabled: boolean;
   assistAi: boolean;
+  assistProofread: boolean;
   assistAiSource: "remote" | "local";
   assistDelay: "instant" | "balanced" | "pause";
   assistLength: "short" | "medium" | "long";
@@ -360,6 +361,7 @@ const bengaliInput = element<HTMLSelectElement>("bengaliInput");
 const quickBengaliLayout = element<HTMLSelectElement>("quickBengaliLayout");
 const assistEnabled = element<HTMLInputElement>("assistEnabled");
 const assistAi = element<HTMLInputElement>("assistAi");
+const assistProofread = element<HTMLInputElement>("assistProofread");
 const assistAiSource = element<HTMLSelectElement>("assistAiSource");
 const assistDelay = element<HTMLSelectElement>("assistDelay");
 const assistLength = element<HTMLSelectElement>("assistLength");
@@ -423,6 +425,9 @@ const ghostModelCounts = element<HTMLElement>("ghostModelCounts");
 const ghostStatsRefresh = element<HTMLButtonElement>("ghostStatsRefresh");
 const ghostStatsReset = element<HTMLButtonElement>("ghostStatsReset");
 const ghostStatsStatus = element<HTMLElement>("ghostStatsStatus");
+const assistDiagnosticsRefresh = element<HTMLButtonElement>("assistDiagnosticsRefresh");
+const assistDiagnostics = element<HTMLPreElement>("assistDiagnostics");
+const assistDiagnosticsStatus = element<HTMLElement>("assistDiagnosticsStatus");
 const appsStatus = element<HTMLParagraphElement>("appsStatus");
 const appsList = element<HTMLDivElement>("appsList");
 const appsRefresh = element<HTMLButtonElement>("appsRefresh");
@@ -521,6 +526,7 @@ let desktopSettings: DesktopSettings = {
   bengaliInput: "phonetic",
   assistEnabled: false,
   assistAi: false,
+  assistProofread: false,
   assistAiSource: "remote",
   assistDelay: "balanced",
   assistLength: "medium",
@@ -631,7 +637,8 @@ function refreshAssistTuning(): void {
   const assistOn = assistEnabled.checked;
   // AI stays a separate opt-in; enabling Write anywhere must not turn it on.
   assistAi.disabled = !assistOn;
-  assistAiSource.disabled = !assistOn || !assistAi.checked;
+  assistProofread.disabled = !assistOn;
+  assistAiSource.disabled = !assistOn || (!assistAi.checked && !assistProofread.checked);
   [
     assistDelay,
     assistLength,
@@ -676,6 +683,7 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   quickBengaliLayout.value = scheme;
   assistEnabled.checked = settings.assistEnabled;
   assistAi.checked = settings.assistAi;
+  assistProofread.checked = Boolean(settings.assistProofread);
   assistAiSource.value = settings.assistAiSource || "remote";
   assistDelay.value = settings.assistDelay || "balanced";
   assistLength.value = settings.assistLength || "medium";
@@ -821,6 +829,7 @@ function collectDesktopSettings(): DesktopSettings {
     bengaliInput: bengaliInput.value as BengaliInput,
     assistEnabled: assistEnabled.checked,
     assistAi: assistAi.checked,
+    assistProofread: assistProofread.checked,
     assistAiSource: assistAiSource.value as DesktopSettings["assistAiSource"],
     assistDelay: assistDelay.value as DesktopSettings["assistDelay"],
     assistLength: assistLength.value as DesktopSettings["assistLength"],
@@ -2157,6 +2166,9 @@ function wireEvents(): void {
   ghostStatsReset.addEventListener("click", () => {
     void resetGhostMetrics();
   });
+  assistDiagnosticsRefresh.addEventListener("click", () => {
+    void loadAssistDiagnostics(true);
+  });
   assistContextPreviewButton.addEventListener("click", () => {
     void (async () => {
       try {
@@ -2579,6 +2591,10 @@ function wireEvents(): void {
   });
 
   assistAi.addEventListener("change", () => {
+    refreshAssistTuning();
+  });
+
+  assistProofread.addEventListener("change", () => {
     refreshAssistTuning();
   });
 
@@ -3105,6 +3121,42 @@ async function resetGhostMetrics(): Promise<void> {
     ghostStatsStatus.textContent = "Session counters reset.";
   } catch (error) {
     ghostStatsStatus.textContent = String(error);
+  }
+}
+
+interface WriteAnywhereDiagnostics {
+  enabled: boolean;
+  appId: string;
+  appName: string;
+  fieldKind: string;
+  reader: string;
+  gate: string;
+  lineChars: number;
+  hasCaret: boolean;
+  exact: boolean;
+  learnedWords: number;
+  localOffers: number;
+  alternatives: number;
+  activeSource: string;
+  aiState: string;
+  proofreadState: string;
+  lastLocalUs: number;
+  lastAiFirstTokenMs: number;
+  lastHideReason: string;
+}
+
+async function loadAssistDiagnostics(announce = false): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    const value = await invoke<WriteAnywhereDiagnostics>("assist_diagnostics");
+    // Metadata only. The backend snapshot contains no field text or titles.
+    assistDiagnostics.textContent = JSON.stringify(value, null, 2);
+    assistDiagnostics.hidden = false;
+    assistDiagnosticsStatus.textContent = announce
+      ? "Write-anywhere diagnostics refreshed (metadata only)."
+      : "";
+  } catch (error) {
+    assistDiagnosticsStatus.textContent = String(error);
   }
 }
 

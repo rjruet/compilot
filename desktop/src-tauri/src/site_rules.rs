@@ -125,6 +125,13 @@ mod tests {
 
     #[test]
     fn other_sites_and_native_apps_keep_app_level_policy() {
+        let whatsapp = classify(
+            "chrome",
+            "WhatsApp - Google Chrome",
+            "Type a message",
+            FieldKind::Chat,
+        );
+        assert!(!whatsapp.blocked);
         assert!(!classify("chrome", "Example - Google Chrome", "", FieldKind::Normal).blocked);
         assert!(
             !classify(

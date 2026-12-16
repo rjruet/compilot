@@ -4,6 +4,29 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-16 - v0.1.15-preview local-first streaming, proofreading diagnostics and surface fixes
+
+- [x] Local-first fast path: learned two-character prefix buckets cover observe/forget/replace/raw-map invalidation (`prefix_index_tracks_observe_forget_replace_and_raw_invalidation`); local offers paint on the first observed line change (stable-tick skip removed); AI timing is independent.
+- [x] Boundary learning: trailing whitespace now commits a completed word chunk so chat Send clears can still feed the local profile when learning is opted in; accepted-line, secret, incognito and sensitive-field guards remain.
+- [x] Visible AI streaming: `AssistPayload` carries `source` and optional `secondary`; overlay renders `Local` / `AI` / `AI fix`, `AI drafting…`, streamed secondary text and fix alt labels without changing active offers; duplicate/stale cancellation guards remain (`secondary_slot_shows_ai_draft_and_final_ai_alternate`).
+- [x] Opt-in AI proofreading: separate `assistProofread` setting; exact single-token alignment (`proofread_edits_are_exact_single_token_changes`); token-count/cross-script/no-op/value-field rejection; `OfferOrigin::AiFix` never learned and never overrides local/fix chip.
+- [x] Metadata-only diagnostics: new `assist_diagnostics` command and Settings → Ghost activity panel; text-bearing trace messages scrubbed; diagnostic serialization test asserts no text/title/url/key/replacement fields (`write_anywhere_diagnostics_are_metadata_only`).
+- [x] Notepad++: Scintilla reader splits line before caret and suffix after it, supports mid-line span fixes; UTF-8 and suffix split tested (`split_scintilla_line_preserves_midline_suffix`); raw-view fallback helper compiles for Windows UIA.
+- [x] WhatsApp Web classification: "Type a message" in Chrome and Edge classifies as Chat and site rules allow it (`whatsapp_web_message_is_chat_and_not_site_blocked`); site-rules test also checks WhatsApp Web.
+- [x] Typo/grammar coverage expanded: high-confidence typo table test (`high_confidence_table_covers_common_transpositions`) and contraction fixes test (transposed typos, `couldve`/`theyve`/`mustnt`). No licensed general EN/BN lexicon bundled; recorded open.
+- [x] Local gate executed:
+  - core **172 passed / 2 ignored** (`cargo test --manifest-path core/Cargo.toml --all-targets`); `predict_bench` p50 **0.1438 ms** / p95 **0.1891 ms**;
+  - bench **PASS** (`cargo run --release --manifest-path bench/Cargo.toml -- --check`): 175 samples, p50 0.004 ms / p95 0.008 ms / p99 0.030 ms; typos 100%/100%, grammar F0.5 1.000; LID 99.1%; Bengali typos 100%/100%, Bengali grammar F0.5 1.000;
+  - desktop **112 passed / 5 ignored** (`cargo test --manifest-path desktop/src-tauri/Cargo.toml`); caret icon **23 passed / 2 ignored**;
+  - FFI **12 passed / 1 ignored + 2 conformance passed** (`cargo test --manifest-path core-ffi/Cargo.toml`);
+  - Windows IME **23 passed** + release DLL built (`cargo test` and `cargo build --release --manifest-path windows-ime/Cargo.toml`);
+  - mobile core **143 passed** (`cargo test --manifest-path core/Cargo.toml --no-default-features`, separate target dir);
+  - Android: native core rebuilt for all 3 ABIs (`scripts/build-android-core.ps1 -SkipBindings`), `android/core-artifacts.json` updated and sync PASS; JDK 21 `:app:assembleDebug` **BUILD SUCCESSFUL**; `:app:testDebugUnitTest --rerun-tasks` **29 passed**, 0 failures; `:app:compileDebugAndroidTestKotlin --rerun-tasks` passed;
+  - web: `npm run build --prefix desktop` PASS; `npm test --prefix desktop` **15 passed**;
+  - `node scripts/verify-version.mjs v0.1.15-preview` reports `0.1.15-preview` / `115`; Android core sync PASS; `cargo fmt --check` PASS for core, bench, desktop, Windows IME, core-ffi and caret-icon; `git diff --check` PASS.
+- [ ] Live named-app UI acceptance remains pending for WhatsApp Web (Chrome and Edge), Notepad++ (end-of-line and mid-line fixes), Notepad, Word, Excel, Chrome Gmail/Docs, Edge, WhatsApp Desktop, Slack, Teams and VS Code; no workflow is Verified.
+- [ ] Public `v0.1.15-preview` release and installed artifact / clean-profile check pending.
+
 ## 2026-12-16 - v0.1.14-preview local-first learned ghost with AI alternate
 
 - [x] Local learned suggestions remain primary: `show_local` paints learned word/phrase candidates immediately; `show_ai_offer` appends AI as a cycle alternate rather than replacing the local primary, and updates an existing AI alternative in place.
