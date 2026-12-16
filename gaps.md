@@ -217,7 +217,9 @@ typo/false-correction benchmark not yet added, external-app meaning popup not
 implemented (info toast only), live named-app UI checks and instrumented
 Android test pending; no workflow Verified. PR #71 subsequently merged to main
 (`fafa64d`) and release prep bumped the tree to `0.1.17-preview` with rebuilt
-Android libraries; preview tag/publish pending.
+Android libraries; public pre-release `v0.1.17-preview` published by release run
+49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
+**No workflow Verified.**
 
 **Revision 27 (2026-12-16, structured settings sidebar and global search, frontend-only):**
 The desktop Settings dialog is rearranged as a two-pane UI: a 248 px left

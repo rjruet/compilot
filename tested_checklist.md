@@ -19,7 +19,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [ ] ≥500 EN/BN typo benchmark + valid-word false-correction suite not yet added/run; lookup p95 <10 ms and typing <50 ms benchmark pending.
 - [ ] External-app meaning lookup via UIA selection popup is still pending (global shortcut outside main window currently reports an info toast); no live named-app UI validation run; no workflow Verified.
 - [ ] Android 3-ABI .so labels/tests were synced; `FullCorpusInstrumentedTest` not rerun on device/emulator.
-- [x] Release prep: PR #71 merged (`fafa64d`); version `0.1.17-preview` / `117` verified; Android native libs rebuilt 3 ABIs + core sync PASS; release notes `docs/release-notes/0.1.17-preview.md` written; tag/publish to be recorded after release run.
+- [x] Release prep: PR #71 merged (`fafa64d`); version `0.1.17-preview` / `117` verified; Android native libs rebuilt 3 ABIs + core sync PASS; release notes `docs/release-notes/0.1.17-preview.md` written.
+- [x] Public `v0.1.17-preview` release run **49842544865** published https://github.com/rjruet/compilot-release/releases/tag/v0.1.17-preview from release-prep merge `fd11355`; every downloaded asset matched `SHA256SUMS.txt` (installer `8ba1c886…` 11,423,939 bytes, portable ZIP `44358e69…` 5,420,447 bytes, APK `cc1a06d1…` 20,099,671 bytes, standalone EXE `74c811c9…` 15,732,224 bytes); standalone EXE `--build-info` `0.1.17-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` / `Debug key (preview only)`; portable ZIP contains the standalone EXE.
+- [ ] Installed public artifact UI check and clean-profile install for `v0.1.17-preview` remain pending; no workflow is Verified.
 
 ## 2026-12-16 - Structured settings sidebar and global search (frontend-only)
 
