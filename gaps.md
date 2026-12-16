@@ -221,6 +221,26 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
+**Revision 34 (2026-12-17, v0.1.20-preview release prep and publication):**
+PR #80 merged (`75e0e82`) with the meaning shortcut fixes, Learned Data menu
+and Developer card slice. Version bumped to `0.1.20-preview`
+(`version_code=120`) across core/desktop/core-ffi/bench/windows-ime manifests
+and lockfiles, `desktop/package.json`, `desktop/src-tauri/tauri.conf.json` and
+`android/app/build.gradle.kts`; Android native core rebuilt 3 ABIs and
+`android/core-artifacts.json` synced; release notes
+`docs/release-notes/0.1.20-preview.md` added. PR #81 merged (`007a2cf`), tag
+`v0.1.20-preview` pushed, release run **49879477375** succeeded and published
+pre-release
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.20-preview
+(2026-12-16T19:08:04Z); all downloaded assets matched `SHA256SUMS.txt`
+(installer `af34bba8…` 11,456,263 bytes, portable ZIP `18763fd9…` 5,457,130
+bytes containing `lekhok-desktop.exe`, APK `eb3a8ae7…` 20,099,675 bytes,
+standalone EXE `c71499c5…` 15,859,200 bytes; `--build-info`
+`0.1.20-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` /
+`Debug key (preview only)`). Installed public-artifact UI/clean-profile and
+live named-app UI checks remain pending; preview only (unsigned/debug, no
+Verified workflows).
+
 **Revision 33 (2026-12-17, meaning shortcut fixes, Learned Data menu and Developer card):**
 PR #80 merged as `75e0e82`; release prep bumped the tree to `0.1.20-preview`
 (`version_code=120`) with Android 3-ABI core rebuilt/synced and release notes
