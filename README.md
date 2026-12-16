@@ -672,6 +672,28 @@ repository:
   never learned). Maintainers can build deterministic packs with
   `scripts/build-dictionary-pack.mjs` from normalized entries, valid words and
   frequency data.
+  - **Download the open EN↔BN pack:**
+    [dictionary-2026.12.16](https://github.com/rjruet/compilot-release/releases/tag/dictionary-2026.12.16)
+    (`lekhok-open-bn-en-2026.12.16.lekhokdict`, 20,664,261 bytes; SHA-256
+    `e58f204c7510c8bc7019420fb998e32f898a814ad642f8f9b525765b32424cfe`;
+    verify against `SHA256SUMS.txt`). Open **Settings → Offline Dictionary →
+    Install**, pick the `.lekhokdict` file, then enable the toggles you want;
+    installing it makes no network call. This is an open data pack, not an app
+    update; no app release/version changed.
+  - **Pack contents and licenses:** 79,993 entries (40,748 Bengali→English /
+    39,245 English→Bengali), 398,000 valid forms and 40,000 frequency rows
+    (20,000 per language) built from English Wiktionary's Bengali and English
+    extracts via kaikki.org (CC BY-SA 4.0 / GFDL), `bn-en-dictionary` 1.0.2
+    (CC BY-SA 3.0), CC0 Wikidata interwiki pairs via `wikidict-en`, the AOSP
+    LatinIME English word list (Apache-2.0), and wmkeyboard-data's Bengali word
+    list (public domain), Leipzig frequency counts (CC BY 4.0) and Romanized
+    Bangla guards (CC BY 4.0). The pack manifest carries the combined licenses,
+    sources and attribution; Lekhok's code license remains MIT. Reproducible
+    source pins and build logic live in `scripts/build-open-dictionary-pack.mjs`.
+  - **Typo safety:** dictionary typo suggestions only target frequency-ranked
+    words, keep the first character, skip valid words and skip unranked guard
+    words (so Banglish input is not rewritten); suggestions remain off by
+    default and require an explicit `Tab`/click accept.
 - Settings: suggestion length (1–18 words), suggestions shown (1–3), timing,
   pause 30 min / 1 hour.
 - Saving settings never fails because a global shortcut is taken: the other
@@ -1016,8 +1038,8 @@ cargo run --release -- --check
 `core` covers the predictor (including learned prefix buckets), open dictionary
 lexicon lookup/typo guards, bilingual ranking, transliteration, the sign-first
 UniBijoy and historical UniBijoy Old composers, privacy gates, caret-scoped
-grammar edits, disabled-app blocking and the forgotten-word profile rule (182
-tests with the AI feature, plus two ignored live OpenCode catalogue tests; 150
+grammar edits, disabled-app blocking and the forgotten-word profile rule (184
+tests with the AI feature, plus two ignored live OpenCode catalogue tests; 152
 without default features). `desktop` covers the assist offer/apply plans, ghost
 key bindings and continuation clamping, ghost punctuation/space preview parity,
 local-first primary with visible secondary AI streaming, editor inline bracket
@@ -1029,9 +1051,9 @@ splitting, OpenCode lane migration and shared-key handling, verified
 model-pack storage and fail-closed runtime, host font sanitising, the prose
 PII guard and the caret-popup whole-field/selection contracts (115 tests, plus
 five ignored local-model/live-release probes). Web/npm tests cover settings
-search/layout, inline chips, typing responsiveness and dictionary meaning (37
-tests). The standalone caret-icon crate has 23 unit tests and a manually
-exercised Windows native-window contract.
+search/layout, inline chips, typing responsiveness, dictionary meaning and the
+open dictionary pack builder/normalizers (41 tests). The standalone caret-icon
+crate has 23 unit tests and a manually exercised Windows native-window contract.
 
 `bench` is the accuracy and latency gate: it runs the real core over JSONL
 corpora, reports top-1/top-3/MRR, keystroke savings, spelling and grammar

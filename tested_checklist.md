@@ -1,8 +1,20 @@
 # Lekhok — all-platform tested checklist
 
-**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-04; **latest live matrix:** 2026-12-12.
+**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-16; **latest live matrix:** 2026-12-12.
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
+
+## 2026-12-16 - Open offline EN↔BN dictionary pack built, verified and published
+
+- [x] Reproducible pack builder `scripts/build-open-dictionary-pack.mjs`: pinned HTTPS sources + SHA-256 fail-closed cache/download; normalizes Kaikki Bengali/English, `bn-en-dictionary` 1.0.2, CC0 `wikidict-en`, wmkeyboard-data Bengali frequency/AOSP English/Banglish guard lists, then invokes `build-dictionary-pack.mjs`; `desktop/test/dictionary-pack-build.test.mjs` covers source pins, normalization helpers and tar/gzip parsing.
+- [x] `scripts/build-dictionary-pack.mjs` accepts documented compound open-license expressions (incl. `Apache-2.0`) and longer license/source/attribution metadata; unknown license rejected (test passes).
+- [x] Real pack built in local cache: id `lekhok-open-bn-en`, version `2026.12.16`, **79,993 entries** (40,748 bn / 39,245 en), **398,000 valid words**, **40,000 frequency rows**, 20,664,261 bytes, SHA-256 `e58f204c7510c8bc7019420fb998e32f898a814ad642f8f9b525765b32424cfe`; license/attribution/source fields present.
+- [x] Core lexicon fixes required by the real pack: non-quadratic length-bucket index build (74,480 ms → 517 ms for 446,013 valid words), first-character preservation, frequency-ranked-only typo candidates, unranked guard words never targets; new tests in `core/src/lexicon.rs`; actual-pack core check: lookups 0.002–0.006 ms; `recieve`→`receive` 0.493 ms; `definately`→`definitely` 0.712 ms; Banglish `amar bangla` / `amar tumi kemon acho` / `ami tomake bhalobashi` produce no fixes.
+- [x] Local gate: core **184 passed / 2 ignored** (`--all-targets`) and **152 passed** (`--no-default-features`); core `predict_bench` p50 0.1533 ms / p95 0.3531 ms / mean 0.1678 ms (640 calls, 210 non-empty); bench `--check` **PASS** (175 samples; p50 0.005 ms / p95 0.015 ms / p99 0.039 ms; typos/grammar 100%; LID 99.1%); desktop **115 passed / 5 ignored**; npm build + **41 tests** PASS; caret icon **23 passed / 2 ignored**; FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed** + release DLL built (692,736 bytes); fmt PASS; Android privacy guard PASS; Android native core rebuilt all 3 ABIs and `android/core-artifacts.json` synced + sync PASS; Android **29 JVM tests passed** (rerun) and debug APK **BUILD SUCCESSFUL**.
+- [x] Public data release published: https://github.com/rjruet/compilot-release/releases/tag/dictionary-2026.12.16 (pre-release, 2026-12-16T16:50:47Z; tag not `v*`, ignored by app updater); assets `lekhok-open-bn-en-2026.12.16.lekhokdict` (20,664,261 bytes) + `SHA256SUMS.txt` (107 bytes); downloaded public asset SHA-256 matches `SHA256SUMS.txt`.
+- [ ] Installed-app UI check (download pack → Settings → Offline Dictionary → Install → meaning shortcut/typo chip in a real named app) not run; no workflow Verified.
+- [ ] ≥500 EN/BN typo benchmark + valid-word false-correction suite still pending; lookup p95 <10 ms and typing <50 ms benchmark coverage still pending beyond the smoke timings above.
+- [ ] No BN→BN definitions in this v1 pack; no Android model/offline dictionary UI verification; `FullCorpusInstrumentedTest` not rerun on device/emulator.
 
 ## 2026-12-16 - Typing responsiveness, correction priority and offline dictionary meaning shortcut
 

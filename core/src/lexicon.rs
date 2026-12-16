@@ -221,7 +221,7 @@ pub struct DictionaryLexicon {
     entries: HashMap<String, Vec<DictionaryEntry>>,
     valid: HashSet<String>,
     frequency: HashMap<String, u32>,
-    by_length: HashMap<usize, Vec<String>>,
+    by_length_and_first: HashMap<(usize, char), Vec<String>>,
     entry_count: usize,
 }
 
@@ -239,7 +239,7 @@ impl DictionaryLexicon {
         }
         let mut entries: HashMap<String, Vec<DictionaryEntry>> = HashMap::new();
         let mut valid: HashSet<String> = HashSet::new();
-        let mut by_length: HashMap<usize, Vec<String>> = HashMap::new();
+        let mut by_length_and_first: HashMap<(usize, char), Vec<String>> = HashMap::new();
         let mut entry_count = 0usize;
         for entry in &data.entries {
             let key = normalize_text(&entry.headword);
@@ -255,27 +255,27 @@ impl DictionaryLexicon {
             if key.is_empty() || key.chars().count() > MAX_WORD_CHARS {
                 continue;
             }
-            if !valid.contains(&key) {
-                let chars = key.chars().count();
-                by_length.entry(chars).or_default().push(key.clone());
-            }
             valid.insert(key);
         }
         // Headwords are valid words too; index only those that can be typo
-        // targets (single token, reasonable length).
+        // targets (single token, reasonable length). `valid` is a set, so each
+        // form is placed into one length bucket once (no quadratic contains
+        // scan on large open-dictionary packs).
         for key in &valid {
             if key.contains(char::is_whitespace) || key.chars().count() > MAX_WORD_CHARS {
                 continue;
             }
+            let Some(first) = key.chars().next() else {
+                continue;
+            };
             let chars = key.chars().count();
-            let bucket = by_length.entry(chars).or_default();
-            if !bucket.contains(key) {
-                bucket.push(key.clone());
-            }
+            by_length_and_first
+                .entry((chars, first))
+                .or_default()
+                .push(key.clone());
         }
-        for bucket in by_length.values_mut() {
+        for bucket in by_length_and_first.values_mut() {
             bucket.sort();
-            bucket.dedup();
         }
         let mut frequency = HashMap::new();
         for (word, rank) in &data.frequency {
@@ -291,7 +291,7 @@ impl DictionaryLexicon {
             entries,
             valid,
             frequency,
-            by_length,
+            by_length_and_first,
             entry_count,
         })
     }
@@ -385,26 +385,38 @@ impl DictionaryLexicon {
                 continue;
             }
             let typed: Vec<char> = lower.chars().collect();
+            let Some(first) = typed.first().copied() else {
+                continue;
+            };
             let max_dist = if len >= 8 { 2 } else { 1 };
             let mut best: Option<(usize, u32, u32, String)> = None;
             let mut tied = false;
             let min_len = len.saturating_sub(max_dist).max(1);
             let max_len = len + max_dist;
             for candidate_len in min_len..=max_len {
-                let Some(bucket) = self.by_length.get(&candidate_len) else {
+                // Keep the first character: it is a strong guard against
+                // rewriting unrelated words/romanized tokens that merely sit
+                // one edit away from a dictionary entry.
+                let Some(bucket) = self.by_length_and_first.get(&(candidate_len, first)) else {
                     continue;
                 };
                 for candidate in bucket {
                     if candidate.chars().next().map(script_of_char) != Some(script) {
                         continue;
                     }
+                    // Only frequency-ranked words are correction targets:
+                    // unranked guard words (for example romanized Bangla)
+                    // stay valid but never attract corrections.
+                    let Some(freq) = self.frequency.get(candidate).copied().filter(|v| *v > 0)
+                    else {
+                        continue;
+                    };
                     let cand_chars: Vec<char> = candidate.chars().collect();
                     let distance = damerau_distance(&typed, &cand_chars, max_dist);
                     if distance == 0 || distance > max_dist {
                         continue;
                     }
                     let bonus = adjacency_bonus(&typed, &cand_chars);
-                    let freq = self.frequency.get(candidate).copied().unwrap_or(0);
                     let better = match &best {
                         None => true,
                         Some((bd, bb, bf, _)) => {
@@ -519,5 +531,29 @@ mod tests {
         // "caat" is distance 1 from both "cart" and "cast" with equal weight.
         assert!(lexicon.typo_fixes("caat").is_empty());
         assert!(lexicon.typo_fixes("teh").is_empty());
+    }
+
+    #[test]
+    fn dictionary_typo_fixes_preserve_the_first_character() {
+        let mut pack = sample_pack();
+        pack.valid_words.push("samar".into());
+        let lexicon = DictionaryLexicon::from_data(&pack).unwrap();
+        // "amar" -> "samar" is one insertion but changes the first letter;
+        // dictionary typo suggestions must not rewrite unrelated words.
+        assert!(lexicon.typo_fixes("amar").is_empty());
+    }
+
+    #[test]
+    fn unranked_valid_words_are_not_typo_candidates() {
+        let mut pack = sample_pack();
+        pack.valid_words.push("maple".into());
+        let lexicon = DictionaryLexicon::from_data(&pack).unwrap();
+        // "maple" is a valid word but has no frequency rank, so "mple" or a
+        // near match must not be rewritten into it.
+        assert!(lexicon.typo_fixes("mapel").is_empty());
+        let mut ranked = pack.clone();
+        ranked.frequency.push(("maple".into(), 5));
+        let lexicon = DictionaryLexicon::from_data(&ranked).unwrap();
+        assert_eq!(lexicon.typo_fixes("mapel")[0].replacement, "maple");
     }
 }

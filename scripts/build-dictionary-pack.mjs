@@ -27,6 +27,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 
 const KNOWN_OPEN_LICENSES = [
+  "Apache-2.0",
   "CC-BY-SA-4.0",
   "CC-BY-SA-3.0",
   "CC-BY-4.0",
@@ -34,6 +35,17 @@ const KNOWN_OPEN_LICENSES = [
   "GFDL-1.3",
   "MIT",
 ];
+
+// A single recognized license or a documented combination such as
+// "CC-BY-SA-4.0 AND CC0-1.0 AND Apache-2.0". Every component must be known.
+function isAllowedLicense(value) {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  return trimmed
+    .split(/\s+(?:AND|OR)\s+/)
+    .map((part) => part.trim())
+    .every((part) => KNOWN_OPEN_LICENSES.includes(part));
+}
 
 function fail(message) {
   console.error(`dictionary pack build failed: ${message}`);
@@ -104,9 +116,9 @@ const required = [
 for (const key of required) {
   if (!args[key]?.trim()) fail(`--${key} is required`);
 }
-if (!KNOWN_OPEN_LICENSES.includes(args.license.trim())) {
+if (!isAllowedLicense(args.license)) {
   fail(
-    `license "${args.license}" is not in the recognized open-license list (${KNOWN_OPEN_LICENSES.join(", ")}). Review the license and update the script deliberately before shipping data.`,
+    `license "${args.license}" is not a recognized open-license combination (${KNOWN_OPEN_LICENSES.join(", ")}; join components with AND or OR). Review the license and update the script deliberately before shipping data.`,
   );
 }
 if (!existsSync(args.entries)) fail(`entries file not found: ${args.entries}`);
@@ -174,9 +186,9 @@ const pack = {
   schema: 1,
   id: cleanText(args.id, 80),
   version: cleanText(args.version, 40),
-  license: cleanText(args.license, 60),
-  source: cleanText(args.source, 300),
-  attribution: cleanText(args.attribution, 300),
+  license: cleanText(args.license, 160),
+  source: cleanText(args.source, 500),
+  attribution: cleanText(args.attribution, 600),
   entries,
   validWords,
   frequency,

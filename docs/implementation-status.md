@@ -25,6 +25,66 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-16 - Open offline EN↔BN dictionary pack built, verified and published
+
+- **Real open-license pack:** `scripts/build-open-dictionary-pack.mjs` now
+  builds the deterministic combined pack `lekhok-open-bn-en` version
+  `2026.12.16` from pinned, SHA-256-checked open sources: English Wiktionary's
+  Bengali and English extracts via kaikki.org (CC BY-SA 4.0 / GFDL),
+  `bn-en-dictionary` 1.0.2 (CC BY-SA 3.0), CC0 Wikidata interwiki pairs via
+  `open-dict-data/wikidict-en`, AOSP LatinIME English word list (Apache-2.0),
+  and `wmkeyboard-data`'s Bengali word list (public domain), Leipzig frequency
+  counts (CC BY 4.0) and Romanized Bangla guards (CC BY 4.0). The builder
+  downloads/caches sources, verifies each pinned hash, fails closed, normalizes
+  entries/valid words/frequency, then calls the existing
+  `scripts/build-dictionary-pack.mjs`.
+- **Pack manifest/contents:** id `lekhok-open-bn-en`, version `2026.12.16`,
+  license `CC-BY-SA-4.0 AND CC-BY-SA-3.0 AND CC-BY-4.0 AND CC0-1.0 AND
+  Apache-2.0`, source and attribution fields present; **79,993 entries**
+  (40,748 Bengali→English / 39,245 English→Bengali), **398,000 valid forms**
+  (plus entry headwords → 446,013 core valid words), **40,000 frequency rows**
+  (20,000 per language), deterministic SHA-256
+  `e58f204c7510c8bc7019420fb998e32f898a814ad642f8f9b525765b32424cfe`,
+  **20,664,261 bytes** (under the 64 MB limit). No BN→BN definitions yet.
+- **Builder license validation:** `scripts/build-dictionary-pack.mjs` now
+  accepts documented compound open licenses (`AND`/`OR` components from the
+  allowlist, including `Apache-2.0`) and preserves longer license/source/
+  attribution metadata; unknown licenses fail closed. Browser/Node tests in
+  `desktop/test/dictionary-pack-build.test.mjs` cover compound acceptance,
+  rejection, source pins and normalization helpers.
+- **Core lexicon performance/safety fixes required by the real pack:**
+  `DictionaryLexicon::from_data` no longer does a quadratic `Vec::contains`
+  scan when building length buckets (actual pack load dropped from **74,480 ms**
+  to **517 ms** for 446k valid words). Dictionary typo candidates now keep the
+  first character, only target frequency-ranked words, and leave unranked
+  valid words (Romanized Bangla guards) non-targets so Banglish is not
+  rewritten; two new core tests cover first-character and unranked-word guards.
+  Actual-pack verification against `core`: lookup `dictionary`/`অভিধান`/`বাংলা`/
+  `বাংলাদেশ`/`receive` 0.002–0.006 ms; `I recieve it` → `receive` 0.493 ms;
+  `I definately agree` → `definitely` 0.712 ms; Banglish strings incl.
+  `amar tumi kemon acho` returned no fixes.
+- **Published data release:** pre-release
+  https://github.com/rjruet/compilot-release/releases/tag/dictionary-2026.12.16
+  (published 2026-12-16T16:50:47Z) carries
+  `lekhok-open-bn-en-2026.12.16.lekhokdict` and `SHA256SUMS.txt` (tag does not
+  start with `v`, so the app updater ignores it; not an app version release).
+  Downloaded public asset verified: 20,664,261 bytes and SHA-256 matches
+  `SHA256SUMS.txt`. No app artifact, version or tag was changed. Release notes:
+  `docs/release-notes/dictionary-2026.12.16.md`.
+- **Local gate run:** core **184 passed / 2 ignored** (`--all-targets`) and
+  **152 passed** (`--no-default-features`); core `predict_bench` p50 0.1533 ms /
+  p95 0.3531 ms / mean 0.1678 ms (640 calls, 210 non-empty); bench `--check`
+  **PASS** (175 samples; p50 0.005 ms / p95 0.015 ms / p99 0.039 ms; typos and
+  grammar 100%; LID 99.1%); desktop **115 passed / 5 ignored**; npm build +
+  **41 tests** PASS; caret icon **23 passed / 2 ignored**; FFI **12 passed / 1
+  ignored + 2 conformance**; Windows IME **23 passed** + release DLL built
+  (692,736 bytes); formatting PASS; Android privacy guard PASS; Android core
+  rebuilt for all 3 ABIs and `android/core-artifacts.json` synced (sync PASS);
+  Android **29 JVM tests passed** (rerun) and debug APK **BUILD SUCCESSFUL**.
+  Not run: installed public-artifact UI check, live named-app dictionary/settings
+  verification, Android instrumented device run, and the ≥500 EN/BN typo/
+  false-correction benchmark. No workflow is Verified.
+
 ## 2026-12-16 - Typing responsiveness, correction priority and offline dictionary meaning shortcut
 
 - **Typing responsiveness (editor):** `input` now hides stale ghost/chips

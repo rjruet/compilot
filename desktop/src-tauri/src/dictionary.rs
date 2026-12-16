@@ -227,7 +227,7 @@ mod tests {
                 }
             ],
             "validWords": ["hello", "spelling", "cart", "cant"],
-            "frequency": [["receive", 100]]
+            "frequency": [["receive", 100], ["spelling", 50]]
         }))
         .unwrap()
     }
