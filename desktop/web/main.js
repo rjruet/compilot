@@ -187,6 +187,11 @@ const updateStatusText = element("updateStatus");
 const issuesList = element("issuesList");
 const issuesRefresh = element("issuesRefresh");
 const issuesClear = element("issuesClear");
+const issueReportPreviewButton = element("issueReportPreviewButton");
+const issueReportStatus = element("issueReportStatus");
+const issueReportPreview = element("issueReportPreview");
+const issueReportConsent = element("issueReportConsent");
+const issueReportOpen = element("issueReportOpen");
 const ghostShown = element("ghostShown");
 const ghostAccepted = element("ghostAccepted");
 const ghostDismissed = element("ghostDismissed");
@@ -1097,9 +1102,94 @@ async function clearIssues() {
     try {
         await invoke("desktop_clear_issues");
         renderIssues([]);
+        resetIssueReport();
     }
     catch {
         /* ignore */
+    }
+}
+let currentIssueReport = null;
+function updateIssueReportOpenState() {
+    issueReportOpen.disabled =
+        !currentIssueReport ||
+            !issueReportConsent.checked ||
+            !window.__TAURI__;
+}
+function resetIssueReport(message = "No report preview generated yet; nothing has left Lekhok.") {
+    currentIssueReport = null;
+    issueReportPreview.textContent = "";
+    issueReportPreview.hidden = true;
+    issueReportConsent.checked = false;
+    issueReportStatus.textContent = message;
+    issueReportStatus.dataset.tone = "idle";
+    updateIssueReportOpenState();
+}
+function renderIssueReportPreview(preview) {
+    currentIssueReport = preview;
+    const counts = preview.totalIssueCount > preview.issueCount
+        ? `${preview.issueCount} of ${preview.totalIssueCount} recent issue metadata entries`
+        : `${preview.issueCount} recent issue metadata ${preview.issueCount === 1 ? "entry" : "entries"}`;
+    issueReportPreview.textContent =
+        `Destination: ${preview.destination}\nTitle: ${preview.title}\n\n${preview.body}`;
+    issueReportPreview.hidden = false;
+    issueReportStatus.textContent = `Preview generated locally (${counts}). Review everything above; no data has left Lekhok.`;
+    issueReportStatus.dataset.tone = "idle";
+    updateIssueReportOpenState();
+}
+async function loadIssueReportPreview() {
+    if (!window.__TAURI__) {
+        issueReportStatus.textContent = "Issue reporting needs the desktop app.";
+        issueReportStatus.dataset.tone = "warn";
+        return;
+    }
+    issueReportPreviewButton.disabled = true;
+    issueReportStatus.textContent = "Building metadata-only report locally…";
+    issueReportStatus.dataset.tone = "idle";
+    try {
+        const preview = await invoke("issue_report_preview");
+        issueReportConsent.checked = false;
+        renderIssueReportPreview(preview);
+    }
+    catch (error) {
+        resetIssueReport(String(error).slice(0, 240));
+        issueReportStatus.dataset.tone = "warn";
+    }
+    finally {
+        issueReportPreviewButton.disabled = false;
+    }
+}
+async function openIssueReport() {
+    if (!currentIssueReport ||
+        !issueReportConsent.checked ||
+        !window.__TAURI__) {
+        return;
+    }
+    const preview = currentIssueReport;
+    issueReportOpen.disabled = true;
+    issueReportStatus.textContent = "Opening GitHub in your default browser…";
+    issueReportStatus.dataset.tone = "idle";
+    try {
+        await invoke("issue_report_open", {
+            fingerprint: preview.fingerprint,
+            confirmed: true,
+        });
+        issueReportConsent.checked = false;
+        issueReportStatus.textContent =
+            "GitHub opened with the metadata-only report prefilled. Nothing was submitted by Lekhok; review it on GitHub and click Submit new issue only if you want to publish it.";
+        issueReportStatus.dataset.tone = "ok";
+    }
+    catch (error) {
+        const message = String(error);
+        issueReportStatus.textContent = message.slice(0, 240);
+        issueReportStatus.dataset.tone = "warn";
+        if (/changed since the preview|review the new preview/i.test(message)) {
+            currentIssueReport = null;
+            issueReportConsent.checked = false;
+            issueReportPreview.hidden = true;
+        }
+    }
+    finally {
+        updateIssueReportOpenState();
     }
 }
 const SETTINGS_PANELS = {
@@ -2281,6 +2371,13 @@ function wireIssueEvents() {
     });
     issuesClear.addEventListener("click", () => {
         void clearIssues();
+    });
+    issueReportPreviewButton.addEventListener("click", () => {
+        void loadIssueReportPreview();
+    });
+    issueReportConsent.addEventListener("change", updateIssueReportOpenState);
+    issueReportOpen.addEventListener("click", () => {
+        void openIssueReport();
     });
     window.__TAURI__?.event?.listen("lekhok-open-settings", (event) => {
         openSettingsSection(String(event.payload ?? "network"));

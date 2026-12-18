@@ -219,6 +219,31 @@ the typing path:
   always explicit. Manual Drive actions and auto-sync share a non-blocking sync
   guard.
 
+## Opt-in metadata-only GitHub issue reporting
+
+`desktop/src-tauri/src/issue_report.rs` adds a strictly explicit reporting route
+with no telemetry and no HTTP client:
+
+- `issue_report_preview` builds the report locally from app version,
+  OS/architecture, build profile, six boolean feature flags and the newest five
+  error metadata entries collected from the in-memory `ISSUES` list plus the
+  persisted `lekhok-diagnostics.jsonl` ring (deduplicated and sorted newest
+  first).
+- Issue fields are scrubbed before they can appear in the preview: control
+  characters are removed; URLs, emails, Windows/POSIX paths, long tokens/keys
+  and 13+ digit runs become `[redacted-*]` markers; app ids are restricted to
+  safe characters; title, body and URL sizes are bounded.
+- The preview returns title, body, counts, the fixed destination
+  `https://github.com/rjruet/compilot/issues/new` and a SHA-256 fingerprint of
+  the exact title/body. Settings → Issues shows the full preview and requires an
+  explicit consent checkbox before enabling **Open GitHub issue**.
+- `issue_report_open(fingerprint, confirmed)` rebuilds the report, rejects an
+  unconfirmed click or changed fingerprint, and opens the prefilled composer URL
+  in the default browser via the HTTPS-only `backup::open_external_url` helper.
+  Nothing is posted by Lekhok; the writer must press **Submit new issue** on
+  GitHub. No report is built or sent on startup, on a timer or on the typing
+  path.
+
 ## Verified Windows model packs
 
 `desktop/src-tauri/src/local_model.rs` mirrors the Android `.lekhokmodel` flow:

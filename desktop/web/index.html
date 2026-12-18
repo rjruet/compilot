@@ -1479,6 +1479,38 @@
                   <button class="ghost" id="issuesClear" type="button">Clear</button>
                 </div>
               </section>
+
+              <section class="sheet-section" id="issueReportSection">
+                <div class="sheet-section-head">
+                  <h3>Report a metadata-only issue</h3>
+                  <span class="muted">Optional. Nothing is sent automatically.</span>
+                </div>
+                <p class="ai-note">
+                  Builds a public GitHub issue in your browser at
+                  github.com/rjruet/compilot/issues/new with app version, OS and
+                  architecture, a few boolean feature flags and recent error
+                  metadata (codes, severity, action, app id, time and scrubbed
+                  messages). It never includes typed text, window titles, URLs,
+                  file paths, AI keys, tokens or proxy passwords. Review the exact
+                  title and body below first; nothing is submitted until you press
+                  <strong>Submit new issue</strong> on GitHub.
+                </p>
+                <div class="row">
+                  <button class="ghost" id="issueReportPreviewButton" type="button">Preview metadata report</button>
+                </div>
+                <p class="ai-note" id="issueReportStatus" role="status" aria-live="polite">No report preview generated yet; nothing has left Lekhok.</p>
+                <pre class="ai-note context-preview" id="issueReportPreview" hidden></pre>
+                <label class="toggle-row" for="issueReportConsent">
+                  <input id="issueReportConsent" type="checkbox" />
+                  <span>
+                    <strong>I reviewed this metadata-only report and want to open a public GitHub issue</strong>
+                    <small>This only opens GitHub in your default browser with the title and body prefilled. Lekhok does not post or send anything; you must click Submit new issue on GitHub.</small>
+                  </span>
+                </label>
+                <div class="row">
+                  <button class="ghost primary" id="issueReportOpen" type="button" disabled>Open GitHub issue…</button>
+                </div>
+              </section>
             </section>
 
             <section class="settings-panel" data-settings-panel="about" role="region" aria-label="About" hidden>

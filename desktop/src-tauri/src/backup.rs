@@ -646,7 +646,7 @@ impl DriveClient {
         let (verifier, challenge) = pkce_pair();
         let state = oauth_state();
         let url = auth_url(client_id.trim(), &redirect, &state, &challenge);
-        open_browser(&url)?;
+        open_external_url(&url)?;
         listener
             .set_nonblocking(true)
             .map_err(|error| error.to_string())?;
@@ -913,7 +913,13 @@ fn revoke_token(token: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn open_browser(url: &str) -> Result<(), String> {
+/// Open a fixed HTTPS link in the default browser. Only HTTPS URLs are
+/// accepted; callers construct the URL from a pinned destination or OAuth
+/// endpoint. No frontend-supplied URL is passed directly.
+pub(crate) fn open_external_url(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Refusing to open a non-HTTPS link.".into());
+    }
     #[cfg(windows)]
     {
         let mut command = Command::new("cmd.exe");

@@ -4,6 +4,7 @@ mod ai_profiles;
 mod assist;
 mod backup;
 mod dictionary;
+mod issue_report;
 mod local_model;
 mod site_rules;
 mod updater;
@@ -4267,6 +4268,101 @@ fn issue_toast_close(app: tauri::AppHandle) {
     }
 }
 
+fn collect_report_issues(app: &tauri::AppHandle) -> Vec<issue_report::ReportIssue> {
+    let mut combined: Vec<DesktopIssue> = Vec::new();
+    if let Ok(list) = ISSUES.lock() {
+        combined.extend(list.iter().cloned());
+    }
+    combined.extend(read_persisted_issues(app));
+    let mut seen = std::collections::BTreeSet::new();
+    let mut report = Vec::new();
+    for issue in combined {
+        let key = (
+            issue.at_unix,
+            issue.code.clone(),
+            issue.app_id.clone(),
+            issue.message.clone(),
+        );
+        if !seen.insert(key) {
+            continue;
+        }
+        report.push(issue_report::ReportIssue {
+            code: issue.code,
+            severity: issue.severity,
+            action: issue.action,
+            app_id: issue.app_id,
+            at_unix: issue.at_unix,
+            message: issue.message,
+        });
+    }
+    report
+}
+
+fn build_issue_report(app: &tauri::AppHandle) -> issue_report::IssueReportPreview {
+    let settings = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| settings.clone())
+        })
+        .unwrap_or_default();
+    let context = issue_report::ReportContext {
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        build: if cfg!(debug_assertions) {
+            "debug".to_string()
+        } else {
+            "release".to_string()
+        },
+        generated_at_unix: unix_now(),
+        flags: issue_report::ReportFlags {
+            assist_enabled: settings.assist_enabled,
+            floating_ai_enabled: settings.floating_ai_enabled,
+            assist_incognito: settings.assist_incognito,
+            assist_learning: settings.assist_learning,
+            use_proxy: settings.use_proxy,
+            auto_update: settings.auto_update,
+        },
+        issues: collect_report_issues(app),
+    };
+    issue_report::build_report(&context)
+}
+
+/// Build the metadata-only report preview locally. No network call and nothing
+/// is stored or opened until the writer confirms and presses Open GitHub issue.
+#[tauri::command]
+fn issue_report_preview(app: tauri::AppHandle) -> issue_report::IssueReportPreview {
+    build_issue_report(&app)
+}
+
+/// Open the prefilled public GitHub issue composer only after an explicit
+/// confirmation and only when the report still matches the reviewed preview.
+/// Nothing is submitted by Lekhok; the writer must press Submit new issue.
+#[tauri::command]
+fn issue_report_open(
+    app: tauri::AppHandle,
+    fingerprint: String,
+    confirmed: bool,
+) -> Result<issue_report::IssueReportPreview, String> {
+    if !confirmed {
+        return Err("Review the metadata-only preview and confirm before opening GitHub.".into());
+    }
+    let preview = build_issue_report(&app);
+    if preview.fingerprint != fingerprint.trim().to_ascii_lowercase() {
+        return Err(
+            "The report changed since the preview. Review the new preview before opening GitHub."
+                .into(),
+        );
+    }
+    let url = issue_report::report_url(&preview);
+    backup::open_external_url(&url)?;
+    Ok(preview)
+}
+
 #[tauri::command]
 fn desktop_startup_status() -> StartupStatus {
     read_startup_status()
@@ -5286,6 +5382,8 @@ fn main() {
             desktop_persisted_issues,
             desktop_clear_issues,
             issue_toast_close,
+            issue_report_preview,
+            issue_report_open,
             desktop_startup_status,
             desktop_repair_startup,
             backup_status,
