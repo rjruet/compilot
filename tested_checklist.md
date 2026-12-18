@@ -7,7 +7,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 ## 2026-12-18 - v0.1.21-preview release prep
 
 - [x] PR #83 merged (`2d70e08`); `node scripts/verify-version.mjs v0.1.21-preview` PASS (`version=0.1.21-preview`, `version_code=121`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.21-preview) + core sync PASS; release notes `docs/release-notes/0.1.21-preview.md` written. Hosted CI on PR #83 green (Core, Bench, Desktop, FFI, Windows IME, caret icon, Android core sync, Android debug APK).
-- [ ] Tag `v0.1.21-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, live named-app UI checks and installed public-artifact checks pending; no workflow Verified.
+- [x] Public `v0.1.21-preview` release run **50248726837** succeeded and published https://github.com/rjruet/compilot-release/releases/tag/v0.1.21-preview as a pre-release (2026-12-18T07:36:40Z) from commit `8048190`; every downloaded asset matched `SHA256SUMS.txt` (installer `b233187e…` 11,498,534 bytes, portable ZIP `5180b094…` 5,529,215 bytes containing `lekhok-desktop.exe`, APK `0bc35540…` 20,099,675 bytes, standalone EXE `1cf42dbb…` 16,118,272 bytes); standalone EXE `--build-info` `0.1.21-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` / `Debug key (preview only)`.
+- [ ] Live named-app UI checks and installed public-artifact/clean-profile checks for `v0.1.21-preview` remain pending; no workflow Verified.
 
 ## 2026-12-18 - Phase 1 stability, external meanings, typo pipeline, autostart, themes and swatches
 

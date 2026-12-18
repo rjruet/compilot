@@ -221,6 +221,18 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
+**Revision 37 (2026-12-18, v0.1.21-preview publication):**
+PR #84 merged (`8048190`), tag `v0.1.21-preview` pushed, release run
+**50248726837** succeeded and published pre-release
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.21-preview
+(2026-12-18T07:36:40Z); all downloaded assets matched `SHA256SUMS.txt`
+(installer `b233187e…` 11,498,534 bytes, portable ZIP `5180b094…` 5,529,215
+bytes containing `lekhok-desktop.exe`, APK `0bc35540…` 20,099,675 bytes,
+standalone EXE `1cf42dbb…` 16,118,272 bytes; `--build-info`
+`0.1.21-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` /
+`Debug key (preview only)`). Live named-app UI, installed public-artifact and
+clean-profile checks remain pending; preview only (no Verified workflows).
+
 **Revision 36 (2026-12-18, v0.1.21-preview release prep):**
 PR #83 merged (`2d70e08`) with the Phase 1 slice. Version bumped to
 `0.1.21-preview` (`version_code=121`) across core/desktop/core-ffi/bench/
