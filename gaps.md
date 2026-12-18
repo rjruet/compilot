@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (v0.1.28-preview release prep: combined Slices A/B/C; prior Slice C system-wide shared dictionary meanings, Slice B stable local-first ghost + anchored chips, Slice A Google AI Studio Gemini discovery + connectivity, v0.1.27-preview publication)
+**Last revised:** 2026-12-18 (v0.1.28-preview publication: combined Slices A/B/C; prior v0.1.28-preview release prep, Slice C, Slice B, Slice A, v0.1.27-preview publication)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,24 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 60 (2026-12-18, v0.1.28-preview publication):**
+PR #106 merged (`4260496`), tag `v0.1.28-preview` pushed, release run
+**50338002195** succeeded and published pre-release
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.28-preview
+(2026-12-18T16:32:27Z); every downloaded asset matched `SHA256SUMS.txt`:
+installer `31271b6f…` 11,819,399 bytes, portable ZIP `7427b62e…` 6,153,202
+bytes containing `lekhok-desktop.exe` (17,982,464 bytes), APK `c8cb956d…`
+20,099,675 bytes, standalone EXE `3cb09618…` 17,982,464 bytes. Standalone EXE
+`--build-info` reports `version=0.1.28-preview` / `ghost_model=gpt-6-luna` /
+`google_oauth_client=builtin` / `google_oauth_client_secret=embedded`;
+Authenticode `NotSigned`; signing notes `Unsigned preview` /
+`Debug key (preview only)`. Shared side dictionary release
+`shared-dictionary-2026.12.18` remains published in public
+`rjruet/compilot-release`; both repos remain public with Issues enabled. Live
+named-app/browser UI, selection/clipboard/shared-sync/export, live Gemini and
+installed public-artifact/clean-profile checks remain pending; preview only
+(no Verified workflows).
 
 **Revision 59 (2026-12-18, v0.1.28-preview release prep):**
 Combined Slices A/B/C landed on public `main` (`548d729` Google AI Studio +
