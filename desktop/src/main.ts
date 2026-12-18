@@ -6008,7 +6008,7 @@ const AI_PRESETS: Record<string, AiPreset> = {
     modelPlaceholder: "e.g. claude-sonnet-5-5",
   },
   google: {
-    label: "Gemini",
+    label: "Google AI Studio (Gemini)",
     format: "google",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
     modelPlaceholder: "e.g. gemini-2.5-flash",
@@ -6864,7 +6864,7 @@ async function runAiAction(): Promise<void> {
     aiNote.textContent =
       "Done. Nothing was learned from this text and no keystroke data was sent.";
   } catch (error) {
-    aiStatus.textContent = String(error);
+    aiStatus.textContent = `Last failed: ${formatAiError(error)}`;
   } finally {
     aiRun.disabled = false;
     aiRun.textContent = "Run on selection";
@@ -6874,6 +6874,8 @@ async function runAiAction(): Promise<void> {
 async function testAi(): Promise<void> {
   aiTest.disabled = true;
   aiTest.textContent = "Testing…";
+  aiStatus.textContent = "Connecting… transient network errors retry automatically.";
+  let failed = false;
   try {
     const request = {
       action: "rewrite" as AiAction,
@@ -6890,11 +6892,26 @@ async function testAi(): Promise<void> {
       aiStatus.textContent = `Connected · ${result.model} · ${result.latencyMs} ms`;
     }
   } catch (error) {
-    aiStatus.textContent = String(error);
+    failed = true;
+    aiStatus.textContent = `Last failed: ${formatAiError(error)}`;
   } finally {
     aiTest.disabled = false;
-    aiTest.textContent = "Test";
+    aiTest.textContent = failed ? "Retry" : "Test";
   }
+}
+
+function formatAiError(error: unknown): string {
+  const message = String(error).slice(0, 320);
+  if (/Authentication failed|HTTP 401|HTTP 403/i.test(message)) {
+    return message;
+  }
+  if (/HTTP 429|rate limit/i.test(message)) {
+    return "AI endpoint is rate limited — retried automatically; press Retry in a moment.";
+  }
+  if (/Network unavailable|timed out|timeout|connection|offline|transport|reset|DNS/i.test(message)) {
+    return "AI endpoint connection was unstable — retried automatically; check the URL/proxy, then Retry.";
+  }
+  return message;
 }
 
 function fillModelPicker(
@@ -6909,9 +6926,12 @@ function fillModelPicker(
   picker.append(placeholder);
 
   const groups: Array<[string, ModelInfo[]]> = [
-    ["Free", models.filter((model) => model.free === true)],
+    ["Free tier available", models.filter((model) => model.free === true)],
     ["Paid", models.filter((model) => model.free === false)],
-    ["Other", models.filter((model) => model.free === null)],
+    [
+      "Pricing unknown — check Google AI Studio",
+      models.filter((model) => model.free === null),
+    ],
   ];
   for (const [label, list] of groups) {
     if (list.length === 0) continue;
@@ -6940,7 +6960,7 @@ async function findModels(): Promise<void> {
   const label = aiFindModels.textContent ?? "Find models";
   aiFindModels.disabled = true;
   aiFindModels.textContent = "Looking…";
-  aiStatus.textContent = "Asking the endpoint for its model list…";
+  aiStatus.textContent = "Asking the endpoint for its model list (transient network errors retry automatically)…";
   try {
     await saveAiConfig(false);
     const models = await invoke<ModelInfo[]>("ai_list_models");
@@ -6961,16 +6981,18 @@ async function findModels(): Promise<void> {
 
     const free = models.filter((model) => model.free === true).length;
     const paid = models.filter((model) => model.free === false).length;
+    const unknown = models.filter((model) => model.free === null).length;
     const counts = [
-      free > 0 ? `${free} free` : "",
+      free > 0 ? `${free} free tier` : "",
       paid > 0 ? `${paid} paid` : "",
+      unknown > 0 ? `${unknown} pricing unknown` : "",
     ]
       .filter(Boolean)
       .join(" · ");
     aiStatus.textContent = `${models.length} model${models.length === 1 ? "" : "s"} found${counts ? ` · ${counts}` : ""}. Pick one from the list.`;
     aiModelPick.focus();
   } catch (error) {
-    aiStatus.textContent = String(error);
+    aiStatus.textContent = `Last failed: ${formatAiError(error)}`;
   } finally {
     aiFindModels.disabled = false;
     aiFindModels.textContent = label;

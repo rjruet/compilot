@@ -530,6 +530,8 @@ pub enum AiError {
     MissingModel,
     InvalidConfig(String),
     Http(String),
+    Auth(String),
+    Request(String),
     Upstream(String),
     Parse(String),
     EmptyResponse {
@@ -562,7 +564,17 @@ impl fmt::Display for AiError {
             }
             AiError::MissingModel => write!(f, "Enter a model id for this endpoint."),
             AiError::InvalidConfig(message) => write!(f, "{}", message),
-            AiError::Http(message) => write!(f, "Could not reach the endpoint: {}", message),
+            AiError::Http(message) => {
+                write!(
+                    f,
+                    "Network unavailable — check the connection or endpoint ({}).",
+                    message
+                )
+            }
+            AiError::Auth(message) => write!(f, "Authentication failed: {}", message),
+            AiError::Request(message) => {
+                write!(f, "The endpoint rejected the request: {}", message)
+            }
             AiError::Upstream(message) => write!(f, "The endpoint returned an error: {}", message),
             AiError::Parse(message) => write!(f, "Could not read the response: {}", message),
             AiError::EmptyResponse { message, .. } => write!(f, "{}", message),
@@ -584,6 +596,54 @@ impl AiError {
             }
         )
     }
+
+    pub fn is_auth(&self) -> bool {
+        matches!(self, AiError::Auth(_))
+    }
+
+    pub fn is_network(&self) -> bool {
+        matches!(self, AiError::Http(_))
+    }
+
+    pub fn is_request(&self) -> bool {
+        matches!(self, AiError::Request(_))
+    }
+}
+
+fn transient_http_status(status: u16) -> bool {
+    status == 408 || status == 429 || (500..=599).contains(&status)
+}
+
+fn auth_http_status(status: u16) -> bool {
+    status == 401 || status == 403
+}
+
+fn retry_after_secs(response: &ureq::Response) -> Option<u64> {
+    response
+        .header("Retry-After")
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map(|seconds| seconds.min(5))
+}
+
+fn retry_delay(attempt: u32, retry_after: Option<u64>) -> Duration {
+    if let Some(seconds) = retry_after {
+        return Duration::from_secs(seconds.clamp(1, 5));
+    }
+    let millis = 80u64.saturating_mul(1u64 << attempt.min(4)).min(1_500);
+    // Small deterministic jitter derived from the attempt keeps tests stable.
+    Duration::from_millis(millis + u64::from(attempt) * 17)
+}
+
+fn http_status_error(status: u16, key: &str, body: &str) -> AiError {
+    let detail = sanitize(body.trim(), key);
+    if auth_http_status(status) {
+        return AiError::Auth(sanitize(&format!("HTTP {}: {}", status, detail), key));
+    }
+    let message = sanitize(&format!("HTTP {}: {}", status, detail), key);
+    if !(400..500).contains(&status) || transient_http_status(status) {
+        return AiError::Upstream(message);
+    }
+    AiError::Request(message)
 }
 
 fn empty_response(reason: EmptyReason) -> AiError {
@@ -1102,6 +1162,9 @@ pub struct ModelInfo {
 /// uses `/inference/go/v1/models`, not its `/openai/v1` chat base plus `models`.
 pub fn models_url(config: &AiConfig) -> String {
     let base = config.active_base_url().trim().trim_end_matches('/');
+    if config.format == ApiFormat::Google {
+        return join_url(base, "models");
+    }
     if config.provider == AiProvider::OpenCode {
         match (config.opencode_lane, base) {
             (OpenCodeLane::Zen, OPENCODE_ZEN_BASE_URL) => OPENCODE_ZEN_MODELS_URL.to_string(),
@@ -1113,9 +1176,9 @@ pub fn models_url(config: &AiConfig) -> String {
     }
 }
 
-/// Read the models an OpenAI-compatible endpoint advertises. This is what
-/// makes local servers (Ollama, LM Studio, llama.cpp) and hosted gateways easy
-/// to configure: pick from the list instead of typing an id from memory.
+/// Read the models an endpoint advertises. OpenAI-compatible endpoints use
+/// `data[].id` or `models[].name`; Google AI Studio uses the Gemini `models`
+/// endpoint with `supportedGenerationMethods` and display names.
 pub fn list_models(config: &AiConfig, key: &str) -> Result<Vec<ModelInfo>, AiError> {
     list_models_with_session(config, key, &config.opencode_session_id)
 }
@@ -1125,15 +1188,18 @@ pub fn list_models_with_session(
     key: &str,
     session_id: &str,
 ) -> Result<Vec<ModelInfo>, AiError> {
-    if config.format != ApiFormat::OpenAiCompatible {
+    if config.format != ApiFormat::OpenAiCompatible && config.format != ApiFormat::Google {
         return Err(AiError::InvalidConfig(
-            "Model discovery works with OpenAI-compatible endpoints; type the model id for this provider."
+            "Model discovery works with OpenAI-compatible and Google Gemini endpoints; type the model id for this provider."
                 .to_string(),
         ));
     }
     validate_base_url(config.active_base_url())?;
     let key = key.trim();
-    if config.provider == AiProvider::OpenCode {
+    if config.format == ApiFormat::Google && key.is_empty() {
+        return Err(AiError::MissingKey);
+    }
+    if config.provider == AiProvider::OpenCode && config.format == ApiFormat::OpenAiCompatible {
         // The public inference catalog is readable without a key. A key, when
         // present, narrows it to the workspace's available models.
         validate_session_id(session_id)?;
@@ -1142,13 +1208,20 @@ pub fn list_models_with_session(
     let url = models_url(config);
     let agent = http_agent();
     let mut call = agent.get(&url);
-    if !key.is_empty() {
-        call = call.set("Authorization", &format!("Bearer {}", key));
-    }
-    if config.provider == AiProvider::OpenCode {
-        call = call
-            .set("User-Agent", OPENCODE_USER_AGENT)
-            .set("x-opencode-session", session_id);
+    if config.format == ApiFormat::Google {
+        if !key.is_empty() {
+            call = call.set("x-goog-api-key", key);
+        }
+        call = call.set("Accept", "application/json");
+    } else {
+        if !key.is_empty() {
+            call = call.set("Authorization", &format!("Bearer {}", key));
+        }
+        if config.provider == AiProvider::OpenCode {
+            call = call
+                .set("User-Agent", OPENCODE_USER_AGENT)
+                .set("x-opencode-session", session_id);
+        }
     }
     let body = match call.call() {
         Ok(response) => response
@@ -1156,22 +1229,116 @@ pub fn list_models_with_session(
             .map_err(|error| AiError::Http(sanitize(&error.to_string(), key)))?,
         Err(ureq::Error::Status(code, response)) => {
             let body = response.into_string().unwrap_or_default();
-            return Err(AiError::Upstream(sanitize(
-                &format!("HTTP {}: {}", code, body.trim()),
-                key,
-            )));
+            return Err(http_status_error(code, key, &body));
         }
         Err(ureq::Error::Transport(error)) => {
             return Err(AiError::Http(sanitize(&error.to_string(), key)));
         }
     };
-    let mut models = parse_models(&body)?;
-    if is_local_base(config.active_base_url()) {
+    let mut models = if config.format == ApiFormat::Google {
+        parse_google_models(&body)?
+    } else {
+        parse_models(&body)?
+    };
+    if config.format == ApiFormat::OpenAiCompatible && is_local_base(config.active_base_url()) {
         for model in &mut models {
             model.free = Some(true);
         }
     }
     Ok(models)
+}
+
+/// Parse Google AI Studio's `models[]` response. Only models that support
+/// `generateContent` are listed; `models/` prefixes are normalized and a dated
+/// tier table marks known free/paid families, leaving new models unknown.
+pub fn parse_google_models(body: &str) -> Result<Vec<ModelInfo>, AiError> {
+    let value: Value =
+        serde_json::from_str(body).map_err(|_| AiError::Parse("response was not JSON".into()))?;
+    let entries = value
+        .get("models")
+        .and_then(Value::as_array)
+        .ok_or_else(|| AiError::Parse("the endpoint returned no models".into()))?;
+    let mut models: Vec<ModelInfo> = Vec::new();
+    for entry in entries {
+        let Some(raw_name) = entry.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let raw_name = raw_name.trim();
+        let id = raw_name.strip_prefix("models/").unwrap_or(raw_name);
+        if id.is_empty() {
+            continue;
+        }
+        if let Some(methods) = entry
+            .get("supportedGenerationMethods")
+            .and_then(Value::as_array)
+        {
+            let supports_generate = methods
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|method| method == "generateContent");
+            if !supports_generate {
+                continue;
+            }
+        }
+        let name = entry
+            .get("displayName")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(id);
+        if !models.iter().any(|existing| existing.id == id) {
+            models.push(ModelInfo {
+                id: id.to_string(),
+                name: name.to_string(),
+                free: google_model_tier(id),
+            });
+        }
+    }
+    if models.is_empty() {
+        return Err(AiError::Parse("the endpoint returned no models".into()));
+    }
+    sort_models(&mut models);
+    Ok(models)
+}
+
+/// Dated Google AI Studio tier hint. The models API does not expose a reliable
+/// billing flag; known fast/flash families are marked free-tier, pro/paid media
+/// families paid, and anything newer stays unknown for the UI to label.
+pub fn google_model_tier(id: &str) -> Option<bool> {
+    let lower = id.trim().to_ascii_lowercase();
+    if lower.is_empty()
+        || lower.contains("embedding")
+        || lower.contains("aqa")
+        || lower.contains("imagen")
+        || lower.contains("veo")
+        || lower.contains("lyria")
+    {
+        return None;
+    }
+    if lower.contains("flash")
+        || lower.starts_with("gemini-2.0-flash")
+        || lower.starts_with("gemini-2.5-flash")
+    {
+        return Some(true);
+    }
+    if lower.contains("pro") || lower.contains("ultra") || lower.contains("nano-banana") {
+        return Some(false);
+    }
+    None
+}
+
+fn sort_models(models: &mut [ModelInfo]) {
+    models.sort_by(|left, right| {
+        let rank = |model: &ModelInfo| match model.free {
+            Some(true) => 0,
+            None => 1,
+            Some(false) => 2,
+        };
+        rank(left)
+            .cmp(&rank(right))
+            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+            .then_with(|| left.id.cmp(&right.id))
+    });
 }
 
 /// Parse both the OpenAI `data[].id` shape and the Ollama `models[].name`
@@ -1194,17 +1361,7 @@ pub fn parse_models(body: &str) -> Result<Vec<ModelInfo>, AiError> {
         }
     }
 
-    models.sort_by(|left, right| {
-        let rank = |model: &ModelInfo| match model.free {
-            Some(true) => 0,
-            None => 1,
-            Some(false) => 2,
-        };
-        rank(left)
-            .cmp(&rank(right))
-            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
-            .then_with(|| left.id.cmp(&right.id))
-    });
+    sort_models(&mut models);
     if models.is_empty() {
         return Err(AiError::Parse("the endpoint returned no models".into()));
     }
@@ -1325,8 +1482,9 @@ pub fn execute_with_session(
     }
     let started = Instant::now();
     let mut attempt_config = config.clone();
-    let mut last_error: Option<AiError> = None;
-    for attempt in 0..2 {
+    let mut transient_attempts = 0u32;
+    let mut empty_retried = false;
+    loop {
         let prepared = prepare_with_session(&attempt_config, key, request, session_id)?;
         let mut call = http_agent()
             .post(&prepared.url)
@@ -1340,25 +1498,36 @@ pub fn execute_with_session(
         let body = match call.send_json(prepared.body.clone()) {
             Ok(response) => {
                 let status = response.status();
+                let retry_after = retry_after_secs(&response);
                 let body = response
                     .into_string()
                     .map_err(|e| AiError::Http(sanitize(&e.to_string(), key)))?;
                 if !(200..300).contains(&status) {
-                    return Err(AiError::Upstream(sanitize(
-                        &format!("HTTP {}: {}", status, body.trim()),
-                        key,
-                    )));
+                    if transient_http_status(status) && transient_attempts < 2 {
+                        std::thread::sleep(retry_delay(transient_attempts, retry_after));
+                        transient_attempts += 1;
+                        continue;
+                    }
+                    return Err(http_status_error(status, key, &body));
                 }
                 body
             }
             Err(ureq::Error::Status(code, response)) => {
+                let retry_after = retry_after_secs(&response);
                 let body = response.into_string().unwrap_or_default();
-                return Err(AiError::Upstream(sanitize(
-                    &format!("HTTP {}: {}", code, body.trim()),
-                    key,
-                )));
+                if transient_http_status(code) && transient_attempts < 2 {
+                    std::thread::sleep(retry_delay(transient_attempts, retry_after));
+                    transient_attempts += 1;
+                    continue;
+                }
+                return Err(http_status_error(code, key, &body));
             }
             Err(ureq::Error::Transport(error)) => {
+                if transient_attempts < 2 {
+                    std::thread::sleep(retry_delay(transient_attempts, None));
+                    transient_attempts += 1;
+                    continue;
+                }
                 return Err(AiError::Http(sanitize(&error.to_string(), key)));
             }
         };
@@ -1377,20 +1546,19 @@ pub fn execute_with_session(
             }
             Err(error) => {
                 let can_retry =
-                    attempt == 0 && error.retryable_empty() && attempt_config.max_tokens < 4_096;
+                    !empty_retried && error.retryable_empty() && attempt_config.max_tokens < 4_096;
                 if can_retry {
+                    empty_retried = true;
                     attempt_config.max_tokens = attempt_config
                         .max_tokens
                         .saturating_mul(2)
                         .clamp(256, 4_096);
-                    last_error = Some(error);
                     continue;
                 }
                 return Err(error);
             }
         }
     }
-    Err(last_error.unwrap_or(AiError::Parse("response was empty".into())))
 }
 
 /// Run an OpenAI-compatible request as Server-Sent Events. Each content delta is
@@ -1413,34 +1581,54 @@ pub fn execute_streaming_with_session(
     }
     let prepared = prepare_streaming_with_session(config, key, request, session_id)?;
     let started = Instant::now();
-    let mut call = http_agent()
-        .post(&prepared.url)
-        .timeout(Duration::from_secs(config.timeout_secs.clamp(5, 120)));
-    for (name, value) in &prepared.headers {
-        call = call.set(name, value);
-    }
-
-    let response = match call.send_json(prepared.body.clone()) {
-        Ok(response) => response,
-        Err(ureq::Error::Status(code, response)) => {
-            let body = response.into_string().unwrap_or_default();
-            return Err(AiError::Upstream(sanitize(
-                &format!("HTTP {}: {}", code, body.trim()),
-                key,
-            )));
-        }
-        Err(ureq::Error::Transport(error)) => {
-            return Err(AiError::Http(sanitize(&error.to_string(), key)));
+    let response = {
+        let mut transient_attempts = 0u32;
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(AiError::Cancelled);
+            }
+            let mut call = http_agent()
+                .post(&prepared.url)
+                .timeout(Duration::from_secs(config.timeout_secs.clamp(5, 120)));
+            for (name, value) in &prepared.headers {
+                call = call.set(name, value);
+            }
+            match call.send_json(prepared.body.clone()) {
+                Ok(response) => {
+                    let status = response.status();
+                    if !(200..300).contains(&status) {
+                        let retry_after = retry_after_secs(&response);
+                        let body = response.into_string().unwrap_or_default();
+                        if transient_http_status(status) && transient_attempts < 2 {
+                            std::thread::sleep(retry_delay(transient_attempts, retry_after));
+                            transient_attempts += 1;
+                            continue;
+                        }
+                        return Err(http_status_error(status, key, &body));
+                    }
+                    break response;
+                }
+                Err(ureq::Error::Status(code, response)) => {
+                    let retry_after = retry_after_secs(&response);
+                    let body = response.into_string().unwrap_or_default();
+                    if transient_http_status(code) && transient_attempts < 2 {
+                        std::thread::sleep(retry_delay(transient_attempts, retry_after));
+                        transient_attempts += 1;
+                        continue;
+                    }
+                    return Err(http_status_error(code, key, &body));
+                }
+                Err(ureq::Error::Transport(error)) => {
+                    if transient_attempts < 2 {
+                        std::thread::sleep(retry_delay(transient_attempts, None));
+                        transient_attempts += 1;
+                        continue;
+                    }
+                    return Err(AiError::Http(sanitize(&error.to_string(), key)));
+                }
+            }
         }
     };
-    let status = response.status();
-    if !(200..300).contains(&status) {
-        let body = response.into_string().unwrap_or_default();
-        return Err(AiError::Upstream(sanitize(
-            &format!("HTTP {}: {}", status, body.trim()),
-            key,
-        )));
-    }
 
     let reader = BufReader::new(response.into_reader());
     let mut text = String::new();
@@ -2176,5 +2364,264 @@ mod tests {
             list_models(&config, "key").unwrap_err(),
             AiError::InvalidConfig(_)
         ));
+    }
+
+    #[test]
+    fn parses_google_models_into_free_paid_and_unknown_groups() {
+        let body = r#"{
+          "models": [
+            {"name":"models/gemini-2.5-pro","displayName":"Gemini 2.5 Pro","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-2.5-flash","displayName":"Gemini 2.5 Flash","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-3-flash-preview","displayName":"Gemini 3 Flash","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/text-embedding-004","displayName":"Embedding","supportedGenerationMethods":["embedContent"]},
+            {"name":"models/gemini-future","displayName":"Future","supportedGenerationMethods":["generateContent"]}
+          ]
+        }"#;
+        let models = parse_google_models(body).unwrap();
+        assert_eq!(models.len(), 4);
+        assert!(models.iter().all(|m| !m.id.starts_with("models/")));
+        let flash = models.iter().find(|m| m.id == "gemini-2.5-flash").unwrap();
+        assert_eq!(flash.free, Some(true));
+        let pro = models.iter().find(|m| m.id == "gemini-2.5-pro").unwrap();
+        assert_eq!(pro.free, Some(false));
+        let future = models.iter().find(|m| m.id == "gemini-future").unwrap();
+        assert_eq!(future.free, None);
+        // Free models sort before unknown and paid models.
+        assert_eq!(models[0].free, Some(true));
+        assert_eq!(models.last().unwrap().free, Some(false));
+        let config = cfg(
+            ApiFormat::Google,
+            "https://generativelanguage.googleapis.com/v1beta",
+        );
+        assert_eq!(
+            models_url(&config),
+            "https://generativelanguage.googleapis.com/v1beta/models"
+        );
+    }
+
+    #[test]
+    fn google_model_tier_catalog_is_conservative() {
+        assert_eq!(google_model_tier("gemini-2.5-flash"), Some(true));
+        assert_eq!(google_model_tier("gemini-2.5-flash-lite"), Some(true));
+        assert_eq!(google_model_tier("gemini-2.5-pro"), Some(false));
+        assert_eq!(google_model_tier("gemini-3-pro-preview"), Some(false));
+        assert_eq!(google_model_tier("gemini-future"), None);
+        assert_eq!(google_model_tier("text-embedding-004"), None);
+        assert_eq!(google_model_tier("imagen-4.0"), None);
+    }
+
+    #[test]
+    fn execute_retries_transient_http_and_does_not_retry_auth_errors() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let calls = std::sync::Arc::new(AtomicUsize::new(0));
+        let calls_for_server = calls.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(2) {
+                let mut stream = stream.unwrap();
+                read_http_request(&mut stream);
+                let attempt = calls_for_server.fetch_add(1, AtomicOrdering::SeqCst);
+                let (status, body) = if attempt == 0 {
+                    ("500 Internal Server Error", "{}")
+                } else {
+                    (
+                        "200 OK",
+                        "{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}",
+                    )
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        let config = AiConfig {
+            enabled: true,
+            provider: AiProvider::Other,
+            format: ApiFormat::OpenAiCompatible,
+            base_url: format!("http://127.0.0.1:{port}/v1"),
+            model: "test-model".into(),
+            timeout_secs: 5,
+            ..AiConfig::default()
+        };
+        let result = execute(&config, "test-key", &request(AiAction::Rewrite, "hi")).unwrap();
+        assert_eq!(result.text, "ok");
+        assert_eq!(calls.load(AtomicOrdering::SeqCst), 2);
+
+        let auth_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let auth_port = auth_listener.local_addr().unwrap().port();
+        let auth_calls = std::sync::Arc::new(AtomicUsize::new(0));
+        let auth_calls_for_server = auth_calls.clone();
+        std::thread::spawn(move || {
+            for stream in auth_listener.incoming().take(3) {
+                let mut stream = stream.unwrap();
+                read_http_request(&mut stream);
+                auth_calls_for_server.fetch_add(1, AtomicOrdering::SeqCst);
+                let body = "{\"error\":{\"message\":\"bad key\"}}";
+                let response = format!(
+                    "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        let auth_config = AiConfig {
+            base_url: format!("http://127.0.0.1:{auth_port}/v1"),
+            ..config
+        };
+        let error =
+            execute(&auth_config, "test-key", &request(AiAction::Rewrite, "hi")).unwrap_err();
+        assert!(error.is_auth(), "expected auth error, got {error}");
+        assert_eq!(auth_calls.load(AtomicOrdering::SeqCst), 1);
+    }
+
+    #[test]
+    fn google_model_discovery_uses_header_key_filters_and_normalizes() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = Arc::new(Mutex::new(String::new()));
+        let seen_for_server = seen.clone();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_http_request(&mut stream);
+            *seen_for_server.lock().unwrap() = request;
+            let body = r#"{"models":[
+                {"name":"models/gemini-2.5-pro","displayName":"Gemini 2.5 Pro","supportedGenerationMethods":["generateContent"]},
+                {"name":"models/gemini-2.5-flash","displayName":"Gemini 2.5 Flash","supportedGenerationMethods":["generateContent"]},
+                {"name":"models/gemini-new","displayName":"Gemini New","supportedGenerationMethods":["generateContent"]},
+                {"name":"models/embedding-001","displayName":"Embedding","supportedGenerationMethods":["embedContent"]}
+            ]}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+        });
+        let config = AiConfig {
+            enabled: true,
+            provider: AiProvider::Other,
+            format: ApiFormat::Google,
+            base_url: format!("http://127.0.0.1:{port}/v1beta"),
+            model: "gemini-2.5-flash".into(),
+            ..AiConfig::default()
+        };
+        let models = list_models_with_session(&config, "google-test-key", "").unwrap();
+        let request = seen.lock().unwrap().clone();
+        assert!(
+            request.starts_with("GET /v1beta/models HTTP/1.1\r\n"),
+            "{request}"
+        );
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("x-goog-api-key: google-test-key"));
+        assert!(!request.contains("?key="));
+        assert!(!request
+            .lines()
+            .next()
+            .unwrap_or("")
+            .contains("google-test-key"));
+        assert_eq!(models.len(), 3);
+        assert!(models.iter().all(|model| !model.id.starts_with("models/")));
+        assert_eq!(models[0].id, "gemini-2.5-flash");
+        assert_eq!(models[0].name, "Gemini 2.5 Flash");
+        assert_eq!(models[0].free, Some(true));
+        assert_eq!(models[1].id, "gemini-new");
+        assert_eq!(models[1].free, None);
+        assert_eq!(models.last().unwrap().id, "gemini-2.5-pro");
+        assert_eq!(models.last().unwrap().free, Some(false));
+        assert!(matches!(
+            list_models_with_session(&config, "", "").unwrap_err(),
+            AiError::MissingKey
+        ));
+    }
+
+    #[test]
+    fn request_errors_are_not_retried() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let calls = std::sync::Arc::new(AtomicUsize::new(0));
+        let calls_for_server = calls.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(2) {
+                let mut stream = stream.unwrap();
+                read_http_request(&mut stream);
+                calls_for_server.fetch_add(1, AtomicOrdering::SeqCst);
+                let body = r#"{"error":{"message":"bad request"}}"#;
+                let response = format!(
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        let config = AiConfig {
+            enabled: true,
+            provider: AiProvider::Other,
+            format: ApiFormat::OpenAiCompatible,
+            base_url: format!("http://127.0.0.1:{port}/v1"),
+            model: "test-model".into(),
+            ..AiConfig::default()
+        };
+        let error = execute(&config, "test-key", &request(AiAction::Rewrite, "hi")).unwrap_err();
+        assert!(error.is_request(), "expected request error, got {error}");
+        assert_eq!(calls.load(AtomicOrdering::SeqCst), 1);
+    }
+
+    #[test]
+    fn retry_delay_bounds_backoff_and_honors_retry_after() {
+        assert_eq!(retry_delay(0, Some(2)), Duration::from_secs(2));
+        assert_eq!(retry_delay(0, Some(60)), Duration::from_secs(5));
+        assert_eq!(retry_delay(0, Some(0)), Duration::from_secs(1));
+        let first = retry_delay(0, None);
+        let second = retry_delay(1, None);
+        let capped = retry_delay(9, None);
+        assert!(first < second);
+        assert!(capped <= Duration::from_millis(1_600));
+    }
+
+    /// Read the complete HTTP request (headers plus Content-Length body) before
+    /// a mock server replies, so Windows never resets a half-read POST socket.
+    fn read_http_request(stream: &mut std::net::TcpStream) -> String {
+        use std::io::Read;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut data = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let read = stream.read(&mut buf).unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            data.extend_from_slice(&buf[..read]);
+            let text = String::from_utf8_lossy(&data);
+            if let Some(idx) = text.find("\r\n\r\n") {
+                let head = &text[..idx];
+                let len = head
+                    .lines()
+                    .find_map(|line| {
+                        let (key, value) = line.split_once(':')?;
+                        key.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())
+                            .flatten()
+                    })
+                    .unwrap_or(0);
+                if data.len() >= idx + 4 + len {
+                    break;
+                }
+            }
+        }
+        String::from_utf8_lossy(&data).into_owned()
     }
 }

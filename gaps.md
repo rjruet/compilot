@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (v0.1.27-preview publication: GitHub issue management)
+**Last revised:** 2026-12-18 (Slice A: Google AI Studio Gemini model discovery + reliable AI connectivity; prior v0.1.27-preview publication: GitHub issue management)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,24 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 56 (2026-12-18, Slice A — Google AI Studio + reliable AI connectivity):**
+`core/src/ai.rs` now lists Gemini models from `GET {base}/models` with
+`x-goog-api-key` header auth (required key, never in URL/logs), parses
+`models[]`, normalizes `models/` IDs, filters `generateContent`, and groups
+known flash families as free tier, pro/ultra families as paid, and unknown
+models as **Pricing unknown — check Google AI Studio** via a dated conservative
+catalog. Settings labels the preset **Google AI Studio (Gemini)** and keeps live
+model discovery. Request execution retries bounded transient failures
+(transport/DNS/timeout/reset, 408/429/5xx) up to 3 attempts with exponential
+backoff/jitter/`Retry-After` (1–5 s clamp) and cancellation; auth 401/403 (`Auth`)
+and 400/404/422 (`Request`) never retry; streaming retries only before output.
+Settings shows calm `Connecting…` / `Last failed: …` / `Retry` states. Evidence:
+core **195 passed / 2 ignored** (+3), desktop Rust **157 passed / 5 ignored**,
+npm build + **77 tests** (+4 static `ai-provider.test.mjs`), mobile **157
+passed**, bench `--check` PASS (175 samples, p50 0.004 / p95 0.008 / p99 0.019 ms;
+typos/grammar 100%, LID 99.1%), fmt PASS. Live authenticated Gemini requests and
+installed UI checks remain pending; no workflow Verified.
 
 **Revision 55 (2026-12-18, v0.1.27-preview publication):**
 PR #101 merged (`2fe2d84`), tag `v0.1.27-preview` pushed, release run

@@ -4,6 +4,14 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - Google AI Studio (Gemini) model discovery and reliable AI connectivity (Slice A)
+
+- [x] `core/src/ai.rs`: Google model discovery uses `GET /v1beta/models` with `x-goog-api-key` header auth (no URL key), requires a key, parses `models[]`, strips `models/` prefixes, filters `generateContent`, and groups known flash free / pro paid / unknown left unknown.
+- [x] `desktop/src/main.ts` + `desktop/web/index.html`: preset/format labels **Google AI Studio (Gemini)**, model picker groups **Free tier available / Paid / Pricing unknown — check Google AI Studio**, calm Test/Find models statuses (`Connecting…`, `Looking…`, `Last failed: …`, `Retry`).
+- [x] Retry classification in `core/src/ai.rs`: transient transport/408/429/5xx retried up to 3 attempts with backoff/jitter/`Retry-After` (1–5 s clamp), auth 401/403 `Auth` no retry, 400/404/422 `Request` no retry, response/parse errors separate; streaming retries only before output.
+- [x] Tests: core **195 passed / 2 ignored** (+3), desktop Rust **157 passed / 5 ignored**, npm build + **77 tests** (+4 static `ai-provider.test.mjs`), mobile core **157 passed**, bench `--check` PASS (175 samples; p50 0.004 / p95 0.008 / p99 0.019 ms), fmt PASS.
+- [ ] Live authenticated Google AI Studio model-list/inference check, installed UI check, and clean-profile artifact check remain pending; no workflow **Verified**.
+
 ## 2026-12-18 - v0.1.27-preview release prep
 
 - [x] Feature commit `a297d7f` on public `main`; CI run **50319706247** succeeded all jobs including main installer embedded OAuth build-info verification; `rjruet/compilot` and `rjruet/compilot-release` remain public with Issues enabled.

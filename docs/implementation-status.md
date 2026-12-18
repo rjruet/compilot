@@ -25,6 +25,38 @@ approved builds to `rjruet/compilot-release`. Hosted CI passes with the Node 24
 action majors (run 44924661810), including the NSIS installer and debug APK.
 See `docs/release-setup.md` for the secrets and signing setup.
 
+## 2026-12-18 - Google AI Studio (Gemini) model discovery and reliable AI connectivity (Slice A)
+
+- **Gemini provider/model list:** `core/src/ai.rs` now accepts `ApiFormat::Google`
+  in model discovery, calls `GET {base}/models` on
+  `https://generativelanguage.googleapis.com/v1beta`, sends the key only in the
+  `x-goog-api-key` header (never a URL/query or error/log), requires a saved key,
+  parses `models[]`, normalizes `models/` prefixes, filters to
+  `supportedGenerationMethods` containing `generateContent`, and sorts models
+  into free-tier / paid / unknown groups. A dated conservative catalog marks
+  known flash families free and pro/ultra families paid; unknown models stay
+  unknown and the UI groups them as **Pricing unknown — check Google AI Studio**.
+  Settings labels the preset **Google AI Studio (Gemini)** with live model
+  discovery.
+- **Connectivity/retries:** request paths retry bounded transient failures
+  (transport/DNS/timeout/reset, HTTP 408/429/5xx) up to 3 total attempts with
+  exponential backoff, deterministic jitter, `Retry-After` (clamped 1–5 s), and
+  cancellation checks; auth errors (401/403) are classified as `Auth` and never
+  retried, 400/404/422 request errors as `Request` and never retried, and
+  invalid/response errors stay separate. Streaming setup retries before any
+  output; no duplicate output is painted. Settings Test/Find models show calm
+  status text (`Connecting…`, `Looking…`, `Last failed: …`, `Retry`) and map
+  network/rate-limit errors to guidance instead of raw transport text.
+- **Tests/evidence:** core **195 passed / 2 ignored** (+3: Google model-list
+  header/normalization/filter test, request-error no-retry mock, retry-delay
+  bounds/Retry-After), including the existing retrying 500/auth no-retry test;
+  desktop Rust **157 passed / 5 ignored**; npm build + **77 tests** (+4 static
+  `ai-provider.test.mjs`); mobile core (`--no-default-features`) **157 passed**;
+  bench `--check` **PASS** (175 samples, p50 0.004 / p95 0.008 / p99 0.019 ms;
+  typos/grammar 100%, LID 99.1%); fmt PASS. Live authenticated Gemini
+  model-list/request checks and installed UI checks remain pending; no workflow
+  **Verified**.
+
 ## 2026-12-18 - v0.1.27-preview release prep
 
 - **Release prep:** GitHub issue management commit `a297d7f` on public `main`
