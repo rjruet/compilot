@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (v0.1.23-preview publication: opt-in metadata-only GitHub issue reporting slice)
+**Last revised:** 2026-12-18 (Phase 4 shared app.lekhok.desktop Drive sync and Sync/Backup UI slice)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,31 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 44 (2026-12-18, Phase 4 shared app.lekhok.desktop Drive sync and Sync/Backup UI):**
+Desktop Drive sync now uses the visible least-privilege `drive.file` scope and
+one `app.lekhok.desktop` folder per Google account containing one shared
+encrypted `lekhok-sync.lekbackup` snapshot; no per-device folders or files, all
+devices on that Google account auto-merge, update and modify the same data,
+while another Google account has its own separate folder. Folder/account/file
+ownership is verified before sync, each device confirms the shared folder, and
+a changed account/file/folder fails closed. Portable data includes portable
+settings, app permissions/styles, learned profile, non-secret AI endpoint config
+and dictionary metadata; API keys, OAuth tokens, logs, machine-local settings
+and pack/model binaries are excluded. Merge uses HLC per-field/per-app LWW with
+tombstones, additive dictionary metadata, deterministic learned-data merge, and
+Drive `If-Match` ETag conflict retry (3 attempts). Sync and Backup are separate
+Settings pages matching the requested screenshots (Google Drive row + Sync +
+Google API Disclosure + explanation + folder confirmation; Manual backup/Data
+backup/Backup, Restore/Data restore/Restore, storage warning); local manual
+backup payload includes AI config/dictionary metadata and stays compatible with
+Phase 2 backups. Legacy hidden appdata backup is staged once and merged.
+Gate: desktop 150/5 ignored (+10), npm build + 68 tests (+6), core 189/2
+ignored, mobile 157, predict_bench 640 calls p50 0.1459 / p95 0.2101 ms, bench
+PASS, FFI 12/1+2, Windows IME 23 + release DLL, caret 23/2, Android 29 JVM +
+debug APK + privacy/core sync PASS, contrast 174/0/12 review PASS, fmt PASS.
+Still open: live OAuth/visible-folder/two-device/ETag conflict/wrong-passphrase
+UI checks, installed artifact check, Android parity; no workflow Verified.
 
 **Revision 43 (2026-12-18, v0.1.23-preview publication):**
 PR #90 merged (`c173ea3`), tag `v0.1.23-preview` pushed, release run
@@ -1645,7 +1670,7 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 | A.2.2 | **Broad PII/secret detector coverage** | Keystroke advertises 16 detectors: cards, SSNs, emails, phones, IPv4/6, JWTs, bearer tokens, API keys, AWS secrets, private keys, OAuth tokens, IBANs, passwords, street addresses and custom regex. | ◐ `contains_secret` detects only a 13+ digit run or a 28+ character mixed digit token (`privacy.rs:45-77`). It does not cover most of the list above, including email addresses, phone numbers, OTPs, SSNs, IBANs, JWTs, bearer/API/OAuth tokens and private-key blocks. | P1 |
 | A.2.3 | **Custom privacy rules and a live outbound-payload inspector** | Keystroke ships a user-editable `privacy-rules.json` plus a settings inspector showing exactly what would leave the machine. | ✗ Privacy patterns are fixed in source. The AI review panel shows the result, and the Phase 3 issue reporter previews its exact metadata-only GitHub title/body before anything opens, but there is still no “show the exact AI prompt/request that would be sent” inspector or user-defined redaction rule editor. | P2 |
 | A.2.4 | **Temporary incognito / never-learn session** | SwiftKey has an explicit Incognito mode that turns learning off and changes the keyboard theme; Typeahead supports per-app learning controls. | ◐ Desktop has an Incognito switch that stops ghost model calls and all assist learning (including accepted-line and editor guards); Android still lacks a temporary no-learning mode. | P1 |
-| A.2.5 | **Clear disclosure of plaintext profile consequences and encrypted export** | TypeSeer documents exactly where its local files live; Keystroke documents its local data path and DPAPI use. | ◐ Settings -> Backup & Sync states that learned words, phrases, corrections and compatible preferences are encrypted with DPAPI locally and Argon2id + AES-256-GCM for `.lekbackup` export and Drive uploads; no AI key, OAuth token, proxy password or current field text is included. The encrypted payload does include learned words/phrases (the point of backup); Android has no encrypted export/protection UI yet. | P1 |
+| A.2.5 | **Clear disclosure of plaintext profile consequences and encrypted export** | TypeSeer documents exactly where its local files live; Keystroke documents its local data path and DPAPI use. | ◐ Settings -> Backup & Sync states that learned words, phrases, corrections and compatible preferences are encrypted with DPAPI locally and Argon2id + AES-256-GCM for `.lekbackup` export and Drive uploads; no AI key, OAuth token, proxy password or current field text is included. The encrypted payload includes learned words/phrases (the point of backup); Phase 4 shares one encrypted `app.lekhok.desktop/lekhok-sync.lekbackup` snapshot per Google account across that account's devices with deterministic merge and folder confirmation. Android has no encrypted export/protection UI yet. | P1 |
 
 ### A.3 Reusable text, snippets and clipboard
 
@@ -1653,7 +1678,7 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 |---|---|---|---|---|
 | A.3.1 | **Snippet / text-expander engine with triggers** | TypeSeer types an address, sign-off or whole reply from a trigger; SwiftKey supports clipboard shortcuts. | ✗ No snippet model, storage, trigger expansion, management UI or insertion path exists. Prediction learns words/phrases but cannot store a user-authored reusable block. | P1 |
 | A.3.2 | **Dynamic snippet placeholders and fill-in forms** | TypeSeer supports `{date}`, `{time}`, `{clipboard}`, `{input:Name}` and `{cursor}`. | ✗ None. | P2 |
-| A.3.3 | **Snippet import, export, and encrypted cross-device sync** | TypeSeer imports from TextExpander/Raycast/Espanso/macOS replacements and syncs through a user-chosen encrypted folder. | ◐ No snippet import/export or user-chosen sync folder. The learned profile now has encrypted `.lekbackup` export/import and opt-in Google Drive app-data backup/sync; snippets themselves remain absent. | P2 |
+| A.3.3 | **Snippet import, export, and encrypted cross-device sync** | TypeSeer imports from TextExpander/Raycast/Espanso/macOS replacements and syncs through a user-chosen encrypted folder. | ◐ No snippet import/export or user-chosen sync folder. The learned profile now has encrypted `.lekbackup` local backup/restore and one visible shared `app.lekhok.desktop` encrypted Drive snapshot per Google account with deterministic multi-device auto-merge; snippets themselves remain absent. | P2 |
 | A.3.4 | **Clipboard history and quick paste** | SwiftKey provides a managed clipboard with saved clips and shortcuts; Gboard/SwiftKey expose clipboard actions from the keyboard. | ✗ There is no clipboard manager. `clipboard_context` is a preference field only and is not wired into prediction. This is distinct from the existing opt-in clipboard-as-context gap in §3.5. | P2 |
 | A.3.5 | **Suggest a repeated sentence as a new snippet** | TypeSeer offers text you type often as a new snippet. | ✗ Lekhok learns bounded words/bigrams/trigrams/phrases but has no review flow that turns a repeated sentence into an editable snippet. | P2 |
 

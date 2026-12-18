@@ -4,6 +4,7 @@ mod ai_profiles;
 mod assist;
 mod backup;
 mod dictionary;
+mod drive_sync;
 mod issue_report;
 mod local_model;
 mod site_rules;
@@ -25,6 +26,7 @@ use lekhok_core::{
     TextCorrection,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -2016,25 +2018,25 @@ fn sync_app_gate(engine: &mut lekhok_core::Engine, settings: &DesktopSettings) {
 
 struct BackupState {
     app_data_dir: PathBuf,
-    drive: backup::DriveClient,
-    /// Backup passphrase kept only in memory for the current session when the
-    /// writer opts in. Never written to settings, logs or the profile.
+    /// Backup/sync passphrase kept only in memory for the current session when
+    /// the writer opts in. Never written to settings, logs or the profile.
     passphrase: Mutex<Option<String>>,
-    /// Serializes Drive upload/download/restore work between manual actions
-    /// and the opt-in auto-sync loop.
-    sync_lock: Mutex<()>,
+    syncing: AtomicBool,
     last_error: Mutex<Option<String>>,
 }
 
 impl BackupState {
     fn new(app_data_dir: PathBuf) -> Self {
         Self {
-            drive: backup::DriveClient::new(app_data_dir.clone()),
             app_data_dir,
             passphrase: Mutex::new(None),
-            sync_lock: Mutex::new(()),
+            syncing: AtomicBool::new(false),
             last_error: Mutex::new(None),
         }
+    }
+
+    fn sync_state_path(&self) -> PathBuf {
+        drive_sync::state_path(&self.app_data_dir)
     }
 
     fn session_passphrase(&self) -> Option<String> {
@@ -2056,6 +2058,25 @@ impl BackupState {
             *slot = value;
         }
     }
+
+    fn begin_sync(&self) -> Result<SyncGuard<'_>, String> {
+        if self
+            .syncing
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err("A sync is already in progress.".into());
+        }
+        Ok(SyncGuard(&self.syncing))
+    }
+}
+
+struct SyncGuard<'a>(&'a AtomicBool);
+
+impl Drop for SyncGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -2066,6 +2087,34 @@ struct BackupStatus {
     passphrase_in_memory: bool,
     auto_sync: bool,
     last_error: Option<String>,
+    scope: String,
+    needs_reconnect: bool,
+    account_key: Option<String>,
+    account_label: Option<String>,
+    root_folder_name: String,
+    root_folder_id: Option<String>,
+    shared_file_name: String,
+    shared_file_id: Option<String>,
+    folder_confirmed: bool,
+    folder_confirmed_at_unix: Option<u64>,
+    last_sync_unix: Option<u64>,
+    last_sync_summary: Option<String>,
+    device_id_short: String,
+    sync_state_schema: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncRunResult {
+    message: String,
+    changed_settings: bool,
+    changed_profile: bool,
+    changed_ai_config: bool,
+    uploaded: bool,
+    words: usize,
+    phrases: usize,
+    corrections: usize,
+    status: BackupStatus,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -2099,13 +2148,72 @@ fn backup_profile_path(state: &BackupState) -> PathBuf {
     state.app_data_dir.join("lekhok-profile.json")
 }
 
+fn current_desktop_settings(app: &tauri::AppHandle) -> Result<DesktopSettings, String> {
+    let desktop = app
+        .try_state::<DesktopState>()
+        .ok_or_else(|| "Settings unavailable.".to_string())?;
+    let guard = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?;
+    Ok(guard.clone())
+}
+
 fn backup_status_view(state: &BackupState, settings: &DesktopSettings) -> BackupStatus {
+    let device_id = backup::device_id(&state.app_data_dir);
+    let local = drive_sync::load_state(&state.sync_state_path(), &device_id);
+    let connected = backup::load_refresh_token().is_some();
+    let client_id_configured = !settings.drive_client_id.trim().is_empty();
+    let needs_reconnect = local.needs_reconnect
+        || (connected && local.scope != drive_sync::DRIVE_SCOPE && local.account_key.is_none());
+    let folder_confirmed = local.root_folder_id.is_some()
+        && local.confirmed_folder_id == local.root_folder_id
+        && local.account_key.is_some();
+    let drive_message = if !connected {
+        if client_id_configured {
+            "Not connected. Click Sync to sign in with Google Drive.".to_string()
+        } else {
+            "Enter a Google OAuth desktop client ID once under Google API setup, then click Sync."
+                .to_string()
+        }
+    } else if needs_reconnect {
+        "Reconnect Google Drive to grant drive.file access to the shared app.lekhok.desktop folder."
+            .to_string()
+    } else if folder_confirmed {
+        "Connected to the shared app.lekhok.desktop folder.".to_string()
+    } else {
+        "Connected. Confirm the shared app.lekhok.desktop folder before syncing.".to_string()
+    };
+    let drive = backup::DriveStatus {
+        client_id_configured,
+        client_secret_stored: backup::load_client_secret().is_some(),
+        connected,
+        file_id: local.shared_file_id.clone(),
+        last_sync_unix: local.last_sync_unix,
+        last_hash: None,
+        last_content_hash: local.last_remote_etag.clone(),
+        message: drive_message,
+    };
     BackupStatus {
-        drive: state.drive.status(&settings.drive_client_id),
+        drive,
         local_profile_protected: backup::profile_is_protected(&backup_profile_path(state)),
         passphrase_in_memory: state.session_passphrase().is_some(),
         auto_sync: settings.drive_auto_sync,
-        last_error: state.last_error(),
+        last_error: state.last_error().or(local.last_error.clone()),
+        scope: drive_sync::DRIVE_SCOPE.to_string(),
+        needs_reconnect,
+        account_key: local.account_key.clone(),
+        account_label: local.account_label.clone(),
+        root_folder_name: drive_sync::ROOT_FOLDER_NAME.to_string(),
+        root_folder_id: local.root_folder_id.clone(),
+        shared_file_name: drive_sync::SHARED_FILE_NAME.to_string(),
+        shared_file_id: local.shared_file_id.clone(),
+        folder_confirmed,
+        folder_confirmed_at_unix: local.confirmed_at_unix,
+        last_sync_unix: local.last_sync_unix,
+        last_sync_summary: local.last_sync_summary.clone(),
+        device_id_short: drive_sync::device_short_id(&device_id),
+        sync_state_schema: drive_sync::STATE_SCHEMA,
     }
 }
 
@@ -2131,6 +2239,7 @@ fn backup_settings_snapshot(settings: &DesktopSettings) -> serde_json::Value {
         "assistLearning": settings.assist_learning,
         "assistWindowContext": settings.assist_window_context,
         "assistStyles": &settings.assist_styles,
+        "floatingAiEnabled": settings.floating_ai_enabled,
         "acceptKey": &settings.accept_key,
         "wordKey": &settings.word_key,
         "dismissKey": &settings.dismiss_key,
@@ -2231,6 +2340,7 @@ fn merge_backup_settings(settings: &mut DesktopSettings, value: &serde_json::Val
     set_bool!(assist_incognito, "assistIncognito");
     set_bool!(assist_learning, "assistLearning");
     set_bool!(assist_window_context, "assistWindowContext");
+    set_bool!(floating_ai_enabled, "floatingAiEnabled");
     set_enum!(
         accept_key,
         "acceptKey",
@@ -2305,6 +2415,190 @@ fn merge_backup_settings(settings: &mut DesktopSettings, value: &serde_json::Val
         }
     }
     changed
+}
+
+/// Non-secret AI endpoint settings eligible for sync/backup. The API key,
+/// masked hint, enabled opt-in, session id and usage counters stay local.
+fn portable_ai_config_value(config: &AiConfig) -> Value {
+    let mut value = serde_json::to_value(config).unwrap_or(Value::Null);
+    if let Some(object) = value.as_object_mut() {
+        for key in [
+            "enabled",
+            "requestsThisMonth",
+            "periodStartUnix",
+            "keyHint",
+            "keyPresent",
+            "opencodeSessionId",
+        ] {
+            object.remove(key);
+        }
+    }
+    value
+}
+
+fn apply_portable_ai_config(app: &tauri::AppHandle, value: &Value) -> Result<bool, String> {
+    let Some(source) = value.as_object() else {
+        return Ok(false);
+    };
+    let store = ai_store(app)?;
+    let current = store.load()?;
+    let current_portable = portable_ai_config_value(&current);
+    if &current_portable == value {
+        return Ok(false);
+    }
+    let mut base = serde_json::to_value(&current).map_err(|error| error.to_string())?;
+    let Some(base_object) = base.as_object_mut() else {
+        return Ok(false);
+    };
+    for key in [
+        "schemaVersion",
+        "provider",
+        "format",
+        "baseUrl",
+        "model",
+        "opencodeLane",
+        "opencodeZenBaseUrl",
+        "opencodeZenModel",
+        "opencodeGoBaseUrl",
+        "opencodeGoModel",
+        "maxTokens",
+        "temperature",
+        "timeoutSecs",
+        "monthlyRequestLimit",
+    ] {
+        if let Some(next) = source.get(key) {
+            base_object.insert(key.to_string(), next.clone());
+        }
+    }
+    let mut next = AiConfig::from_json(&base.to_string()).map_err(|error| error.to_string())?;
+    // Keep device-local/auth-sensitive state untouched.
+    next.enabled = current.enabled;
+    next.opencode_session_id = current.opencode_session_id.clone();
+    next.requests_this_month = current.requests_this_month;
+    next.period_start_unix = current.period_start_unix;
+    next.key_hint = current.key_hint.clone();
+    next.key_present = current.key_present;
+    next.normalize();
+    if portable_ai_config_value(&next) == current_portable {
+        return Ok(false);
+    }
+    store.save_config(&next)?;
+    Ok(true)
+}
+
+fn dictionary_sync_metadata(app: &tauri::AppHandle) -> BTreeMap<String, Value> {
+    let Some(state) = app.try_state::<dictionary::DictionaryState>() else {
+        return BTreeMap::new();
+    };
+    let status = state.status();
+    if !status.installed || status.id.trim().is_empty() {
+        return BTreeMap::new();
+    }
+    let mut map = BTreeMap::new();
+    map.insert(
+        status.id.clone(),
+        json!({
+            "id": status.id,
+            "version": status.version,
+            "license": status.license,
+            "source": status.source,
+            "attribution": status.attribution,
+            "entryCount": status.entry_count,
+            "validWordCount": status.valid_word_count,
+            "sha256": status.sha256,
+        }),
+    );
+    map
+}
+
+/// Portable local data for shared Drive sync/local backup. Machine-local
+/// settings, credentials, logs, caches and pack/model binaries are excluded.
+fn portable_data_from(
+    app: &tauri::AppHandle,
+    settings: &DesktopSettings,
+) -> drive_sync::PortableData {
+    let snapshot = backup_settings_snapshot(settings);
+    let mut scalar = BTreeMap::new();
+    if let Some(object) = snapshot.as_object() {
+        for (key, value) in object {
+            if !matches!(
+                key.as_str(),
+                "enabledApps" | "disabledApps" | "assistStyles"
+            ) {
+                scalar.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    let app_enabled = settings
+        .enabled_apps
+        .iter()
+        .cloned()
+        .map(|app| (app, true))
+        .collect();
+    let app_disabled = settings
+        .disabled_apps
+        .iter()
+        .cloned()
+        .map(|app| (app, true))
+        .collect();
+    let app_styles = settings
+        .assist_styles
+        .iter()
+        .map(|(app, style)| (app.clone(), Some(style.clone())))
+        .collect();
+    drive_sync::PortableData {
+        settings: scalar,
+        app_enabled,
+        app_disabled,
+        app_styles,
+        ai_config: Some(portable_ai_config_value(&load_ai_config(app))),
+        dictionary_packs: dictionary_sync_metadata(app),
+    }
+}
+
+fn apply_portable_settings(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    desktop: &DesktopState,
+    runtime: &Arc<local_model::LocalModelRuntime>,
+    portable: &drive_sync::PortableData,
+) -> Result<bool, String> {
+    let mut value = serde_json::Map::new();
+    for (key, setting) in &portable.settings {
+        value.insert(key.clone(), setting.clone());
+    }
+    let enabled: Vec<String> = portable
+        .app_enabled
+        .iter()
+        .filter(|(_, enabled)| **enabled)
+        .map(|(app, _)| app.clone())
+        .collect();
+    let disabled: Vec<String> = portable
+        .app_disabled
+        .iter()
+        .filter(|(_, disabled)| **disabled)
+        .map(|(app, _)| app.clone())
+        .collect();
+    let mut styles = serde_json::Map::new();
+    for (app, style) in &portable.app_styles {
+        if let Some(style) = style {
+            styles.insert(app.clone(), json!(style));
+        }
+    }
+    value.insert("enabledApps".into(), json!(enabled));
+    value.insert("disabledApps".into(), json!(disabled));
+    value.insert("assistStyles".into(), Value::Object(styles));
+    let mut settings = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+    if merge_backup_settings(&mut settings, &Value::Object(value)) {
+        apply_desktop_settings(app, state, desktop, runtime, settings)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
 }
 
 fn build_backup_payload(
@@ -2392,15 +2686,21 @@ fn apply_restored_payload(
     } else {
         false
     };
+    let ai_applied = payload
+        .settings
+        .get("aiConfig")
+        .map(|value| apply_portable_ai_config(app, value))
+        .transpose()?
+        .unwrap_or(false);
     assist::refresh(app);
     let words = payload.profile.words.len();
     let phrases = payload.profile.phrases.len();
     let corrections = payload.profile.corrections.len();
-    let message = if profile_changed || settings_applied {
+    let message = if profile_changed || settings_applied || ai_applied {
         format!(
             "Backup merged: {words} words, {phrases} phrases, {corrections} corrections{}.",
-            if settings_applied {
-                "; compatible settings applied"
+            if settings_applied || ai_applied {
+                "; portable settings applied"
             } else {
                 ""
             }
@@ -2413,7 +2713,198 @@ fn apply_restored_payload(
         words,
         phrases,
         corrections,
-        settings_applied,
+        settings_applied: settings_applied || ai_applied,
+    })
+}
+
+fn apply_pending_legacy(app: &tauri::AppHandle, passphrase: &str) -> Result<(), String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    let pending = dir.join("legacy-pending.lekbackup");
+    if !pending.exists() {
+        return Ok(());
+    }
+    let envelope = std::fs::read_to_string(&pending)
+        .map_err(|_| "Could not read the pending legacy Drive backup.".to_string())?;
+    let payload = backup::open_payload(&envelope, passphrase).map_err(|_| {
+        "Could not decrypt the pending legacy Drive backup with this passphrase.".to_string()
+    })?;
+    let app_state = app
+        .try_state::<AppState>()
+        .ok_or_else(|| "Engine unavailable.".to_string())?;
+    let desktop_state = app
+        .try_state::<DesktopState>()
+        .ok_or_else(|| "Settings unavailable.".to_string())?;
+    let runtime = app
+        .try_state::<Arc<local_model::LocalModelRuntime>>()
+        .ok_or_else(|| "Runtime unavailable.".to_string())?;
+    apply_restored_payload(
+        app,
+        app_state.inner(),
+        desktop_state.inner(),
+        runtime.inner(),
+        &payload,
+    )?;
+    let _ = std::fs::remove_file(&pending);
+    Ok(())
+}
+
+async fn perform_sync(
+    app: tauri::AppHandle,
+    input_passphrase: String,
+    remember: bool,
+) -> Result<SyncRunResult, String> {
+    let backup = app
+        .try_state::<Arc<BackupState>>()
+        .map(|state| state.inner().clone())
+        .ok_or_else(|| "Backup state unavailable.".to_string())?;
+    let passphrase = resolve_backup_passphrase(&backup, &input_passphrase, remember)?;
+    let _guard = backup.begin_sync()?;
+    let settings = current_desktop_settings(&app)?;
+    let client_id = settings.drive_client_id.trim().to_string();
+    if client_id.is_empty() {
+        return Err("Enter a Google OAuth desktop client ID in Google API setup first.".into());
+    }
+    if backup::load_refresh_token().is_none() {
+        return Err("Connect Google Drive first.".into());
+    }
+    let device_id = backup::device_id(&backup.app_data_dir);
+    let state_path = backup.sync_state_path();
+    let state = drive_sync::load_state(&state_path, &device_id);
+    if state.scope != drive_sync::DRIVE_SCOPE
+        || state.account_key.is_none()
+        || state.needs_reconnect
+    {
+        return Err(
+            "Reconnect Google Drive to grant drive.file access to the shared app.lekhok.desktop folder."
+                .into(),
+        );
+    }
+    if state.confirmed_folder_id.is_none() || state.confirmed_folder_id != state.root_folder_id {
+        return Err("Confirm the shared app.lekhok.desktop folder before syncing.".into());
+    }
+    if let Err(error) = apply_pending_legacy(&app, &passphrase) {
+        return Err(error);
+    }
+    let settings = current_desktop_settings(&app)?;
+    let portable = portable_data_from(&app, &settings);
+    let profile = {
+        let app_state = app
+            .try_state::<AppState>()
+            .ok_or_else(|| "Engine unavailable.".to_string())?;
+        let engine = app_state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        engine.to_profile()
+    };
+    let client_secret = backup::load_client_secret();
+    let app_version = env!("CARGO_PKG_VERSION").to_string();
+    let now = unix_now();
+    let pass_clone = passphrase.clone();
+    let client_id_clone = client_id.clone();
+    let state_for_sync = state.clone();
+    let result = tauri::async_runtime::spawn_blocking(
+        move || -> Result<(drive_sync::SyncOutcome, drive_sync::LocalSyncState), String> {
+            let client =
+                drive_sync::SharedDriveClient::new(&client_id_clone, client_secret.as_deref())?;
+            drive_sync::synchronize_remote(
+                &client,
+                state_for_sync,
+                &portable,
+                profile,
+                &app_version,
+                &pass_clone,
+                now,
+            )
+        },
+    )
+    .await
+    .map_err(|error| format!("Sync task failed: {error}"))?;
+    let (outcome, new_state) = match result {
+        Ok(pair) => pair,
+        Err(error) => {
+            let mut failed = drive_sync::load_state(&state_path, &device_id);
+            if failed.last_known.is_none() {
+                failed.last_known = state.last_known.clone();
+                failed.clocks = state.clocks.clone();
+                failed.last_seen_max_clock = state.last_seen_max_clock;
+            }
+            if error.contains("authorization failed") {
+                failed.needs_reconnect = true;
+            }
+            let truncated: String = error.chars().take(240).collect();
+            failed.last_error = Some(truncated.clone());
+            let _ = drive_sync::save_state(&state_path, &failed);
+            backup.set_last_error(Some(truncated));
+            let status = backup_status_view(&backup, &settings);
+            let _ = app.emit("lekhok-backup-status", status);
+            return Err(error);
+        }
+    };
+
+    let (changed_settings, changed_profile, changed_ai) = {
+        let app_state = app
+            .try_state::<AppState>()
+            .ok_or_else(|| "Engine unavailable.".to_string())?;
+        let desktop_state = app
+            .try_state::<DesktopState>()
+            .ok_or_else(|| "Settings unavailable.".to_string())?;
+        let runtime = app
+            .try_state::<Arc<local_model::LocalModelRuntime>>()
+            .ok_or_else(|| "Runtime unavailable.".to_string())?;
+        let changed_settings = apply_portable_settings(
+            &app,
+            app_state.inner(),
+            desktop_state.inner(),
+            runtime.inner(),
+            &outcome.portable,
+        )?;
+        let changed_ai = match outcome.portable.ai_config.as_ref() {
+            Some(value) => apply_portable_ai_config(&app, value)?,
+            None => false,
+        };
+        let mut engine = app_state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        let mut local = engine.to_profile();
+        let changed_profile = backup::merge_profile(&mut local, &outcome.profile);
+        if changed_profile {
+            engine.import_profile(local);
+            engine
+                .save()
+                .map_err(|error| format!("Could not save the synced profile: {error}"))?;
+        }
+        (changed_settings, changed_profile, changed_ai)
+    };
+    assist::refresh(&app);
+    drive_sync::save_state(&state_path, &new_state)?;
+    backup.set_last_error(None);
+    let latest_settings = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| settings.clone())
+        })
+        .unwrap_or(settings);
+    let status = backup_status_view(&backup, &latest_settings);
+    let _ = app.emit("lekhok-backup-status", status.clone());
+    Ok(SyncRunResult {
+        message: outcome.message,
+        changed_settings,
+        changed_profile,
+        changed_ai_config: changed_ai,
+        uploaded: outcome.uploaded,
+        words: outcome.profile.words.len(),
+        phrases: outcome.profile.phrases.len(),
+        corrections: outcome.profile.corrections.len(),
+        status,
     })
 }
 
@@ -2438,60 +2929,23 @@ fn spawn_backup_auto_sync(app: tauri::AppHandle, backup: Arc<BackupState>) {
         let Some(passphrase) = backup.session_passphrase() else {
             continue;
         };
-        if !backup.drive.connected() {
+        if backup::load_refresh_token().is_none() || backup.syncing.load(Ordering::SeqCst) {
             continue;
         }
-        let Some(engine_state) = app.try_state::<AppState>() else {
-            continue;
-        };
-        let profile = match engine_state.engine.lock() {
-            Ok(engine) => engine.to_profile(),
-            Err(_) => continue,
-        };
-        let payload = backup::BackupPayload {
-            schema: backup::BACKUP_SCHEMA,
-            app_version: env!("CARGO_PKG_VERSION").to_string(),
-            exported_at_unix: unix_now(),
-            device_id: backup::device_id(&backup.app_data_dir),
-            profile,
-            settings: backup_settings_snapshot(&settings),
-        };
-        let content_hash = backup::payload_content_hash(&payload);
-        if backup.drive.stored_content_hash().as_deref() == Some(content_hash.as_str()) {
-            if backup.last_error().is_some() {
-                backup.set_last_error(None);
-                let status = backup_status_view(&backup, &settings);
-                let _ = app.emit("lekhok-backup-status", status);
-            }
+        let device_id = backup::device_id(&backup.app_data_dir);
+        let state = drive_sync::load_state(&backup.sync_state_path(), &device_id);
+        if state.scope != drive_sync::DRIVE_SCOPE
+            || state.account_key.is_none()
+            || state.needs_reconnect
+            || state.confirmed_folder_id.is_none()
+            || state.confirmed_folder_id != state.root_folder_id
+        {
             continue;
         }
-        let Ok(_guard) = backup.sync_lock.try_lock() else {
-            continue;
-        };
-        let client_id = settings.drive_client_id.trim().to_string();
-        let client_secret = backup::load_client_secret();
-        let result = backup::seal_payload(&payload, &passphrase).and_then(|sealed| {
-            backup
-                .drive
-                .upload_backup(&client_id, client_secret.as_deref(), &sealed, &content_hash)
-                .map(|_| ())
+        let app_handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = perform_sync(app_handle, passphrase, false).await;
         });
-        match result {
-            Ok(()) => {
-                backup.set_last_error(None);
-                let status = backup_status_view(&backup, &settings);
-                let _ = app.emit("lekhok-backup-status", status);
-            }
-            Err(error) => {
-                let message: String = format!("Auto-sync failed: {error}")
-                    .chars()
-                    .take(200)
-                    .collect();
-                backup.set_last_error(Some(message));
-                let status = backup_status_view(&backup, &settings);
-                let _ = app.emit("lekhok-backup-status", status);
-            }
-        }
     });
 }
 
@@ -2527,6 +2981,7 @@ fn backup_lock(
 
 #[tauri::command]
 fn backup_export(
+    app: tauri::AppHandle,
     window: tauri::Window,
     state: State<'_, AppState>,
     desktop: State<'_, DesktopState>,
@@ -2541,13 +2996,23 @@ fn backup_export(
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
-    let payload = {
+    let mut payload = {
         let engine = state
             .engine
             .lock()
             .map_err(|_| "engine lock poisoned".to_string())?;
         build_backup_payload(&engine, &settings, &backup.app_data_dir)
     };
+    if let Some(object) = payload.settings.as_object_mut() {
+        object.insert(
+            "aiConfig".into(),
+            portable_ai_config_value(&load_ai_config(&app)),
+        );
+        object.insert(
+            "dictionaryPacks".into(),
+            json!(dictionary_sync_metadata(&app)),
+        );
+    }
     let sealed = backup::seal_payload(&payload, &passphrase)?;
     let file_name = format!("Lekhok-backup-{}.lekbackup", unix_now());
     let Some(target) = window
@@ -2603,8 +3068,6 @@ fn backup_import(
 #[tauri::command]
 async fn drive_connect(
     app: tauri::AppHandle,
-    backup: State<'_, Arc<BackupState>>,
-    desktop: State<'_, DesktopState>,
     client_id: String,
     client_secret: Option<String>,
 ) -> Result<BackupStatus, String> {
@@ -2615,22 +3078,72 @@ async fn drive_connect(
     if client_id.chars().count() > 256 {
         return Err("The Google OAuth client ID is too long.".into());
     }
+    let backup = app
+        .try_state::<Arc<BackupState>>()
+        .map(|state| state.inner().clone())
+        .ok_or_else(|| "Backup state unavailable.".to_string())?;
+    let desktop = app
+        .try_state::<DesktopState>()
+        .ok_or_else(|| "Settings unavailable.".to_string())?;
     let provided_secret = client_secret.unwrap_or_default().trim().to_string();
-    let backup_state = backup.inner().clone();
-    let client_id_for_connect = client_id.clone();
-    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        let secret = if provided_secret.is_empty() {
-            backup::load_client_secret()
-        } else {
-            Some(provided_secret)
-        };
-        backup_state
-            .drive
-            .connect(&client_id_for_connect, secret.as_deref())?;
-        Ok(())
-    })
+    let secret = if provided_secret.is_empty() {
+        backup::load_client_secret()
+    } else {
+        Some(provided_secret)
+    };
+    let device_id = backup::device_id(&backup.app_data_dir);
+    let state_path = backup.sync_state_path();
+    let mut local_state = drive_sync::load_state(&state_path, &device_id);
+    let legacy_checked = local_state.legacy_checked;
+    let app_data_dir = backup.app_data_dir.clone();
+    let client_id_for = client_id.clone();
+    let secret_for = secret.clone();
+    let prepared = tauri::async_runtime::spawn_blocking(
+        move || -> Result<drive_sync::PreparedAccount, String> {
+            if !legacy_checked {
+                if let Ok(Some(envelope)) =
+                    backup::read_legacy_hidden_backup(&client_id_for, secret_for.as_deref())
+                {
+                    let pending = app_data_dir.join("legacy-pending.lekbackup");
+                    let _ = std::fs::write(&pending, envelope);
+                }
+            }
+            backup::clear_oauth_token_cache();
+            let legacy_client = backup::DriveClient::new(app_data_dir.clone());
+            legacy_client.connect(&client_id_for, secret_for.as_deref())?;
+            backup::clear_oauth_token_cache();
+            let client = drive_sync::SharedDriveClient::new(&client_id_for, secret_for.as_deref())?;
+            client.prepare_account()
+        },
+    )
     .await
     .map_err(|error| format!("Google Drive sign-in task failed: {error}"))??;
+    if let Some(existing) = local_state.account_key.as_deref() {
+        if existing != prepared.account_key {
+            let _ = backup::clear_refresh_token();
+            backup::clear_oauth_token_cache();
+            return Err(
+                "This device is linked to a different Google account. Disconnect first, then connect the intended account."
+                    .into(),
+            );
+        }
+    }
+    local_state.schema = drive_sync::STATE_SCHEMA;
+    local_state.scope = drive_sync::DRIVE_SCOPE.to_string();
+    local_state.account_key = Some(prepared.account_key.clone());
+    local_state.account_label = Some(prepared.account_label.clone());
+    let root_changed = local_state.root_folder_id.as_deref() != Some(prepared.root.id.as_str());
+    local_state.root_folder_id = Some(prepared.root.id.clone());
+    local_state.shared_file_id = prepared.shared_files.first().map(|file| file.id.clone());
+    if root_changed {
+        local_state.confirmed_folder_id = None;
+        local_state.confirmed_at_unix = None;
+        local_state.last_remote_etag = None;
+    }
+    local_state.legacy_checked = true;
+    local_state.needs_reconnect = false;
+    local_state.last_error = None;
+    drive_sync::save_state(&state_path, &local_state)?;
     let settings = {
         let mut settings = desktop
             .settings
@@ -2641,146 +3154,210 @@ async fn drive_connect(
         save_desktop_settings(&app, &snapshot)?;
         snapshot
     };
-    let status = backup_status_view(backup.inner().as_ref(), &settings);
+    backup.set_last_error(None);
+    let status = backup_status_view(&backup, &settings);
     let _ = app.emit("lekhok-backup-status", status.clone());
     Ok(status)
 }
 
 #[tauri::command]
-async fn drive_disconnect(
-    app: tauri::AppHandle,
-    backup: State<'_, Arc<BackupState>>,
-    desktop: State<'_, DesktopState>,
-) -> Result<BackupStatus, String> {
+async fn drive_confirm_folder(app: tauri::AppHandle) -> Result<BackupStatus, String> {
+    let backup = app
+        .try_state::<Arc<BackupState>>()
+        .map(|state| state.inner().clone())
+        .ok_or_else(|| "Backup state unavailable.".to_string())?;
+    let desktop = app
+        .try_state::<DesktopState>()
+        .ok_or_else(|| "Settings unavailable.".to_string())?;
     let settings = desktop
         .settings
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
-    let backup_state = backup.inner().clone();
-    let client_id = settings.drive_client_id.clone();
+    let client_id = settings.drive_client_id.trim().to_string();
+    if client_id.is_empty() {
+        return Err("Enter a Google OAuth desktop client ID first.".into());
+    }
+    if backup::load_refresh_token().is_none() {
+        return Err("Connect Google Drive first.".into());
+    }
+    let device_id = backup::device_id(&backup.app_data_dir);
+    let state_path = backup.sync_state_path();
+    let mut local = drive_sync::load_state(&state_path, &device_id);
     let secret = backup::load_client_secret();
+    let prepared = tauri::async_runtime::spawn_blocking(
+        move || -> Result<drive_sync::PreparedAccount, String> {
+            let client = drive_sync::SharedDriveClient::new(&client_id, secret.as_deref())?;
+            client.prepare_account()
+        },
+    )
+    .await
+    .map_err(|error| format!("Google Drive folder check failed: {error}"))??;
+    if let Some(existing) = local.account_key.as_deref() {
+        if existing != prepared.account_key {
+            return Err(
+                "This device is linked to a different Google account. Disconnect first, then connect the intended account."
+                    .into(),
+            );
+        }
+    }
+    let root_changed = local.root_folder_id.as_deref() != Some(prepared.root.id.as_str());
+    local.schema = drive_sync::STATE_SCHEMA;
+    local.scope = drive_sync::DRIVE_SCOPE.to_string();
+    local.account_key = Some(prepared.account_key);
+    local.account_label = Some(prepared.account_label);
+    local.root_folder_id = Some(prepared.root.id.clone());
+    local.shared_file_id = prepared.shared_files.first().map(|file| file.id.clone());
+    if root_changed {
+        local.last_remote_etag = None;
+    }
+    local.confirmed_folder_id = Some(prepared.root.id);
+    local.confirmed_at_unix = Some(unix_now());
+    local.needs_reconnect = false;
+    local.last_error = None;
+    drive_sync::save_state(&state_path, &local)?;
+    backup.set_last_error(None);
+    let status = backup_status_view(&backup, &settings);
+    let _ = app.emit("lekhok-backup-status", status.clone());
+    Ok(status)
+}
+
+#[tauri::command]
+async fn drive_check_folder(app: tauri::AppHandle) -> Result<BackupStatus, String> {
+    let backup = app
+        .try_state::<Arc<BackupState>>()
+        .map(|state| state.inner().clone())
+        .ok_or_else(|| "Backup state unavailable.".to_string())?;
+    let desktop = app
+        .try_state::<DesktopState>()
+        .ok_or_else(|| "Settings unavailable.".to_string())?;
+    let settings = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+    let client_id = settings.drive_client_id.trim().to_string();
+    if client_id.is_empty() {
+        return Err("Enter a Google OAuth desktop client ID first.".into());
+    }
+    if backup::load_refresh_token().is_none() {
+        return Err("Connect Google Drive first.".into());
+    }
+    let device_id = backup::device_id(&backup.app_data_dir);
+    let state_path = backup.sync_state_path();
+    let mut local = drive_sync::load_state(&state_path, &device_id);
+    let secret = backup::load_client_secret();
+    let prepared = tauri::async_runtime::spawn_blocking(
+        move || -> Result<drive_sync::PreparedAccount, String> {
+            let client = drive_sync::SharedDriveClient::new(&client_id, secret.as_deref())?;
+            client.prepare_account()
+        },
+    )
+    .await
+    .map_err(|error| format!("Google Drive folder check failed: {error}"))??;
+    if let Some(existing) = local.account_key.as_deref() {
+        if existing != prepared.account_key {
+            return Err(
+                "This device is linked to a different Google account. Disconnect first, then connect the intended account."
+                    .into(),
+            );
+        }
+    }
+    let root_changed = local.root_folder_id.as_deref() != Some(prepared.root.id.as_str());
+    local.schema = drive_sync::STATE_SCHEMA;
+    local.scope = drive_sync::DRIVE_SCOPE.to_string();
+    local.account_key = Some(prepared.account_key);
+    local.account_label = Some(prepared.account_label);
+    local.root_folder_id = Some(prepared.root.id.clone());
+    local.shared_file_id = prepared.shared_files.first().map(|file| file.id.clone());
+    if root_changed {
+        local.confirmed_folder_id = None;
+        local.confirmed_at_unix = None;
+        local.last_remote_etag = None;
+    }
+    local.needs_reconnect = false;
+    local.last_error = None;
+    drive_sync::save_state(&state_path, &local)?;
+    backup.set_last_error(None);
+    let status = backup_status_view(&backup, &settings);
+    let _ = app.emit("lekhok-backup-status", status.clone());
+    Ok(status)
+}
+
+#[tauri::command]
+async fn drive_disconnect(app: tauri::AppHandle) -> Result<BackupStatus, String> {
+    let backup = app
+        .try_state::<Arc<BackupState>>()
+        .map(|state| state.inner().clone())
+        .ok_or_else(|| "Backup state unavailable.".to_string())?;
+    let desktop = app
+        .try_state::<DesktopState>()
+        .ok_or_else(|| "Settings unavailable.".to_string())?;
+    let settings = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+    let client_id = settings.drive_client_id.trim().to_string();
+    let secret = backup::load_client_secret();
+    let app_data_dir = backup.app_data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        backup_state
-            .drive
-            .disconnect(&client_id, secret.as_deref())?;
+        let client = backup::DriveClient::new(app_data_dir);
+        client.disconnect(&client_id, secret.as_deref())?;
+        backup::clear_oauth_token_cache();
         Ok(())
     })
     .await
     .map_err(|error| format!("Google Drive disconnect task failed: {error}"))??;
     backup.set_passphrase(None);
-    let status = backup_status_view(backup.inner().as_ref(), &settings);
+    let device_id = backup::device_id(&backup.app_data_dir);
+    let state_path = backup.sync_state_path();
+    let mut local = drive_sync::load_state(&state_path, &device_id);
+    local.reset_account_binding();
+    drive_sync::save_state(&state_path, &local)?;
+    backup.set_last_error(None);
+    let status = backup_status_view(&backup, &settings);
     let _ = app.emit("lekhok-backup-status", status.clone());
     Ok(status)
+}
+
+#[tauri::command]
+async fn drive_sync_now(
+    app: tauri::AppHandle,
+    passphrase: String,
+    remember: bool,
+) -> Result<SyncRunResult, String> {
+    perform_sync(app, passphrase, remember).await
 }
 
 #[tauri::command]
 async fn drive_backup(
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    desktop: State<'_, DesktopState>,
-    backup: State<'_, Arc<BackupState>>,
     passphrase: String,
     remember: bool,
 ) -> Result<BackupStatus, String> {
-    let passphrase = resolve_backup_passphrase(backup.inner().as_ref(), &passphrase, remember)?;
-    let settings = desktop
-        .settings
-        .lock()
-        .map_err(|_| "settings lock poisoned".to_string())?
-        .clone();
-    let client_id = settings.drive_client_id.trim().to_string();
-    if client_id.is_empty() {
-        return Err("Enter a Google OAuth desktop client ID first.".into());
-    }
-    let payload = {
-        let engine = state
-            .engine
-            .lock()
-            .map_err(|_| "engine lock poisoned".to_string())?;
-        build_backup_payload(&engine, &settings, &backup.app_data_dir)
-    };
-    let content_hash = backup::payload_content_hash(&payload);
-    let backup_state = backup.inner().clone();
-    let client_secret = backup::load_client_secret();
-    let client_id_for_sync = client_id.clone();
-    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        let _guard = backup_state
-            .sync_lock
-            .lock()
-            .map_err(|_| "Sync lock poisoned".to_string())?;
-        let sealed = backup::seal_payload(&payload, &passphrase)?;
-        backup_state.drive.upload_backup(
-            &client_id_for_sync,
-            client_secret.as_deref(),
-            &sealed,
-            &content_hash,
-        )?;
-        Ok(())
-    })
-    .await
-    .map_err(|error| format!("Google Drive backup task failed: {error}"))??;
-    backup.set_last_error(None);
-    let status = backup_status_view(backup.inner().as_ref(), &settings);
-    let _ = app.emit("lekhok-backup-status", status.clone());
-    Ok(status)
+    Ok(perform_sync(app, passphrase, remember).await?.status)
 }
 
 #[tauri::command]
 async fn drive_restore(
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    desktop: State<'_, DesktopState>,
-    runtime: State<'_, Arc<local_model::LocalModelRuntime>>,
-    backup: State<'_, Arc<BackupState>>,
     passphrase: String,
     remember: bool,
 ) -> Result<BackupRestoreResult, String> {
-    let passphrase = resolve_backup_passphrase(backup.inner().as_ref(), &passphrase, remember)?;
-    let settings = desktop
-        .settings
-        .lock()
-        .map_err(|_| "settings lock poisoned".to_string())?
-        .clone();
-    let client_id = settings.drive_client_id.trim().to_string();
-    if client_id.is_empty() {
-        return Err("Enter a Google OAuth desktop client ID first.".into());
-    }
-    let backup_state = backup.inner().clone();
-    let client_secret = backup::load_client_secret();
-    let (payload, content_hash) = tauri::async_runtime::spawn_blocking(
-        move || -> Result<(backup::BackupPayload, String), String> {
-            let _guard = backup_state
-                .sync_lock
-                .lock()
-                .map_err(|_| "Sync lock poisoned".to_string())?;
-            let envelope = backup_state
-                .drive
-                .download_backup(&client_id, client_secret.as_deref())?;
-            let payload = backup::open_payload(&envelope, &passphrase)?;
-            let content_hash = backup::payload_content_hash(&payload);
-            Ok((payload, content_hash))
-        },
-    )
-    .await
-    .map_err(|error| format!("Google Drive restore task failed: {error}"))??;
-    let result = apply_restored_payload(
-        &app,
-        state.inner(),
-        desktop.inner(),
-        runtime.inner(),
-        &payload,
-    )?;
-    backup.drive.record_restore(&content_hash);
-    backup.set_last_error(None);
-    let latest_settings = desktop
-        .settings
-        .lock()
-        .map(|settings| settings.clone())
-        .unwrap_or_default();
-    let status = backup_status_view(backup.inner().as_ref(), &latest_settings);
-    let _ = app.emit("lekhok-backup-status", status);
-    Ok(result)
+    let result = perform_sync(app, passphrase, remember).await?;
+    Ok(BackupRestoreResult {
+        message: result.message,
+        words: result.words,
+        phrases: result.phrases,
+        corrections: result.corrections,
+        settings_applied: result.changed_settings || result.changed_ai_config,
+    })
+}
+
+#[tauri::command]
+fn open_google_api_disclosure() -> Result<(), String> {
+    backup::open_external_url(drive_sync::GOOGLE_API_DISCLOSURE_URL)
 }
 
 fn save_desktop_settings(app: &tauri::AppHandle, settings: &DesktopSettings) -> Result<(), String> {
@@ -5392,8 +5969,12 @@ fn main() {
             backup_lock,
             drive_connect,
             drive_disconnect,
+            drive_confirm_folder,
+            drive_check_folder,
+            drive_sync_now,
             drive_backup,
             drive_restore,
+            open_google_api_disclosure,
             desktop_open_settings,
             desktop_shortcut_state,
             desktop_take_shortcut_warning,

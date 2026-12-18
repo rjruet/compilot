@@ -139,6 +139,19 @@ const driveAutoSync = element("driveAutoSync");
 const backupNow = element("backupNow");
 const backupRestore = element("backupRestore");
 const backupSyncStatus = element("backupSyncStatus");
+const syncNow = element("syncNow");
+const googleApiDisclosure = element("googleApiDisclosure");
+const syncConfirmSection = element("syncConfirmSection");
+const syncConfirmDetails = element("syncConfirmDetails");
+const syncFolderConsent = element("syncFolderConsent");
+const syncConfirmButton = element("syncConfirmButton");
+const syncCheckFolder = element("syncCheckFolder");
+const syncFolderIdentity = element("syncFolderIdentity");
+const syncAdvanced = element("syncAdvanced");
+const manualPassphrase = element("manualPassphrase");
+const manualKeepPassphrase = element("manualKeepPassphrase");
+const manualPassphraseStatus = element("manualPassphraseStatus");
+const backupManualStatus = element("backupManualStatus");
 const assistBold = element("assistBold");
 const assistIncognito = element("assistIncognito");
 const assistLearning = element("assistLearning");
@@ -1241,9 +1254,13 @@ const SETTINGS_PANELS = {
         title: "Apps accession permission",
         description: "Choose where Write anywhere may read the focused field and what stays private.",
     },
+    sync: {
+        title: "Sync",
+        description: "Sync encrypted settings, permissions and learned data through one shared app.lekhok.desktop folder in Google Drive.",
+    },
     backup: {
-        title: "Backup & Sync",
-        description: "Encrypted local profile protection, passphrase-encrypted backup files and opt-in Google Drive backup.",
+        title: "Backup",
+        description: "Manual encrypted .lekbackup backup and restore on this computer.",
     },
     update: {
         title: "Update",
@@ -1285,9 +1302,11 @@ const SETTINGS_DEEP_LINKS = {
     network: "network",
     apps: "apps",
     backup: "backup",
-    "backup-sync": "backup",
-    drive: "backup",
-    sync: "backup",
+    "backup-sync": "sync",
+    drive: "sync",
+    sync: "sync",
+    "manual-backup": "backup",
+    "data-backup": "backup",
     update: "update",
     updates: "update",
     diagnostics: "diagnostics",
@@ -1501,7 +1520,7 @@ function activateSettingsPanel(key, scrollTarget) {
     if (panelKey === "learned-data") {
         void loadLearnedData();
     }
-    if (panelKey === "backup") {
+    if (panelKey === "sync" || panelKey === "backup") {
         void refreshBackupStatus();
     }
     if (!scrollTarget) {
@@ -2769,10 +2788,52 @@ async function repairStartup() {
 }
 let backupBusy = false;
 let lastBackupStatus = null;
+let lastSyncConfirmIdentity = "";
 function formatBackupSyncTime(unix) {
     if (!unix)
         return "Never synced";
     return new Date(unix * 1000).toLocaleString();
+}
+function setBackupStatusMessage(message, tone = "idle") {
+    backupSyncStatus.textContent = message;
+    backupSyncStatus.dataset.tone = tone;
+    backupManualStatus.textContent = message;
+    backupManualStatus.dataset.tone = tone;
+}
+function clearPassphraseInputs() {
+    backupPassphrase.value = "";
+    manualPassphrase.value = "";
+    backupKeepPassphrase.checked = false;
+    manualKeepPassphrase.checked = false;
+}
+function currentBackupPassphrase() {
+    return backupPassphrase.value || manualPassphrase.value;
+}
+function currentKeepPassphrase() {
+    return backupKeepPassphrase.checked || manualKeepPassphrase.checked;
+}
+function updateSyncConfirmControls() {
+    const status = lastBackupStatus;
+    const show = Boolean(status &&
+        status.drive.connected &&
+        status.accountKey &&
+        !status.folderConfirmed &&
+        !status.needsReconnect);
+    syncConfirmSection.hidden = !show;
+    if (status) {
+        syncConfirmDetails.textContent = `Google account: ${status.accountLabel ?? "Google account"} · Shared folder: My Drive / ${status.rootFolderName} / ${status.sharedFileName}${status.rootFolderId ? "" : " (not created yet)"}`;
+        const identity = `${status.accountKey ?? ""}|${status.rootFolderId ?? ""}`;
+        if (identity !== lastSyncConfirmIdentity) {
+            lastSyncConfirmIdentity = identity;
+            syncFolderConsent.checked = false;
+        }
+    }
+    const disabled = backupBusy || !window.__TAURI__;
+    syncNow.disabled = disabled;
+    syncConfirmButton.disabled = disabled || !show || !syncFolderConsent.checked;
+    syncCheckFolder.disabled = disabled;
+    syncFolderConsent.disabled = disabled;
+    googleApiDisclosure.disabled = disabled;
 }
 function setBackupBusy(busy) {
     backupBusy = busy;
@@ -2784,14 +2845,20 @@ function setBackupBusy(busy) {
         driveDisconnect,
         backupNow,
         backupRestore,
+        backupLock,
+        syncNow,
+        syncConfirmButton,
+        syncCheckFolder,
+        syncFolderConsent,
+        googleApiDisclosure,
     ].forEach((button) => {
         button.disabled = disabled;
     });
-    backupLock.disabled =
-        disabled || !lastBackupStatus?.passphraseInMemory;
     if (!disabled && lastBackupStatus) {
         driveDisconnect.disabled = !lastBackupStatus.drive.connected;
+        backupLock.disabled = !lastBackupStatus.passphraseInMemory;
     }
+    updateSyncConfirmControls();
 }
 function renderBackupStatus(status) {
     lastBackupStatus = status;
@@ -2801,37 +2868,50 @@ function renderBackupStatus(status) {
     backupProfileStatus.dataset.tone = status.localProfileProtected
         ? "ok"
         : "warn";
-    backupPassphraseStatus.textContent = status.passphraseInMemory
+    const passphraseText = status.passphraseInMemory
         ? "Passphrase kept in memory until quit."
-        : "Passphrase not stored; enter it for each backup or restore.";
+        : "Passphrase not stored; enter it for each backup, restore or sync.";
+    backupPassphraseStatus.textContent = passphraseText;
+    manualPassphraseStatus.textContent = passphraseText;
     backupPassphraseStatus.dataset.tone = status.passphraseInMemory
         ? "ok"
         : "idle";
+    manualPassphraseStatus.dataset.tone = status.passphraseInMemory
+        ? "ok"
+        : "idle";
     const drive = status.drive;
-    const parts = [
-        drive.connected ? "Connected" : "Not connected",
-        drive.clientIdConfigured ? "client ID saved" : "client ID missing",
-        drive.clientSecretStored ? "client secret stored" : "",
-    ].filter(Boolean);
-    backupDriveStatus.textContent = `${drive.message} (${parts.join(", ")})`;
-    backupDriveStatus.dataset.tone = drive.connected ? "ok" : "idle";
-    const syncBits = [`Last sync: ${formatBackupSyncTime(drive.lastSyncUnix)}.`];
+    const account = status.accountLabel ? ` · ${status.accountLabel}` : "";
+    backupDriveStatus.textContent = `${drive.message}${account}`;
+    backupDriveStatus.dataset.tone =
+        drive.connected && !status.needsReconnect
+            ? "ok"
+            : drive.connected
+                ? "warn"
+                : "idle";
+    syncFolderIdentity.textContent = `Shared folder: ${status.rootFolderName}/${status.sharedFileName}${status.folderConfirmed ? " — Confirmed" : " — Not confirmed"}${status.passphraseInMemory ? " · Passphrase in memory" : ""}`;
+    const bits = [`Last sync: ${formatBackupSyncTime(status.lastSyncUnix)}.`];
+    if (status.lastSyncSummary)
+        bits.push(status.lastSyncSummary);
     if (status.autoSync) {
-        syncBits.push(status.passphraseInMemory
-            ? "Auto-sync on while unlocked."
-            : "Auto-sync on; waiting for passphrase.");
+        bits.push(status.passphraseInMemory && status.folderConfirmed
+            ? "Auto-sync on."
+            : "Auto-sync on; waiting for passphrase and folder confirmation.");
     }
     else {
-        syncBits.push("Auto-sync off.");
+        bits.push("Auto-sync off.");
     }
     if (status.lastError)
-        syncBits.push(status.lastError);
-    backupSyncStatus.textContent = syncBits.join(" ");
+        bits.push(status.lastError);
+    backupSyncStatus.textContent = bits.join(" ");
     backupSyncStatus.dataset.tone = status.lastError
         ? "warn"
         : status.autoSync
             ? "ok"
             : "idle";
+    backupManualStatus.textContent =
+        status.lastSyncSummary ?? status.lastError ?? "No manual backup action yet.";
+    backupManualStatus.dataset.tone = status.lastError ? "warn" : "idle";
+    updateSyncConfirmControls();
     setBackupBusy(backupBusy);
 }
 async function refreshBackupStatus() {
@@ -2841,8 +2921,7 @@ async function refreshBackupStatus() {
         renderBackupStatus(await invoke("backup_status"));
     }
     catch (error) {
-        backupSyncStatus.textContent = String(error).slice(0, 220);
-        backupSyncStatus.dataset.tone = "warn";
+        setBackupStatusMessage(String(error).slice(0, 260), "warn");
     }
 }
 async function runBackupAction(task) {
@@ -2853,119 +2932,222 @@ async function runBackupAction(task) {
         await task();
     }
     catch (error) {
-        backupSyncStatus.textContent = String(error).slice(0, 260);
-        backupSyncStatus.dataset.tone = "warn";
+        const message = String(error).slice(0, 300);
+        setBackupStatusMessage(message, "warn");
         showSettingsStatus(String(error).slice(0, 220), true);
     }
     finally {
         setBackupBusy(false);
     }
 }
+async function doDriveSync(status) {
+    if (!window.__TAURI__)
+        return;
+    if (!status.folderConfirmed) {
+        syncConfirmSection.hidden = false;
+        updateSyncConfirmControls();
+        setBackupStatusMessage("Confirm the shared app.lekhok.desktop folder before syncing.", "warn");
+        return;
+    }
+    setBackupStatusMessage("Merging and syncing through the shared app.lekhok.desktop folder…", "idle");
+    const remember = currentKeepPassphrase();
+    const result = await invoke("drive_sync_now", {
+        passphrase: currentBackupPassphrase(),
+        remember,
+    });
+    if (!remember)
+        clearPassphraseInputs();
+    renderBackupStatus(result.status);
+    await loadDesktopSettings();
+    await loadStartupStatus();
+    await loadLearnedData();
+    setBackupStatusMessage(result.message, "ok");
+    showSettingsStatus(result.message);
+}
+async function connectGoogleDrive(syncAfterConnect) {
+    const clientId = driveClientId.value.trim();
+    if (!clientId) {
+        syncAdvanced.open = true;
+        syncAdvanced.scrollIntoView({ behavior: "smooth", block: "center" });
+        throw new Error("Enter the Google OAuth desktop client ID under Advanced, then click Sync again.");
+    }
+    setBackupStatusMessage("Waiting for Google sign-in in the browser tab…", "idle");
+    const status = await invoke("drive_connect", {
+        clientId,
+        clientSecret: driveClientSecret.value,
+    });
+    driveClientSecret.value = "";
+    renderBackupStatus(status);
+    await loadDesktopSettings();
+    if (syncAfterConnect && status.folderConfirmed) {
+        await doDriveSync(status);
+    }
+    else if (status.accountKey && !status.folderConfirmed) {
+        setBackupStatusMessage("Google Drive connected. Confirm the shared app.lekhok.desktop folder below before syncing.", "idle");
+        syncConfirmSection.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    else {
+        setBackupStatusMessage("Google Drive connected.", "ok");
+    }
+}
 function wireBackupEvents() {
-    backupExport.addEventListener("click", () => {
+    backupPassphrase.addEventListener("input", () => {
+        manualPassphrase.value = backupPassphrase.value;
+    });
+    manualPassphrase.addEventListener("input", () => {
+        backupPassphrase.value = manualPassphrase.value;
+    });
+    backupKeepPassphrase.addEventListener("change", () => {
+        manualKeepPassphrase.checked = backupKeepPassphrase.checked;
+    });
+    manualKeepPassphrase.addEventListener("change", () => {
+        backupKeepPassphrase.checked = manualKeepPassphrase.checked;
+    });
+    syncFolderConsent.addEventListener("change", updateSyncConfirmControls);
+    syncNow.addEventListener("click", () => {
         void runBackupAction(async () => {
-            backupSyncStatus.textContent = "Encrypting backup…";
-            const message = await invoke("backup_export", {
-                passphrase: backupPassphrase.value,
-                remember: backupKeepPassphrase.checked,
-            });
-            if (!message) {
-                backupSyncStatus.textContent = "Backup export cancelled.";
+            const current = await invoke("backup_status");
+            renderBackupStatus(current);
+            if (!current.drive.connected || current.needsReconnect) {
+                await connectGoogleDrive(true);
                 return;
             }
-            if (!backupKeepPassphrase.checked)
-                backupPassphrase.value = "";
-            backupSyncStatus.textContent = message;
-            showSettingsStatus("Encrypted backup exported.");
+            if (!current.folderConfirmed) {
+                syncConfirmSection.hidden = false;
+                updateSyncConfirmControls();
+                syncConfirmSection.scrollIntoView({
+                    behavior: "smooth",
+                    block: "center",
+                });
+                setBackupStatusMessage("Confirm the shared app.lekhok.desktop folder below before syncing.", "warn");
+                return;
+            }
+            await doDriveSync(current);
+        });
+    });
+    syncConfirmButton.addEventListener("click", () => {
+        void runBackupAction(async () => {
+            if (!syncFolderConsent.checked) {
+                throw new Error("Confirm the shared app.lekhok.desktop folder first.");
+            }
+            setBackupStatusMessage("Checking and confirming shared folder…", "idle");
+            const confirmed = await invoke("drive_confirm_folder");
+            renderBackupStatus(confirmed);
+            await doDriveSync(confirmed);
+        });
+    });
+    syncCheckFolder.addEventListener("click", () => {
+        void runBackupAction(async () => {
+            setBackupStatusMessage("Checking shared folder…", "idle");
+            const checked = await invoke("drive_check_folder");
+            renderBackupStatus(checked);
+            if (checked.folderConfirmed) {
+                setBackupStatusMessage("Shared app.lekhok.desktop folder confirmed.", "ok");
+            }
+            else {
+                setBackupStatusMessage("Shared folder checked. Confirm it below before syncing.", "idle");
+            }
+        });
+    });
+    googleApiDisclosure.addEventListener("click", () => {
+        void invoke("open_google_api_disclosure").catch((error) => {
+            setBackupStatusMessage(String(error).slice(0, 260), "warn");
+        });
+    });
+    backupExport.addEventListener("click", () => {
+        void runBackupAction(async () => {
+            const remember = currentKeepPassphrase();
+            setBackupStatusMessage("Encrypting backup…", "idle");
+            const message = await invoke("backup_export", {
+                passphrase: currentBackupPassphrase(),
+                remember,
+            });
+            if (!message) {
+                setBackupStatusMessage("Backup export cancelled.", "idle");
+                return;
+            }
+            if (!remember)
+                clearPassphraseInputs();
             await refreshBackupStatus();
+            setBackupStatusMessage(message, "ok");
+            showSettingsStatus("Encrypted backup exported.");
         });
     });
     backupImport.addEventListener("click", () => {
         void runBackupAction(async () => {
-            backupSyncStatus.textContent = "Select an encrypted backup to import…";
+            const remember = currentKeepPassphrase();
+            setBackupStatusMessage("Select an encrypted backup to import…", "idle");
             const result = await invoke("backup_import", {
-                passphrase: backupPassphrase.value,
-                remember: backupKeepPassphrase.checked,
+                passphrase: currentBackupPassphrase(),
+                remember,
             });
             if (!result) {
-                backupSyncStatus.textContent = "Backup import cancelled.";
+                setBackupStatusMessage("Backup import cancelled.", "idle");
                 return;
             }
-            if (!backupKeepPassphrase.checked)
-                backupPassphrase.value = "";
+            if (!remember)
+                clearPassphraseInputs();
             await loadDesktopSettings();
             await loadStartupStatus();
             await loadLearnedData();
             await refreshBackupStatus();
-            backupSyncStatus.textContent = result.message;
+            setBackupStatusMessage(result.message, "ok");
             showSettingsStatus(result.message);
         });
     });
     backupLock.addEventListener("click", () => {
         void runBackupAction(async () => {
             const status = await invoke("backup_lock");
-            backupPassphrase.value = "";
-            backupKeepPassphrase.checked = false;
+            clearPassphraseInputs();
             renderBackupStatus(status);
-            backupSyncStatus.textContent = "Passphrase cleared from memory.";
+            setBackupStatusMessage("Passphrase cleared from memory.", "ok");
             showSettingsStatus("Backup passphrase locked.");
         });
     });
     driveConnect.addEventListener("click", () => {
         void runBackupAction(async () => {
-            backupSyncStatus.textContent =
-                "Waiting for Google sign-in in your browser…";
-            const status = await invoke("drive_connect", {
-                clientId: driveClientId.value.trim(),
-                clientSecret: driveClientSecret.value,
-            });
-            driveClientSecret.value = "";
-            renderBackupStatus(status);
-            await loadDesktopSettings();
+            await connectGoogleDrive(false);
             showSettingsStatus("Google Drive connected.");
         });
     });
     driveDisconnect.addEventListener("click", () => {
         void runBackupAction(async () => {
-            backupSyncStatus.textContent = "Disconnecting Google Drive…";
+            setBackupStatusMessage("Disconnecting Google Drive…", "idle");
             const status = await invoke("drive_disconnect");
+            clearPassphraseInputs();
             renderBackupStatus(status);
             await refreshBackupStatus();
-            backupSyncStatus.textContent =
-                "Google Drive disconnected; stored token and client secret were removed.";
+            setBackupStatusMessage("Google Drive disconnected; stored token and client secret were removed.", "ok");
             showSettingsStatus("Google Drive disconnected.");
         });
     });
     backupNow.addEventListener("click", () => {
         void runBackupAction(async () => {
             await saveDesktopSettings(false);
-            backupSyncStatus.textContent = "Encrypting and uploading backup…";
-            const status = await invoke("drive_backup", {
-                passphrase: backupPassphrase.value,
-                remember: backupKeepPassphrase.checked,
-            });
-            if (!backupKeepPassphrase.checked)
-                backupPassphrase.value = "";
-            renderBackupStatus(status);
-            backupSyncStatus.textContent = `Backup uploaded. Last sync: ${formatBackupSyncTime(status.drive.lastSyncUnix)}.`;
-            showSettingsStatus("Encrypted backup uploaded to Google Drive.");
+            const current = await invoke("backup_status");
+            renderBackupStatus(current);
+            if (!current.folderConfirmed) {
+                throw new Error("Confirm the shared app.lekhok.desktop folder first.");
+            }
+            await doDriveSync(current);
         });
     });
     backupRestore.addEventListener("click", () => {
         void runBackupAction(async () => {
             await saveDesktopSettings(false);
-            backupSyncStatus.textContent = "Downloading and decrypting Drive backup…";
+            const remember = currentKeepPassphrase();
+            setBackupStatusMessage("Merging shared app.lekhok.desktop data from Google Drive…", "idle");
             const result = await invoke("drive_restore", {
-                passphrase: backupPassphrase.value,
-                remember: backupKeepPassphrase.checked,
+                passphrase: currentBackupPassphrase(),
+                remember,
             });
-            if (!backupKeepPassphrase.checked)
-                backupPassphrase.value = "";
+            if (!remember)
+                clearPassphraseInputs();
             await loadDesktopSettings();
             await loadStartupStatus();
             await loadLearnedData();
             await refreshBackupStatus();
-            backupSyncStatus.textContent = result.message;
+            setBackupStatusMessage(result.message, "ok");
             showSettingsStatus(result.message);
         });
     });
@@ -2977,7 +3159,7 @@ function wireBackupEvents() {
                 await saveDesktopSettings(false);
                 await refreshBackupStatus();
                 showSettingsStatus(driveAutoSync.checked
-                    ? "Auto-sync saved. It uploads while connected and unlocked."
+                    ? "Auto-sync saved. It merges and uploads while connected, confirmed and unlocked."
                     : "Auto-sync turned off.");
             }
             catch (error) {

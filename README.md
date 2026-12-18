@@ -640,10 +640,10 @@ repository:
   local profile file.
 - Stats: words saved, keystrokes saved, acceptance rate, typos fixed, WPM.
 - **Structured Settings with global search.** Settings opens as a two-pane dialog:
-  a left sidebar with Search and eighteen sections (Appearance, Ghost appearance,
+  a left sidebar with Search and nineteen sections (Appearance, Ghost appearance,
   Writing language, Offline Dictionary, Learned Data, Keyboard shortcuts,
   Startup & window, Lekhok AI settings, Local AI Model, Cloud AI Model and BYOK,
-  Network & Proxy, Apps accession permission, Backup & Sync, Update, Ghost activity &
+  Network & Proxy, Apps accession permission, Sync, Backup, Update, Ghost activity &
   diagnostics, Issues, About, Help) and the selected section on the right. Search matches section
   names, control labels, helper text and options, highlights matches in the
   sidebar, and jumps to and briefly highlights the control; `Ctrl+F` focuses
@@ -724,23 +724,32 @@ repository:
   Windows DPAPI (`LEKHOKENC1` header), and an existing plaintext profile is
   migrated on the first load/save; unreadable encrypted profiles are never
   overwritten.
-- **Backup & Sync (Settings -> Backup & Sync).** Optional and off by default.
-  Encrypted local export/import (`.lekbackup`) and Google Drive backup/sync use
-  an Argon2id + AES-256-GCM envelope with a passphrase you enter (at least 8
-  characters, never saved; optionally kept in memory until quit or locked).
-  Restore merges learned words, phrases, corrections, recency and forgotten
-  words conservatively (forgotten words stay deleted, counts take the maximum)
-  and applies only validated, compatible writing/ghost/shortcut preferences;
-  AI keys, OAuth tokens, proxy settings and machine startup choices are never
-  in the backup. Google Drive is explicit opt-in: OAuth Authorization Code +
-  PKCE with a `127.0.0.1` loopback redirect and only the hidden
-  `drive.appdata` scope; the refresh token (and optional client secret) live
-  in Windows Credential Manager, and only the encrypted envelope is uploaded to
-  the hidden app-data file `lekhok-profile.lekbackup`. **Auto-sync** is
-  separately opt-in and uploads changed learned data about once a minute only
-  while Lekhok is open, connected and the passphrase is kept in memory; restore
-  stays explicit. No network call runs on the typing path, and no plaintext
-  learned text, field text, AI key or token is sent.
+- **Sync (Settings -> Sync).** One visible `app.lekhok.desktop` folder per
+  Google account (Google Drive API `drive.file` scope, PKCE loopback sign-in in
+  a browser tab) contains one shared encrypted `lekhok-sync.lekbackup` snapshot
+  for all devices signed into that account — no per-device folders or files;
+  another Google account has its own separate folder. Each device confirms the
+  shared folder before syncing, and the folder/account is verified before every
+  sync. Every Sync auto-merges all devices: learned profile unions conservatively
+  (forgotten words win, max counts), portable settings/permissions/AI endpoint
+  config/dictionary metadata use per-field LWW clocks with app tombstones and
+  deterministic merge; conflicts re-fetch/re-merge up to three times using
+  Drive ETag preconditions. Portable data includes themes, shortcuts, assist,
+  dictionary toggles, per-app permissions/styles, learned data, non-secret AI
+  endpoint config and dictionary metadata; API keys, OAuth tokens, proxy,
+  startup/GPU machine settings, logs, caches, pack/model binaries are never
+  synced. Argon2id + AES-256-GCM with a shared passphrase (min 8, never stored;
+  optional in-memory session/lock). Current profile stays DPAPI-encrypted
+  locally. **Auto-sync** is separately opt-in and off by default; when enabled,
+  connected, folder-confirmed and unlocked it merges/uploads about once a minute.
+- **Backup (Settings -> Backup).** Manual local encrypted `.lekbackup` backup
+  (Data backup -> **Backup**) and restore (Data restore -> **Restore**) through
+  Windows file dialogs with a storage-space warning and the same portable data
+  payload; no Google Drive use. Legacy Phase 2 backups remain importable.
+- **Old hidden Drive backup migration.** Existing Phase 2 `drive.appdata`
+  connections are re-consented once for `drive.file`; a best-effort read of the
+  hidden `lekhok-profile.lekbackup` is staged locally and merged on the first
+  unlocked sync.
 - **About → Developer card.** Settings → About shows Md. Rabiul Alam, Software
   Engineer at Islami Bank Bangladesh PLC, Bangladesh, creator of Lekhok and
   BirdsEye, with visible fixed HTTPS links to `https://rjruet.github.io/`,
@@ -1132,12 +1141,14 @@ conservative profile merge, OAuth/PKCE URL and loopback validation, backup
 settings whitelist/validation, Scintilla mid-line splitting, OpenCode lane
 migration and shared-key handling, verified model-pack storage and fail-closed
 runtime, host font sanitising, the prose PII guard, the caret-popup
-whole-field/selection contracts and the metadata-only issue report scrubber,
-preview/fingerprint and URL bounds (140 tests, plus five ignored
-local-model/live-release probes). Web/npm tests cover settings search/layout,
-inline chips, typing responsiveness, dictionary meaning, phase-2 backup/DPAPI
-contracts, phase-3 issue-report preview/consent wiring and the open dictionary
-pack builder/normalizers (62 tests). The
+whole-field/selection contracts, the metadata-only issue report scrubber,
+preview/fingerprint and URL bounds, deterministic multi-device clocks/tombstone
+merge, portable-data exclusions and shared folder/file verification
+(150 tests, plus five ignored local-model/live-release probes). Web/npm tests
+cover settings search/layout, inline chips, typing responsiveness, dictionary
+meaning, phase-2 backup/DPAPI contracts, phase-3 issue-report preview/consent
+wiring, the phase-4 Sync/Backup pages and the open dictionary pack
+builder/normalizers (68 tests). The
 standalone caret-icon crate has 23 unit tests and a manually exercised Windows
 native-window contract.
 
@@ -1157,9 +1168,10 @@ These are product rules, not settings:
    network requests are update metadata checks against the public release
    repository (no user text; they can show a notice or install a
    SHA-256-verified update when Auto-update is on), and — only after you
-   explicitly connect Google Drive, enable Auto-sync and keep the backup
-   passphrase in memory — encrypted backup uploads containing your learned
-   profile and compatible settings. No plaintext learned data leaves the device.
+   explicitly connect Google Drive, enable Auto-sync and keep the sync
+   passphrase in memory — encrypted sync merges/uploads containing your learned
+   profile and portable settings inside that Google account's shared
+   `app.lekhok.desktop` folder. No plaintext learned data leaves the device.
    Issue reporting is explicit: Lekhok builds a metadata-only preview locally
    and opens a prefilled public GitHub issue in your browser only after you
    review it and confirm; nothing is posted or sent automatically.

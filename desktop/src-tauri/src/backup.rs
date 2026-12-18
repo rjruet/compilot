@@ -3,9 +3,11 @@
 //! Security model:
 //! - Backup payloads are encrypted on the desktop with a passphrase-derived
 //!   key (Argon2id + AES-256-GCM) before any network call or local file write.
-//! - OAuth uses Authorization Code + PKCE with a loopback redirect and only
-//!   the `drive.appdata` scope. The refresh token (and optional client secret)
-//!   live in Windows Credential Manager; access tokens stay in memory.
+//! - OAuth uses Authorization Code + PKCE with a loopback redirect and the
+//!   least-privilege `drive.file` scope for the visible shared
+//!   `app.lekhok.desktop` folder. Legacy hidden `drive.appdata` backups are
+//!   read only once for migration. The refresh token (and optional client
+//!   secret) live in Windows Credential Manager; access tokens stay in memory.
 //! - The local profile is protected with Windows DPAPI through the core
 //!   `ProfileCipher` hook while keeping plaintext migration compatibility.
 //! - No AI key, log, field text, URL, path or token is ever included in the
@@ -24,10 +26,11 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use rand::rngs::OsRng;
 use rand::RngCore;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.appdata";
+pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 pub const BACKUP_NAME: &str = "lekhok-profile.lekbackup";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
@@ -982,8 +985,86 @@ pub struct BackupPayload {
 }
 
 pub fn seal_payload(payload: &BackupPayload, passphrase: &str) -> Result<String, String> {
-    let bytes = serde_json::to_vec(payload).map_err(|error| error.to_string())?;
+    seal_json(payload, passphrase)
+}
+
+/// Encrypt any serializable payload with the same Argon2id + AES-256-GCM
+/// envelope used by local backups and shared Drive snapshots.
+pub fn seal_json<T: Serialize>(value: &T, passphrase: &str) -> Result<String, String> {
+    let bytes = serde_json::to_vec(value).map_err(|error| error.to_string())?;
     seal_backup_bytes(&bytes, passphrase)
+}
+
+pub fn open_json<T: DeserializeOwned>(serialized: &str, passphrase: &str) -> Result<T, String> {
+    let bytes = open_backup_bytes(serialized, passphrase)?;
+    serde_json::from_slice(&bytes)
+        .map_err(|_| "Decrypted payload is not valid Lekhok data.".to_string())
+}
+
+static DRIVE_ACCESS_TOKEN: std::sync::Mutex<Option<(String, u64)>> = std::sync::Mutex::new(None);
+
+/// Cached OAuth access token for the shared Drive client. Refresh token and
+/// optional client secret stay in Windows Credential Manager; access tokens
+/// stay only in memory.
+pub(crate) fn oauth_access_token(
+    client_id: &str,
+    client_secret: Option<&str>,
+) -> Result<String, String> {
+    if client_id.trim().is_empty() {
+        return Err("Enter a Google OAuth desktop client ID first.".into());
+    }
+    if let Ok(cache) = DRIVE_ACCESS_TOKEN.lock() {
+        if let Some((token, expires_at)) = cache.as_ref() {
+            if *expires_at > now_unix() + 60 {
+                return Ok(token.clone());
+            }
+        }
+    }
+    let refresh = load_refresh_token().ok_or_else(|| "Connect Google Drive first.".to_string())?;
+    let (token, expires) =
+        refresh_access_token_with_client(&refresh, client_id.trim(), client_secret)?;
+    if let Ok(mut cache) = DRIVE_ACCESS_TOKEN.lock() {
+        *cache = Some((token.clone(), now_unix() + expires));
+    }
+    Ok(token)
+}
+
+pub(crate) fn clear_oauth_token_cache() {
+    if let Ok(mut cache) = DRIVE_ACCESS_TOKEN.lock() {
+        *cache = None;
+    }
+}
+
+/// Best-effort one-time read of the Phase 2 hidden app-data backup using the
+/// existing token grant before re-consenting for the visible `drive.file`
+/// folder. Returns the encrypted envelope unchanged.
+pub(crate) fn read_legacy_hidden_backup(
+    client_id: &str,
+    client_secret: Option<&str>,
+) -> Result<Option<String>, String> {
+    if client_id.trim().is_empty() || load_refresh_token().is_none() {
+        return Ok(None);
+    }
+    let token = refresh_access_token_with_client(
+        &load_refresh_token().unwrap_or_default(),
+        client_id.trim(),
+        client_secret,
+    )
+    .map(|(token, _)| token)?;
+    let query = format!("name='{BACKUP_NAME}' and trashed=false");
+    let url = format!(
+        "{DRIVE_FILES_URL}?spaces=appDataFolder&q={}&fields=files(id,name,modifiedTime,size)",
+        percent_encode(&query)
+    );
+    let body = drive_get(&url, &token, MAX_DRIVE_RESPONSE_BYTES)?;
+    let parsed: DriveList = serde_json::from_str(&body)
+        .map_err(|error| format!("Legacy Drive list failed: {error}"))?;
+    let Some(file) = parsed.files.into_iter().next() else {
+        return Ok(None);
+    };
+    let data_url = format!("{DRIVE_FILES_URL}/{}?alt=media", file.id);
+    let envelope = drive_get(&data_url, &token, MAX_BACKUP_BYTES)?;
+    Ok(Some(envelope))
 }
 
 pub fn open_payload(serialized: &str, passphrase: &str) -> Result<BackupPayload, String> {
@@ -1228,7 +1309,8 @@ mod tests {
             &challenge,
         );
         assert!(url.contains("code_challenge_method=S256"));
-        assert!(url.contains("drive.appdata"));
+        assert!(url.contains("drive.file"));
+        assert!(!url.contains("drive.appdata"));
         assert!(url.contains("client_id=client%20id"));
         assert!(url.contains("state=state"));
         assert!(url.contains("prompt=consent"));
