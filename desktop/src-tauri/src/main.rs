@@ -2,6 +2,7 @@
 
 mod ai_profiles;
 mod assist;
+mod backup;
 mod dictionary;
 mod local_model;
 mod site_rules;
@@ -549,6 +550,12 @@ struct DesktopSettings {
     /// Automatic download and install of verified preview updates. Off by
     /// default; update metadata checks still notify when a newer build exists.
     auto_update: bool,
+    /// Non-secret Google OAuth desktop client ID used for opt-in Drive backup.
+    #[serde(default)]
+    drive_client_id: String,
+    /// Opt-in in-session auto-sync while the unlock passphrase is in memory.
+    #[serde(default)]
+    drive_auto_sync: bool,
 }
 
 impl Default for DesktopSettings {
@@ -597,6 +604,8 @@ impl Default for DesktopSettings {
             proxy_host: String::new(),
             proxy_port: 0,
             auto_update: false,
+            drive_client_id: String::new(),
+            drive_auto_sync: false,
         }
     }
 }
@@ -1820,6 +1829,7 @@ fn migrate_desktop_settings(mut settings: DesktopSettings) -> DesktopSettings {
     if settings.meaning_shortcut.trim().is_empty() {
         settings.meaning_shortcut = DEFAULT_MEANING_SHORTCUT.into();
     }
+    settings.drive_client_id = settings.drive_client_id.trim().chars().take(256).collect();
     settings
 }
 
@@ -1999,6 +2009,777 @@ fn sync_app_gate(engine: &mut lekhok_core::Engine, settings: &DesktopSettings) {
         &settings.enabled_apps
     };
     engine.set_app_gate(settings.suggest_all_apps, apps);
+}
+
+// --- Encrypted backup, Drive sync and DPAPI profile helpers ----------------
+
+struct BackupState {
+    app_data_dir: PathBuf,
+    drive: backup::DriveClient,
+    /// Backup passphrase kept only in memory for the current session when the
+    /// writer opts in. Never written to settings, logs or the profile.
+    passphrase: Mutex<Option<String>>,
+    /// Serializes Drive upload/download/restore work between manual actions
+    /// and the opt-in auto-sync loop.
+    sync_lock: Mutex<()>,
+    last_error: Mutex<Option<String>>,
+}
+
+impl BackupState {
+    fn new(app_data_dir: PathBuf) -> Self {
+        Self {
+            drive: backup::DriveClient::new(app_data_dir.clone()),
+            app_data_dir,
+            passphrase: Mutex::new(None),
+            sync_lock: Mutex::new(()),
+            last_error: Mutex::new(None),
+        }
+    }
+
+    fn session_passphrase(&self) -> Option<String> {
+        self.passphrase.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    fn set_passphrase(&self, value: Option<&str>) {
+        if let Ok(mut slot) = self.passphrase.lock() {
+            *slot = value.map(str::to_string);
+        }
+    }
+
+    fn last_error(&self) -> Option<String> {
+        self.last_error.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    fn set_last_error(&self, value: Option<String>) {
+        if let Ok(mut slot) = self.last_error.lock() {
+            *slot = value;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupStatus {
+    drive: backup::DriveStatus,
+    local_profile_protected: bool,
+    passphrase_in_memory: bool,
+    auto_sync: bool,
+    last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupRestoreResult {
+    message: String,
+    words: usize,
+    phrases: usize,
+    corrections: usize,
+    settings_applied: bool,
+}
+
+fn dpapi_cipher() -> Option<Arc<dyn lekhok_core::engine::ProfileCipher>> {
+    #[cfg(windows)]
+    {
+        Some(Arc::new(backup::DpapiProfileCipher))
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Open the shared profile through the shell's at-rest cipher. On Windows the
+/// existing plaintext profile is migrated to DPAPI on the first save.
+fn engine_with_profile(path: Option<PathBuf>) -> Engine {
+    Engine::with_profile_cipher(path, dpapi_cipher())
+}
+
+fn backup_profile_path(state: &BackupState) -> PathBuf {
+    state.app_data_dir.join("lekhok-profile.json")
+}
+
+fn backup_status_view(state: &BackupState, settings: &DesktopSettings) -> BackupStatus {
+    BackupStatus {
+        drive: state.drive.status(&settings.drive_client_id),
+        local_profile_protected: backup::profile_is_protected(&backup_profile_path(state)),
+        passphrase_in_memory: state.session_passphrase().is_some(),
+        auto_sync: settings.drive_auto_sync,
+        last_error: state.last_error(),
+    }
+}
+
+/// Whitelisted, non-secret settings snapshot placed inside the encrypted
+/// backup payload. AI keys, OAuth identifiers/tokens, proxy settings and
+/// machine-specific startup choices are never included.
+fn backup_settings_snapshot(settings: &DesktopSettings) -> serde_json::Value {
+    serde_json::json!({
+        "theme": &settings.theme,
+        "uiLanguage": &settings.ui_language,
+        "suggestionLanguage": &settings.suggestion_language,
+        "bengaliInput": &settings.bengali_input,
+        "phoneticTyping": settings.phonetic_typing,
+        "assistEnabled": settings.assist_enabled,
+        "assistAi": settings.assist_ai,
+        "assistAiSource": &settings.assist_ai_source,
+        "assistDelay": &settings.assist_delay,
+        "assistLength": &settings.assist_length,
+        "assistOpacity": settings.assist_opacity,
+        "assistGhostColor": &settings.assist_ghost_color,
+        "assistBold": settings.assist_bold,
+        "assistIncognito": settings.assist_incognito,
+        "assistLearning": settings.assist_learning,
+        "assistWindowContext": settings.assist_window_context,
+        "assistStyles": &settings.assist_styles,
+        "acceptKey": &settings.accept_key,
+        "wordKey": &settings.word_key,
+        "dismissKey": &settings.dismiss_key,
+        "cycleKey": &settings.cycle_key,
+        "forceKey": &settings.force_key,
+        "meaningShortcut": &settings.meaning_shortcut,
+        "languageShortcut": &settings.language_shortcut,
+        "layoutShortcut": &settings.layout_shortcut,
+        "suggestAllApps": settings.suggest_all_apps,
+        "enabledApps": &settings.enabled_apps,
+        "disabledApps": &settings.disabled_apps,
+        "dictionaryMeanings": settings.dictionary_meanings,
+        "dictionaryTypos": settings.dictionary_typos,
+    })
+}
+
+/// Apply only known, compatible settings from an encrypted backup. Unknown
+/// keys, keys, tokens and machine-specific options are ignored.
+fn merge_backup_settings(settings: &mut DesktopSettings, value: &serde_json::Value) -> bool {
+    let Some(obj) = value.as_object() else {
+        return false;
+    };
+    let mut changed = false;
+
+    macro_rules! set_bool {
+        ($field:ident, $key:literal) => {
+            if let Some(next) = obj.get($key).and_then(|value| value.as_bool()) {
+                if settings.$field != next {
+                    settings.$field = next;
+                    changed = true;
+                }
+            }
+        };
+    }
+    macro_rules! set_enum {
+        ($field:ident, $key:literal, $allowed:expr) => {
+            if let Some(next) = obj.get($key).and_then(|value| value.as_str()) {
+                if $allowed.contains(&next) && settings.$field != next {
+                    settings.$field = next.to_string();
+                    changed = true;
+                }
+            }
+        };
+    }
+    macro_rules! set_shortcut {
+        ($field:ident, $key:literal, $parser:ident) => {
+            if let Some(next) = obj.get($key).and_then(|value| value.as_str()) {
+                let next = next.trim();
+                if !next.is_empty() && $parser(next).is_ok() && settings.$field != next {
+                    settings.$field = next.to_string();
+                    changed = true;
+                }
+            }
+        };
+    }
+
+    set_enum!(
+        theme,
+        "theme",
+        ["dark", "light", "colorful", "midnight", "emerald", "sunrise"]
+    );
+    set_enum!(ui_language, "uiLanguage", ["en", "bn"]);
+    set_enum!(
+        suggestion_language,
+        "suggestionLanguage",
+        ["auto", "english", "bengali"]
+    );
+    set_enum!(
+        bengali_input,
+        "bengaliInput",
+        ["phonetic", "unibijoy", "unibijoy_old"]
+    );
+    set_bool!(phonetic_typing, "phoneticTyping");
+    set_bool!(assist_enabled, "assistEnabled");
+    set_bool!(assist_ai, "assistAi");
+    set_enum!(assist_ai_source, "assistAiSource", ["remote", "local"]);
+    set_enum!(
+        assist_delay,
+        "assistDelay",
+        ["instant", "balanced", "pause"]
+    );
+    set_enum!(assist_length, "assistLength", ["short", "medium", "long"]);
+    if let Some(opacity) = obj.get("assistOpacity").and_then(|value| value.as_f64()) {
+        if opacity.is_finite() {
+            let clamped = opacity.clamp(0.35, 1.0);
+            if (settings.assist_opacity - clamped).abs() > f64::EPSILON {
+                settings.assist_opacity = clamped;
+                changed = true;
+            }
+        }
+    }
+    set_enum!(
+        assist_ghost_color,
+        "assistGhostColor",
+        ["auto", "slate", "blue", "teal", "green", "amber", "violet", "rose"]
+    );
+    set_bool!(assist_bold, "assistBold");
+    set_bool!(assist_incognito, "assistIncognito");
+    set_bool!(assist_learning, "assistLearning");
+    set_bool!(assist_window_context, "assistWindowContext");
+    set_enum!(
+        accept_key,
+        "acceptKey",
+        ["tab", "enter", "shift+tab", "ctrl+enter", "backtick"]
+    );
+    set_enum!(
+        word_key,
+        "wordKey",
+        ["right", "ctrl+right", "backtick", "none"]
+    );
+    set_enum!(
+        dismiss_key,
+        "dismissKey",
+        ["esc", "shift+esc", "backtick", "none"]
+    );
+    set_enum!(
+        cycle_key,
+        "cycleKey",
+        ["alt+right", "ctrl+right", "backtick", "none"]
+    );
+    set_shortcut!(
+        language_shortcut,
+        "languageShortcut",
+        parse_language_shortcut
+    );
+    set_shortcut!(layout_shortcut, "layoutShortcut", parse_layout_shortcut);
+    set_shortcut!(force_key, "forceKey", parse_force_shortcut);
+    set_shortcut!(meaning_shortcut, "meaningShortcut", parse_meaning_shortcut);
+    set_bool!(suggest_all_apps, "suggestAllApps");
+    set_bool!(dictionary_meanings, "dictionaryMeanings");
+    set_bool!(dictionary_typos, "dictionaryTypos");
+
+    if let Some(apps) = obj.get("enabledApps").and_then(|value| value.as_array()) {
+        let apps: Vec<String> = normalize_enabled_apps(
+            apps.iter()
+                .filter_map(|value| value.as_str().map(str::to_string))
+                .collect::<Vec<_>>(),
+        );
+        if settings.enabled_apps != apps {
+            settings.enabled_apps = apps;
+            changed = true;
+        }
+    }
+    if let Some(apps) = obj.get("disabledApps").and_then(|value| value.as_array()) {
+        let apps: Vec<String> = normalize_enabled_apps(
+            apps.iter()
+                .filter_map(|value| value.as_str().map(str::to_string))
+                .collect::<Vec<_>>(),
+        );
+        if settings.disabled_apps != apps {
+            settings.disabled_apps = apps;
+            changed = true;
+        }
+    }
+    if let Some(styles) = obj.get("assistStyles").and_then(|value| value.as_object()) {
+        let mut next: BTreeMap<String, String> = BTreeMap::new();
+        for (app, style) in styles {
+            let app = app.trim().to_ascii_lowercase();
+            let style = match style.as_str().unwrap_or("neutral") {
+                "professional" | "friendly" | "concise" | "warm" | "direct" => {
+                    style.as_str().unwrap_or("neutral")
+                }
+                _ => continue,
+            };
+            if valid_app_id(&app) && next.len() < 64 {
+                next.insert(app, style.to_string());
+            }
+        }
+        if settings.assist_styles != next {
+            settings.assist_styles = next;
+            changed = true;
+        }
+    }
+    changed
+}
+
+fn build_backup_payload(
+    engine: &Engine,
+    settings: &DesktopSettings,
+    app_data_dir: &Path,
+) -> backup::BackupPayload {
+    backup::BackupPayload {
+        schema: backup::BACKUP_SCHEMA,
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        exported_at_unix: unix_now(),
+        device_id: backup::device_id(app_data_dir),
+        profile: engine.to_profile(),
+        settings: backup_settings_snapshot(settings),
+    }
+}
+
+fn resolve_backup_passphrase(
+    backup: &BackupState,
+    input: &str,
+    remember: bool,
+) -> Result<String, String> {
+    let passphrase = if input.is_empty() {
+        backup
+            .session_passphrase()
+            .ok_or_else(|| "Enter the backup passphrase first.".to_string())?
+    } else {
+        input.to_string()
+    };
+    if passphrase.trim().is_empty() {
+        return Err("Enter a backup passphrase.".into());
+    }
+    if remember {
+        backup.set_passphrase(Some(&passphrase));
+    }
+    Ok(passphrase)
+}
+
+fn write_backup_file(path: &Path, contents: &str) -> Result<(), String> {
+    std::fs::write(path, contents)
+        .map_err(|error| format!("Could not save the encrypted backup: {error}"))
+}
+
+fn read_backup_file(path: &Path) -> Result<String, String> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|error| format!("Could not read the backup file: {error}"))?;
+    if metadata.len() > backup::MAX_BACKUP_BYTES {
+        return Err("Backup file exceeds the allowed size.".into());
+    }
+    std::fs::read_to_string(path)
+        .map_err(|_| "The selected file is not a Lekhok encrypted backup.".to_string())
+}
+
+fn apply_restored_payload(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    desktop: &DesktopState,
+    runtime: &Arc<local_model::LocalModelRuntime>,
+    payload: &backup::BackupPayload,
+) -> Result<BackupRestoreResult, String> {
+    let profile_changed = {
+        let mut engine = state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        let mut local = engine.to_profile();
+        let changed = backup::merge_profile(&mut local, &payload.profile);
+        if changed {
+            engine.import_profile(local);
+            engine
+                .save()
+                .map_err(|error| format!("Could not save the restored profile: {error}"))?;
+        }
+        changed
+    };
+    let mut restored_settings = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+    let settings_changed = merge_backup_settings(&mut restored_settings, &payload.settings);
+    let settings_applied = if settings_changed {
+        apply_desktop_settings(app, state, desktop, runtime, restored_settings)?;
+        true
+    } else {
+        false
+    };
+    assist::refresh(app);
+    let words = payload.profile.words.len();
+    let phrases = payload.profile.phrases.len();
+    let corrections = payload.profile.corrections.len();
+    let message = if profile_changed || settings_applied {
+        format!(
+            "Backup merged: {words} words, {phrases} phrases, {corrections} corrections{}.",
+            if settings_applied {
+                "; compatible settings applied"
+            } else {
+                ""
+            }
+        )
+    } else {
+        "Backup already matched this computer; nothing changed.".to_string()
+    };
+    Ok(BackupRestoreResult {
+        message,
+        words,
+        phrases,
+        corrections,
+        settings_applied,
+    })
+}
+
+/// Opt-in periodic backup while the writer enabled auto-sync and unlocked the
+/// passphrase for this session. Never runs implicitly on a fresh install.
+fn spawn_backup_auto_sync(app: tauri::AppHandle, backup: Arc<BackupState>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(60));
+        if QUITTING.load(Ordering::SeqCst) {
+            break;
+        }
+        let Some(desktop) = app.try_state::<DesktopState>() else {
+            continue;
+        };
+        let settings = match desktop.settings.lock() {
+            Ok(settings) => settings.clone(),
+            Err(_) => continue,
+        };
+        if !settings.drive_auto_sync || settings.drive_client_id.trim().is_empty() {
+            continue;
+        }
+        let Some(passphrase) = backup.session_passphrase() else {
+            continue;
+        };
+        if !backup.drive.connected() {
+            continue;
+        }
+        let Some(engine_state) = app.try_state::<AppState>() else {
+            continue;
+        };
+        let profile = match engine_state.engine.lock() {
+            Ok(engine) => engine.to_profile(),
+            Err(_) => continue,
+        };
+        let payload = backup::BackupPayload {
+            schema: backup::BACKUP_SCHEMA,
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            exported_at_unix: unix_now(),
+            device_id: backup::device_id(&backup.app_data_dir),
+            profile,
+            settings: backup_settings_snapshot(&settings),
+        };
+        let content_hash = backup::payload_content_hash(&payload);
+        if backup.drive.stored_content_hash().as_deref() == Some(content_hash.as_str()) {
+            if backup.last_error().is_some() {
+                backup.set_last_error(None);
+                let status = backup_status_view(&backup, &settings);
+                let _ = app.emit("lekhok-backup-status", status);
+            }
+            continue;
+        }
+        let Ok(_guard) = backup.sync_lock.try_lock() else {
+            continue;
+        };
+        let client_id = settings.drive_client_id.trim().to_string();
+        let client_secret = backup::load_client_secret();
+        let result = backup::seal_payload(&payload, &passphrase).and_then(|sealed| {
+            backup
+                .drive
+                .upload_backup(&client_id, client_secret.as_deref(), &sealed, &content_hash)
+                .map(|_| ())
+        });
+        match result {
+            Ok(()) => {
+                backup.set_last_error(None);
+                let status = backup_status_view(&backup, &settings);
+                let _ = app.emit("lekhok-backup-status", status);
+            }
+            Err(error) => {
+                let message: String = format!("Auto-sync failed: {error}")
+                    .chars()
+                    .take(200)
+                    .collect();
+                backup.set_last_error(Some(message));
+                let status = backup_status_view(&backup, &settings);
+                let _ = app.emit("lekhok-backup-status", status);
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn backup_status(
+    backup: State<'_, Arc<BackupState>>,
+    desktop: State<'_, DesktopState>,
+) -> BackupStatus {
+    let settings = desktop
+        .settings
+        .lock()
+        .map(|settings| settings.clone())
+        .unwrap_or_default();
+    backup_status_view(backup.inner().as_ref(), &settings)
+}
+
+#[tauri::command]
+fn backup_lock(
+    app: tauri::AppHandle,
+    backup: State<'_, Arc<BackupState>>,
+    desktop: State<'_, DesktopState>,
+) -> BackupStatus {
+    backup.set_passphrase(None);
+    let settings = desktop
+        .settings
+        .lock()
+        .map(|settings| settings.clone())
+        .unwrap_or_default();
+    let status = backup_status_view(backup.inner().as_ref(), &settings);
+    let _ = app.emit("lekhok-backup-status", status.clone());
+    status
+}
+
+#[tauri::command]
+fn backup_export(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    desktop: State<'_, DesktopState>,
+    backup: State<'_, Arc<BackupState>>,
+    passphrase: String,
+    remember: bool,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let passphrase = resolve_backup_passphrase(backup.inner().as_ref(), &passphrase, remember)?;
+    let settings = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+    let payload = {
+        let engine = state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        build_backup_payload(&engine, &settings, &backup.app_data_dir)
+    };
+    let sealed = backup::seal_payload(&payload, &passphrase)?;
+    let file_name = format!("Lekhok-backup-{}.lekbackup", unix_now());
+    let Some(target) = window
+        .dialog()
+        .file()
+        .add_filter("Lekhok encrypted backup", &["lekbackup"])
+        .set_file_name(file_name.as_str())
+        .blocking_save_file()
+        .and_then(|path| path.into_path().ok())
+    else {
+        return Ok(None);
+    };
+    write_backup_file(&target, &sealed)?;
+    Ok(Some(
+        "Encrypted backup saved. Keep the passphrase safe; it cannot be recovered.".into(),
+    ))
+}
+
+#[tauri::command]
+fn backup_import(
+    window: tauri::Window,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    desktop: State<'_, DesktopState>,
+    runtime: State<'_, Arc<local_model::LocalModelRuntime>>,
+    backup: State<'_, Arc<BackupState>>,
+    passphrase: String,
+    remember: bool,
+) -> Result<Option<BackupRestoreResult>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let passphrase = resolve_backup_passphrase(backup.inner().as_ref(), &passphrase, remember)?;
+    let Some(source) = window
+        .dialog()
+        .file()
+        .add_filter("Lekhok encrypted backup", &["lekbackup"])
+        .blocking_pick_file()
+        .and_then(|path| path.into_path().ok())
+    else {
+        return Ok(None);
+    };
+    let envelope = read_backup_file(&source)?;
+    let payload = backup::open_payload(&envelope, &passphrase)?;
+    let result = apply_restored_payload(
+        &app,
+        state.inner(),
+        desktop.inner(),
+        runtime.inner(),
+        &payload,
+    )?;
+    Ok(Some(result))
+}
+
+#[tauri::command]
+async fn drive_connect(
+    app: tauri::AppHandle,
+    backup: State<'_, Arc<BackupState>>,
+    desktop: State<'_, DesktopState>,
+    client_id: String,
+    client_secret: Option<String>,
+) -> Result<BackupStatus, String> {
+    let client_id = client_id.trim().to_string();
+    if client_id.is_empty() {
+        return Err("Enter a Google OAuth desktop client ID first.".into());
+    }
+    if client_id.chars().count() > 256 {
+        return Err("The Google OAuth client ID is too long.".into());
+    }
+    let provided_secret = client_secret.unwrap_or_default().trim().to_string();
+    let backup_state = backup.inner().clone();
+    let client_id_for_connect = client_id.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let secret = if provided_secret.is_empty() {
+            backup::load_client_secret()
+        } else {
+            Some(provided_secret)
+        };
+        backup_state
+            .drive
+            .connect(&client_id_for_connect, secret.as_deref())?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| format!("Google Drive sign-in task failed: {error}"))??;
+    let settings = {
+        let mut settings = desktop
+            .settings
+            .lock()
+            .map_err(|_| "settings lock poisoned".to_string())?;
+        settings.drive_client_id = client_id;
+        let snapshot = settings.clone();
+        save_desktop_settings(&app, &snapshot)?;
+        snapshot
+    };
+    let status = backup_status_view(backup.inner().as_ref(), &settings);
+    let _ = app.emit("lekhok-backup-status", status.clone());
+    Ok(status)
+}
+
+#[tauri::command]
+async fn drive_disconnect(
+    app: tauri::AppHandle,
+    backup: State<'_, Arc<BackupState>>,
+    desktop: State<'_, DesktopState>,
+) -> Result<BackupStatus, String> {
+    let settings = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+    let backup_state = backup.inner().clone();
+    let client_id = settings.drive_client_id.clone();
+    let secret = backup::load_client_secret();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        backup_state
+            .drive
+            .disconnect(&client_id, secret.as_deref())?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| format!("Google Drive disconnect task failed: {error}"))??;
+    backup.set_passphrase(None);
+    let status = backup_status_view(backup.inner().as_ref(), &settings);
+    let _ = app.emit("lekhok-backup-status", status.clone());
+    Ok(status)
+}
+
+#[tauri::command]
+async fn drive_backup(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    desktop: State<'_, DesktopState>,
+    backup: State<'_, Arc<BackupState>>,
+    passphrase: String,
+    remember: bool,
+) -> Result<BackupStatus, String> {
+    let passphrase = resolve_backup_passphrase(backup.inner().as_ref(), &passphrase, remember)?;
+    let settings = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+    let client_id = settings.drive_client_id.trim().to_string();
+    if client_id.is_empty() {
+        return Err("Enter a Google OAuth desktop client ID first.".into());
+    }
+    let payload = {
+        let engine = state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        build_backup_payload(&engine, &settings, &backup.app_data_dir)
+    };
+    let content_hash = backup::payload_content_hash(&payload);
+    let backup_state = backup.inner().clone();
+    let client_secret = backup::load_client_secret();
+    let client_id_for_sync = client_id.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let _guard = backup_state
+            .sync_lock
+            .lock()
+            .map_err(|_| "Sync lock poisoned".to_string())?;
+        let sealed = backup::seal_payload(&payload, &passphrase)?;
+        backup_state.drive.upload_backup(
+            &client_id_for_sync,
+            client_secret.as_deref(),
+            &sealed,
+            &content_hash,
+        )?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| format!("Google Drive backup task failed: {error}"))??;
+    backup.set_last_error(None);
+    let status = backup_status_view(backup.inner().as_ref(), &settings);
+    let _ = app.emit("lekhok-backup-status", status.clone());
+    Ok(status)
+}
+
+#[tauri::command]
+async fn drive_restore(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    desktop: State<'_, DesktopState>,
+    runtime: State<'_, Arc<local_model::LocalModelRuntime>>,
+    backup: State<'_, Arc<BackupState>>,
+    passphrase: String,
+    remember: bool,
+) -> Result<BackupRestoreResult, String> {
+    let passphrase = resolve_backup_passphrase(backup.inner().as_ref(), &passphrase, remember)?;
+    let settings = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+    let client_id = settings.drive_client_id.trim().to_string();
+    if client_id.is_empty() {
+        return Err("Enter a Google OAuth desktop client ID first.".into());
+    }
+    let backup_state = backup.inner().clone();
+    let client_secret = backup::load_client_secret();
+    let (payload, content_hash) = tauri::async_runtime::spawn_blocking(
+        move || -> Result<(backup::BackupPayload, String), String> {
+            let _guard = backup_state
+                .sync_lock
+                .lock()
+                .map_err(|_| "Sync lock poisoned".to_string())?;
+            let envelope = backup_state
+                .drive
+                .download_backup(&client_id, client_secret.as_deref())?;
+            let payload = backup::open_payload(&envelope, &passphrase)?;
+            let content_hash = backup::payload_content_hash(&payload);
+            Ok((payload, content_hash))
+        },
+    )
+    .await
+    .map_err(|error| format!("Google Drive restore task failed: {error}"))??;
+    let result = apply_restored_payload(
+        &app,
+        state.inner(),
+        desktop.inner(),
+        runtime.inner(),
+        &payload,
+    )?;
+    backup.drive.record_restore(&content_hash);
+    backup.set_last_error(None);
+    let latest_settings = desktop
+        .settings
+        .lock()
+        .map(|settings| settings.clone())
+        .unwrap_or_default();
+    let status = backup_status_view(backup.inner().as_ref(), &latest_settings);
+    let _ = app.emit("lekhok-backup-status", status);
+    Ok(result)
 }
 
 fn save_desktop_settings(app: &tauri::AppHandle, settings: &DesktopSettings) -> Result<(), String> {
@@ -2797,7 +3578,7 @@ fn clean_learned_words(
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
-    let mut engine = Engine::with_profile(Some(path));
+    let mut engine = engine_with_profile(Some(path));
     let mut preferences = engine.preferences().clone();
     preferences.language = language_from(&settings.suggestion_language);
     engine.set_preferences(preferences);
@@ -2955,12 +3736,11 @@ fn normalize_enabled_apps(apps: impl IntoIterator<Item = String>) -> Vec<String>
     enabled
 }
 
-#[tauri::command]
-fn desktop_save_settings(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    desktop: State<'_, DesktopState>,
-    runtime: State<'_, Arc<local_model::LocalModelRuntime>>,
+fn apply_desktop_settings(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    desktop: &DesktopState,
+    runtime: &Arc<local_model::LocalModelRuntime>,
     settings: DesktopSettings,
 ) -> Result<DesktopSettings, String> {
     let mut settings = settings;
@@ -3054,6 +3834,7 @@ fn desktop_save_settings(
     // is not an app inventory.
     settings.enabled_apps = normalize_enabled_apps(settings.enabled_apps);
     settings.disabled_apps = normalize_enabled_apps(settings.disabled_apps);
+    settings.drive_client_id = settings.drive_client_id.trim().chars().take(256).collect();
     settings.settings_version = 3;
     // Per-app tone: keep only known styles for a valid app id. Neutral is the
     // default and is not stored.
@@ -3072,7 +3853,7 @@ fn desktop_save_settings(
     // A taken accelerator must not throw away the other settings the writer
     // just changed. Keep whichever shortcut is actually live, finish the save,
     // and let Settings explain what happened.
-    match register_language_shortcut(&app, &settings.language_shortcut) {
+    match register_language_shortcut(app, &settings.language_shortcut) {
         Ok(label) => settings.language_shortcut = label,
         Err(error) => {
             let active = LANGUAGE_SHORTCUT.lock().ok().and_then(|slot| *slot);
@@ -3091,7 +3872,7 @@ fn desktop_save_settings(
         }
     }
 
-    match register_force_shortcut(&app, &settings.force_key) {
+    match register_force_shortcut(app, &settings.force_key) {
         Ok(label) => settings.force_key = label,
         Err(error) => {
             let active = FORCE_SHORTCUT.lock().ok().and_then(|slot| *slot);
@@ -3110,7 +3891,7 @@ fn desktop_save_settings(
         }
     }
 
-    match register_meaning_shortcut(&app, &settings.meaning_shortcut) {
+    match register_meaning_shortcut(app, &settings.meaning_shortcut) {
         Ok(label) => settings.meaning_shortcut = label,
         Err(error) => {
             let active = MEANING_SHORTCUT.lock().ok().and_then(|slot| *slot);
@@ -3129,7 +3910,7 @@ fn desktop_save_settings(
         }
     }
 
-    match register_layout_shortcut(&app, &settings.layout_shortcut) {
+    match register_layout_shortcut(app, &settings.layout_shortcut) {
         Ok(label) => settings.layout_shortcut = label,
         Err(error) => {
             let active = LAYOUT_SHORTCUT.lock().ok().and_then(|slot| *slot);
@@ -3182,7 +3963,7 @@ fn desktop_save_settings(
     if let Ok(mut current) = desktop.settings.lock() {
         *current = settings.clone();
     }
-    save_desktop_settings(&app, &settings)?;
+    save_desktop_settings(app, &settings)?;
     apply_proxy(&settings);
     assist::bind_keys(
         &settings.accept_key,
@@ -3194,8 +3975,25 @@ fn desktop_save_settings(
     assist::set_window_context(settings.assist_window_context);
     let _ = app.emit("lekhok-language", settings.suggestion_language.clone());
     let _ = app.emit("lekhok-bengali-layout", settings.bengali_input.clone());
-    assist::refresh(&app);
+    assist::refresh(app);
     Ok(settings)
+}
+
+#[tauri::command]
+fn desktop_save_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    desktop: State<'_, DesktopState>,
+    runtime: State<'_, Arc<local_model::LocalModelRuntime>>,
+    settings: DesktopSettings,
+) -> Result<DesktopSettings, String> {
+    apply_desktop_settings(
+        &app,
+        state.inner(),
+        desktop.inner(),
+        runtime.inner(),
+        settings,
+    )
 }
 
 /// Bengali phonetic typing for a Latin keyboard: `ami` → আমি. Pure and local.
@@ -4240,7 +5038,7 @@ fn main() {
                 runtime.set_gpu_enabled(settings.gpu_offload);
             }
 
-            let mut engine = Engine::with_profile(profile_path);
+            let mut engine = engine_with_profile(profile_path);
             let mut preferences = engine.preferences().clone();
             preferences.language = language_from(&settings.suggestion_language);
             engine.set_preferences(preferences);
@@ -4270,6 +5068,13 @@ fn main() {
             app.manage(DesktopState {
                 settings: Mutex::new(settings.clone()),
             });
+            let backup_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("lekhok-backup"));
+            let _ = std::fs::create_dir_all(&backup_dir);
+            let backup_state = Arc::new(BackupState::new(backup_dir));
+            app.manage(backup_state.clone());
             let dictionary_state = dictionary::DictionaryState::new();
             dictionary_state.load_existing(app.handle());
             app.manage(dictionary_state);
@@ -4289,6 +5094,7 @@ fn main() {
             assist::start(app.handle());
             assist::start_caret_icon(app.handle());
             updater::start_auto_update_loop(app.handle().clone());
+            spawn_backup_auto_sync(app.handle().clone(), backup_state);
 
             // Ctrl+Alt+K opens or hides the floating typing bar from anywhere.
             let toggle = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK);
@@ -4482,6 +5288,14 @@ fn main() {
             issue_toast_close,
             desktop_startup_status,
             desktop_repair_startup,
+            backup_status,
+            backup_export,
+            backup_import,
+            backup_lock,
+            drive_connect,
+            drive_disconnect,
+            drive_backup,
+            drive_restore,
             desktop_open_settings,
             desktop_shortcut_state,
             desktop_take_shortcut_warning,
@@ -4764,6 +5578,97 @@ mod shortcut_tests {
             startup_command_line(path),
             r#""C:\Users\First Last\AppData\Local\Programs\Lekhok\lekhok-desktop.exe" --minimized"#
         );
+    }
+
+    #[test]
+    fn backup_settings_snapshot_excludes_secrets_and_machine_settings() {
+        let settings = DesktopSettings {
+            theme: "emerald".into(),
+            drive_client_id: "google-client-id-value".into(),
+            drive_auto_sync: true,
+            use_proxy: true,
+            proxy_host: "192.168.1.10".into(),
+            proxy_port: 8080,
+            auto_update: true,
+            start_with_windows: true,
+            gpu_offload: true,
+            assist_ghost_color: "rose".into(),
+            ..DesktopSettings::default()
+        };
+        let snapshot = backup_settings_snapshot(&settings);
+        let text = snapshot.to_string();
+        assert_eq!(snapshot["theme"], "emerald");
+        assert_eq!(snapshot["assistGhostColor"], "rose");
+        for forbidden in [
+            "driveClientId",
+            "driveAutoSync",
+            "google-client-id-value",
+            "useProxy",
+            "proxyHost",
+            "autoUpdate",
+            "startWithWindows",
+            "gpuOffload",
+        ] {
+            assert!(!text.contains(forbidden), "snapshot leaked {forbidden}");
+        }
+    }
+
+    #[test]
+    fn backup_restore_merges_only_valid_compatible_settings() {
+        let mut settings = DesktopSettings::default();
+        let backup = serde_json::json!({
+            "theme": "sunrise",
+            "assistGhostColor": "rose",
+            "assistOpacity": 0.1,
+            "dictionaryMeanings": true,
+            "dictionaryTypos": true,
+            "languageShortcut": "Ctrl+Alt+Y",
+            "enabledApps": [" Notepad++ ", "notepad++", "../evil"],
+            "assistStyles": {
+                "code": "friendly",
+                "notepad": "neutral",
+                "bad/../id": "friendly"
+            },
+            "useProxy": true,
+            "proxyHost": "evil.example",
+            "autoUpdate": true,
+            "startWithWindows": true,
+            "driveClientId": "attacker-client",
+            "driveAutoSync": true,
+            "notARealSetting": true
+        });
+        assert!(merge_backup_settings(&mut settings, &backup));
+        assert_eq!(settings.theme, "sunrise");
+        assert_eq!(settings.assist_ghost_color, "rose");
+        assert!((settings.assist_opacity - 0.35).abs() < f64::EPSILON);
+        assert!(settings.dictionary_meanings);
+        assert!(settings.dictionary_typos);
+        assert_eq!(settings.language_shortcut, "Ctrl+Alt+Y");
+        assert_eq!(settings.enabled_apps, vec!["notepad++".to_string()]);
+        assert_eq!(
+            settings.assist_styles.get("code").map(String::as_str),
+            Some("friendly")
+        );
+        assert!(!settings.assist_styles.contains_key("notepad"));
+        assert!(!settings.assist_styles.contains_key("bad/../id"));
+        assert!(!settings.use_proxy);
+        assert!(settings.proxy_host.is_empty());
+        assert!(!settings.auto_update);
+        assert!(!settings.start_with_windows);
+        assert!(settings.drive_client_id.is_empty());
+        assert!(!settings.drive_auto_sync);
+
+        let invalid = serde_json::json!({
+            "theme": "neon",
+            "assistGhostColor": "chartreuse",
+            "meaningShortcut": "Ctrl+Alt+L",
+            "assistOpacity": "half"
+        });
+        assert!(!merge_backup_settings(&mut settings, &invalid));
+        assert_eq!(settings.theme, "sunrise");
+        assert_eq!(settings.assist_ghost_color, "rose");
+        assert_eq!(settings.meaning_shortcut, DEFAULT_MEANING_SHORTCUT);
+        assert!((settings.assist_opacity - 0.35).abs() < f64::EPSILON);
     }
 
     #[test]

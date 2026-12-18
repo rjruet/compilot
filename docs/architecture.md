@@ -175,7 +175,49 @@ long-token exclusions apply on every path, including the whole line for
 split identifiers. A separate opt-in reads the focused text control's
 visible UIA ranges (1,200 chars, ~900 ms cache) as read-only context; the exact
 reference block is previewable and the read is skipped in incognito, sensitive
-fields and disabled apps. The profile remains plaintext JSON.
+fields and disabled apps. On Windows the profile is encrypted at rest with
+Windows DPAPI through the core `ProfileCipher` hook (existing plaintext JSON is
+migrated on first save; unreadable encrypted files are left untouched), while
+Android keeps the same version-3 JSON schema in its private app storage.
+
+## Encrypted backup and opt-in Google Drive sync
+
+`desktop/src-tauri/src/backup.rs` adds an explicit backup layer with no call on
+the typing path:
+
+- **Local at-rest protection:** `Engine::with_profile_cipher` wraps
+  `lekhok-profile.json` writes through `DpapiProfileCipher`
+  (`CryptProtectData`/`CryptUnprotectData`, `LEKHOKENC1` header, atomic replace).
+  The core trait keeps plaintext fallback for shells without an OS cipher
+  (Android). If DPAPI cannot decrypt an existing profile and it is not plaintext
+  JSON, saves are refused so the file is never overwritten.
+- **Encrypted envelope:** a `BackupPayload` (schema 1: profile learned data,
+  device id, app version, export time and a whitelisted settings snapshot)
+  is serialized and encrypted with Argon2id (19 MiB, t=2, p=1, 16-byte salt,
+  32-byte key) + AES-256-GCM (12-byte nonce); the envelope carries metadata and
+  a `plain_sha256` check. The passphrase (min 8 characters) is requested per
+  action and kept only in memory when the writer opts in for the session; it is
+  never saved. The settings snapshot excludes AI keys, Drive identifiers/tokens,
+  proxy settings and machine startup/GPU options. Exported `.lekbackup` files
+  and Drive uploads contain only this encrypted envelope.
+- **Merge semantics:** restore/open merges profile words, bigrams, trigrams,
+  phrases, corrections, recency and forgotten words; forgotten words win and
+  counts take the maximum so repeated syncs do not double-count. Compatible
+  settings from the snapshot are validated field-by-field before the normal
+  settings-save path applies them; unknown or invalid fields are ignored.
+- **Drive OAuth and storage:** explicit **Connect Google Drive** uses
+  Authorization Code + PKCE (S256) with a `127.0.0.1` loopback redirect and
+  `drive.appdata` scope only. Refresh token and optional client secret live in
+  Windows Credential Manager; access tokens stay in memory. Upload/download use
+  the hidden `appDataFolder` file `lekhok-profile.lekbackup` through the
+  existing proxy-aware HTTP agent with bounded responses. **Disconnect** revokes
+  the token and clears stored credentials and sync metadata.
+- **Auto-sync:** off by default (`driveAutoSync`). A background thread checks
+  every 60 seconds and uploads only when the writer enabled it, Drive is
+  connected, a session passphrase is in memory and a canonical content hash of
+  the profile + safe settings differs from the last uploaded hash. Restore is
+  always explicit. Manual Drive actions and auto-sync share a non-blocking sync
+  guard.
 
 ## Verified Windows model packs
 

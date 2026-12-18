@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -122,6 +123,14 @@ pub struct LearnedDataView {
 /// Everything the product needs for MVP lives behind this type:
 /// prediction, adaptive timing, privacy gating, on-device learning,
 /// metrics, and persistence.
+/// Pluggable at-rest protection for the local profile file. Shells supply an
+/// OS-backed implementation (for example Windows DPAPI); the core keeps a
+/// plaintext fallback when no cipher is configured.
+pub trait ProfileCipher: Send + Sync {
+    fn encrypt(&self, plain: &[u8]) -> Result<Vec<u8>, String>;
+    fn decrypt(&self, stored: &[u8]) -> Result<Vec<u8>, String>;
+}
+
 pub struct Engine {
     predictor: Predictor,
     privacy: PrivacyPolicy,
@@ -131,6 +140,11 @@ pub struct Engine {
     forgotten: HashSet<String>,
     disabled_apps: HashSet<String>,
     profile_path: Option<PathBuf>,
+    profile_cipher: Option<Arc<dyn ProfileCipher>>,
+    /// Set when an existing profile could not be decrypted and is not plaintext
+    /// JSON. Saves are refused so a temporary DPAPI failure or a profile
+    /// copied from another Windows account is never silently overwritten.
+    profile_blocked: bool,
 }
 
 impl Default for Engine {
@@ -145,6 +159,13 @@ impl Engine {
     }
 
     pub fn with_profile(path: Option<PathBuf>) -> Self {
+        Self::with_profile_cipher(path, None)
+    }
+
+    pub fn with_profile_cipher(
+        path: Option<PathBuf>,
+        cipher: Option<Arc<dyn ProfileCipher>>,
+    ) -> Self {
         let mut engine = Engine {
             predictor: Predictor::new(),
             privacy: PrivacyPolicy::default(),
@@ -156,10 +177,39 @@ impl Engine {
             // is the policy in gaps.md §2.4: unverified apps ship off.
             disabled_apps: default_disabled_apps(),
             profile_path: path,
+            profile_cipher: cipher,
+            profile_blocked: false,
         };
         if let Some(path) = engine.profile_path.clone() {
-            if let Ok(file) = profile::load(&path) {
-                engine.apply_profile(file);
+            if let Ok(stored) = std::fs::read(&path) {
+                let (plain_bytes, migrate) = match engine.profile_cipher.as_ref() {
+                    Some(cipher) => match cipher.decrypt(&stored) {
+                        Ok(bytes) => (Some(bytes), false),
+                        Err(_) => {
+                            // Continue reading an existing plaintext profile so
+                            // the first save can migrate it without data loss.
+                            if profile::load_bytes(&stored).is_ok() {
+                                (Some(stored), true)
+                            } else {
+                                // Encrypted but unreadable here (DPAPI failure or
+                                // another account). Keep the file untouched.
+                                (None, false)
+                            }
+                        }
+                    },
+                    None => (Some(stored), false),
+                };
+                match plain_bytes {
+                    Some(bytes) => {
+                        if let Ok(file) = profile::load_bytes(&bytes) {
+                            engine.apply_profile(file);
+                            if migrate && engine.profile_cipher.is_some() {
+                                let _ = engine.save();
+                            }
+                        }
+                    }
+                    None => engine.profile_blocked = true,
+                }
             }
         }
         engine
@@ -1028,11 +1078,29 @@ impl Engine {
         }
     }
 
+    /// Replace the in-memory profile from a verified backup/sync payload.
+    /// Callers still own privacy/policy checks and must save explicitly.
+    pub fn import_profile(&mut self, file: ProfileFile) {
+        self.apply_profile(file);
+    }
+
     pub fn save(&self) -> io::Result<()> {
         let Some(path) = &self.profile_path else {
             return Ok(());
         };
-        profile::save_atomic(path, &self.to_profile())
+        if self.profile_blocked {
+            return Err(io::Error::other(
+                "profile could not be decrypted; refusing to overwrite it",
+            ));
+        }
+        let bytes = profile::to_bytes(&self.to_profile())?;
+        if let Some(cipher) = &self.profile_cipher {
+            let encrypted = cipher
+                .encrypt(&bytes)
+                .map_err(|error| io::Error::other(format!("profile encryption failed: {error}")))?;
+            return profile::write_atomic_bytes(path, &encrypted);
+        }
+        profile::write_atomic_bytes(path, &bytes)
     }
 }
 
@@ -1143,6 +1211,76 @@ mod tests {
         let view = engine.learned_data("", 50);
         assert_eq!(view.summary.words, 0);
         assert_eq!(view.summary.phrases, 0);
+    }
+
+    struct TestCipher;
+
+    impl ProfileCipher for TestCipher {
+        fn encrypt(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
+            let mut out = b"TESTCIPHER:".to_vec();
+            out.extend(plain.iter().map(|byte| byte ^ 0x5a));
+            Ok(out)
+        }
+
+        fn decrypt(&self, stored: &[u8]) -> Result<Vec<u8>, String> {
+            stored
+                .strip_prefix(b"TESTCIPHER:".as_slice())
+                .map(|body| body.iter().map(|byte| byte ^ 0x5a).collect())
+                .ok_or_else(|| "not a test-cipher profile".to_string())
+        }
+    }
+
+    #[test]
+    fn profile_cipher_encrypts_saves_and_migrates_plaintext_profiles() {
+        let path = std::env::temp_dir().join(format!(
+            "lekhok-profile-cipher-{}-{}.json",
+            std::process::id(),
+            now_ms()
+        ));
+        let _ = fs::remove_file(&path);
+        {
+            let mut seed = Engine::with_profile(Some(path.clone()));
+            seed.observe("alpha beta gamma");
+        }
+        let plain = fs::read(&path).unwrap();
+        assert!(plain.starts_with(b"{"));
+
+        let cipher: Arc<dyn ProfileCipher> = Arc::new(TestCipher);
+        let loaded = Engine::with_profile_cipher(Some(path.clone()), Some(cipher));
+        assert!(loaded.learned_data("alpha", 10).summary.words > 0);
+        let stored = fs::read(&path).unwrap();
+        assert!(stored.starts_with(b"TESTCIPHER:"));
+        assert!(!stored.windows(5).any(|window| window == b"alpha"));
+
+        let mut edited =
+            Engine::with_profile_cipher(Some(path.clone()), Some(Arc::new(TestCipher)));
+        assert!(edited.learned_data("beta", 10).summary.words > 0);
+        edited.update_learned_word("gamma", "delta", 9).unwrap();
+        let reloaded = Engine::with_profile_cipher(Some(path.clone()), Some(Arc::new(TestCipher)));
+        assert!(reloaded
+            .learned_data("delta", 10)
+            .words
+            .iter()
+            .any(|word| word.word == "delta"));
+        assert!(fs::read(&path).unwrap().starts_with(b"TESTCIPHER:"));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn unreadable_encrypted_profile_is_not_overwritten() {
+        let path = std::env::temp_dir().join(format!(
+            "lekhok-profile-unreadable-{}-{}.json",
+            std::process::id(),
+            now_ms()
+        ));
+        let foreign = b"OTHER-ACCOUNT-CIPHERTEXT";
+        fs::write(&path, foreign).unwrap();
+        let mut engine =
+            Engine::with_profile_cipher(Some(path.clone()), Some(Arc::new(TestCipher)));
+        engine.observe("hello world");
+        assert_eq!(fs::read(&path).unwrap(), foreign);
+        assert!(engine.save().is_err());
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

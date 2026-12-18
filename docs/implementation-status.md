@@ -2,10 +2,10 @@
 
 **Snapshot date:** 2026-12-18 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The Write-anywhere ghost is local-first: learned words, two-character word completions and phrase continuations from the local profile paint immediately and stay the primary suggestion, while an opt-in AI pass for uncommon continuations adds a secondary cycle alternate instead of overwriting the local primary. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
+**Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The Write-anywhere ghost is local-first: learned words, two-character word completions and phrase continuations from the local profile paint immediately and stay the primary suggestion, while an opt-in AI pass for uncommon continuations adds a secondary cycle alternate instead of overwriting the local primary. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Settings → Backup & Sync protects the learned profile with Windows DPAPI at rest and offers passphrase-encrypted `.lekbackup` export/import plus explicit opt-in encrypted Google Drive backup/sync. Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Latest desktop slice (v0.1.15-preview, 2026-12-16):** learned prefix buckets bound completion lookup in the shared core; local offers paint on the first observed line change and completed words are also learned at word boundaries (chat Send capture). The overlay shows `Local` / `AI` / `AI fix` source badges and a visible secondary AI lane (drafting placeholder, streamed continuation, then ready alternate) while a local suggestion stays primary. A separate opt-in **Proofread with AI** pass aligns corrected text into exact single-token `old → new` fix chips (`OfferOrigin::AiFix`, never learned, never replacing local/fix chips; multi-token/word-count rewrites rejected). Metadata-only diagnostics (`assist_diagnostics`) report app, reader, gate, counts, timing and hide reasons with no text/titles/URLs/keys/paths; text-bearing traces were scrubbed. Notepad++ Scintilla reads text before the caret and its suffix for span-safe mid-line fixes; Chromium contenteditables (WhatsApp Web) gain a bounded raw-view fallback and Chat classification. No live named-app UI acceptance was run for this slice.
 
-**Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
+**Scope:** the Phase 1 correctness slice and the Phase 2 DPAPI/encrypted-backup slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
 **Build:** desktop v0.1.21-preview (Tauri v2, Windows), Android IME v0.1.21-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
@@ -24,6 +24,73 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-18 - Phase 2 DPAPI profile protection and encrypted Google Drive backup
+
+- **Core profile cipher:** `core/src/engine.rs` adds a pluggable
+  `ProfileCipher` trait and `Engine::with_profile_cipher()`;
+  `core/src/profile.rs` adds `to_bytes`, `load_bytes` and
+  `write_atomic_bytes`. On Windows the engine writes `lekhok-profile.json`
+  through the cipher, migrates an existing plaintext profile on first load/save,
+  and refuses to overwrite an encrypted profile it cannot decrypt (the file is
+  preserved instead of silently reset). Android keeps the same version-3 JSON
+  schema without an OS cipher.
+- **Desktop DPAPI protection:** `desktop/src-tauri/src/backup.rs` provides
+  `DpapiProfileCipher` (`CryptProtectData`/`CryptUnprotectData`,
+  `LEKHOKENC1` header) wired into `engine_with_profile()` for startup and
+  `clean_learned_words`. `backup_status` reports whether the local profile is
+  DPAPI-protected.
+- **Encrypted backup payload:** `backup.rs` implements a schema-1
+  `BackupPayload` (learned profile, device id, app version, export time and a
+  whitelisted settings snapshot) sealed with Argon2id (19 MiB, t=2, p=1,
+  16-byte salt, 32-byte key) + AES-256-GCM (12-byte nonce) and a
+  `plain_sha256` integrity check. Passphrases require at least 8 characters,
+  are never stored in settings, and can be kept only in process memory for the
+  session or locked/cleared explicitly. The settings snapshot excludes AI keys,
+  Drive client ids/tokens, proxy settings, auto-update, startup and GPU
+  options; restore validates each field and applies only compatible
+  writing/ghost/shortcut/dictionary/app settings through the normal settings
+  save path.
+- **Local export/import and merge:** `backup_export`/`backup_import` use the
+  native file dialog for `.lekbackup` files (64 MB read cap). Restore merges
+  learned words, bigrams, trigrams, phrases, corrections, recency and forgotten
+  words conservatively (forgotten words win; counts take the maximum) before
+  saving the profile.
+- **Opt-in Google Drive backup/sync:** `drive_connect` runs Authorization Code
+  + PKCE (S256) in the browser with a `127.0.0.1` loopback redirect and only
+  `drive.appdata` scope; the refresh token and optional client secret live in
+  Windows Credential Manager and access tokens stay in memory. Upload/download
+  target hidden `appDataFolder/lekhok-profile.lekbackup` through the existing
+  proxy-aware HTTP agent with bounded response sizes; disconnect revokes the
+  token and clears stored credentials and sync metadata. `drive_backup`,
+  `drive_restore`, `backup_lock` and `backup_status` expose explicit actions,
+  and the separately opt-in `driveAutoSync` setting runs a 60-second background
+  check that uploads only when connected, unlocked (session passphrase), and a
+  canonical content hash differs from the last upload. Restore stays explicit.
+  No network call is added to the typing path.
+- **Settings -> Backup & Sync:** new sidebar panel with DPAPI protection
+  status, passphrase field, keep-in-memory-until-quit toggle and Lock button,
+  encrypted export/import, Google OAuth client id/optional client secret,
+  Connect/Disconnect, auto-sync toggle, Back up now and Restore from Drive
+  actions with metadata-only status text. The panel explains that the encrypted
+  payload contains learned words/phrases/corrections and compatible settings,
+  never AI keys, OAuth tokens, proxy passwords or current field text.
+- **Tests/gate:** core **189 passed / 2 ignored** (+2 profile-cipher tests) and
+  **157 passed** (`--no-default-features`); desktop Rust **134 passed / 5
+  ignored** (+13 backup/DPAPI/crypto/merge/settings tests); npm build + **59
+  tests** (+6 static tests in `phase2-backup.test.mjs`); contrast audit **174
+  pairs, 0 below threshold, 12 manual review (PASS)**; `predict_bench` 640 calls
+  p50 0.1478 ms / p95 0.2266 ms / mean 0.1383 ms; bench `--check` **PASS**
+  (175 samples, p50 0.002 / p95 0.004 / p99 0.012 ms; typos/grammar 100%, LID
+  99.1%); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23
+  passed** + release DLL; caret icon **23 passed / 2 ignored**; Android **29
+  JVM tests** + debug APK **BUILD SUCCESSFUL** + privacy PASS; Android native
+  core rebuilt for 3 ABIs and `android/core-artifacts.json` synced (core
+  0.1.21-preview), `check-android-core-sync.mjs` PASS; fmt PASS.
+- **Still open:** live Google OAuth/Drive backup/restore UI check, real-profile
+  DPAPI migration UI check, installed public-artifact/clean-profile check,
+  Android at-rest profile encryption/key rotation, and Phase 3 central opt-in
+  metadata-only GitHub issue reporting; no workflow is **Verified**.
 
 ## 2026-12-18 - v0.1.21-preview release prep
 

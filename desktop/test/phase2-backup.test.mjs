@@ -1,0 +1,172 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const index = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
+const styles = readFileSync(new URL("../web/styles.css", import.meta.url), "utf8");
+const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+const backup = readFileSync(new URL("../src-tauri/src/backup.rs", import.meta.url), "utf8");
+const rustMain = readFileSync(new URL("../src-tauri/src/main.rs", import.meta.url), "utf8");
+const cargo = readFileSync(new URL("../src-tauri/Cargo.toml", import.meta.url), "utf8");
+const engine = readFileSync(new URL("../../core/src/engine.rs", import.meta.url), "utf8");
+const profile = readFileSync(new URL("../../core/src/profile.rs", import.meta.url), "utf8");
+const assist = readFileSync(new URL("../src-tauri/src/assist.rs", import.meta.url), "utf8");
+
+test("local profile is protected at rest with Windows DPAPI and migrates plaintext", () => {
+  assert.match(engine, /pub trait ProfileCipher/);
+  assert.match(engine, /with_profile_cipher/);
+  assert.match(engine, /profile_cipher: Option<Arc<dyn ProfileCipher>>/);
+  assert.match(profile, /write_atomic_bytes/);
+  assert.match(profile, /load_bytes/);
+  assert.match(backup, /CryptProtectData/);
+  assert.match(backup, /CryptUnprotectData/);
+  assert.match(backup, /LEKHOKENC1/);
+  assert.match(rustMain, /fn engine_with_profile/);
+  assert.match(rustMain, /Engine::with_profile_cipher\(path, dpapi_cipher\(\)\)/);
+  assert.match(rustMain, /DpapiProfileCipher/);
+  assert.match(cargo, /"Win32_Security_Cryptography"/);
+  assert.match(cargo, /aes-gcm/);
+  assert.match(cargo, /argon2/);
+});
+
+test("backup payloads are passphrase-encrypted with Argon2id + AES-256-GCM before upload", () => {
+  assert.match(backup, /Argon2::new\(Algorithm::Argon2id/);
+  assert.match(backup, /Aes256Gcm/);
+  assert.match(backup, /lekhok-encrypted-backup/);
+  assert.match(backup, /MIN_PASSPHRASE_CHARS/);
+  assert.match(backup, /seal_payload/);
+  assert.match(backup, /open_payload/);
+  assert.match(backup, /plain_sha256/);
+  assert.match(backup, /format: "lekhok-encrypted-backup"/);
+  assert.match(backup, /cipher: "aes-256-gcm"/);
+  assert.match(rustMain, /backup::seal_payload\(&payload, &passphrase\)/);
+});
+
+test("Google Drive OAuth uses PKCE, appDataFolder and Credential Manager only", () => {
+  assert.match(backup, /drive\.appdata/);
+  assert.match(backup, /code_challenge_method=S256/);
+  assert.match(backup, /127\.0\.0\.1:0/);
+  assert.match(backup, /oauth-refresh-token/);
+  assert.match(backup, /oauth-client-secret/);
+  assert.match(backup, /appDataFolder/);
+  assert.match(backup, /lekhok-profile\.lekbackup/);
+  assert.match(backup, /keyring::Entry::new/);
+  assert.match(backup, /Authorization/);
+  assert.doesNotMatch(backup, /println!|eprintln!|dbg!/);
+});
+
+test("backup snapshot excludes secrets and machine-only settings", () => {
+  assert.match(rustMain, /fn backup_settings_snapshot/);
+  assert.match(rustMain, /fn merge_backup_settings/);
+  const snapshotStart = rustMain.indexOf("fn backup_settings_snapshot");
+  const snapshotEnd = rustMain.indexOf("fn merge_backup_settings", snapshotStart);
+  assert.ok(snapshotStart > 0 && snapshotEnd > snapshotStart);
+  const snapshot = rustMain.slice(snapshotStart, snapshotEnd);
+  for (const forbidden of [
+    "drive_client_id",
+    "drive_auto_sync",
+    "use_proxy",
+    "proxy_host",
+    "proxy_port",
+    "auto_update",
+    "start_with_windows",
+    "gpu_offload",
+    "api_key",
+    "ai_key",
+  ]) {
+    assert.ok(
+      !snapshot.includes(forbidden),
+      `backup snapshot must not include ${forbidden}`,
+    );
+  }
+  assert.match(snapshot, /settings\.theme/);
+  assert.match(snapshot, /settings\.assist_ghost_color/);
+  assert.match(snapshot, /settings\.dictionary_meanings/);
+  assert.match(backup, /merge_profile/);
+  assert.match(backup, /forgotten/);
+});
+
+test("Drive commands and auto-sync are explicit, opt-in and off the typing path", () => {
+  for (const command of [
+    "backup_status",
+    "backup_export",
+    "backup_import",
+    "backup_lock",
+    "drive_connect",
+    "drive_disconnect",
+    "drive_backup",
+    "drive_restore",
+  ]) {
+    assert.match(
+      rustMain,
+      new RegExp(`(?:async )?fn ${command}\\b`),
+      `missing command ${command}`,
+    );
+    assert.match(
+      rustMain,
+      new RegExp(`\\b${command},`),
+      `command ${command} is not registered`,
+    );
+  }
+  const autoSyncStart = rustMain.indexOf("fn spawn_backup_auto_sync");
+  assert.ok(autoSyncStart > 0);
+  const autoSync = rustMain.slice(
+    autoSyncStart,
+    rustMain.indexOf("#[tauri::command]", autoSyncStart),
+  );
+  assert.match(autoSync, /settings\.drive_auto_sync/);
+  assert.match(autoSync, /session_passphrase\(\)/);
+  assert.match(autoSync, /stored_content_hash\(\)/);
+  assert.match(autoSync, /Duration::from_secs\(60\)/);
+  assert.match(autoSync, /load_client_secret\(\)/);
+  assert.match(rustMain, /drive_auto_sync: false/);
+  assert.match(
+    rustMain,
+    /drive_client_id: String::new\(\),\s*drive_auto_sync: false/,
+  );
+  assert.doesNotMatch(assist, /backup::|DriveClient|drive_backup|drive_restore/);
+});
+
+test("Settings has a Backup & Sync panel with passphrase, DPAPI status, export/import and Drive controls", () => {
+  assert.match(index, /data-settings-target="backup"/);
+  assert.match(index, /data-settings-panel="backup"/);
+  for (const id of [
+    "backupSection",
+    "backupProfileStatus",
+    "backupPassphrase",
+    "backupKeepPassphrase",
+    "backupPassphraseStatus",
+    "backupExport",
+    "backupImport",
+    "backupLock",
+    "backupDriveSection",
+    "backupDriveStatus",
+    "driveClientId",
+    "driveClientSecret",
+    "driveConnect",
+    "driveDisconnect",
+    "driveAutoSync",
+    "backupNow",
+    "backupRestore",
+    "backupSyncStatus",
+  ]) {
+    assert.ok(index.includes(`id="${id}"`), `missing #${id}`);
+  }
+  assert.match(main, /interface BackupStatusView/);
+  assert.match(main, /backup_status/);
+  assert.match(main, /backup_export/);
+  assert.match(main, /backup_import/);
+  assert.match(main, /backup_lock/);
+  assert.match(main, /drive_connect/);
+  assert.match(main, /drive_disconnect/);
+  assert.match(main, /drive_backup/);
+  assert.match(main, /drive_restore/);
+  assert.match(main, /lekhok-backup-status/);
+  assert.match(main, /renderBackupStatus/);
+  assert.match(main, /driveClientId\.value/);
+  assert.match(main, /driveAutoSync\.checked/);
+  assert.match(main, /backupKeepPassphrase\.checked/);
+  assert.match(main, /driveClientSecret/);
+  assert.match(main, /Local profile: protected with Windows DPAPI/);
+  assert.match(styles, /\.backup-fields/);
+});

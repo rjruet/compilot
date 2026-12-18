@@ -18,8 +18,8 @@ rewriting is a separate, explicit action using **your own API key**.
 
 | Piece | Status |
 |---|---|
-| `core/` — Rust prediction engine (Layer A) | ✅ 157 tests passing, 2 network tests ignored |
-| `desktop/` — Tauri v2 Windows app (editor, suggestions, ghost text keys, stats, learning, BYOK AI, local model packs, caret AI icon) | ✅ Debug exe and NSIS installer build |
+| `core/` — Rust prediction engine (Layer A) | ✅ 189 tests passing (157 without the AI feature), 2 live network tests ignored |
+| `desktop/` — Tauri v2 Windows app (editor, suggestions, ghost text keys, stats, learning, BYOK AI, local model packs, caret AI icon, DPAPI profile + encrypted backup/Drive sync) | ✅ Debug exe and NSIS installer build |
 | `android/` — native IME, EN QWERTY + বাংলা direct/phonetic, ghost line + Tab, Rust core via UniFFI | ✅ Debug APK builds |
 | Windows TSF IME — Avro phonetic, Bijoy Classic Unicode, English suggestions | ✅ Developer preview; Notepad smoke checks pass |
 | Optional AI layer (OpenCode Zen/Go, other BYOK endpoints, verified local packs) | ✅ Desktop only; authenticated OpenCode inference awaiting a user-key live check |
@@ -639,10 +639,10 @@ repository:
   local profile file.
 - Stats: words saved, keystrokes saved, acceptance rate, typos fixed, WPM.
 - **Structured Settings with global search.** Settings opens as a two-pane dialog:
-  a left sidebar with Search and seventeen sections (Appearance, Ghost appearance,
+  a left sidebar with Search and eighteen sections (Appearance, Ghost appearance,
   Writing language, Offline Dictionary, Learned Data, Keyboard shortcuts,
   Startup & window, Lekhok AI settings, Local AI Model, Cloud AI Model and BYOK,
-  Network & Proxy, Apps accession permission, Update, Ghost activity &
+  Network & Proxy, Apps accession permission, Backup & Sync, Update, Ghost activity &
   diagnostics, Issues, About, Help) and the selected section on the right. Search matches section
   names, control labels, helper text and options, highlights matches in the
   sidebar, and jumps to and briefly highlights the control; `Ctrl+F` focuses
@@ -719,7 +719,27 @@ repository:
   words/phrases/corrections/all confirmations. Every change updates the
   in-memory `Predictor`, saves `lekhok-profile.json` atomically, refreshes ghost
   suggestions without restart and preserves settings, enabled apps, dictionary
-  packs and the AI key. The profile remains plaintext JSON (encryption pending).
+  packs and the AI key. On Windows the profile file is encrypted at rest with
+  Windows DPAPI (`LEKHOKENC1` header), and an existing plaintext profile is
+  migrated on the first load/save; unreadable encrypted profiles are never
+  overwritten.
+- **Backup & Sync (Settings -> Backup & Sync).** Optional and off by default.
+  Encrypted local export/import (`.lekbackup`) and Google Drive backup/sync use
+  an Argon2id + AES-256-GCM envelope with a passphrase you enter (at least 8
+  characters, never saved; optionally kept in memory until quit or locked).
+  Restore merges learned words, phrases, corrections, recency and forgotten
+  words conservatively (forgotten words stay deleted, counts take the maximum)
+  and applies only validated, compatible writing/ghost/shortcut preferences;
+  AI keys, OAuth tokens, proxy settings and machine startup choices are never
+  in the backup. Google Drive is explicit opt-in: OAuth Authorization Code +
+  PKCE with a `127.0.0.1` loopback redirect and only the hidden
+  `drive.appdata` scope; the refresh token (and optional client secret) live
+  in Windows Credential Manager, and only the encrypted envelope is uploaded to
+  the hidden app-data file `lekhok-profile.lekbackup`. **Auto-sync** is
+  separately opt-in and uploads changed learned data about once a minute only
+  while Lekhok is open, connected and the passphrase is kept in memory; restore
+  stays explicit. No network call runs on the typing path, and no plaintext
+  learned text, field text, AI key or token is sent.
 - **About → Developer card.** Settings → About shows Md. Rabiul Alam, Software
   Engineer at Islami Bank Bangladesh PLC, Bangladesh, creator of Lekhok and
   BirdsEye, with visible fixed HTTPS links to `https://rjruet.github.io/`,
@@ -874,9 +894,9 @@ repository:
   enabled app (so chat editors that clear on Send still capture completed
   words), and locally accepted suggestions add only the new word/phrase they
   inserted. Model text, incognito, sensitive fields, disabled apps, links,
-  emails, card numbers and long tokens are never learned. The profile is a
-  plain JSON file on this PC; review or forget learned phrases in the editor's
-  "Learned here" list.
+  emails, card numbers and long tokens are never learned. On Windows the
+  profile is DPAPI-encrypted at rest; review or forget learned phrases in the
+  editor's "Learned here" list or Settings -> Learned Data.
 - **Metadata-only diagnostics.** Settings -> Ghost activity & diagnostics includes a
   Write-anywhere diagnostics panel showing app, reader path, gate, field kind,
   counts, active source, AI/fix state, timing and the last no-offer reason. It
@@ -1085,8 +1105,8 @@ cargo run --release -- --check
 `core` covers the predictor (including learned prefix buckets), open dictionary
 lexicon lookup/typo guards, bilingual ranking, transliteration, the sign-first
 UniBijoy and historical UniBijoy Old composers, privacy gates, caret-scoped
-grammar edits, disabled-app blocking and the forgotten-word profile rule (184
-tests with the AI feature, plus two ignored live OpenCode catalogue tests; 152
+grammar edits, disabled-app blocking and the forgotten-word profile rule (189
+tests with the AI feature, plus two ignored live OpenCode catalogue tests; 157
 without default features). `desktop` covers the assist offer/apply plans, ghost
 key bindings and continuation clamping, ghost punctuation/space preview parity,
 local-first primary with visible secondary AI streaming, editor inline bracket
@@ -1094,14 +1114,17 @@ correction chips, typo-first acceptance priority, typing responsiveness and
 idle scheduling, offline dictionary pack loading/lookup, online dictionary
 catalog download/verification, meaning shortcut local/AI fallback, automatic AI
 grammar/typo, metadata-only diagnostics, stable caret-popup keys and read-only
-selection surfaces, Scintilla mid-line splitting, OpenCode lane migration and
-shared-key handling, verified model-pack storage and fail-closed runtime, host
-font sanitising, the prose PII guard and the caret-popup whole-field/selection
-contracts (117 tests, plus five ignored local-model/live-release probes).
-Web/npm tests cover settings search/layout, inline chips, typing
-responsiveness, dictionary meaning and the open dictionary pack builder/
-normalizers (42 tests). The standalone caret-icon crate has 23 unit tests and
-a manually exercised Windows native-window contract.
+selection surfaces, DPAPI profile-cipher migration, encrypted backup envelopes,
+conservative profile merge, OAuth/PKCE URL and loopback validation, backup
+settings whitelist/validation, Scintilla mid-line splitting, OpenCode lane
+migration and shared-key handling, verified model-pack storage and fail-closed
+runtime, host font sanitising, the prose PII guard and the caret-popup
+whole-field/selection contracts (134 tests, plus five ignored
+local-model/live-release probes). Web/npm tests cover settings search/layout,
+inline chips, typing responsiveness, dictionary meaning, phase-2 backup/DPAPI
+contracts and the open dictionary pack builder/normalizers (59 tests). The
+standalone caret-icon crate has 23 unit tests and a manually exercised Windows
+native-window contract.
 
 `bench` is the accuracy and latency gate: it runs the real core over JSONL
 corpora, reports top-1/top-3/MRR, keystroke savings, spelling and grammar
@@ -1116,9 +1139,12 @@ These are product rules, not settings:
 
 1. Typing, learning, prediction and voice recognition are local. There is no
    telemetry and no typing data or audio leaves the device. The only background
-   network request is an update metadata check against the public release
-   repository; it contains no user text and can only show a notice or, when the
-   writer enabled Auto-update, install a SHA-256-verified update.
+   network requests are update metadata checks against the public release
+   repository (no user text; they can show a notice or install a
+   SHA-256-verified update when Auto-update is on), and — only after you
+   explicitly connect Google Drive, enable Auto-sync and keep the backup
+   passphrase in memory — encrypted backup uploads containing your learned
+   profile and compatible settings. No plaintext learned data leaves the device.
 2. Password fields, password managers, finance apps, card-like numbers and
    secret tokens are never suggested on and never learned.
 3. The AI key is stored in Windows Credential Manager (desktop), is never

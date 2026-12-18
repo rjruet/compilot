@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-17 (pre-meaning-shortcut, Learned Data and Developer card slice)
+**Last revised:** 2026-12-18 (DPAPI profile protection and encrypted Google Drive backup slice)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,36 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 38 (2026-12-18, DPAPI profile protection and encrypted Google Drive backup/sync):**
+Phase 2 additive backup slice implemented on top of v0.1.21-preview without
+removing settings, shortcuts, themes, dictionary behavior or releases. Core
+gained a pluggable `ProfileCipher` used by `Engine::with_profile_cipher`
+(atomic encrypted writes, plaintext migration, refusal to overwrite an
+unreadable encrypted profile). Desktop wires `DpapiProfileCipher`
+(`CryptProtectData`/`CryptUnprotectData`, `LEKHOKENC1` header) so
+`lekhok-profile.json` is DPAPI-encrypted at rest. New `backup.rs` adds
+Argon2id (19 MiB, t=2, p=1) + AES-256-GCM passphrase envelopes with a
+schema-1 `BackupPayload` (learned profile + whitelisted non-secret settings),
+conservative merge (forgotten words win, max counts), local `.lekbackup`
+export/import, and explicit opt-in Google Drive OAuth via Authorization Code +
+PKCE/S256 loopback with `drive.appdata` scope, refresh token and optional
+client secret in Windows Credential Manager, bounded upload/download to hidden
+`appDataFolder/lekhok-profile.lekbackup`, disconnect/revoke, and a 60 s opt-in
+auto-sync loop that runs only while enabled, connected and the passphrase is
+kept in memory. Settings -> Backup & Sync exposes DPAPI/Drive/passphrase
+status, passphrase keep-until-quit and lock, export/import, connect/disconnect,
+backup/restore now, and auto-sync; the passphrase is never saved. No AI key,
+token, proxy password, current field text or telemetry is included; no network
+call runs on the typing path. Android native core artifacts rebuilt for 3 ABIs
+and synced. Gate: core 189/2 ignored (157 no-default-features), desktop 134/5
+ignored, npm build + 59 tests, contrast 174 pairs/0 fail/12 review PASS,
+predict_bench p50 0.1478 / p95 0.2266 ms, bench PASS, FFI 12/1+2, Windows IME
+23 + release DLL, caret 23/2, Android 29 JVM + debug APK + privacy/core sync
+PASS, fmt PASS. Still open: live Google OAuth/Drive backup/restore UI check,
+real-profile DPAPI migration UI check, installed artifact check, Android
+at-rest encryption and Key rotation; central opt-in issue reporting remains
+Phase 3; no workflow Verified.
 
 **Revision 37 (2026-12-18, v0.1.21-preview publication):**
 PR #84 merged (`8048190`), tag `v0.1.21-preview` pushed, release run
@@ -1351,7 +1381,7 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | Typo/grammar | Strong spelling | Strong completion | ◐ caret-scoped fixes; small rule set, no Bengali dictionary or learning from accept/reject |
 | Floating bar | Control Center | Menu bar | ✅ solid bar with live app/mode header and per-app switches; ◐ native caret AI icon passes Notepad checks; no selection actions or bar-level undo |
 | Context/styles | App-aware, team tone | Window/clipboard context, per-app styles | ◐ opt-in visible-window context (1,200 chars) and per-app tone presets exist; opt-in clipboard and live named-app proof open |
-| Learning | Import, backup, team lexicon | Search/filter/per-app | ◐ editor list + one-word Forget, plus opt-in finished-sentence learning from enabled external apps; profile is plaintext, no per-sentence export/source |
+| Learning | Import, backup, team lexicon | Search/filter/per-app | ◐ editor list + one-word Forget, opt-in finished-sentence learning from enabled external apps, and Desktop Settings -> Backup & Sync; desktop profile is DPAPI-encrypted at rest with passphrase-encrypted `.lekbackup`/Drive backup; Android profile remains plaintext JSON and no per-sentence export/source exist |
 | AI/local model | Cloud/local options | Local Gemma/Qwen/GGUF | ◐ `.lekhokmodel` runtime plus Ollama/BYOK; curated Qwen catalog, streaming/cancellation, 4K KV cache, opt-in window context, bundled/measured Vulkan runtime, per-app tone presets. The Intel UHD 630 Vulkan path is slower than CPU; no discrete GPU, free-form per-app instructions, or publisher signatures; live BYOK and quality/resources open |
 | Accessibility | AT edition | Color-blind palette | ◐ reduced-motion/ARIA basics and seven color-blind ghost palettes; no WCAG or screen-reader audit |
 | Price | Paid | Paid | ✅ free to use |
@@ -1401,7 +1431,7 @@ Verified.
 
 11. Prediction quality: evaluation corpus, larger EN/BN dictionaries, Bengali spellfix, and local-model quality/resource evaluation. The Windows/Android runtime exists; peak RSS is measured for 0.6B (1.1 GB CPU / 1.7 GB Vulkan, 243 MB retained by Vulkan after unload), but the ≤250 MB Tier 1 gate is not met, and battery, signatures, ARM64 and a quality corpus remain open.
 12. Context: opt-in visible-window context (1,200 chars, ~900 ms cache) and secret/URL filtering exist; opt-in clipboard and live named-app proof remain open.
-13. Learning management: search/filter/forget-all, import/export, backup/restore, per-app learning controls; external sentence learning is opt-in and still uses a plaintext profile.
+13. Learning management: search/filter/forget-all, import/export, backup/restore, per-app learning controls; external sentence learning is opt-in. Desktop now has DPAPI-at-rest protection, encrypted `.lekbackup` export/import and opt-in encrypted Google Drive backup/sync (Revision 38); per-sentence export/source and Android at-rest encryption remain open.
 14. Insights: session ghost counters (shown/accepted/dismissed, model outcomes, first-token p50/p95) and per-app shown/accepted exist; weekly/persisted, per-language, time-saved and local export remain.
 15. Styles: per-app tone presets exist; free-form per-app instructions and a classifier remain.
 16. Accessibility baseline: screen-reader labels, keyboard-only operation, contrast, read-aloud; the seven color-blind ghost palettes exist.
@@ -1535,11 +1565,11 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 
 | # | New gap | Competitor / evidence | Lekhok today | Priority |
 |---|---|---|---|---|
-| A.2.1 | **Encrypted-at-rest learning profile** | Keystroke uses DPAPI for secrets; TypeSeer publishes that its settings and learned data are plain files. Competitor practice is mixed, but `profile.rs` itself names SQLite + SQLCipher as the production target. | ✗ Desktop learning data is pretty-printed JSON (`profile.rs:10-11`, `59-69`); Android learning data is JSON in ordinary `SharedPreferences` (`BilingualEngine.kt:22`, `219-231`). Encryption, key rotation, migration and a documented threat model are absent. | P1 |
+| A.2.1 | **Encrypted-at-rest learning profile** | Keystroke uses DPAPI for secrets; TypeSeer publishes that its settings and learned data are plain files. Competitor practice is mixed, but `profile.rs` itself names SQLite + SQLCipher as the production target. | ◐ Desktop now encrypts `lekhok-profile.json` with Windows DPAPI through core `ProfileCipher` (plaintext migrates on first save; unreadable encrypted files are not overwritten), with passphrase-encrypted `.lekbackup` export/import and opt-in Google Drive backup/sync (Argon2id + AES-256-GCM). Android learning data remains JSON in ordinary app storage (`BilingualEngine.kt:22`, `219-231`); key rotation and a documented threat model are still absent. | P1 |
 | A.2.2 | **Broad PII/secret detector coverage** | Keystroke advertises 16 detectors: cards, SSNs, emails, phones, IPv4/6, JWTs, bearer tokens, API keys, AWS secrets, private keys, OAuth tokens, IBANs, passwords, street addresses and custom regex. | ◐ `contains_secret` detects only a 13+ digit run or a 28+ character mixed digit token (`privacy.rs:45-77`). It does not cover most of the list above, including email addresses, phone numbers, OTPs, SSNs, IBANs, JWTs, bearer/API/OAuth tokens and private-key blocks. | P1 |
 | A.2.3 | **Custom privacy rules and a live outbound-payload inspector** | Keystroke ships a user-editable `privacy-rules.json` plus a settings inspector showing exactly what would leave the machine. | ✗ Privacy patterns are fixed in source. The AI review panel shows the result, but there is no “show the exact prompt/request that would be sent” inspector or user-defined redaction rule editor. | P2 |
 | A.2.4 | **Temporary incognito / never-learn session** | SwiftKey has an explicit Incognito mode that turns learning off and changes the keyboard theme; Typeahead supports per-app learning controls. | ◐ Desktop has an Incognito switch that stops ghost model calls and all assist learning (including accepted-line and editor guards); Android still lacks a temporary no-learning mode. | P1 |
-| A.2.5 | **Clear disclosure of plaintext profile consequences and encrypted export** | TypeSeer documents exactly where its local files live; Keystroke documents its local data path and DPAPI use. | ✗ The app does not explain that the learned profile is plaintext, nor whether a future backup/export will contain typed phrases in the clear. Any export feature should default to an encrypted archive or clearly warn before writing plaintext. | P1 |
+| A.2.5 | **Clear disclosure of plaintext profile consequences and encrypted export** | TypeSeer documents exactly where its local files live; Keystroke documents its local data path and DPAPI use. | ◐ Settings -> Backup & Sync states that learned words, phrases, corrections and compatible preferences are encrypted with DPAPI locally and Argon2id + AES-256-GCM for `.lekbackup` export and Drive uploads; no AI key, OAuth token, proxy password or current field text is included. The encrypted payload does include learned words/phrases (the point of backup); Android has no encrypted export/protection UI yet. | P1 |
 
 ### A.3 Reusable text, snippets and clipboard
 
@@ -1547,7 +1577,7 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 |---|---|---|---|---|
 | A.3.1 | **Snippet / text-expander engine with triggers** | TypeSeer types an address, sign-off or whole reply from a trigger; SwiftKey supports clipboard shortcuts. | ✗ No snippet model, storage, trigger expansion, management UI or insertion path exists. Prediction learns words/phrases but cannot store a user-authored reusable block. | P1 |
 | A.3.2 | **Dynamic snippet placeholders and fill-in forms** | TypeSeer supports `{date}`, `{time}`, `{clipboard}`, `{input:Name}` and `{cursor}`. | ✗ None. | P2 |
-| A.3.3 | **Snippet import, export, and encrypted cross-device sync** | TypeSeer imports from TextExpander/Raycast/Espanso/macOS replacements and syncs through a user-chosen encrypted folder. | ✗ No snippet import/export or user-chosen sync folder. The learned profile is also local-only without a portable encrypted format. | P2 |
+| A.3.3 | **Snippet import, export, and encrypted cross-device sync** | TypeSeer imports from TextExpander/Raycast/Espanso/macOS replacements and syncs through a user-chosen encrypted folder. | ◐ No snippet import/export or user-chosen sync folder. The learned profile now has encrypted `.lekbackup` export/import and opt-in Google Drive app-data backup/sync; snippets themselves remain absent. | P2 |
 | A.3.4 | **Clipboard history and quick paste** | SwiftKey provides a managed clipboard with saved clips and shortcuts; Gboard/SwiftKey expose clipboard actions from the keyboard. | ✗ There is no clipboard manager. `clipboard_context` is a preference field only and is not wired into prediction. This is distinct from the existing opt-in clipboard-as-context gap in §3.5. | P2 |
 | A.3.5 | **Suggest a repeated sentence as a new snippet** | TypeSeer offers text you type often as a new snippet. | ✗ Lekhok learns bounded words/bigrams/trigrams/phrases but has no review flow that turns a repeated sentence into an editable snippet. | P2 |
 
@@ -1575,7 +1605,7 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 These are additions to, not replacements for, the existing backlog.
 
 1. **Make external app/site/field identity real.** ◐ PID → app ID and semantic UIA field classification are done; the field kind reaches the engine/privacy gate. Still open: browser host, editor role, and live verification on real web/mail/code surfaces.
-2. **Harden learned-data storage.** Encrypt the profile at rest or explicitly document that it is plaintext; add encrypted export/import and a delete-all path with tests.
+2. **Harden learned-data storage.** Desktop DPAPI-at-rest encryption, encrypted `.lekbackup` export/import and opt-in encrypted Google Drive backup/sync landed in Revision 38; Android at-rest encryption, key rotation and a documented threat model remain open.
 3. **Expand PII detection and add Incognito.** Cover the Keystroke-style detector set and provide a one-click temporary no-learn mode.
 4. **Fix overlay robustness.** Add font-family/weight/zoom matching, a caret-unknown bubble or suppression rule, and mixed-DPI/multi-monitor tests.
 5. **Add configurable keys and force-suggestion.** Make accept, accept-word, dismiss and suggest-now rebindable and detect collisions.

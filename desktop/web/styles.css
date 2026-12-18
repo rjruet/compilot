@@ -1706,6 +1706,27 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
 
 .proxy-fields input:disabled { opacity: 0.55; }
 
+.backup-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.backup-fields input {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.backup-fields input:disabled { opacity: 0.55; }
+
 .issues-list {
   display: flex;
   flex-direction: column;

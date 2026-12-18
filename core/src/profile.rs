@@ -79,19 +79,21 @@ impl Default for ProfileFile {
     }
 }
 
-/// Write to a unique temporary file, flush it, then replace the destination in
-/// one step. The destination survives a crash and is never left half-written.
-pub fn save_atomic(path: &Path, profile: &ProfileFile) -> io::Result<()> {
+pub fn to_bytes(profile: &ProfileFile) -> io::Result<Vec<u8>> {
+    serde_json::to_vec_pretty(profile).map_err(io::Error::other)
+}
+
+/// Write already-serialized (or encrypted) profile bytes atomically.
+pub fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)?;
         }
     }
     let tmp = temp_path(path);
-    let bytes = serde_json::to_vec_pretty(profile).map_err(io::Error::other)?;
     let result = (|| -> io::Result<()> {
         let mut file = File::create(&tmp)?;
-        file.write_all(&bytes)?;
+        file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
         replace_file(&tmp, path)
@@ -100,6 +102,12 @@ pub fn save_atomic(path: &Path, profile: &ProfileFile) -> io::Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+/// Write to a unique temporary file, flush it, then replace the destination in
+/// one step. The destination survives a crash and is never left half-written.
+pub fn save_atomic(path: &Path, profile: &ProfileFile) -> io::Result<()> {
+    write_atomic_bytes(path, &to_bytes(profile)?)
 }
 
 fn temp_path(path: &Path) -> PathBuf {
@@ -158,8 +166,11 @@ fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
 /// migrated by serde defaults; a v3 file must carry the marker, and a profile
 /// written by a newer build is rejected instead of silently losing fields.
 pub fn load(path: &Path) -> io::Result<ProfileFile> {
-    let bytes = fs::read(path)?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+    load_bytes(&fs::read(path)?)
+}
+
+pub fn load_bytes(bytes: &[u8]) -> io::Result<ProfileFile> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(io::Error::other)?;
     let version = value
         .get("version")
         .and_then(|version| version.as_u64())

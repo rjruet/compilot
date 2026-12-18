@@ -262,13 +262,16 @@ test("Keyboard shortcuts panel exposes configurable meaning shortcut and registr
   assert.match(rustMain, /fn register_meaning_shortcut/);
   assert.match(rustMain, /meaning_shortcut: String/);
   assert.match(rustMain, /meaning_shortcut: DEFAULT_MEANING_SHORTCUT/);
-  assert.match(rustMain, /register_meaning_shortcut\(&app, &settings\.meaning_shortcut\)/);
+  assert.match(rustMain, /register_meaning_shortcut\((?:&app|app), &settings\.meaning_shortcut\)/);
   // Catalog install enables local dictionary meanings.
   assert.match(rustMain, /fn enable_dictionary_meanings/);
   assert.match(rustMain, /enable_dictionary_meanings\(&app\)/);
   // Opening Settings reloads saved settings; popup stays usable through the
   // shortcut's own key/input echo and hides for real typing after that.
-  assert.match(main, /void loadDesktopSettings\(\);\s*void loadStartupStatus\(\);\s*clearSettingsSearch\(false\)/);
+  assert.match(
+    main,
+    /void loadDesktopSettings\(\);\s*void loadStartupStatus\(\);\s*(?:void refreshBackupStatus\(\);\s*)?clearSettingsSearch\(false\)/,
+  );
   assert.match(main, /meaningOpenedAt/);
   assert.match(main, /meaningShortcutGuardUntil/);
   assert.match(main, /performance\.now\(\) - meaningOpenedAt > 120/);

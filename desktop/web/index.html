@@ -365,6 +365,10 @@
             </button>
 
             <p class="settings-nav-group">System &amp; support</p>
+            <button class="settings-nav-item" type="button" data-settings-target="backup">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 18h9.2a3.8 3.8 0 0 0 .5-7.6A5.7 5.7 0 0 0 6.2 9.7 4.2 4.2 0 0 0 7.5 18z"/><path d="M12 11v5M9.8 13.2L12 11l2.2 2.2"/></svg>
+              <span>Backup &amp; Sync</span>
+            </button>
             <button class="settings-nav-item" type="button" data-settings-target="update">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10M8 10l4 4 4-4M4.5 18.5h15"/></svg>
               <span>Update</span>
@@ -1335,6 +1339,70 @@
                 <p class="ai-note app-status" id="appsStatus" data-tone="idle" role="status" aria-live="polite">
                   Loading app controls…
                 </p>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="backup" role="region" aria-label="Backup &amp; Sync" hidden>
+              <section class="sheet-section" id="backupSection">
+                <div class="sheet-section-head">
+                  <h3>Local profile &amp; encrypted backup</h3>
+                  <span class="muted">Encrypted on this computer; nothing leaves it unless you choose.</span>
+                </div>
+                <p class="ai-note" id="backupProfileStatus" role="status" aria-live="polite">Checking local profile protection…</p>
+                <p class="ai-note">
+                  Learned words, phrases and corrections are protected at rest with
+                  Windows DPAPI. Encrypted backup files and Google Drive backups use
+                  Argon2id + AES-256-GCM with a passphrase only you know. Passphrases
+                  are never saved to settings; keeping one in memory lasts until you
+                  lock it or quit. The encrypted payload holds your learned words,
+                  phrases, corrections and compatible preferences — never your AI
+                  key, OAuth tokens, proxy password or current field text.
+                </p>
+                <div class="backup-fields">
+                  <label for="backupPassphrase">Backup passphrase</label>
+                  <input id="backupPassphrase" type="password" autocomplete="new-password" spellcheck="false" placeholder="At least 8 characters" />
+                </div>
+                <label class="toggle-row">
+                  <input id="backupKeepPassphrase" type="checkbox" />
+                  <span><strong>Keep passphrase in memory until quit</strong><small>Required for automatic Drive sync. Cleared by Lock passphrase, Disconnect, or when Lekhok closes.</small></span>
+                </label>
+                <p class="ai-note" id="backupPassphraseStatus" role="status" aria-live="polite">Passphrase not stored.</p>
+                <div class="row">
+                  <button class="ghost" id="backupExport" type="button">Export encrypted backup</button>
+                  <button class="ghost" id="backupImport" type="button">Import encrypted backup</button>
+                  <button class="ghost" id="backupLock" type="button">Lock passphrase</button>
+                </div>
+              </section>
+
+              <section class="sheet-section" id="backupDriveSection">
+                <div class="sheet-section-head">
+                  <h3>Google Drive backup &amp; sync</h3>
+                  <span class="muted" id="backupDriveStatus" role="status" aria-live="polite">Checking Google Drive status…</span>
+                </div>
+                <p class="ai-note">
+                  Optional and off by default. Google sign-in uses PKCE with the hidden
+                  <code>drive.appdata</code> scope only; the refresh token stays in
+                  Windows Credential Manager. Only the encrypted backup is uploaded.
+                </p>
+                <div class="backup-fields">
+                  <label for="driveClientId">Google OAuth desktop client ID</label>
+                  <input id="driveClientId" type="text" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com" />
+                  <label for="driveClientSecret">Client secret (optional, stored in Credential Manager)</label>
+                  <input id="driveClientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="Only if Google requires one" />
+                </div>
+                <div class="row">
+                  <button class="ghost" id="driveConnect" type="button">Connect Google Drive</button>
+                  <button class="ghost" id="driveDisconnect" type="button">Disconnect</button>
+                </div>
+                <label class="toggle-row">
+                  <input id="driveAutoSync" type="checkbox" />
+                  <span><strong>Auto-sync learned data while unlocked</strong><small>Off by default. While Lekhok is open, connected and the passphrase is in memory, changes upload about once a minute. Restore stays explicit.</small></span>
+                </label>
+                <div class="row">
+                  <button class="ghost primary" id="backupNow" type="button">Back up now</button>
+                  <button class="ghost" id="backupRestore" type="button">Restore from Drive</button>
+                </div>
+                <p class="ai-note" id="backupSyncStatus" role="status" aria-live="polite">Not synced yet.</p>
               </section>
             </section>
 
