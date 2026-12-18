@@ -116,12 +116,16 @@ See `docs/release-setup.md` for the secrets and signing setup.
   `...\Temp\opencode` folder because the default temp folder held a
   pre-existing file lock affecting two unrelated `ai_profiles` temp-file tests;
   rerun under the approved temp passed all 175.
+- **Merge and CI:** PR #108 squash-merged to `main` as `7ae80a6`; hosted
+  CI runs **50354356803** (branch push) and **50354408970** (PR) passed core,
+  bench, desktop, caret, FFI, Windows IME, Android and Android core sync
+  (Desktop installer skipped on non-`main`); both public repos retain Issues.
 - **Pending:** live UI/API checks (shortcut spinner and re-anchor, close/typing
   cancel in editor and named apps, real Google Cloud Translation Basic v2 and
   Advanced v3 credentials/quotas/errors, Settings credential save/import/remove
   through real dialogs, installed public artifact) were not run; no workflow is
-  **Verified**. Branch `feat/immediate-meaning-popup-translation`; current
-  public release remains `v0.1.28-preview` (no new release cut in this change).
+  **Verified**. No new release cut; current public release remains
+  `v0.1.28-preview`.
 
 ## 2026-12-18 - v0.1.28-preview release prep
 
