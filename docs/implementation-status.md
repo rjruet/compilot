@@ -1,12 +1,12 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-12-17 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
+**Snapshot date:** 2026-12-18 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
 **Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The Write-anywhere ghost is local-first: learned words, two-character word completions and phrase continuations from the local profile paint immediately and stay the primary suggestion, while an opt-in AI pass for uncommon continuations adds a secondary cycle alternate instead of overwriting the local primary. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Latest desktop slice (v0.1.15-preview, 2026-12-16):** learned prefix buckets bound completion lookup in the shared core; local offers paint on the first observed line change and completed words are also learned at word boundaries (chat Send capture). The overlay shows `Local` / `AI` / `AI fix` source badges and a visible secondary AI lane (drafting placeholder, streamed continuation, then ready alternate) while a local suggestion stays primary. A separate opt-in **Proofread with AI** pass aligns corrected text into exact single-token `old → new` fix chips (`OfferOrigin::AiFix`, never learned, never replacing local/fix chips; multi-token/word-count rewrites rejected). Metadata-only diagnostics (`assist_diagnostics`) report app, reader, gate, counts, timing and hide reasons with no text/titles/URLs/keys/paths; text-bearing traces were scrubbed. Notepad++ Scintilla reads text before the caret and its suffix for span-safe mid-line fixes; Chromium contenteditables (WhatsApp Web) gain a bounded raw-view fallback and Chat classification. No live named-app UI acceptance was run for this slice.
 
 **Scope:** the Phase 1 correctness slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.20-preview (Tauri v2, Windows), Android IME v0.1.20-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
+**Build:** desktop v0.1.21-preview (Tauri v2, Windows), Android IME v0.1.21-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -24,6 +24,20 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-18 - v0.1.21-preview release prep
+
+- **Release prep:** PR #83 merged (`2d70e08`, Phase 1 stability, external
+  meanings, typo pipeline, autostart, themes and swatches). Version bumped to
+  `0.1.21-preview` (`version_code=121`) across core/desktop/core-ffi/bench/
+  windows-ime manifests and lockfiles, `desktop/package.json`,
+  `desktop/src-tauri/tauri.conf.json` and `android/app/build.gradle.kts`;
+  `node scripts/verify-version.mjs v0.1.21-preview` PASS. Android native core
+  rebuilt for all three ABIs with `-SkipBindings`, `android/core-artifacts.json`
+  synced (core 0.1.21-preview) and `check-android-core-sync.mjs` PASS. Release
+  notes added at `docs/release-notes/0.1.21-preview.md`; preview only (no
+  signing secrets, no Verified workflows); tag/publish recorded after the
+  release run.
 
 ## 2026-12-18 - Phase 1 stability, external meanings, typo pipeline, autostart, themes and swatches
 

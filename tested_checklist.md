@@ -4,6 +4,11 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - v0.1.21-preview release prep
+
+- [x] PR #83 merged (`2d70e08`); `node scripts/verify-version.mjs v0.1.21-preview` PASS (`version=0.1.21-preview`, `version_code=121`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.21-preview) + core sync PASS; release notes `docs/release-notes/0.1.21-preview.md` written. Hosted CI on PR #83 green (Core, Bench, Desktop, FFI, Windows IME, caret icon, Android core sync, Android debug APK).
+- [ ] Tag `v0.1.21-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, live named-app UI checks and installed public-artifact checks pending; no workflow Verified.
+
 ## 2026-12-18 - Phase 1 stability, external meanings, typo pipeline, autostart, themes and swatches
 
 - [x] Surface/icon/ghost stability: foreground-root fallback, 900 ms icon grace, 700 ms ghost transient-miss grace, 2 px deadband, metadata-only icon state diagnostics; `desktop/src-tauri` **121 passed / 5 ignored**.
