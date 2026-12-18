@@ -8,7 +8,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 - [x] PR #89 merged (`0112b07`, opt-in metadata-only GitHub issue reporting); `node scripts/verify-version.mjs v0.1.23-preview` PASS (`version=0.1.23-preview`, `version_code=123`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.23-preview) + core sync PASS; release notes `docs/release-notes/0.1.23-preview.md` written.
 - [x] Post-bump reruns: core **189 passed / 2 ignored**; desktop **140 passed / 5 ignored**; npm build + **62 tests**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL**; version verifier + Android core sync PASS.
-- [ ] Tag `v0.1.23-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, live issue-report preview/consent/open/cancel UI check, and installed public-artifact/clean-profile checks pending; no workflow Verified.
+- [x] Public `v0.1.23-preview` release run **50265608928** succeeded and published https://github.com/rjruet/compilot-release/releases/tag/v0.1.23-preview as a pre-release (2026-12-18T09:30:31Z) from commit `c173ea3`; every downloaded asset matched `SHA256SUMS.txt` (installer `914f8cb1…` 11,619,944 bytes, portable ZIP `1ba25e5b…` 5,815,385 bytes containing `lekhok-desktop.exe`, APK `8f2e0444…` 20,099,675 bytes, standalone EXE `4799cae4…` 16,928,768 bytes); standalone EXE `--build-info` `0.1.23-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` / `Debug key (preview only)`.
+- [ ] Live issue-report preview/consent/open-prefilled-GitHub/cancel UI check, and installed public-artifact/clean-profile checks for `v0.1.23-preview` remain pending; no workflow Verified.
 
 ## 2026-12-18 - Phase 3 opt-in metadata-only GitHub issue reporting
 
