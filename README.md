@@ -730,14 +730,18 @@ repository:
   for all devices signed into that account — no per-device folders or files;
   another Google account has its own separate folder. Click **Sync** to open
   Google sign-in in a browser tab and sign in with your own Gmail/Google
-  account: the built-in `lekhok-sync` desktop OAuth client is the default, so
-  the client ID and secret fields under Advanced can stay blank (they remain
-  optional overrides for a custom Google Cloud project, and any user-supplied
-  secret stays in Windows Credential Manager). The built-in client identifies
-  Lekhok, not the user: each account's refresh token is stored per device, and
-  the build-time client secret is never shown, logged, stored in settings,
-  backed up or synced. Each device confirms the shared folder before syncing,
-  and the folder/account is verified before every sync. Every Sync auto-merges
+  account: the built-in `lekhok-sync` desktop OAuth client is used
+  automatically, so there are no OAuth client ID/secret fields to fill in
+  Settings. Advanced keeps only the passphrase, keep-in-memory toggle,
+  passphrase lock, DPAPI status, auto-sync toggle, shared folder status and
+  **Disconnect Google Drive** (needed before switching Google accounts).
+  Builds for a custom Google Cloud project can still override the client via
+  `LEKHOK_GOOGLE_CLIENT_ID` / `LEKHOK_GOOGLE_CLIENT_SECRET`; backend setting
+  keys and commands remain compatible. The built-in client identifies Lekhok,
+  not the user: each account's refresh token is stored per device, and the
+  build-time client secret is never shown, logged, stored in settings, backed
+  up or synced. Each device confirms the shared folder before syncing, and the
+  folder/account is verified before every sync. Every Sync auto-merges
   all devices: learned profile unions conservatively (forgotten words win, max
   counts), portable settings/permissions/AI endpoint config/dictionary metadata
   use per-field LWW clocks with app tombstones and deterministic merge;
@@ -748,7 +752,9 @@ repository:
   settings, logs, caches, pack/model binaries are never synced. Argon2id +
   AES-256-GCM with a shared passphrase (min 8, never stored; optional
   in-memory session/lock); if the passphrase is missing when confirming or
-  syncing, Advanced opens at the passphrase field. Current profile stays
+  syncing, Advanced opens at the passphrase field. Clicking the top-level
+  **Sync** button performs connect, merge and upload; the redundant manual
+  Connect/Upload/Merge buttons were removed from Advanced. Current profile stays
   DPAPI-encrypted locally. **Auto-sync** is separately opt-in and off by
   default; when enabled, connected, folder-confirmed and unlocked it
   merges/uploads about once a minute.
@@ -1158,8 +1164,9 @@ merge, portable-data exclusions and shared folder/file verification
 (154 tests, plus five ignored local-model/live-release probes). Web/npm tests
 cover settings search/layout, inline chips, typing responsiveness, dictionary
 meaning, phase-2 backup/DPAPI contracts, phase-3 issue-report preview/consent
-wiring, the phase-4 Sync/Backup pages, built-in Google OAuth default wiring and
-the open dictionary pack builder/normalizers (72 tests). The
+wiring, the phase-4 Sync/Backup pages, the cleaned Sync Advanced controls with
+automatic built-in Google OAuth wiring and the open dictionary pack
+builder/normalizers (72 tests). The
 standalone caret-icon crate has 23 unit tests and a manually exercised Windows
 native-window contract.
 

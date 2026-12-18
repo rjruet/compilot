@@ -131,13 +131,8 @@ const backupExport = element("backupExport");
 const backupImport = element("backupImport");
 const backupLock = element("backupLock");
 const backupDriveStatus = element("backupDriveStatus");
-const driveClientId = element("driveClientId");
-const driveClientSecret = element("driveClientSecret");
-const driveConnect = element("driveConnect");
 const driveDisconnect = element("driveDisconnect");
 const driveAutoSync = element("driveAutoSync");
-const backupNow = element("backupNow");
-const backupRestore = element("backupRestore");
 const backupSyncStatus = element("backupSyncStatus");
 const syncNow = element("syncNow");
 const googleApiDisclosure = element("googleApiDisclosure");
@@ -597,7 +592,6 @@ function renderDesktopSettings(settings) {
     floatingAiEnabled.checked = settings.floatingAiEnabled;
     dictionaryMeanings.checked = Boolean(settings.dictionaryMeanings);
     dictionaryTypos.checked = Boolean(settings.dictionaryTypos);
-    driveClientId.value = settings.driveClientId ?? "";
     driveAutoSync.checked = Boolean(settings.driveAutoSync);
     barLanguage.value = barLanguageValue(settings);
     if (!recordingShortcut) {
@@ -725,7 +719,6 @@ function collectDesktopSettings() {
         dictionaryMeanings: dictionaryMeanings.checked,
         dictionaryTypos: dictionaryTypos.checked,
         autoUpdate: Boolean(desktopSettings.autoUpdate),
-        driveClientId: driveClientId.value.trim(),
         driveAutoSync: driveAutoSync.checked,
     };
 }
@@ -2841,10 +2834,7 @@ function setBackupBusy(busy) {
     [
         backupExport,
         backupImport,
-        driveConnect,
         driveDisconnect,
-        backupNow,
-        backupRestore,
         backupLock,
         syncNow,
         syncConfirmButton,
@@ -2976,16 +2966,17 @@ async function doDriveSync(status) {
     setBackupStatusMessage(result.message, "ok");
     showSettingsStatus(result.message);
 }
-async function connectGoogleDrive(syncAfterConnect) {
+async function connectGoogleDrive() {
     setBackupStatusMessage("Waiting for Google sign-in in the browser tab…", "idle");
+    // Blank args select the built-in Lekhok desktop client and clear any legacy
+    // custom override saved by an older build.
     const status = await invoke("drive_connect", {
-        clientId: driveClientId.value.trim(),
-        clientSecret: driveClientSecret.value,
+        clientId: "",
+        clientSecret: null,
     });
-    driveClientSecret.value = "";
     renderBackupStatus(status);
     await loadDesktopSettings();
-    if (syncAfterConnect && status.folderConfirmed) {
+    if (status.folderConfirmed) {
         await doDriveSync(status);
     }
     else if (status.accountKey && !status.folderConfirmed) {
@@ -3023,7 +3014,7 @@ function wireBackupEvents() {
             const current = await invoke("backup_status");
             renderBackupStatus(current);
             if (!current.drive.connected || current.needsReconnect) {
-                await connectGoogleDrive(true);
+                await connectGoogleDrive();
                 return;
             }
             if (!current.folderConfirmed) {
@@ -3122,12 +3113,6 @@ function wireBackupEvents() {
             showSettingsStatus("Backup passphrase locked.");
         });
     });
-    driveConnect.addEventListener("click", () => {
-        void runBackupAction(async () => {
-            await connectGoogleDrive(false);
-            showSettingsStatus("Google Drive connected.");
-        });
-    });
     driveDisconnect.addEventListener("click", () => {
         void runBackupAction(async () => {
             setBackupStatusMessage("Disconnecting Google Drive…", "idle");
@@ -3137,40 +3122,6 @@ function wireBackupEvents() {
             await refreshBackupStatus();
             setBackupStatusMessage("Google Drive disconnected; stored token and client secret were removed.", "ok");
             showSettingsStatus("Google Drive disconnected.");
-        });
-    });
-    backupNow.addEventListener("click", () => {
-        void runBackupAction(async () => {
-            await saveDesktopSettings(false);
-            const current = await invoke("backup_status");
-            renderBackupStatus(current);
-            if (!current.folderConfirmed) {
-                throw new Error("Confirm the shared app.lekhok.desktop folder first.");
-            }
-            await doDriveSync(current);
-        });
-    });
-    backupRestore.addEventListener("click", () => {
-        void runBackupAction(async () => {
-            await saveDesktopSettings(false);
-            if (!hasUsablePassphrase()) {
-                promptForSyncPassphrase();
-                return;
-            }
-            const remember = currentKeepPassphrase();
-            setBackupStatusMessage("Merging shared app.lekhok.desktop data from Google Drive…", "idle");
-            const result = await invoke("drive_restore", {
-                passphrase: currentBackupPassphrase(),
-                remember,
-            });
-            if (!remember)
-                clearPassphraseInputs();
-            await loadDesktopSettings();
-            await loadStartupStatus();
-            await loadLearnedData();
-            await refreshBackupStatus();
-            setBackupStatusMessage(result.message, "ok");
-            showSettingsStatus(result.message);
         });
     });
     driveAutoSync.addEventListener("change", () => {

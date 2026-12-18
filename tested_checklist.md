@@ -4,6 +4,14 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - Simplified Sync settings UI
+
+- [x] `desktop/web/index.html`: removed Google OAuth client ID/secret override fields, built-in OAuth explanation, and redundant Connect Google Drive / Upload this device now / Merge from Drive buttons from Sync → Advanced; retained passphrase/keep-in-memory/lock/passphrase+DPAPI status, Auto-sync while unlocked, shared folder identity, and Disconnect Google Drive.
+- [x] `desktop/src/main.ts`: removed references/handlers for deleted controls; Sync invokes `drive_connect` with blank `clientId: ""` / `clientSecret: null` (built-in client, clears legacy saved override); Disconnect/passphrase/confirmation/auto-sync preserved; `desktop/web/main.js` regenerated.
+- [x] Backend preserved: settings keys (`drive_client_id`, `drive_auto_sync`), commands (`drive_connect`, `drive_disconnect`, `drive_sync_now`, `drive_confirm_folder`, `drive_check_folder`, `drive_backup`, `drive_restore`), built-in OAuth resolver and build-time env overrides unchanged; no secret handling or sync-data change.
+- [x] Tests/gate: static layout/backup/OAuth tests updated; desktop Rust **154 passed / 5 ignored**; npm build + **72 tests**; core **189 passed / 2 ignored**; mobile **157 passed**; `predict_bench` 640 calls p50 **0.1462 ms** / p95 **0.2412 ms** / mean **0.1374 ms**; bench `--check` PASS (175 samples, p50 0.002 / p95 0.004 / p99 0.009 ms; typos/grammar 100%, LID 99.1%; bench 10 + 1 assistant tests); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed** + release DLL; caret **23 passed / 2 ignored**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL** + privacy/core-sync PASS; contrast audit **174 pairs, 0 below threshold, 12 manual review PASS**; fmt PASS; docs updated.
+- [ ] Live installed UI click-through of cleaned Sync Advanced, Disconnect/reconnect account switch, published-preview built-in Google sign-in, two-device merge/conflict, and installed public-artifact/clean-profile checks; no workflow **Verified**.
+
 ## 2026-12-18 - v0.1.25-preview release prep
 
 - [x] PR #95 merged (`adb413d`, built-in Google OAuth desktop client defaults for Sync); `node scripts/verify-version.mjs v0.1.25-preview` PASS (`version=0.1.25-preview`, `version_code=125`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.25-preview) + core sync PASS; release notes `docs/release-notes/0.1.25-preview.md` written.

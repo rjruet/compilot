@@ -67,15 +67,18 @@ test("build-time OAuth defaults come from repo variable and secret without loggi
   assert.match(ci, /google_oauth_client_secret=embedded/);
 });
 
-test("blank Sync fields use the built-in client and guide passphrase/folder confirmation", () => {
+test("Sync uses the built-in client with no override fields and guides passphrase/folder confirmation", () => {
   const connectStart = main.indexOf("async function connectGoogleDrive");
   const wireStart = main.indexOf("function wireBackupEvents");
   assert.ok(connectStart > 0 && wireStart > connectStart);
   const connect = main.slice(connectStart, wireStart);
   assert.doesNotMatch(connect, /if \(!clientId\)/);
   assert.doesNotMatch(connect, /Enter the Google OAuth desktop client ID/);
-  assert.match(connect, /clientId: driveClientId\.value\.trim\(\)/);
-  assert.match(connect, /clientSecret: driveClientSecret\.value/);
+  assert.match(
+    connect,
+    /invoke<BackupStatusView>\("drive_connect",\s*\{\s*clientId: "",\s*clientSecret: null,?\s*\}\)/,
+  );
+  assert.doesNotMatch(connect, /driveClientId|driveClientSecret/);
   assert.match(connect, /hasUsablePassphrase\(\)/);
   assert.match(connect, /syncAdvanced\.open = true/);
   assert.match(main, /function hasUsablePassphrase/);
@@ -86,11 +89,31 @@ test("blank Sync fields use the built-in client and guide passphrase/folder conf
   const syncStart = index.indexOf('data-settings-panel="sync"');
   const backupStart = index.indexOf('data-settings-panel="backup"');
   const syncHtml = index.slice(syncStart, backupStart);
-  assert.match(syncHtml, /id="driveOAuthNote"/);
-  assert.match(syncHtml, /sign in with your own Google/);
-  assert.match(syncHtml, /browser tab/);
-  assert.match(syncHtml, /Built-in Lekhok client/);
-  assert.match(syncHtml, /optional override/);
+  for (const removed of [
+    'id="driveOAuthNote"',
+    'id="driveClientId"',
+    'id="driveClientSecret"',
+    'id="driveConnect"',
+    'id="backupNow"',
+    'id="backupRestore"',
+    "optional override",
+  ]) {
+    assert.ok(!syncHtml.includes(removed), `Sync page still contains ${removed}`);
+  }
+  for (const kept of [
+    'id="backupPassphrase"',
+    'id="backupKeepPassphrase"',
+    'id="backupLock"',
+    'id="driveAutoSync"',
+    'id="driveDisconnect"',
+    'id="syncFolderIdentity"',
+    "Disconnect Google Drive",
+    "sign in with your own Google",
+    "browser tab",
+  ]) {
+    assert.ok(syncHtml.includes(kept), `Sync page missing ${kept}`);
+  }
+  assert.doesNotMatch(main, /driveClientSecret|driveClientId\.value|backupNow|backupRestore|driveConnect\.addEventListener|drive_restore/);
 });
 
 test("built-in OAuth secret never enters settings snapshots, backups or portable sync data", () => {

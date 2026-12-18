@@ -149,12 +149,7 @@ test("existing controls stay in their mapped panels and ids remain unique", () =
       "backupPassphraseStatus",
       "backupLock",
       "driveAutoSync",
-      "driveClientId",
-      "driveClientSecret",
-      "driveConnect",
       "driveDisconnect",
-      "backupNow",
-      "backupRestore",
       "syncFolderIdentity",
     ],
     backup: [
