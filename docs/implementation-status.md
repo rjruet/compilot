@@ -45,6 +45,20 @@ setup.
   jobs, including `Desktop installer (main pushes)` with the repository Google
   OAuth variable/secret and the embedded `google_oauth_client=builtin` /
   `google_oauth_client_secret=embedded` build-info verification.
+- **Preview release published (v0.1.25-preview, 2026-12-18T12:51:12Z):** PR #96
+  merged as `7baa0c7`; tag `v0.1.25-preview` pushed; release run **50297598677**
+  succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.25-preview as a
+  pre-release. Every downloaded asset matched `SHA256SUMS.txt`: installer
+  `8098e792…` 11,758,940 bytes; portable ZIP `07e9adb6…` 6,026,510 bytes
+  (contains `lekhok-desktop.exe` 17,552,896 bytes); APK `ddad0243…` 20,099,675
+  bytes; standalone EXE `ce1e17e5…` 17,552,896 bytes. Standalone EXE
+  `--build-info` reports `version=0.1.25-preview` / `ghost_model=gpt-6-luna` /
+  `google_oauth_client=builtin` / `google_oauth_client_secret=embedded`;
+  Authenticode `NotSigned`; signing notes `Unsigned preview` /
+  `Debug key (preview only)`. Live built-in Google sign-in/own-Gmail folder/
+  two-device/conflict/wrong-passphrase UI, installed public-artifact and
+  clean-profile checks remain pending; no workflow is **Verified**.
 
 ## 2026-12-18 - Built-in Google OAuth desktop client defaults for Sync
 
