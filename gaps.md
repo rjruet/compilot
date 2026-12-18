@@ -255,12 +255,13 @@ passed / 5 ignored** (+11 tests), npm build + **86 tests** (+6 static), core
 0.003 / p95 0.005 / p99 0.011 ms), langpacks/ablation PASS, FFI **12 / 1
 ignored + 2**, Windows IME **23** + release DLL, mobile **157**, caret **23 / 2
 ignored**, Android **29 JVM** + debug APK + privacy guard PASS, contrast **174
-pairs / 0 below / 12 manual**, fmt/version/Android core sync PASS. Still open:
-live UI/API verification (real shortcut spinner/re-anchor/cancel in editor and
-named apps, real Basic v2 and Advanced v3 Google Cloud credentials/quotas/error
-paths, real Settings credential dialogs, installed public artifact); no
-workflow Verified and no new release cut (current public release remains
-`v0.1.28-preview`).
+pairs / 0 below / 12 manual**, fmt/version/Android core sync PASS. PR #108
+squash-merged to `main` as `7ae80a6`; hosted CI runs 50354356803 and 50354408970
+passed all jobs (installer skipped on non-main). Still open: live UI/API
+verification (real shortcut spinner/re-anchor/cancel in editor and named apps,
+real Basic v2 and Advanced v3 Google Cloud credentials/quotas/error paths, real
+Settings credential dialogs, installed public artifact); no workflow Verified,
+no new release cut, and current public release remains `v0.1.28-preview`.
 
 **Revision 60 (2026-12-18, v0.1.28-preview publication):**
 PR #106 merged (`4260496`), tag `v0.1.28-preview` pushed, release run
