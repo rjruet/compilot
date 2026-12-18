@@ -6,8 +6,9 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 ## 2026-12-17 - v0.1.20-preview release prep
 
-- [x] Feature PR #80 merged (`75e0e82`); `node scripts/verify-version.mjs v0.1.20-preview` PASS (`version=0.1.20-preview`, `version_code=120`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.20-preview) + core sync PASS; release notes `docs/release-notes/0.1.20-preview.md` written. Hosted CI on PR #80 green (Core, Bench, Desktop, FFI, Windows IME, caret icon, Android core sync, Android debug APK).
-- [ ] Tag `v0.1.20-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, installed public-artifact UI check and clean-profile install pending; no workflow Verified.
+- [x] Release prep: PR #80 merged (`75e0e82`); `node scripts/verify-version.mjs v0.1.20-preview` PASS (`version=0.1.20-preview`, `version_code=120`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.20-preview) + core sync PASS; release notes `docs/release-notes/0.1.20-preview.md` written. Hosted CI on PR #80 green (Core, Bench, Desktop, FFI, Windows IME, caret icon, Android core sync, Android debug APK).
+- [x] Public `v0.1.20-preview` release run **49879477375** succeeded and published https://github.com/rjruet/compilot-release/releases/tag/v0.1.20-preview as a pre-release (2026-12-16T19:08:04Z) from commit `007a2cf`; every downloaded asset matched `SHA256SUMS.txt` (installer `af34bba8…` 11,456,263 bytes, portable ZIP `18763fd9…` 5,457,130 bytes containing `lekhok-desktop.exe`, APK `eb3a8ae7…` 20,099,675 bytes, standalone EXE `c71499c5…` 15,859,200 bytes); standalone EXE `--build-info` `0.1.20-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` / `Debug key (preview only)`.
+- [ ] Installed public-artifact UI check and clean-profile install for `v0.1.20-preview` remain pending; live named-app UI checks of the new meaning shortcut/Learned Data/Developer card remain pending; no workflow Verified.
 
 ## 2026-12-17 - Meaning shortcut fixes, Learned Data menu and Developer card
 
