@@ -1,12 +1,12 @@
 # Lekhok implementation status
 
-**Snapshot date:** 2026-12-18 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
+**Snapshot date:** 2026-12-19 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
 **Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The Write-anywhere ghost is local-first: learned words, two-character word completions and phrase continuations from the local profile paint immediately and stay the primary suggestion, while an opt-in AI pass for uncommon continuations adds a secondary cycle alternate instead of overwriting the local primary. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Settings → Backup & Sync protects the learned profile with Windows DPAPI at rest and offers passphrase-encrypted `.lekbackup` export/import plus explicit opt-in encrypted Google Drive backup/sync. Settings now separates **Sync** and **Backup**: Sync uses the built-in `lekhok-sync` Google OAuth desktop client automatically (no OAuth fields in Settings; each user signs in with their own Google account) and one visible `app.lekhok.desktop` folder per Google account with one shared encrypted snapshot auto-merged across all devices on that account (`drive.file` scope, per-field clocks/tombstones, ETag conflict retry, explicit folder confirmation); Backup handles local encrypted manual backup/restore. Settings → Issues adds direct GitHub issue management: collected metadata-only issues use stable IDs; the Windows issue popup offers Fix/Report/Close; Report and Report Now create one scrubbed metadata-only public issue in `rjruet/compilot-release` via a fine-grained token stored only in Windows Credential Manager; Sent #number links are tracked and failures remain retryable; Settings -> Issues lists open/closed GitHub issues on open/Refresh and removes the old preview/consent/prefilled-browser flow. Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Latest desktop slice (v0.1.15-preview, 2026-12-16):** learned prefix buckets bound completion lookup in the shared core; local offers paint on the first observed line change and completed words are also learned at word boundaries (chat Send capture). The overlay shows `Local` / `AI` / `AI fix` source badges and a visible secondary AI lane (drafting placeholder, streamed continuation, then ready alternate) while a local suggestion stays primary. A separate opt-in **Proofread with AI** pass aligns corrected text into exact single-token `old → new` fix chips (`OfferOrigin::AiFix`, never learned, never replacing local/fix chips; multi-token/word-count rewrites rejected). Metadata-only diagnostics (`assist_diagnostics`) report app, reader, gate, counts, timing and hide reasons with no text/titles/URLs/keys/paths; text-bearing traces were scrubbed. Notepad++ Scintilla reads text before the caret and its suffix for span-safe mid-line fixes; Chromium contenteditables (WhatsApp Web) gain a bounded raw-view fallback and Chat classification. No live named-app UI acceptance was run for this slice.
 
 **Scope:** the Phase 1 correctness slice, the Phase 2 DPAPI/encrypted-backup slice, the Phase 3 opt-in metadata-only GitHub issue reporting slice (now direct GitHub issue management), the Phase 4 shared `app.lekhok.desktop` Drive sync + Sync/Backup UI slice, its built-in Google OAuth client defaults and simplified Sync settings UI in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.28-preview (Tauri v2, Windows), Android IME v0.1.28-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
+**Build:** desktop v0.1.29-preview (Tauri v2, Windows), Android IME v0.1.29-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -42,6 +42,34 @@ See `docs/release-setup.md` for the secrets and signing setup.
   SHA-256 `14ca7e8c…7050`). `rjruet/compilot` and `rjruet/compilot-release`
   remain public with Issues enabled. Live named-app/browser UI checks and
   installed public-artifact/clean-profile checks remain pending; no workflow is
+  **Verified**.
+
+## 2026-12-19 - v0.1.29-preview release prep
+
+- **Release prep:** feature merged on public `main` (PR #108 squash
+  `7ae80a6`; docs PR #109 `2f9caf1`) with hosted CI runs green. Version bumped
+  to `0.1.29-preview` (`version_code=129`) across `core/Cargo.toml` and
+  core/desktop/core-ffi/bench/windows-ime lockfiles, `desktop/package.json`,
+  `desktop/src-tauri/Cargo.toml` + `tauri.conf.json` and
+  `android/app/build.gradle.kts`; `node scripts/verify-version.mjs
+  v0.1.29-preview` PASS. Android native core rebuilt for all three ABIs with
+  `-SkipBindings`, `android/core-artifacts.json` synced (core
+  0.1.29-preview) and `check-android-core-sync.mjs` PASS. Release notes added
+  at `docs/release-notes/0.1.29-preview.md`; preview only (no signing secrets,
+  no Verified workflows); tag/publish recorded after the release run.
+- **Full local gate:** core **195 passed / 2 ignored**; `predict_bench` 640
+  calls p50 **0.1466 ms** / p95 **0.1959 ms** / mean **0.1305 ms**; bench
+  **10 + 1 assistant tests passed**, `bench --check` PASS (175 samples, p50
+  **0.002 ms** / p95 **0.004 ms** / p99 **0.009 ms**; typos/grammar 100%,
+  LID 99.1%); `langpacks` PASS (20 packs, 60 cases, 100%); `ablation` PASS
+  (0.0 delta); desktop Rust **175 passed / 5 ignored**; npm build + **86
+  tests**; caret **23 passed / 2 ignored**; FFI **12 passed / 1 ignored + 2
+  conformance**; Windows IME **23 passed** + release DLL; mobile core **157
+  passed**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL** +
+  privacy guard PASS; contrast audit **174 pairs, 0 below threshold, 12
+  manual review PASS**; version verifier, Android core sync, fmt PASS. Both
+  repos remain public with Issues enabled. Live UI/real Google credential
+  checks and installed public-artifact checks remain pending; no workflow
   **Verified**.
 
 ## 2026-12-18 - Immediate meaning popup and optional Google Cloud Translation fallback

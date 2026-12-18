@@ -1,7 +1,7 @@
 {
   "name": "lekhok-desktop",
   "private": true,
-  "version": "0.1.28-preview",
+  "version": "0.1.29-preview",
   "type": "module",
   "scripts": {
     "build": "tsc",

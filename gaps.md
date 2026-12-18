@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (immediate meaning popup + optional Google Cloud Translation fallback; prior v0.1.28-preview publication: combined Slices A/B/C; earlier v0.1.28-preview release prep, Slice C, Slice B, Slice A, v0.1.27-preview publication)
+**Last revised:** 2026-12-19 (v0.1.29-preview release prep: immediate meaning popup + Google Cloud Translation fallback; prior immediate meaning popup + optional Google Cloud Translation fallback, v0.1.28-preview publication: combined Slices A/B/C; earlier v0.1.28-preview release prep, Slice C, Slice B, Slice A, v0.1.27-preview publication)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,29 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 62 (2026-12-19, v0.1.29-preview release prep):**
+Immediate meaning popup + optional Google Cloud Translation fallback landed on
+public `main` via PR #108 (squash `7ae80a6`) and docs PR #109 (`2f9caf1`) with
+hosted CI green. Version bumped to `0.1.29-preview` (`version_code=129`) across
+core/desktop/core-ffi/bench/windows-ime manifests and lockfiles,
+`desktop/package.json`, `tauri.conf.json`, `android/app/build.gradle.kts`;
+`verify-version.mjs v0.1.29-preview` PASS; Android native core rebuilt 3 ABIs
+(`-SkipBindings`), `android/core-artifacts.json` synced (core 0.1.29-preview),
+core sync PASS. Full local gate: core **195 passed / 2 ignored**;
+`predict_bench` 640 calls p50 **0.1466 ms** / p95 **0.1959 ms** / mean
+**0.1305 ms**; bench **10 + 1 assistant tests**, `bench --check` PASS (175
+samples, p50 0.002 / p95 0.004 / p99 0.009 ms; typos/grammar 100%, LID 99.1%);
+`langpacks` PASS (20 packs, 60 cases, 100%); `ablation` PASS (0.0 delta);
+desktop Rust **175 passed / 5 ignored**; npm build + **86 tests**; caret
+**23 / 2 ignored**; FFI **12 / 1 ignored + 2**; Windows IME **23** + release
+DLL; mobile **157**; Android **29 JVM** + debug APK **BUILD SUCCESSFUL** +
+privacy guard PASS; contrast **174 pairs, 0 below, 12 manual review PASS**;
+fmt PASS. Release notes added at `docs/release-notes/0.1.29-preview.md`.
+Preview only (unsigned/debug, no Verified workflows); both repos remain public
+with Issues enabled. Tag/publish, installed public-artifact and live
+UI/real-Google-credential checks remain open and will be recorded after the
+release run.
 
 **Revision 61 (2026-12-18, immediate meaning popup + optional Google Cloud Translation fallback):**
 The meaning shortcut now opens the pre-created external `meaning-popup` loading
