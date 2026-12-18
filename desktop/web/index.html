@@ -422,6 +422,21 @@
                     <span class="theme-swatch swatch-colorful" aria-hidden="true"><i></i><i></i><i></i></span>
                     <span><strong>Colorful</strong><small>Indigo, violet, mint</small></span>
                   </label>
+                  <label class="theme-option">
+                    <input type="radio" name="theme" value="midnight" />
+                    <span class="theme-swatch swatch-midnight" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span><strong>Midnight</strong><small>Deep navy, electric blue</small></span>
+                  </label>
+                  <label class="theme-option">
+                    <input type="radio" name="theme" value="emerald" />
+                    <span class="theme-swatch swatch-emerald" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span><strong>Emerald</strong><small>Forest ink, jade highlights</small></span>
+                  </label>
+                  <label class="theme-option">
+                    <input type="radio" name="theme" value="sunrise" />
+                    <span class="theme-swatch swatch-sunrise" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span><strong>Sunrise</strong><small>Warm paper, amber accents</small></span>
+                  </label>
                 </div>
               </section>
             </section>
@@ -458,16 +473,42 @@
                     </small>
                   </div>
                   <div class="shortcut-input">
-                    <select id="assistGhostColor" class="bar-select" aria-label="Ghost color">
-                      <option value="auto">Auto</option>
-                      <option value="slate">Slate</option>
-                      <option value="blue">Blue</option>
-                      <option value="teal">Teal</option>
-                      <option value="green">Green</option>
-                      <option value="amber">Amber</option>
-                      <option value="violet">Violet</option>
-                      <option value="rose">Rose</option>
-                    </select>
+                    <div class="color-select" id="ghostColorSelect">
+                      <button
+                        class="color-select-trigger"
+                        id="assistGhostColorButton"
+                        type="button"
+                        role="combobox"
+                        aria-haspopup="listbox"
+                        aria-expanded="false"
+                        aria-controls="assistGhostColorList"
+                        aria-label="Ghost color"
+                      >
+                        <span class="color-dot" id="assistGhostColorDot" data-color="auto" aria-hidden="true"></span>
+                        <span id="assistGhostColorLabel">Auto</span>
+                        <span class="color-select-chevron" aria-hidden="true">▾</span>
+                      </button>
+                      <div class="color-select-menu" id="assistGhostColorList" role="listbox" aria-label="Ghost color options" hidden>
+                        <button class="color-option" type="button" role="option" data-value="auto" data-color="auto" aria-selected="true"><span class="color-dot" data-color="auto" aria-hidden="true"></span><span>Auto</span></button>
+                        <button class="color-option" type="button" role="option" data-value="slate" data-color="slate" aria-selected="false"><span class="color-dot" data-color="slate" aria-hidden="true"></span><span>Slate</span></button>
+                        <button class="color-option" type="button" role="option" data-value="blue" data-color="blue" aria-selected="false"><span class="color-dot" data-color="blue" aria-hidden="true"></span><span>Blue</span></button>
+                        <button class="color-option" type="button" role="option" data-value="teal" data-color="teal" aria-selected="false"><span class="color-dot" data-color="teal" aria-hidden="true"></span><span>Teal</span></button>
+                        <button class="color-option" type="button" role="option" data-value="green" data-color="green" aria-selected="false"><span class="color-dot" data-color="green" aria-hidden="true"></span><span>Green</span></button>
+                        <button class="color-option" type="button" role="option" data-value="amber" data-color="amber" aria-selected="false"><span class="color-dot" data-color="amber" aria-hidden="true"></span><span>Amber</span></button>
+                        <button class="color-option" type="button" role="option" data-value="violet" data-color="violet" aria-selected="false"><span class="color-dot" data-color="violet" aria-hidden="true"></span><span>Violet</span></button>
+                        <button class="color-option" type="button" role="option" data-value="rose" data-color="rose" aria-selected="false"><span class="color-dot" data-color="rose" aria-hidden="true"></span><span>Rose</span></button>
+                      </div>
+                      <select id="assistGhostColor" class="color-select-native" aria-label="Ghost color" tabindex="-1">
+                        <option value="auto">Auto</option>
+                        <option value="slate">Slate</option>
+                        <option value="blue">Blue</option>
+                        <option value="teal">Teal</option>
+                        <option value="green">Green</option>
+                        <option value="amber">Amber</option>
+                        <option value="violet">Violet</option>
+                        <option value="rose">Rose</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
                 <label class="toggle-row">
@@ -814,6 +855,10 @@
                 <div class="row">
                   <span class="muted">Floating bar anywhere <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>K</kbd></span>
                   <button class="ghost" id="settingsOpenBar" type="button">Open floating bar</button>
+                </div>
+                <p class="ai-note" id="startupStatus" role="status" aria-live="polite">Checking startup status…</p>
+                <div class="row">
+                  <button class="ghost" id="startupRepair" type="button">Repair startup</button>
                 </div>
               </section>
             </section>
@@ -1456,7 +1501,10 @@
       <div class="meaning-body" id="meaningBody"></div>
       <footer class="meaning-foot">
         <span class="muted" id="meaningAttribution"></span>
-        <button class="ghost" id="meaningCopy" type="button">Copy</button>
+        <div class="row">
+          <button class="ghost" id="meaningAiExplain" type="button" hidden>Ask AI for Bengali explanation</button>
+          <button class="ghost" id="meaningCopy" type="button">Copy</button>
+        </div>
       </footer>
     </section>
 

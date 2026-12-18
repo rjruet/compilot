@@ -26,6 +26,7 @@ lekhok-core = { path = "../../core" }
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
 
 [target.'cfg(windows)'.dependencies]
+windows-registry = "0.6"
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Storage_FileSystem",

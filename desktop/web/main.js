@@ -91,6 +91,7 @@ const meaningStatus = element("meaningStatus");
 const meaningBody = element("meaningBody");
 const meaningClose = element("meaningClose");
 const meaningCopy = element("meaningCopy");
+const meaningAiExplain = element("meaningAiExplain");
 const meaningAttribution = element("meaningAttribution");
 const startWithWindows = element("startWithWindows");
 const startMinimized = element("startMinimized");
@@ -115,6 +116,13 @@ const assistLength = element("assistLength");
 const assistOpacity = element("assistOpacity");
 const assistOpacityValue = element("assistOpacityValue");
 const assistGhostColor = element("assistGhostColor");
+const assistGhostColorButton = element("assistGhostColorButton");
+const assistGhostColorDot = element("assistGhostColorDot");
+const assistGhostColorLabel = element("assistGhostColorLabel");
+const assistGhostColorList = element("assistGhostColorList");
+const ghostColorSelect = element("ghostColorSelect");
+const startupStatus = element("startupStatus");
+const startupRepair = element("startupRepair");
 const assistBold = element("assistBold");
 const assistIncognito = element("assistIncognito");
 const assistLearning = element("assistLearning");
@@ -394,10 +402,10 @@ function refreshAssistTuning() {
     assistAi.disabled = !assistOn;
     assistAiSource.disabled = !assistOn || !assistAi.checked;
     [
-        assistDelay,
         assistLength,
         assistOpacity,
         assistGhostColor,
+        assistGhostColorButton,
         assistBold,
         assistIncognito,
         assistLearning,
@@ -411,6 +419,93 @@ function refreshAssistTuning() {
         control.disabled = !assistOn;
     });
     forceKeyReset.disabled = !assistOn;
+}
+const GHOST_COLOR_LABELS = {
+    auto: "Auto",
+    slate: "Slate",
+    blue: "Blue",
+    teal: "Teal",
+    green: "Green",
+    amber: "Amber",
+    violet: "Violet",
+    rose: "Rose",
+};
+function renderGhostColorPicker(value) {
+    const normalized = value in GHOST_COLOR_LABELS ? value : "auto";
+    assistGhostColor.value = normalized;
+    assistGhostColorDot.dataset.color = normalized;
+    assistGhostColorLabel.textContent = GHOST_COLOR_LABELS[normalized];
+    assistGhostColorList
+        .querySelectorAll(".color-option")
+        .forEach((option) => {
+        option.setAttribute("aria-selected", option.dataset.value === normalized ? "true" : "false");
+    });
+}
+function closeGhostColorMenu(focusTrigger = false) {
+    assistGhostColorList.hidden = true;
+    assistGhostColorButton.setAttribute("aria-expanded", "false");
+    if (focusTrigger)
+        assistGhostColorButton.focus();
+}
+function openGhostColorMenu() {
+    assistGhostColorList.hidden = false;
+    assistGhostColorButton.setAttribute("aria-expanded", "true");
+    const selected = assistGhostColorList.querySelector('.color-option[aria-selected="true"]') ??
+        assistGhostColorList.querySelector(".color-option");
+    selected?.focus();
+}
+function wireGhostColorPicker() {
+    assistGhostColorButton.addEventListener("click", () => {
+        if (assistGhostColorList.hidden)
+            openGhostColorMenu();
+        else
+            closeGhostColorMenu(true);
+    });
+    assistGhostColorList
+        .querySelectorAll(".color-option")
+        .forEach((option) => {
+        option.addEventListener("click", () => {
+            const value = option.dataset.value ?? "auto";
+            assistGhostColor.value = value;
+            renderGhostColorPicker(value);
+            closeGhostColorMenu(true);
+        });
+    });
+    assistGhostColorButton.addEventListener("keydown", (event) => {
+        if (["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) {
+            event.preventDefault();
+            openGhostColorMenu();
+        }
+    });
+    assistGhostColorList.addEventListener("keydown", (event) => {
+        const options = Array.from(assistGhostColorList.querySelectorAll(".color-option"));
+        const index = options.indexOf(document.activeElement);
+        if (event.key === "Escape") {
+            event.preventDefault();
+            closeGhostColorMenu(true);
+        }
+        else if (event.key === "ArrowDown") {
+            event.preventDefault();
+            options[Math.min(options.length - 1, index + 1)]?.focus();
+        }
+        else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            options[Math.max(0, index - 1)]?.focus();
+        }
+        else if (event.key === "Home") {
+            event.preventDefault();
+            options[0]?.focus();
+        }
+        else if (event.key === "End") {
+            event.preventDefault();
+            options[options.length - 1]?.focus();
+        }
+    });
+    document.addEventListener("click", (event) => {
+        if (!assistGhostColorList.hidden && !ghostColorSelect.contains(event.target)) {
+            closeGhostColorMenu(false);
+        }
+    });
 }
 function renderUpdateAuto() {
     const on = Boolean(desktopSettings.autoUpdate);
@@ -441,6 +536,7 @@ function renderDesktopSettings(settings) {
     assistOpacity.value = String(opacity);
     assistOpacityValue.textContent = `${opacity}%`;
     assistGhostColor.value = settings.assistGhostColor || "auto";
+    renderGhostColorPicker(settings.assistGhostColor || "auto");
     assistBold.checked = Boolean(settings.assistBold);
     assistIncognito.checked = Boolean(settings.assistIncognito);
     assistLearning.checked = Boolean(settings.assistLearning);
@@ -967,7 +1063,7 @@ async function loadIssues() {
     if (!window.__TAURI__)
         return;
     try {
-        renderIssues(await invoke("desktop_issues"));
+        renderIssues(await invoke("desktop_persisted_issues"));
     }
     catch {
         /* the list is diagnostics only */
@@ -1475,7 +1571,7 @@ async function downloadDictionaryFromCatalog(id) {
         renderDictionaryStatus(status);
         dictionaryHint.textContent = `Downloaded and installed ${status.id} ${status.version}.`;
         await loadDictionaryCatalog();
-        dictionaryCatalogStatus.textContent = `Installed ${status.id} ${status.version}. Offline dictionary meanings are now on; dictionary typo suggestions stay off until you enable them.`;
+        dictionaryCatalogStatus.textContent = `Installed ${status.id} ${status.version}. Offline dictionary meanings and dictionary typo suggestions are now on; you can turn either off in Settings.`;
         await loadDesktopSettings();
     }
     catch (error) {
@@ -1542,7 +1638,7 @@ async function installDictionaryPack() {
         dictionaryHint.textContent = "Installing and verifying dictionary pack…";
         const status = await invoke("dictionary_install", { path });
         renderDictionaryStatus(status);
-        dictionaryHint.textContent = `Installed ${status.id} ${status.version}. Offline dictionary meanings are now on; dictionary typo suggestions stay off until you enable them.`;
+        dictionaryHint.textContent = `Installed ${status.id} ${status.version}. Offline dictionary meanings and dictionary typo suggestions are now on; you can turn either off in Settings.`;
         void loadDictionaryCatalog();
         void loadDesktopSettings();
     }
@@ -1984,6 +2080,7 @@ let meaningSeq = 0;
 let lastMeaningText = "";
 let meaningOpenedAt = 0;
 let meaningShortcutGuardUntil = 0;
+let meaningExplainQuery = "";
 function hideMeaningPopup() {
     meaningSeq += 1;
     meaningPopup.hidden = true;
@@ -1991,8 +2088,13 @@ function hideMeaningPopup() {
     meaningStatus.textContent = "";
     meaningAttribution.textContent = "";
     meaningSource.hidden = true;
+    meaningAiExplain.hidden = true;
+    meaningExplainQuery = "";
     lastMeaningText = "";
     meaningCopy.disabled = true;
+}
+function meaningIsBengali(line) {
+    return /[\u0980-\u09FF]/.test(line);
 }
 function meaningWordChar(ch) {
     return /[\p{L}\p{N}\u0980-\u09FF'’]/u.test(ch);
@@ -2019,6 +2121,7 @@ function renderMeaningResult(result, fallbackQuery) {
     lastMeaningText = "";
     meaningSource.hidden = true;
     meaningAttribution.textContent = "";
+    meaningAiExplain.hidden = true;
     if (result.source === "local") {
         meaningSource.textContent = "Local dictionary";
         meaningSource.hidden = false;
@@ -2026,6 +2129,7 @@ function renderMeaningResult(result, fallbackQuery) {
         meaningAttribution.textContent = [result.license, result.attribution]
             .filter(Boolean)
             .join(" · ");
+        let hasBengali = false;
         for (const entry of result.entries) {
             const article = document.createElement("article");
             article.className = "meaning-entry";
@@ -2037,19 +2141,28 @@ function renderMeaningResult(result, fallbackQuery) {
                 pos.textContent = entry.pos;
                 heading.append(pos);
             }
-            const lines = [...entry.meanings, ...entry.translations].filter((line, index, list) => line.trim() && list.indexOf(line) === index);
-            if (lines.length > 0) {
+            article.append(heading);
+            const all = [...entry.meanings, ...entry.translations].filter((line, index, list) => line.trim() && list.indexOf(line) === index);
+            const bn = all.filter((line) => meaningIsBengali(line));
+            const other = all.filter((line) => !meaningIsBengali(line));
+            if (bn.length > 0)
+                hasBengali = true;
+            const addSection = (label, lines) => {
+                if (lines.length === 0)
+                    return;
+                const sectionLabel = document.createElement("p");
+                sectionLabel.className = "meaning-section-label";
+                sectionLabel.textContent = label;
                 const list = document.createElement("ul");
                 for (const line of lines) {
                     const item = document.createElement("li");
                     item.textContent = line;
                     list.append(item);
                 }
-                article.append(heading, list);
-            }
-            else {
-                article.append(heading);
-            }
+                article.append(sectionLabel, list);
+            };
+            addSection("বাংলা অর্থ", bn);
+            addSection("English gloss", other);
             meaningBody.append(article);
         }
         lastMeaningText = Array.from(meaningBody.querySelectorAll(".meaning-entry"))
@@ -2061,6 +2174,10 @@ function renderMeaningResult(result, fallbackQuery) {
             return [head, ...lines.map((line) => `- ${line}`)].join("\n");
         })
             .join("\n\n");
+        if (!hasBengali) {
+            meaningExplainQuery = result.query || fallbackQuery;
+            meaningAiExplain.hidden = false;
+        }
     }
     else if (result.source === "ai") {
         meaningSource.textContent = `AI · ${result.model || "model"}`;
@@ -2472,6 +2589,7 @@ async function saveDesktopSettings(announce = false) {
         settings,
     });
     renderDesktopSettings(saved);
+    void loadStartupStatus();
     const warning = await takeShortcutWarning();
     if (warning) {
         languageShortcutHint.textContent = warning;
@@ -2487,12 +2605,45 @@ async function saveDesktopSettings(announce = false) {
     scheduleRefresh(true);
     return saved;
 }
+function renderStartupStatus(status) {
+    startupStatus.textContent = status.message;
+    startupStatus.dataset.tone = status.enabled ? "ok" : "warn";
+    startWithWindows.checked = status.enabled;
+    startupRepair.disabled = status.enabled;
+}
+async function loadStartupStatus() {
+    if (!window.__TAURI__)
+        return;
+    try {
+        renderStartupStatus(await invoke("desktop_startup_status"));
+    }
+    catch (error) {
+        startupStatus.textContent = String(error).slice(0, 220);
+        startupStatus.dataset.tone = "warn";
+    }
+}
+async function repairStartup() {
+    if (!window.__TAURI__)
+        return;
+    startupRepair.disabled = true;
+    startupStatus.textContent = "Repairing Start with Windows…";
+    try {
+        renderStartupStatus(await invoke("desktop_repair_startup"));
+        showSettingsStatus("Start with Windows repaired.");
+    }
+    catch (error) {
+        startupStatus.textContent = String(error).slice(0, 220);
+        startupStatus.dataset.tone = "warn";
+        startupRepair.disabled = false;
+    }
+}
 function openSettings(focusAi = false) {
     settingsStatus.textContent = "";
     settingsSheet.hidden = false;
     void loadIssues();
     void loadUpdateState();
     void loadDesktopSettings();
+    void loadStartupStatus();
     clearSettingsSearch(false);
     buildSettingsSearchIndex();
     void loadDictionaryStatus();
@@ -3511,6 +3662,10 @@ function wireDragHandles() {
 }
 function wireEvents() {
     wireSettingsNavigation();
+    wireGhostColorPicker();
+    startupRepair.addEventListener("click", () => {
+        void repairStartup();
+    });
     dictionaryInstall.addEventListener("click", () => {
         void installDictionaryPack();
     });
@@ -3526,6 +3681,33 @@ function wireEvents() {
     });
     meaningClose.addEventListener("click", () => {
         hideMeaningPopup();
+    });
+    meaningAiExplain.addEventListener("click", () => {
+        const query = meaningExplainQuery || meaningWord.textContent || "";
+        if (!query.trim() || !window.__TAURI__)
+            return;
+        meaningAiExplain.disabled = true;
+        meaningAiExplain.textContent = "Asking AI…";
+        meaningStatus.textContent = "Asking the configured AI model for a Bengali explanation…";
+        const seq = ++meaningSeq;
+        void invoke("dictionary_ai_explain", {
+            query,
+            fieldKind: demoFieldKind,
+        })
+            .then((result) => {
+            meaningAiExplain.disabled = false;
+            meaningAiExplain.textContent = "Ask AI for Bengali explanation";
+            if (seq !== meaningSeq || meaningPopup.hidden)
+                return;
+            renderMeaningResult(result, query);
+        })
+            .catch((error) => {
+            meaningAiExplain.disabled = false;
+            meaningAiExplain.textContent = "Ask AI for Bengali explanation";
+            if (seq !== meaningSeq || meaningPopup.hidden)
+                return;
+            meaningStatus.textContent = String(error);
+        });
     });
     meaningCopy.addEventListener("click", () => {
         if (!lastMeaningText)
@@ -5404,6 +5586,7 @@ async function init() {
         return;
     }
     await loadDesktopSettings();
+    await loadStartupStatus();
     await loadUpdateState();
     await loadBengaliLayout();
     await loadAssistContext();

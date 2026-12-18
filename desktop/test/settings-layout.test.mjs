@@ -65,8 +65,16 @@ test("every sidebar item has a matching settings panel", () => {
 
 test("existing controls stay in their mapped panels and ids remain unique", () => {
   const expectations = {
-    appearance: ["name=\"theme\""],
-    "ghost-appearance": ["assistOpacity", "assistGhostColor", "assistBold"],
+    appearance: ["name=\"theme\"", "value=\"midnight\"", "value=\"emerald\"", "value=\"sunrise\""],
+    "ghost-appearance": [
+      "assistOpacity",
+      "assistGhostColor",
+      "assistGhostColorButton",
+      "assistGhostColorList",
+      "assistGhostColorDot",
+      "assistGhostColorLabel",
+      "assistBold",
+    ],
     "writing-language": ["phoneticTyping", "bengaliInput"],
     dictionary: [
       "dictionarySection",
@@ -115,7 +123,7 @@ test("existing controls stay in their mapped panels and ids remain unique", () =
       "learnedDataClearCorrections",
       "learnedDataClearAll",
     ],
-    startup: ["startWithWindows", "startMinimized", "settingsOpenBar"],
+    startup: ["startWithWindows", "startMinimized", "settingsOpenBar", "startupStatus", "startupRepair"],
     "lekhok-ai": ["aiEnabled", "assistAi", "assistAiSource", "assistDelay", "assistLength"],
     "local-ai": ["catalogSection", "localPackSection", "localModelSection", "gpuOffload"],
     "cloud-ai": ["aiSettingsSection", "aiPreset", "aiBaseUrl", "aiModel", "aiKey", "aiSave", "aiTest", "aiRemoveKey"],

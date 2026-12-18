@@ -38,6 +38,9 @@ const themes = {
   dark: block(":root"),
   light: block('[data-theme="light"]'),
   colorful: block('[data-theme="colorful"]'),
+  midnight: block('[data-theme="midnight"]'),
+  emerald: block('[data-theme="emerald"]'),
+  sunrise: block('[data-theme="sunrise"]'),
 };
 
 // --- colour maths -----------------------------------------------------------

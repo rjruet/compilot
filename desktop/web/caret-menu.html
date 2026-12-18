@@ -90,6 +90,90 @@
         --focus: #c4b5fd;
         --shadow: 0 24px 60px rgba(12, 0, 24, 0.55);
       }
+      :root[data-theme="midnight"] {
+        color-scheme: dark;
+        --panel: #121d33;
+        --panel-2: #172642;
+        --surface: #0c162a;
+        --surface-2: #172642;
+        --line: #263a63;
+        --line-soft: #1a2a49;
+        --text: #f1f5ff;
+        --muted: #a9bbdf;
+        --faint: #8097c2;
+        --accent: #5b8cff;
+        --accent-text: #b7ccff;
+        --accent-2: #38bdf8;
+        --accent-soft: rgba(91, 140, 255, 0.2);
+        --primary: #3b6df0;
+        --primary-hover: #2f58cf;
+        --button-bg: #1c2c4e;
+        --button-hover: #263a66;
+        --button-text: #e4edff;
+        --kbd-bg: #1c2c4e;
+        --kbd-border: #3a4f7c;
+        --kbd-text: #dbe7ff;
+        --ok: #34d399;
+        --danger: #fb7185;
+        --focus: #7aa2ff;
+        --shadow: 0 18px 42px rgba(2, 6, 20, 0.6);
+      }
+      :root[data-theme="emerald"] {
+        color-scheme: dark;
+        --panel: #10261f;
+        --panel-2: #153128;
+        --surface: #0b1c16;
+        --surface-2: #153128;
+        --line: #285244;
+        --line-soft: #173b2f;
+        --text: #eefdf6;
+        --muted: #a7d6c2;
+        --faint: #7fb39c;
+        --accent: #34d399;
+        --accent-text: #a7f3d0;
+        --accent-2: #22d3ee;
+        --accent-soft: rgba(52, 211, 153, 0.18);
+        --primary: #047857;
+        --primary-hover: #065f46;
+        --button-bg: #1a3b30;
+        --button-hover: #235044;
+        --button-text: #d9f7e9;
+        --kbd-bg: #1a3b30;
+        --kbd-border: #3b6a59;
+        --kbd-text: #d9f7e9;
+        --ok: #34d399;
+        --danger: #fb7185;
+        --focus: #5ee6b1;
+        --shadow: 0 18px 42px rgba(0, 14, 10, 0.6);
+      }
+      :root[data-theme="sunrise"] {
+        color-scheme: light;
+        --panel: #ffffff;
+        --panel-2: #fff4e8;
+        --surface: #fffaf4;
+        --surface-2: #fbeadc;
+        --line: #edcdb8;
+        --line-soft: #f4e0d2;
+        --text: #2b1a12;
+        --muted: #7b5b49;
+        --faint: #6f5342;
+        --accent: #c2410c;
+        --accent-text: #9a3412;
+        --accent-2: #db2777;
+        --accent-soft: rgba(194, 65, 12, 0.12);
+        --primary: #c2410c;
+        --primary-hover: #9a3412;
+        --button-bg: #fdebd9;
+        --button-hover: #f7dcc3;
+        --button-text: #3a2417;
+        --kbd-bg: #fbeadc;
+        --kbd-border: #e4c2a8;
+        --kbd-text: #4b3020;
+        --ok: #047857;
+        --danger: #b91c1c;
+        --focus: #c2410c;
+        --shadow: 0 18px 44px rgba(84, 40, 12, 0.16);
+      }
       [hidden] {
         display: none !important;
       }
@@ -945,7 +1029,14 @@
           concise: "concise",
           neutral: "neutral",
         };
-        var themes = { dark: true, light: true, colorful: true };
+        var themes = {
+          dark: true,
+          light: true,
+          colorful: true,
+          midnight: true,
+          emerald: true,
+          sunrise: true,
+        };
 
         function setTheme(theme) {
           root.dataset.theme = themes[theme] ? theme : "dark";

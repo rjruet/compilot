@@ -25,6 +25,65 @@ passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
 
+## 2026-12-18 - Phase 1 stability, external meanings, typo pipeline, autostart, themes and swatches
+
+- **Surface/icon/ghost stability:** `assist.rs` now resolves the foreground
+  root when UIA briefly reports no focused element/own overlay, keeps a 900 ms
+  surface grace and 700 ms ghost transient-miss grace for the same
+  non-sensitive foreground app, uses a 2 px placement deadband, and no longer
+  cancels/hides a stable ghost on a single transient UIA miss. Priority/secret
+  gates still hide immediately; metadata-only diagnostics now expose
+  `floatingAiEnabled`, `iconVisible`, `iconHiddenReason`, `iconTransitions` and
+  `uiaAvailable`. The icon loop records `icon-off`, `own-window`,
+  `no-eligible-surface`, `app-disabled`, `sensitive-field`,
+  `monitor-unavailable` and `placement-failed` reasons.
+- **External meaning lookup + Bengali presentation:** the global meaning
+  shortcut now reads the focused selection/trailing word in other apps through
+  `read_meaning_surface()` under the existing app/privacy/secret gates and
+  displays a new non-activating `meaning-popup` Webview2 window (created at
+  startup, positioned near the selection, hidden on focus change/Esc/Close).
+  `compute_definition()` is shared by editor and external lookup; entries render
+  **বাংলা অর্থ** before **English gloss**. Entries with no Bengali-script lines
+  expose **Ask AI for Bengali explanation** (`dictionary_ai_explain`) under the
+  same meanings/incognito/privacy/AI-config gates. The editor popup gained the
+  same sections/action.
+- **Typo pipeline:** new shared `collect_inline_corrections_with()` /
+  `collect_inline_corrections()` is used by the editor command and external
+  `assist::force_check()`, so dictionary typo suggestions now work in both
+  paths when enabled; external automatic ghost offers also include
+  `dictionary_typo_offer`. Explicit dictionary pack install/download now turns
+  **both** entries on with a visible notice (fresh installs still default off).
+- **Autostart/tray:** Windows startup is managed directly in HKCU Run with a
+  properly quoted executable path + `--minimized`, read-back verification,
+  Startup Apps (`StartupApproved\Run`) detection/re-enable, legacy plugin value
+  cleanup, startup repair diagnostics and `desktop_startup_status` /
+  `desktop_repair_startup`. Settings → Startup & window shows live status and a
+  **Repair startup** button. Tray right-click menu keeps existing actions and
+  adds Settings, Show details and Pause/Resume suggestions.
+- **Themes and ghost swatches:** added Midnight, Emerald and Sunrise themes
+  across main styles, caret menu and meaning popup; extended Rust theme
+  validation and `scripts/contrast-audit.mjs`. Kept existing themes/tokens
+  unchanged. Ghost color uses an accessible combobox/listbox with solid color
+  circles + names for Auto + seven palettes while preserving the existing
+  `<select id="assistGhostColor">` values and keyboard navigation.
+- **Diagnostics persistence foundation:** metadata-only issues are appended to
+  a bounded `lekhok-diagnostics.jsonl` ring (200 entries) in app data, exposed
+  by `desktop_persisted_issues` and loaded by the Issues panel; no field text,
+  titles, URLs, paths, keys or tokens are stored.
+- **Tests/gate:** desktop Rust **121 passed / 5 ignored** (+1 startup quoting
+  test), npm build + **53 tests** (+8 static tests in
+  `phase1-stability-ux.test.mjs`); contrast audit **174 pairs, 0 below
+  threshold, 12 manual review (PASS)**; core **187 passed / 2 ignored**,
+  mobile **155 passed** (`--no-default-features`), `predict_bench` 640 calls
+  p50 0.1480 ms / p95 0.2858 ms / mean 0.1411 ms; bench `--check` PASS; FFI
+  **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed** +
+  release DLL; caret icon **23 passed / 2 ignored** (1 manual ignored);
+  Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL**, privacy and core
+  sync PASS; Android core unchanged/synced. Not run: live named-app UI checks
+  (WhatsApp/Chrome/Notepad selection/meaning overlay, icon/ghost flicker,
+  autostart sign-in/tray, new themes/swatch visual check, installed artifact
+  check); no workflow is **Verified**.
+
 ## 2026-12-17 - v0.1.20-preview release prep
 
 - **Release prep:** PR #80 merged (`75e0e82`, feat(desktop): fix meaning

@@ -150,6 +150,19 @@ or streaming state. Settings diagnostics is metadata-only: app, reader path,
 gate, line length flags, counts, timing and hide reason, with no field text,
 titles, URLs, keys or paths; debug traces were scrubbed to lengths/metadata.
 
+The desktop shell now resolves external selection meanings through one shared
+`compute_definition()` path used by editor and the non-activating
+`meaning-popup` window (opened only on the explicit configured shortcut; the
+selection/word is read on that action, gated by the same app/privacy rules and
+never stored). Bengali-script lines render under **বাংলা অর্থ** before English
+gloss, and an explicit `dictionary_ai_explain` action handles entries without
+Bengali local definitions. Editor and external typo checks share
+`collect_inline_corrections_with()`, including dictionary typo offers when the
+opt-in toggle is on. The icon and ghost readers tolerate transient UIA misses
+with bounded grace/hysteresis and expose metadata-only hidden reasons; issue
+metadata is kept in a bounded `lekhok-diagnostics.jsonl` ring with no field
+text, titles, URLs, paths, keys or tokens.
+
 The desktop shell also enforces an explicit app allow-list: an app is silent
 unless enabled in Settings, regardless of the engine's legacy blocklist. A
 per-app tone preset (professional, friendly, concise, warm, direct; neutral by

@@ -18,7 +18,7 @@ type AiFormat = "openai_compatible" | "anthropic" | "google";
 type AiProvider = "open_code" | "other";
 type OpenCodeLane = "zen" | "go";
 
-type Theme = "dark" | "light" | "colorful";
+type Theme = "dark" | "light" | "colorful" | "midnight" | "emerald" | "sunrise";
 
 type WritingLanguage = "auto" | "english" | "bengali";
 
@@ -400,6 +400,7 @@ const meaningStatus = element<HTMLElement>("meaningStatus");
 const meaningBody = element<HTMLDivElement>("meaningBody");
 const meaningClose = element<HTMLButtonElement>("meaningClose");
 const meaningCopy = element<HTMLButtonElement>("meaningCopy");
+const meaningAiExplain = element<HTMLButtonElement>("meaningAiExplain");
 const meaningAttribution = element<HTMLElement>("meaningAttribution");
 const startWithWindows = element<HTMLInputElement>("startWithWindows");
 const startMinimized = element<HTMLInputElement>("startMinimized");
@@ -424,6 +425,13 @@ const assistLength = element<HTMLSelectElement>("assistLength");
 const assistOpacity = element<HTMLInputElement>("assistOpacity");
 const assistOpacityValue = element<HTMLOutputElement>("assistOpacityValue");
 const assistGhostColor = element<HTMLSelectElement>("assistGhostColor");
+const assistGhostColorButton = element<HTMLButtonElement>("assistGhostColorButton");
+const assistGhostColorDot = element<HTMLElement>("assistGhostColorDot");
+const assistGhostColorLabel = element<HTMLElement>("assistGhostColorLabel");
+const assistGhostColorList = element<HTMLDivElement>("assistGhostColorList");
+const ghostColorSelect = element<HTMLElement>("ghostColorSelect");
+const startupStatus = element<HTMLElement>("startupStatus");
+const startupRepair = element<HTMLButtonElement>("startupRepair");
 const assistBold = element<HTMLInputElement>("assistBold");
 const assistIncognito = element<HTMLInputElement>("assistIncognito");
 const assistLearning = element<HTMLInputElement>("assistLearning");
@@ -738,10 +746,10 @@ function refreshAssistTuning(): void {
   assistAi.disabled = !assistOn;
   assistAiSource.disabled = !assistOn || !assistAi.checked;
   [
-    assistDelay,
     assistLength,
     assistOpacity,
     assistGhostColor,
+    assistGhostColorButton,
     assistBold,
     assistIncognito,
     assistLearning,
@@ -755,6 +763,99 @@ function refreshAssistTuning(): void {
     control.disabled = !assistOn;
   });
   forceKeyReset.disabled = !assistOn;
+}
+
+const GHOST_COLOR_LABELS: Record<string, string> = {
+  auto: "Auto",
+  slate: "Slate",
+  blue: "Blue",
+  teal: "Teal",
+  green: "Green",
+  amber: "Amber",
+  violet: "Violet",
+  rose: "Rose",
+};
+
+function renderGhostColorPicker(value: string): void {
+  const normalized = value in GHOST_COLOR_LABELS ? value : "auto";
+  assistGhostColor.value = normalized;
+  assistGhostColorDot.dataset.color = normalized;
+  assistGhostColorLabel.textContent = GHOST_COLOR_LABELS[normalized];
+  assistGhostColorList
+    .querySelectorAll<HTMLButtonElement>(".color-option")
+    .forEach((option) => {
+      option.setAttribute(
+        "aria-selected",
+        option.dataset.value === normalized ? "true" : "false",
+      );
+    });
+}
+
+function closeGhostColorMenu(focusTrigger = false): void {
+  assistGhostColorList.hidden = true;
+  assistGhostColorButton.setAttribute("aria-expanded", "false");
+  if (focusTrigger) assistGhostColorButton.focus();
+}
+
+function openGhostColorMenu(): void {
+  assistGhostColorList.hidden = false;
+  assistGhostColorButton.setAttribute("aria-expanded", "true");
+  const selected =
+    assistGhostColorList.querySelector<HTMLButtonElement>(
+      '.color-option[aria-selected="true"]',
+    ) ??
+    assistGhostColorList.querySelector<HTMLButtonElement>(".color-option");
+  selected?.focus();
+}
+
+function wireGhostColorPicker(): void {
+  assistGhostColorButton.addEventListener("click", () => {
+    if (assistGhostColorList.hidden) openGhostColorMenu();
+    else closeGhostColorMenu(true);
+  });
+  assistGhostColorList
+    .querySelectorAll<HTMLButtonElement>(".color-option")
+    .forEach((option) => {
+      option.addEventListener("click", () => {
+        const value = option.dataset.value ?? "auto";
+        assistGhostColor.value = value;
+        renderGhostColorPicker(value);
+        closeGhostColorMenu(true);
+      });
+    });
+  assistGhostColorButton.addEventListener("keydown", (event) => {
+    if (["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) {
+      event.preventDefault();
+      openGhostColorMenu();
+    }
+  });
+  assistGhostColorList.addEventListener("keydown", (event) => {
+    const options = Array.from(
+      assistGhostColorList.querySelectorAll<HTMLButtonElement>(".color-option"),
+    );
+    const index = options.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeGhostColorMenu(true);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      options[Math.min(options.length - 1, index + 1)]?.focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      options[Math.max(0, index - 1)]?.focus();
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      options[0]?.focus();
+    } else if (event.key === "End") {
+      event.preventDefault();
+      options[options.length - 1]?.focus();
+    }
+  });
+  document.addEventListener("click", (event) => {
+    if (!assistGhostColorList.hidden && !ghostColorSelect.contains(event.target as Node)) {
+      closeGhostColorMenu(false);
+    }
+  });
 }
 
 function renderUpdateAuto(): void {
@@ -788,6 +889,7 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   assistOpacity.value = String(opacity);
   assistOpacityValue.textContent = `${opacity}%`;
   assistGhostColor.value = settings.assistGhostColor || "auto";
+  renderGhostColorPicker(settings.assistGhostColor || "auto");
   assistBold.checked = Boolean(settings.assistBold);
   assistIncognito.checked = Boolean(settings.assistIncognito);
   assistLearning.checked = Boolean(settings.assistLearning);
@@ -1368,7 +1470,7 @@ function renderIssues(issues: DesktopIssue[]): void {
 async function loadIssues(): Promise<void> {
   if (!window.__TAURI__) return;
   try {
-    renderIssues(await invoke<DesktopIssue[]>("desktop_issues"));
+    renderIssues(await invoke<DesktopIssue[]>("desktop_persisted_issues"));
   } catch {
     /* the list is diagnostics only */
   }
@@ -2023,7 +2125,7 @@ async function downloadDictionaryFromCatalog(id: string): Promise<void> {
     renderDictionaryStatus(status);
     dictionaryHint.textContent = `Downloaded and installed ${status.id} ${status.version}.`;
     await loadDictionaryCatalog();
-    dictionaryCatalogStatus.textContent = `Installed ${status.id} ${status.version}. Offline dictionary meanings are now on; dictionary typo suggestions stay off until you enable them.`;
+    dictionaryCatalogStatus.textContent = `Installed ${status.id} ${status.version}. Offline dictionary meanings and dictionary typo suggestions are now on; you can turn either off in Settings.`;
     await loadDesktopSettings();
   } catch (error) {
     dictionaryDownloading = "";
@@ -2086,7 +2188,7 @@ async function installDictionaryPack(): Promise<void> {
     dictionaryHint.textContent = "Installing and verifying dictionary pack…";
     const status = await invoke<DictionaryStatusView>("dictionary_install", { path });
     renderDictionaryStatus(status);
-    dictionaryHint.textContent = `Installed ${status.id} ${status.version}. Offline dictionary meanings are now on; dictionary typo suggestions stay off until you enable them.`;
+    dictionaryHint.textContent = `Installed ${status.id} ${status.version}. Offline dictionary meanings and dictionary typo suggestions are now on; you can turn either off in Settings.`;
     void loadDictionaryCatalog();
     void loadDesktopSettings();
   } catch (error) {
@@ -2576,6 +2678,7 @@ let meaningSeq = 0;
 let lastMeaningText = "";
 let meaningOpenedAt = 0;
 let meaningShortcutGuardUntil = 0;
+let meaningExplainQuery = "";
 
 function hideMeaningPopup(): void {
   meaningSeq += 1;
@@ -2584,8 +2687,14 @@ function hideMeaningPopup(): void {
   meaningStatus.textContent = "";
   meaningAttribution.textContent = "";
   meaningSource.hidden = true;
+  meaningAiExplain.hidden = true;
+  meaningExplainQuery = "";
   lastMeaningText = "";
   meaningCopy.disabled = true;
+}
+
+function meaningIsBengali(line: string): boolean {
+  return /[\u0980-\u09FF]/.test(line);
 }
 
 function meaningWordChar(ch: string): boolean {
@@ -2611,6 +2720,7 @@ function renderMeaningResult(result: DefinitionResultView, fallbackQuery: string
   lastMeaningText = "";
   meaningSource.hidden = true;
   meaningAttribution.textContent = "";
+  meaningAiExplain.hidden = true;
   if (result.source === "local") {
     meaningSource.textContent = "Local dictionary";
     meaningSource.hidden = false;
@@ -2618,6 +2728,7 @@ function renderMeaningResult(result: DefinitionResultView, fallbackQuery: string
     meaningAttribution.textContent = [result.license, result.attribution]
       .filter(Boolean)
       .join(" · ");
+    let hasBengali = false;
     for (const entry of result.entries) {
       const article = document.createElement("article");
       article.className = "meaning-entry";
@@ -2629,20 +2740,28 @@ function renderMeaningResult(result: DefinitionResultView, fallbackQuery: string
         pos.textContent = entry.pos;
         heading.append(pos);
       }
-      const lines = [...entry.meanings, ...entry.translations].filter(
+      article.append(heading);
+      const all = [...entry.meanings, ...entry.translations].filter(
         (line, index, list) => line.trim() && list.indexOf(line) === index,
       );
-      if (lines.length > 0) {
+      const bn = all.filter((line) => meaningIsBengali(line));
+      const other = all.filter((line) => !meaningIsBengali(line));
+      if (bn.length > 0) hasBengali = true;
+      const addSection = (label: string, lines: string[]) => {
+        if (lines.length === 0) return;
+        const sectionLabel = document.createElement("p");
+        sectionLabel.className = "meaning-section-label";
+        sectionLabel.textContent = label;
         const list = document.createElement("ul");
         for (const line of lines) {
           const item = document.createElement("li");
           item.textContent = line;
           list.append(item);
         }
-        article.append(heading, list);
-      } else {
-        article.append(heading);
-      }
+        article.append(sectionLabel, list);
+      };
+      addSection("বাংলা অর্থ", bn);
+      addSection("English gloss", other);
       meaningBody.append(article);
     }
     lastMeaningText = Array.from(meaningBody.querySelectorAll(".meaning-entry"))
@@ -2654,6 +2773,10 @@ function renderMeaningResult(result: DefinitionResultView, fallbackQuery: string
         return [head, ...lines.map((line) => `- ${line}`)].join("\n");
       })
       .join("\n\n");
+    if (!hasBengali) {
+      meaningExplainQuery = result.query || fallbackQuery;
+      meaningAiExplain.hidden = false;
+    }
   } else if (result.source === "ai") {
     meaningSource.textContent = `AI · ${result.model || "model"}`;
     meaningSource.hidden = false;
@@ -3085,6 +3208,7 @@ async function saveDesktopSettings(announce = false): Promise<DesktopSettings> {
     settings,
   });
   renderDesktopSettings(saved);
+  void loadStartupStatus();
   const warning = await takeShortcutWarning();
   if (warning) {
     languageShortcutHint.textContent = warning;
@@ -3099,12 +3223,55 @@ async function saveDesktopSettings(announce = false): Promise<DesktopSettings> {
   return saved;
 }
 
+interface StartupStatusView {
+  enabled: boolean;
+  registered: boolean;
+  approved: boolean;
+  message: string;
+}
+
+function renderStartupStatus(status: StartupStatusView): void {
+  startupStatus.textContent = status.message;
+  startupStatus.dataset.tone = status.enabled ? "ok" : "warn";
+  startWithWindows.checked = status.enabled;
+  startupRepair.disabled = status.enabled;
+}
+
+async function loadStartupStatus(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    renderStartupStatus(
+      await invoke<StartupStatusView>("desktop_startup_status"),
+    );
+  } catch (error) {
+    startupStatus.textContent = String(error).slice(0, 220);
+    startupStatus.dataset.tone = "warn";
+  }
+}
+
+async function repairStartup(): Promise<void> {
+  if (!window.__TAURI__) return;
+  startupRepair.disabled = true;
+  startupStatus.textContent = "Repairing Start with Windows…";
+  try {
+    renderStartupStatus(
+      await invoke<StartupStatusView>("desktop_repair_startup"),
+    );
+    showSettingsStatus("Start with Windows repaired.");
+  } catch (error) {
+    startupStatus.textContent = String(error).slice(0, 220);
+    startupStatus.dataset.tone = "warn";
+    startupRepair.disabled = false;
+  }
+}
+
 function openSettings(focusAi = false): void {
   settingsStatus.textContent = "";
   settingsSheet.hidden = false;
   void loadIssues();
   void loadUpdateState();
   void loadDesktopSettings();
+  void loadStartupStatus();
   clearSettingsSearch(false);
   buildSettingsSearchIndex();
   void loadDictionaryStatus();
@@ -4186,6 +4353,10 @@ function wireDragHandles(): void {
 
 function wireEvents(): void {
   wireSettingsNavigation();
+  wireGhostColorPicker();
+  startupRepair.addEventListener("click", () => {
+    void repairStartup();
+  });
   dictionaryInstall.addEventListener("click", () => {
     void installDictionaryPack();
   });
@@ -4201,6 +4372,30 @@ function wireEvents(): void {
   });
   meaningClose.addEventListener("click", () => {
     hideMeaningPopup();
+  });
+  meaningAiExplain.addEventListener("click", () => {
+    const query = meaningExplainQuery || meaningWord.textContent || "";
+    if (!query.trim() || !window.__TAURI__) return;
+    meaningAiExplain.disabled = true;
+    meaningAiExplain.textContent = "Asking AI…";
+    meaningStatus.textContent = "Asking the configured AI model for a Bengali explanation…";
+    const seq = ++meaningSeq;
+    void invoke<DefinitionResultView>("dictionary_ai_explain", {
+      query,
+      fieldKind: demoFieldKind,
+    })
+      .then((result) => {
+        meaningAiExplain.disabled = false;
+        meaningAiExplain.textContent = "Ask AI for Bengali explanation";
+        if (seq !== meaningSeq || meaningPopup.hidden) return;
+        renderMeaningResult(result, query);
+      })
+      .catch((error) => {
+        meaningAiExplain.disabled = false;
+        meaningAiExplain.textContent = "Ask AI for Bengali explanation";
+        if (seq !== meaningSeq || meaningPopup.hidden) return;
+        meaningStatus.textContent = String(error);
+      });
   });
   meaningCopy.addEventListener("click", () => {
     if (!lastMeaningText) return;
@@ -5433,6 +5628,11 @@ interface WriteAnywhereDiagnostics {
   lastUiaReadUs: number;
   lastAiFirstTokenMs: number;
   lastHideReason: string;
+  floatingAiEnabled: boolean;
+  iconVisible: boolean;
+  iconHiddenReason: string;
+  iconTransitions: number;
+  uiaAvailable: boolean;
 }
 
 async function loadAssistDiagnostics(announce = false): Promise<void> {
@@ -6263,6 +6463,7 @@ async function init(): Promise<void> {
     return;
   }
   await loadDesktopSettings();
+  await loadStartupStatus();
   await loadUpdateState();
   await loadBengaliLayout();
   await loadAssistContext();

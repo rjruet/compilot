@@ -268,13 +268,19 @@ test("Keyboard shortcuts panel exposes configurable meaning shortcut and registr
   assert.match(rustMain, /enable_dictionary_meanings\(&app\)/);
   // Opening Settings reloads saved settings; popup stays usable through the
   // shortcut's own key/input echo and hides for real typing after that.
-  assert.match(main, /void loadDesktopSettings\(\);\s*clearSettingsSearch\(false\)/);
+  assert.match(main, /void loadDesktopSettings\(\);\s*void loadStartupStatus\(\);\s*clearSettingsSearch\(false\)/);
   assert.match(main, /meaningOpenedAt/);
   assert.match(main, /meaningShortcutGuardUntil/);
   assert.match(main, /performance\.now\(\) - meaningOpenedAt > 120/);
   assert.match(rustMain, /MEANING_SHORTCUT\.lock\(\)/);
   assert.match(main, /developer: "about"/);
-  assert.match(main, /Offline dictionary meanings are now on; dictionary typo suggestions stay off/);
+  assert.match(main, /Offline dictionary meanings and dictionary typo suggestions are now on/);
+  assert.match(main, /dictionary_ai_explain/);
+  assert.match(main, /meaningAiExplain/);
+  assert.match(rustMain, /fn dictionary_ai_explain/);
+  assert.match(rustMain, /fn trigger_external_meaning/);
+  assert.match(rustMain, /fn create_meaning_popup/);
+  assert.match(index, /id="meaningAiExplain"/);
 });
 
 test("dictionary typo fixes are accepted at typo priority and labeled", () => {
@@ -282,5 +288,6 @@ test("dictionary typo fixes are accepted at typo priority and labeled", () => {
   assert.match(main, /if \(source === "dictionary"\) return "dictionary";/);
   assert.match(styles, /\.correction-chip\[data-source="dictionary"\]/);
   assert.match(rustMain, /source: "dictionary"\.into\(\)/);
-  assert.match(rustMain, /dictionary\.typo_fixes\(&text\)/);
+  assert.match(rustMain, /dictionary\.typo_fixes\(text\)/);
+  assert.match(rustMain, /fn collect_inline_corrections/);
 });
