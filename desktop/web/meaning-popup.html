@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lekhok meaning</title>
+    <style>
+      :root,
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --panel: #171a21;
+        --surface: #12151b;
+        --surface-2: #1a1e26;
+        --line: #2a3140;
+        --line-soft: #20262f;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --faint: #7f8ca2;
+        --accent: #3b82f6;
+        --accent-text: #93c5fd;
+        --accent-soft: rgba(59, 130, 246, 0.16);
+        --button-bg: #20252f;
+        --button-hover: #29303c;
+        --button-text: #cbd5e1;
+        --ok: #34d399;
+        --danger: #f87171;
+        --focus: #60a5fa;
+        --shadow: 0 18px 42px rgba(0, 0, 0, 0.5);
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --panel: #ffffff;
+        --surface: #f8fafc;
+        --surface-2: #eef2f7;
+        --line: #dbe3ee;
+        --line-soft: #e8eef6;
+        --text: #0f172a;
+        --muted: #5f6d82;
+        --faint: #5c6b80;
+        --accent: #2563eb;
+        --accent-text: #1d4ed8;
+        --accent-soft: rgba(37, 99, 235, 0.12);
+        --button-bg: #eff3f9;
+        --button-hover: #e2e8f2;
+        --button-text: #1e293b;
+        --ok: #059669;
+        --danger: #dc2626;
+        --focus: #2563eb;
+        --shadow: 0 18px 44px rgba(22, 28, 48, 0.14);
+      }
+      :root[data-theme="colorful"] {
+        color-scheme: dark;
+        --panel: #1f2937;
+        --surface: #161f2e;
+        --surface-2: #233044;
+        --line: #36445c;
+        --line-soft: #2a3650;
+        --text: #f8fafc;
+        --muted: #c7d2fe;
+        --faint: #a5b4fc;
+        --accent: #a78bfa;
+        --accent-text: #ddd6fe;
+        --accent-soft: rgba(167, 139, 250, 0.22);
+        --button-bg: #2a3750;
+        --button-hover: #34445f;
+        --button-text: #e0e7ff;
+        --ok: #34d399;
+        --danger: #fb7185;
+        --focus: #c4b5fd;
+        --shadow: 0 24px 60px rgba(12, 0, 24, 0.55);
+      }
+      :root[data-theme="midnight"] {
+        color-scheme: dark;
+        --panel: #0f1b33;
+        --surface: #0a1428;
+        --surface-2: #162544;
+        --line: #2d426c;
+        --line-soft: #1b2b4b;
+        --text: #f1f5ff;
+        --muted: #a9bbdf;
+        --faint: #8194bd;
+        --accent: #5b8cff;
+        --accent-text: #b7ccff;
+        --accent-soft: rgba(91, 140, 255, 0.2);
+        --button-bg: #1d3158;
+        --button-hover: #294173;
+        --button-text: #e4edff;
+        --ok: #6ee7b7;
+        --danger: #fb7185;
+        --focus: #7aa2ff;
+        --shadow: 0 24px 60px rgba(2, 6, 20, 0.62);
+      }
+      :root[data-theme="emerald"] {
+        color-scheme: dark;
+        --panel: #10261f;
+        --surface: #0b1c17;
+        --surface-2: #18362c;
+        --line: #2b5748;
+        --line-soft: #183a2e;
+        --text: #f0fdf7;
+        --muted: #a7d6c2;
+        --faint: #7fb39c;
+        --accent: #34d399;
+        --accent-text: #a7f3d0;
+        --accent-soft: rgba(52, 211, 153, 0.18);
+        --button-bg: #1c4437;
+        --button-hover: #26584a;
+        --button-text: #dcfcee;
+        --ok: #6ee7b7;
+        --danger: #fb7185;
+        --focus: #6ee7b7;
+        --shadow: 0 24px 60px rgba(2, 15, 10, 0.6);
+      }
+      :root[data-theme="sunrise"] {
+        color-scheme: light;
+        --panel: #fff8f0;
+        --surface: #fff2e2;
+        --surface-2: #fde9d9;
+        --line: #edcdb8;
+        --line-soft: #f4e0d2;
+        --text: #2b1a12;
+        --muted: #7b5b49;
+        --faint: #6f5342;
+        --accent: #c2410c;
+        --accent-text: #9a3412;
+        --accent-soft: rgba(194, 65, 12, 0.12);
+        --button-bg: #fde3ce;
+        --button-hover: #f8d3b7;
+        --button-text: #3a2417;
+        --ok: #047857;
+        --danger: #b91c1c;
+        --focus: #c2410c;
+        --shadow: 0 18px 44px rgba(84, 40, 12, 0.16);
+      }
+      [hidden] { display: none !important; }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        user-select: none;
+        font-family: "Segoe UI Variable Text", "Segoe UI", "Noto Sans Bengali", system-ui, sans-serif;
+      }
+      .panel {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        height: calc(100vh - 16px);
+        margin: 8px;
+        padding: 13px 14px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--panel);
+        color: var(--text);
+        box-shadow: var(--shadow);
+        overflow: hidden;
+      }
+      .head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        flex: 0 0 auto;
+      }
+      .title-wrap { min-width: 0; }
+      #word {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 700;
+        overflow-wrap: anywhere;
+      }
+      #badge {
+        display: inline-block;
+        margin-top: 4px;
+        padding: 1px 7px;
+        border: 1px solid var(--line-soft);
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent-text);
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      #close {
+        flex: 0 0 auto;
+        width: 26px;
+        height: 26px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--button-bg);
+        color: var(--button-text);
+        cursor: pointer;
+      }
+      button.ghost {
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--button-bg);
+        color: var(--button-text);
+        padding: 5px 9px;
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      button.ghost:hover { background: var(--button-hover); }
+      button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+      #status {
+        margin: 0;
+        font-size: 11.5px;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+      #body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .entry {
+        padding: 9px 10px;
+        border: 1px solid var(--line-soft);
+        border-radius: 10px;
+        background: var(--surface);
+      }
+      .entry h4 {
+        margin: 0;
+        font-size: 12.5px;
+        font-weight: 680;
+        overflow-wrap: anywhere;
+      }
+      .pos {
+        margin-left: 6px;
+        color: var(--muted);
+        font-size: 10.5px;
+        font-style: italic;
+        font-weight: 400;
+      }
+      .section-label {
+        margin: 6px 0 2px;
+        color: var(--accent-text);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+      .entry ul {
+        margin: 2px 0 0;
+        padding-left: 17px;
+        color: var(--text);
+        font-size: 12px;
+        line-height: 1.5;
+        user-select: text;
+      }
+      .ai-text {
+        margin: 0;
+        color: var(--text);
+        font-size: 12.5px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        user-select: text;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        flex: 0 0 auto;
+        border-top: 1px solid var(--line-soft);
+        padding-top: 8px;
+      }
+      .foot {
+        color: var(--faint);
+        font-size: 9.5px;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+        flex: 0 0 auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="panel" role="dialog" aria-label="Word meaning">
+      <div class="head">
+        <div class="title-wrap">
+          <h3 id="word">Meaning</h3>
+          <span id="badge" hidden></span>
+        </div>
+        <button id="close" type="button" aria-label="Close meaning">✕</button>
+      </div>
+      <p id="status" role="status" aria-live="polite">Select a word and press the meaning shortcut.</p>
+      <div id="body"></div>
+      <div class="actions">
+        <button id="aiExplain" class="ghost" type="button" hidden>Ask AI for Bengali explanation</button>
+        <button id="openDict" class="ghost" type="button" hidden>Open Offline Dictionary</button>
+        <button id="copy" class="ghost" type="button" hidden>Copy</button>
+      </div>
+      <div id="foot" class="foot"></div>
+    </div>
+    <script>
+      var bridge = window.__TAURI__;
+      var root = document.documentElement;
+      var word = document.getElementById("word");
+      var badge = document.getElementById("badge");
+      var status = document.getElementById("status");
+      var body = document.getElementById("body");
+      var foot = document.getElementById("foot");
+      var copyButton = document.getElementById("copy");
+      var aiButton = document.getElementById("aiExplain");
+      var dictButton = document.getElementById("openDict");
+      var themes = {
+        dark: true,
+        light: true,
+        colorful: true,
+        midnight: true,
+        emerald: true,
+        sunrise: true,
+      };
+      var current = null;
+      var lastCopy = "";
+      var bengaliRe = /[\u0980-\u09FF]/;
+
+      function isBengali(line) {
+        return bengaliRe.test(line || "");
+      }
+
+      function uniqueLines(lines) {
+        var out = [];
+        (lines || []).forEach(function (line) {
+          var text = String(line || "").trim();
+          if (text && out.indexOf(text) === -1) out.push(text);
+        });
+        return out;
+      }
+
+      function hideActions() {
+        copyButton.hidden = true;
+        aiButton.hidden = true;
+        dictButton.hidden = true;
+      }
+
+      function render(result, askedAi) {
+        current = result || {};
+        lastCopy = "";
+        var theme = current.theme || "dark";
+        root.dataset.theme = themes[theme] ? theme : "dark";
+        var query = current.query || current.fallbackQuery || "Meaning";
+        word.textContent = query;
+        badge.hidden = true;
+        body.replaceChildren();
+        foot.textContent = "";
+        hideActions();
+        status.textContent = "";
+        var hasBengali = false;
+        var entries = Array.isArray(current.entries) ? current.entries : [];
+        if (current.source === "local") {
+          badge.textContent = "Local dictionary";
+          badge.hidden = false;
+          entries.forEach(function (entry) {
+            var article = document.createElement("article");
+            article.className = "entry";
+            var heading = document.createElement("h4");
+            heading.textContent = entry.headword || "";
+            if (entry.pos) {
+              var pos = document.createElement("span");
+              pos.className = "pos";
+              pos.textContent = entry.pos;
+              heading.append(pos);
+            }
+            article.append(heading);
+            var all = uniqueLines((entry.meanings || []).concat(entry.translations || []));
+            var bn = all.filter(isBengali);
+            var other = all.filter(function (line) { return !isBengali(line); });
+            if (bn.length) hasBengali = true;
+            if (bn.length) {
+              var label = document.createElement("p");
+              label.className = "section-label";
+              label.textContent = "বাংলা অর্থ";
+              var list = document.createElement("ul");
+              bn.forEach(function (line) {
+                var item = document.createElement("li");
+                item.textContent = line;
+                list.append(item);
+              });
+              article.append(label, list);
+            }
+            if (other.length) {
+              var labelEn = document.createElement("p");
+              labelEn.className = "section-label";
+              labelEn.textContent = "English gloss";
+              var listEn = document.createElement("ul");
+              other.forEach(function (line) {
+                var item = document.createElement("li");
+                item.textContent = line;
+                listEn.append(item);
+              });
+              article.append(labelEn, listEn);
+            }
+            if (!bn.length && !other.length) {
+              var empty = document.createElement("p");
+              empty.className = "section-label";
+              empty.textContent = "No definition text in the local pack";
+              article.append(empty);
+            }
+            body.append(article);
+          });
+          if (!entries.length) {
+            status.textContent = "No local dictionary entry was found.";
+          }
+          var copyParts = [];
+          entries.forEach(function (entry) {
+            var lines = uniqueLines((entry.meanings || []).concat(entry.translations || []));
+            copyParts.push([entry.headword, lines.map(function (line) { return "- " + line; }).join("\n")].filter(Boolean).join("\n"));
+          });
+          lastCopy = copyParts.join("\n\n");
+          if (!hasBengali && !askedAi) {
+            aiButton.hidden = false;
+          }
+          foot.textContent = [current.license, current.attribution].filter(Boolean).join(" · ");
+        } else if (current.source === "ai") {
+          badge.textContent = "AI · " + (current.model || "model");
+          badge.hidden = false;
+          status.textContent = "Not in the local dictionary — answered by the configured AI model.";
+          var text = document.createElement("p");
+          text.className = "ai-text";
+          text.textContent = current.text || "";
+          body.append(text);
+          lastCopy = current.text || "";
+          foot.textContent = "AI result · not stored or learned";
+        } else {
+          status.textContent = current.message || "No meaning found.";
+          if (/dictionary|meanings|pack/i.test(status.textContent)) {
+            dictButton.hidden = false;
+          }
+        }
+        copyButton.hidden = !lastCopy;
+        copyButton.textContent = "Copy";
+      }
+
+      function close() {
+        if (bridge) bridge.core.invoke("meaning_popup_close").catch(function () {});
+      }
+
+      if (bridge) {
+        bridge.event.listen("lekhok-meaning-show", function (event) {
+          render(event.payload || {}, false);
+        });
+        document.getElementById("close").addEventListener("click", close);
+        copyButton.addEventListener("click", function () {
+          if (!lastCopy) return;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(lastCopy).then(function () {
+              copyButton.textContent = "Copied";
+            }).catch(function () {
+              copyButton.textContent = "Could not copy";
+            });
+          }
+        });
+        aiButton.addEventListener("click", function () {
+          if (!current) return;
+          aiButton.disabled = true;
+          aiButton.textContent = "Asking AI…";
+          bridge.core
+            .invoke("dictionary_ai_explain", { query: current.query || current.fallbackQuery || "" })
+            .then(function (result) {
+              aiButton.disabled = false;
+              aiButton.textContent = "Ask AI for Bengali explanation";
+              render(result, true);
+            })
+            .catch(function (error) {
+              aiButton.disabled = false;
+              aiButton.textContent = "Ask AI for Bengali explanation";
+              status.textContent = String(error);
+            });
+        });
+        dictButton.addEventListener("click", function () {
+          bridge.core
+            .invoke("desktop_open_settings", { section: "dictionary" })
+            .catch(function () {});
+          close();
+        });
+        document.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") close();
+        });
+      }
+    </script>
+  </body>
+</html>

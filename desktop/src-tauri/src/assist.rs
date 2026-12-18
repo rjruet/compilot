@@ -30,7 +30,7 @@ use lekhok_core::{FieldKind, Language, PredictRequest, PrivacyPolicy};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::{read_ai_key, save_ai_config, unix_now, AppState, DesktopState};
+use crate::{dictionary, read_ai_key, save_ai_config, unix_now, AppState, DesktopState};
 
 const TICK: Duration = Duration::from_millis(40);
 /// One stable tick (about 80 ms) before anything is offered. The old 2 × 200 ms
@@ -87,10 +87,13 @@ const MENU_RESULT_MAX_CHARS: usize = 20_000;
 const MENU_CHORD_RELEASE_WAIT: Duration = Duration::from_millis(2_000);
 /// How long the caret icon/menu stays pinned to its last valid surface while
 /// UIA reports a transient miss (focus handoff, our own panel, a repaint).
-const SURFACE_GRACE: Duration = Duration::from_millis(420);
+const SURFACE_GRACE: Duration = Duration::from_millis(900);
 /// Backoff after a surface is known not to expose an editable UIA pattern, so
 /// unsupported apps are not polled at 60 ms forever.
 const SURFACE_BACKOFF: Duration = Duration::from_millis(260);
+/// Transient UIA misses while the same non-sensitive app stays in front must
+/// not hide a stable ghost or cancel its in-flight model request.
+const GHOST_SURFACE_GRACE: Duration = Duration::from_millis(700);
 
 /// How much continuation a ghost may draw, chosen in Settings. `short` stays
 /// at phrase length, `medium` is the previous 480-character ceiling, and
@@ -716,10 +719,36 @@ pub struct WriteAnywhereDiagnostics {
     pub last_uia_read_us: u64,
     pub last_ai_first_token_ms: u64,
     pub last_hide_reason: String,
+    pub floating_ai_enabled: bool,
+    pub icon_visible: bool,
+    pub icon_hidden_reason: String,
+    pub icon_transitions: u64,
+    pub uia_available: bool,
 }
 
 static DIAGNOSTICS: OnceLock<Mutex<WriteAnywhereDiagnostics>> = OnceLock::new();
 static LAST_READ_ISSUE: OnceLock<Mutex<String>> = OnceLock::new();
+static ICON_VISIBLE: AtomicBool = AtomicBool::new(false);
+static ICON_REASON: OnceLock<Mutex<String>> = OnceLock::new();
+static ICON_TRANSITIONS: AtomicU64 = AtomicU64::new(0);
+
+fn note_icon_state(visible: bool, reason: &str) {
+    let previous = ICON_VISIBLE.swap(visible, Ordering::SeqCst);
+    if previous != visible {
+        ICON_TRANSITIONS.fetch_add(1, Ordering::SeqCst);
+    }
+    if let Ok(mut slot) = ICON_REASON.get_or_init(|| Mutex::new(String::new())).lock() {
+        slot.clear();
+        slot.push_str(reason);
+    }
+}
+
+fn note_icon_reason(reason: &str) {
+    if let Ok(mut slot) = ICON_REASON.get_or_init(|| Mutex::new(String::new())).lock() {
+        slot.clear();
+        slot.push_str(reason);
+    }
+}
 
 fn diag() -> &'static Mutex<WriteAnywhereDiagnostics> {
     DIAGNOSTICS.get_or_init(|| Mutex::new(WriteAnywhereDiagnostics::default()))
@@ -765,6 +794,15 @@ pub fn diagnostics(app: &AppHandle) -> WriteAnywhereDiagnostics {
                 .map(|engine| engine.status().stats.learned_words)
         })
         .unwrap_or(0);
+    snapshot.floating_ai_enabled = floating_ai_enabled(app);
+    snapshot.icon_visible = ICON_VISIBLE.load(Ordering::SeqCst);
+    snapshot.icon_hidden_reason = ICON_REASON
+        .get_or_init(|| Mutex::new(String::new()))
+        .lock()
+        .map(|value| value.clone())
+        .unwrap_or_default();
+    snapshot.icon_transitions = ICON_TRANSITIONS.load(Ordering::SeqCst);
+    snapshot.uia_available = cfg!(windows) && automation().is_some();
     snapshot
 }
 
@@ -1130,6 +1168,9 @@ fn floating_ai_enabled(app: &AppHandle) -> bool {
 }
 
 fn hide_caret_icon() {
+    if ICON_VISIBLE.swap(false, Ordering::SeqCst) {
+        ICON_TRANSITIONS.fetch_add(1, Ordering::SeqCst);
+    }
     if let Some(slot) = CARET_ICON.get() {
         if let Ok(icon) = slot.lock() {
             if let Some(icon) = icon.as_ref() {
@@ -1593,6 +1634,8 @@ pub fn start(app: &AppHandle) {
         // Adaptive read cadence: keep the whole loop near TICK when UIA is
         // cheap, and avoid piling a fixed sleep on top of a slow UIA read.
         let mut adaptive_tick = TICK;
+        let mut last_valid_read = Instant::now() - GHOST_SURFACE_GRACE;
+        let mut last_valid_pid: Option<u32> = None;
         loop {
             std::thread::sleep(adaptive_tick);
             if !assist_enabled(&handle) {
@@ -1612,6 +1655,7 @@ pub fn start(app: &AppHandle) {
                 last_context.clear();
                 last_window.clear();
                 stable = 0;
+                last_valid_pid = None;
                 learn_prefix.clear();
                 learn_last_line.clear();
                 learn_target = -1;
@@ -1660,6 +1704,23 @@ pub fn start(app: &AppHandle) {
                 TICK.saturating_sub(busy).max(Duration::from_millis(12))
             };
             let Some(field) = field_result else {
+                // A single transient UIA miss in the same non-sensitive app
+                // must not make a stable ghost vanish or cancel the in-flight
+                // model request. A confirmed foreground change or sensitive
+                // field still hides immediately.
+                let foreground = foreground_pid();
+                let within_grace = !own_window
+                    && current_offer().is_some()
+                    && last_valid_pid.is_some()
+                    && foreground == last_valid_pid
+                    && last_valid_read.elapsed() < GHOST_SURFACE_GRACE;
+                if within_grace && !focused_field_refused() {
+                    last_valid_read = Instant::now();
+                    diag_update(|value| {
+                        value.last_hide_reason = "transient-uia-miss".into();
+                    });
+                    continue;
+                }
                 if learn_dirty {
                     flush_learned_profile(&handle);
                     learn_dirty = false;
@@ -1676,6 +1737,7 @@ pub fn start(app: &AppHandle) {
                 last_context.clear();
                 last_window.clear();
                 stable = 0;
+                last_valid_pid = None;
                 learn_prefix.clear();
                 learn_last_line.clear();
                 learn_target = -1;
@@ -1703,6 +1765,8 @@ pub fn start(app: &AppHandle) {
                 });
                 continue;
             };
+            last_valid_read = Instant::now();
+            last_valid_pid = foreground_pid();
             publish_context(&handle, &field);
             remember_app(&field);
             let reader = if field.app_id.eq_ignore_ascii_case("notepad++")
@@ -2014,6 +2078,7 @@ pub fn start_caret_icon(app: &AppHandle) {
             if !floating_ai_enabled(&handle) {
                 trace("caret icon disabled by settings");
                 hide_caret_icon();
+                note_icon_state(false, "icon-off");
                 close_caret_menu(&handle);
                 last_surface = None;
                 last_placement = None;
@@ -2028,6 +2093,7 @@ pub fn start_caret_icon(app: &AppHandle) {
                 // Own editor/window: skip the expensive UIA read and let the
                 // caret icon stay hidden while we call attention to it.
                 hide_caret_icon();
+                note_icon_state(false, "own-window");
                 last_surface = None;
                 last_placement = None;
                 icon_visible = false;
@@ -2095,6 +2161,7 @@ pub fn start_caret_icon(app: &AppHandle) {
                             last_none_at = Instant::now();
                             trace("caret icon has no eligible focused surface");
                             hide_caret_icon();
+                            note_icon_state(false, "no-eligible-surface");
                             last_surface = None;
                             last_placement = None;
                             icon_visible = false;
@@ -2126,8 +2193,23 @@ pub fn start_caret_icon(app: &AppHandle) {
                     continue;
                 }
             }
+            if app_disabled(&handle, &surface.app_id) {
+                hide_caret_icon();
+                note_icon_state(false, "app-disabled");
+                last_placement = None;
+                icon_visible = false;
+                continue;
+            }
+            if surface.field_kind.is_sensitive() {
+                hide_caret_icon();
+                note_icon_state(false, "sensitive-field");
+                last_placement = None;
+                icon_visible = false;
+                continue;
+            }
             let Some((work_area, dpi)) = monitor_geometry(surface.caret) else {
                 hide_caret_icon();
+                note_icon_state(false, "monitor-unavailable");
                 icon_visible = false;
                 last_placement = None;
                 continue;
@@ -2154,9 +2236,8 @@ pub fn start_caret_icon(app: &AppHandle) {
                 previous.eligibility != placement.eligibility
                     || previous.dpi != placement.dpi
                     || previous.work_area != placement.work_area
-                    || previous.reserved != placement.reserved
-                    || (previous.anchor.x - placement.anchor.x).abs() > 1
-                    || (previous.anchor.y - placement.anchor.y).abs() > 1
+                    || (previous.anchor.x - placement.anchor.x).abs() > 2
+                    || (previous.anchor.y - placement.anchor.y).abs() > 2
             });
             if let Some(slot) = CARET_ICON.get() {
                 if let Ok(icon) = slot.lock() {
@@ -2183,10 +2264,14 @@ pub fn start_caret_icon(app: &AppHandle) {
                             Ok(()) => {
                                 icon_visible = true;
                                 last_placement = Some(placement);
+                                if !ICON_VISIBLE.load(Ordering::SeqCst) {
+                                    note_icon_state(true, "visible");
+                                }
                             }
                             Err(error) => {
                                 icon_visible = false;
                                 last_placement = None;
+                                note_icon_state(false, "placement-failed");
                                 trace(format!("caret icon placement failed: {error}"));
                             }
                         }
@@ -3200,20 +3285,13 @@ pub fn force_check(app: &AppHandle, mode: &str) {
         ));
         return;
     }
-    let Some(state) = app.try_state::<AppState>() else {
-        return;
-    };
-    let corrections = {
-        let Ok(engine) = state.engine.lock() else {
-            return;
-        };
-        engine.inline_corrections(
-            &field.line,
-            Some(&field.context),
-            field.field_kind,
-            Some(&field.app_id),
-        )
-    };
+    let corrections = crate::collect_inline_corrections(
+        app,
+        &field.line,
+        Some(&field.context),
+        field.field_kind,
+        Some(&field.app_id),
+    );
     let filtered: Vec<_> = corrections
         .into_iter()
         .filter(|fix| match mode {
@@ -3466,6 +3544,14 @@ fn build_local_offers(
     if offers.is_empty() {
         trace("local engine had no suggestion");
     }
+    if let Some(fix) = dictionary_typo_offer(app, line, exact, app_id, target) {
+        if !offers
+            .iter()
+            .any(|offer| offer.replacement == fix.replacement)
+        {
+            offers.insert(0, fix);
+        }
+    }
     // A finished word can still be a typo: "whate is you neme " has no
     // continuation, but the word before the space may need a fix. Offer that
     // fix chip first even when the engine also returned a completion.
@@ -3616,6 +3702,57 @@ fn offer_from_suggestion(
         suggestion.kind,
         suggestion.replace_chars,
         text.chars().count()
+    ));
+    Some(Offer {
+        base: line.to_string(),
+        replacement,
+        suffix: String::new(),
+        allow_replace: exact,
+        app_id: app_id.to_string(),
+        target,
+        origin: OfferOrigin::Local,
+    })
+}
+
+/// Dictionary-backed typo chip for the external Write-anywhere ghost. Editor
+/// and external explicit checks share `collect_inline_corrections` in main.rs;
+/// this gives the external automatic ghost the same opt-in dictionary source.
+fn dictionary_typo_offer(
+    app: &AppHandle,
+    line: &str,
+    exact: bool,
+    app_id: &str,
+    target: isize,
+) -> Option<Offer> {
+    let enabled = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| settings.dictionary_typos)
+        })
+        .unwrap_or(false);
+    if !enabled {
+        return None;
+    }
+    let dictionary = app.try_state::<dictionary::DictionaryState>()?;
+    let fix = dictionary.typo_fixes(line).into_iter().rev().next()?;
+    let chars: Vec<char> = line.chars().collect();
+    if fix.start >= fix.end || fix.end > chars.len() {
+        return None;
+    }
+    let mut replacement: String = chars[..fix.start].iter().collect();
+    replacement.push_str(&fix.replacement);
+    replacement.extend(chars[fix.end..].iter());
+    if replacement == line {
+        return None;
+    }
+    trace(format!(
+        "dictionary typo offer chars={} replacement_chars={}",
+        fix.original.chars().count(),
+        fix.replacement.chars().count()
     ));
     Some(Offer {
         base: line.to_string(),
@@ -6168,6 +6305,62 @@ fn read_selection_field() -> Option<FocusedField> {
     None
 }
 
+/// Selected text and bounds in another application for the global meaning
+/// shortcut. Text is read only on that explicit action, never on the typing
+/// path; the caller still runs the privacy/app gates before lookup or display.
+#[derive(Debug, Clone)]
+pub(crate) struct MeaningSurface {
+    pub query: String,
+    pub field_kind: FieldKind,
+    pub app_id: String,
+    /// Physical screen rectangle of the selection/caret: left, top, right, bottom.
+    pub anchor: Option<(i32, i32, i32, i32)>,
+}
+
+fn is_meaning_word_char(ch: char) -> bool {
+    ch.is_alphanumeric()
+        || ('\u{0980}'..='\u{09FF}').contains(&ch)
+        || ch == '\''
+        || ch == '\u{2019}'
+}
+
+pub(crate) fn read_meaning_surface() -> Option<MeaningSurface> {
+    let field = read_selection_field().or_else(read_focused_field)?;
+    if field.field_kind.is_sensitive() {
+        return None;
+    }
+    let query = if let Some(selection) = field.selection.as_deref() {
+        selection.trim().to_string()
+    } else {
+        let line = field.line.trim_end();
+        let bytes = line
+            .char_indices()
+            .rev()
+            .take_while(|(_, ch)| is_meaning_word_char(*ch))
+            .last()
+            .map(|(index, _)| index);
+        match bytes {
+            Some(start) => line[start..].trim().to_string(),
+            None => String::new(),
+        }
+    };
+    if query.is_empty() {
+        return None;
+    }
+    Some(MeaningSurface {
+        query,
+        field_kind: field.field_kind,
+        app_id: field.app_id,
+        anchor: field
+            .caret
+            .map(|rect| (rect.left, rect.top, rect.right, rect.bottom)),
+    })
+}
+
+pub(crate) fn foreground_process_id() -> Option<u32> {
+    foreground_pid()
+}
+
 #[cfg(not(windows))]
 fn read_menu_field() -> Option<FocusedField> {
     None
@@ -6599,19 +6792,40 @@ fn text_pattern_caret_rect(
 
 #[cfg(windows)]
 fn read_caret_surface(read_selection_text: bool) -> Option<CaretSurface> {
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, UIA_TextPatternId};
     let automation = automation().or_else(|| {
         trace("caret surface: UIA unavailable");
+        note_icon_reason("uia-unavailable");
         None
     })?;
-    let mut element = unsafe { automation.GetFocusedElement().ok() }.or_else(|| {
-        trace("caret surface: no focused element");
-        None
-    })?;
-    let pid = unsafe { element.CurrentProcessId().ok() }? as u32;
+    let foreground_root = || -> Option<windows::Win32::UI::Accessibility::IUIAutomationElement> {
+        let hwnd = foreground_hwnd()?;
+        unsafe { automation.ElementFromHandle(HWND(hwnd as *mut core::ffi::c_void)) }.ok()
+    };
+    let mut element = match unsafe { automation.GetFocusedElement() } {
+        Ok(element) => element,
+        Err(_) => {
+            trace("caret surface: no focused element; using foreground root");
+            note_icon_reason("no-focused-element");
+            foreground_root()?
+        }
+    };
+    let mut pid = unsafe { element.CurrentProcessId().ok() }? as u32;
     if pid == std::process::id() {
-        trace("caret surface: own window");
-        return None;
+        if foreground_pid() == Some(std::process::id()) {
+            trace("caret surface: own window");
+            note_icon_reason("own-window");
+            return None;
+        }
+        // A transient own-overlay focus report must not blank the icon while
+        // the writer is still in another app; resolve the foreground root.
+        element = foreground_root()?;
+        pid = unsafe { element.CurrentProcessId().ok() }? as u32;
+        if pid == std::process::id() {
+            note_icon_reason("own-window");
+            return None;
+        }
     }
     let app_id = process_name(pid).unwrap_or_else(|| format!("pid:{pid}"));
     // UIA can report a stale Text/Pane child (or the console that launched the
@@ -10360,6 +10574,11 @@ mod tests {
             last_uia_read_us: 64,
             last_ai_first_token_ms: 842,
             last_hide_reason: String::new(),
+            floating_ai_enabled: true,
+            icon_visible: true,
+            icon_hidden_reason: String::new(),
+            icon_transitions: 2,
+            uia_available: true,
         })
         .expect("diagnostics serialize");
         let object = value.as_object().expect("diagnostics object");

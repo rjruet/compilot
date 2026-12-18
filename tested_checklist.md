@@ -4,6 +4,17 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - Phase 1 stability, external meanings, typo pipeline, autostart, themes and swatches
+
+- [x] Surface/icon/ghost stability: foreground-root fallback, 900 ms icon grace, 700 ms ghost transient-miss grace, 2 px deadband, metadata-only icon state diagnostics; `desktop/src-tauri` **121 passed / 5 ignored**.
+- [x] External selection meaning lookup: shared definition helper, non-activating `meaning-popup` overlay, Bengali/English sections, explicit AI Bengali explanation action, privacy/app gates, capability registration; static tests in `phase1-stability-ux.test.mjs` pass.
+- [x] Typo unification: shared correction collector used by editor and external checks; dictionary typo offer in external automatic ghost; both dictionary toggles auto-enable only on explicit pack install/download.
+- [x] Autostart/tray: quoted HKCU Run entry + `--minimized`, StartupApproved re-enable, verification/repair status, tray Settings/Show details/Pause-Resume items; startup quoting unit test passes.
+- [x] Themes/ghost swatches: Midnight/Emerald/Sunrise across main/caret/meaning UI; contrast audit **174 pairs, 0 below threshold, 12 manual review PASS**; accessible color-circle dropdown with names; npm build + **53 tests** pass.
+- [x] Diagnostics: persistent metadata-only issue ring (`lekhok-diagnostics.jsonl`, 200 entries) + diagnostics fields shown in Settings; no text/paths/URLs/keys.
+- [x] Local gate: core 187/2 ignored, mobile 155, `predict_bench` p50 0.1480 ms / p95 0.2858 ms, bench PASS, FFI 12/1+2, Windows IME 23 + release DLL, caret 23/2, Android JVM 29 + debug APK + privacy/core-sync PASS, fmt PASS.
+- [ ] Live named-app UI checks: WhatsApp/Chrome/Notepad external selection meaning overlay and Bengali rendering, icon/ghost stability ≥30 s, autostart sign-in/tray menu, all six themes/swatch visual check, installed artifact check; no workflow **Verified** yet.
+
 ## 2026-12-17 - v0.1.20-preview release prep
 
 - [x] Release prep: PR #80 merged (`75e0e82`); `node scripts/verify-version.mjs v0.1.20-preview` PASS (`version=0.1.20-preview`, `version_code=120`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.20-preview) + core sync PASS; release notes `docs/release-notes/0.1.20-preview.md` written. Hosted CI on PR #80 green (Core, Bench, Desktop, FFI, Windows IME, caret icon, Android core sync, Android debug APK).

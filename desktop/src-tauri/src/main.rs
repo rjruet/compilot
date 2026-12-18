@@ -28,13 +28,15 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager, State, WindowEvent,
 };
-use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
+#[cfg(windows)]
+use windows_registry::{Type as RegistryType, CURRENT_USER};
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 static BAR_MODE: AtomicBool = AtomicBool::new(false);
+static MEANING_POPUP_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// The user-chosen accelerator that cycles Auto → English → বাংলা. Kept
 /// separately from Ctrl+Alt+K so the global handler can tell them apart.
 static LANGUAGE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
@@ -177,6 +179,222 @@ fn register_meaning_shortcut(app: &tauri::AppHandle, value: &str) -> Result<Stri
     Ok(label)
 }
 
+fn meaning_app_allowed(app: &tauri::AppHandle, app_id: &str) -> bool {
+    if lekhok_core::privacy::PrivacyPolicy::default().app_blocked(Some(app_id)) {
+        return false;
+    }
+    let settings_ok = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| app_enabled_in_settings(&settings, app_id))
+        })
+        .unwrap_or(false);
+    if !settings_ok {
+        return false;
+    }
+    app.try_state::<AppState>()
+        .and_then(|state| {
+            state
+                .engine
+                .lock()
+                .ok()
+                .map(|engine| !engine.is_app_disabled(app_id))
+        })
+        .unwrap_or(false)
+}
+
+const MEANING_POPUP_WIDTH: f64 = 380.0;
+const MEANING_POPUP_HEIGHT: f64 = 340.0;
+
+fn create_meaning_popup(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    if let Some(window) = app.get_webview_window("meaning-popup") {
+        return Ok(window);
+    }
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        "meaning-popup",
+        tauri::WebviewUrl::App("meaning-popup.html".into()),
+    )
+    .title("Lekhok meaning")
+    .inner_size(MEANING_POPUP_WIDTH, MEANING_POPUP_HEIGHT)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(false)
+    .visible(false)
+    .build()?;
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        };
+        let hwnd = window.hwnd()?;
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(
+            hwnd,
+            GWL_EXSTYLE,
+            style | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize,
+        );
+    }
+    Ok(window)
+}
+
+fn place_meaning_popup(window: &tauri::WebviewWindow, anchor: Option<(i32, i32, i32, i32)>) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let width = (MEANING_POPUP_WIDTH * scale).round() as i32;
+    let height = (MEANING_POPUP_HEIGHT * scale).round() as i32;
+    let (mut x, mut y) = anchor
+        .map(|(left, _top, _right, bottom)| (left - 8, bottom + 10))
+        .unwrap_or((120, 120));
+    let point = anchor
+        .map(|(left, _top, _right, bottom)| (left as f64, bottom as f64))
+        .unwrap_or((x as f64, y as f64));
+    if let Ok(Some(monitor)) = window.monitor_from_point(point.0, point.1) {
+        let work = monitor.work_area();
+        let left = work.position.x;
+        let top = work.position.y;
+        let right = left + work.size.width as i32;
+        let bottom = top + work.size.height as i32;
+        x = x.clamp(left, (right - width).max(left));
+        if y + height > bottom {
+            y = anchor
+                .map(|(_left, top, _right, _bottom)| top - height - 10)
+                .unwrap_or(bottom - height - 10);
+        }
+        y = y.clamp(top, (bottom - height).max(top));
+    }
+    let _ = window.set_size(tauri::PhysicalSize::new(width as u32, height as u32));
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+fn show_meaning_popup(
+    app: &tauri::AppHandle,
+    result: &DefinitionResult,
+    query: &str,
+    anchor: Option<(i32, i32, i32, i32)>,
+    owner_pid: Option<u32>,
+) {
+    let Ok(window) = create_meaning_popup(app) else {
+        return;
+    };
+    let theme = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| settings.theme.clone())
+        })
+        .unwrap_or_else(|| "dark".into());
+    let mut payload = serde_json::to_value(result).unwrap_or_default();
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("theme".into(), serde_json::json!(theme));
+        object.insert("fallbackQuery".into(), serde_json::json!(query));
+    }
+    place_meaning_popup(&window, anchor);
+    let _ = window.emit("lekhok-meaning-show", payload);
+    let _ = window.show();
+    let generation = MEANING_POPUP_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let watcher_app = app.clone();
+    std::thread::spawn(move || {
+        for _ in 0..300 {
+            std::thread::sleep(Duration::from_millis(200));
+            if MEANING_POPUP_GENERATION.load(Ordering::SeqCst) != generation {
+                break;
+            }
+            let visible = watcher_app
+                .get_webview_window("meaning-popup")
+                .map(|window| window.is_visible().unwrap_or(false))
+                .unwrap_or(false);
+            if !visible {
+                break;
+            }
+            let foreground = assist::foreground_process_id();
+            if foreground.is_some()
+                && foreground != owner_pid
+                && foreground != Some(std::process::id())
+            {
+                let app_for_main = watcher_app.clone();
+                let _ = watcher_app.run_on_main_thread(move || {
+                    if let Some(window) = app_for_main.get_webview_window("meaning-popup") {
+                        let _ = window.hide();
+                    }
+                });
+                break;
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn meaning_popup_close(app: tauri::AppHandle) {
+    MEANING_POPUP_GENERATION.fetch_add(1, Ordering::SeqCst);
+    if let Some(window) = app.get_webview_window("meaning-popup") {
+        let _ = window.hide();
+    }
+}
+
+fn trigger_external_meaning(app: &tauri::AppHandle) {
+    let Some(surface) = assist::read_meaning_surface() else {
+        crate::report_issue(
+            app,
+            "dictionary.external-selection",
+            "info",
+            "Select a word or place the caret on a word in another app, then press the meaning shortcut.",
+            "details",
+            "",
+        );
+        return;
+    };
+    if !meaning_app_allowed(app, &surface.app_id) {
+        crate::report_issue(
+            app,
+            "app.disabled",
+            "warning",
+            "Suggestions and lookups are off for this app. Enable it in Settings -> Apps.",
+            "apps",
+            &surface.app_id,
+        );
+        return;
+    }
+    let owner_pid = assist::foreground_process_id();
+    let app_for = app.clone();
+    let query = surface.query.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = match validate_meaning_query(&surface.query) {
+            Ok(clean) => {
+                match compute_definition(&app_for, &clean, surface.field_kind, &surface.app_id)
+                    .await
+                {
+                    Ok(result) => result,
+                    Err(message) => DefinitionResult {
+                        source: "none".into(),
+                        query: clean,
+                        message,
+                        ..Default::default()
+                    },
+                }
+            }
+            Err(message) => DefinitionResult {
+                source: "none".into(),
+                query: query.clone(),
+                message,
+                ..Default::default()
+            },
+        };
+        show_meaning_popup(&app_for, &result, &query, surface.anchor, owner_pid);
+    });
+}
+
 fn trigger_meaning_shortcut(app: &tauri::AppHandle) {
     let main_focused = app
         .get_webview_window("main")
@@ -187,16 +405,7 @@ fn trigger_meaning_shortcut(app: &tauri::AppHandle) {
             let _ = window.emit("lekhok-meaning-shortcut", ());
         }
     } else {
-        // The editor holds the active selection for now; external selection
-        // lookup remains an explicit partial gap tracked in gaps.md.
-        crate::report_issue(
-            app,
-            "dictionary.external-selection",
-            "info",
-            "Meaning lookup is available in the Lekhok editor selection. Select a word there and press Ctrl+Shift+`.",
-            "details",
-            "",
-        );
+        trigger_external_meaning(app);
     }
 }
 
@@ -408,7 +617,7 @@ struct DesktopState {
 
 /// One actionable failure shown to the writer. Contains no field text, window
 /// title, key, or proxy password.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DesktopIssue {
     code: String,
@@ -457,6 +666,7 @@ pub(crate) fn report_issue(
         list.insert(0, issue.clone());
         list.truncate(20);
     }
+    persist_desktop_issue(app, &issue);
     let app = app.clone();
     let app_for_thread = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -540,6 +750,84 @@ fn predict(state: State<'_, AppState>, request: PredictRequest) -> Prediction {
 
 /// Local inline corrections (learned correction memory, deterministic grammar
 /// and high-confidence typo rules) for the editor's square-bracket chips.
+pub(crate) fn collect_inline_corrections_with(
+    state: &AppState,
+    typos_enabled: bool,
+    dictionary: Option<&dictionary::DictionaryState>,
+    text: &str,
+    context: Option<&str>,
+    field_kind: FieldKind,
+    app_id: Option<&str>,
+) -> Vec<TextCorrection> {
+    let (mut corrections, allowed) = {
+        let Ok(engine) = state.engine.lock() else {
+            return Vec::new();
+        };
+        let allowed = engine.gate(field_kind, app_id, text).is_none()
+            && !lekhok_core::privacy::PrivacyPolicy::default().contains_secret(text);
+        if allowed {
+            (
+                engine.inline_corrections(text, context, field_kind, app_id),
+                true,
+            )
+        } else {
+            (Vec::new(), false)
+        }
+    };
+    if allowed && typos_enabled {
+        if let Some(dictionary) = dictionary {
+            for fix in dictionary.typo_fixes(text) {
+                if corrections
+                    .iter()
+                    .any(|existing| fix.start < existing.end && existing.start < fix.end)
+                {
+                    continue;
+                }
+                corrections.push(TextCorrection {
+                    start: fix.start,
+                    end: fix.end,
+                    original: fix.original,
+                    replacement: fix.replacement,
+                    source: "dictionary".into(),
+                });
+            }
+        }
+    }
+    corrections
+}
+
+pub(crate) fn collect_inline_corrections(
+    app: &tauri::AppHandle,
+    text: &str,
+    context: Option<&str>,
+    field_kind: FieldKind,
+    app_id: Option<&str>,
+) -> Vec<TextCorrection> {
+    let Some(state) = app.try_state::<AppState>() else {
+        return Vec::new();
+    };
+    let typos_enabled = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| settings.dictionary_typos)
+        })
+        .unwrap_or(false);
+    let dictionary = app.try_state::<dictionary::DictionaryState>();
+    collect_inline_corrections_with(
+        &state,
+        typos_enabled,
+        dictionary.as_deref(),
+        text,
+        context,
+        field_kind,
+        app_id,
+    )
+}
+
 #[tauri::command]
 fn inline_corrections(
     state: State<'_, AppState>,
@@ -555,37 +843,15 @@ fn inline_corrections(
         .lock()
         .map(|settings| settings.dictionary_typos)
         .unwrap_or(false);
-    let (mut corrections, allowed) = {
-        let engine = state.engine.lock().unwrap();
-        let allowed = engine.gate(field_kind, app_id.as_deref(), &text).is_none()
-            && !lekhok_core::privacy::PrivacyPolicy::default().contains_secret(&text);
-        if allowed {
-            (
-                engine.inline_corrections(&text, context.as_deref(), field_kind, app_id.as_deref()),
-                true,
-            )
-        } else {
-            (Vec::new(), false)
-        }
-    };
-    if allowed && typos_enabled {
-        for fix in dictionary.typo_fixes(&text) {
-            if corrections
-                .iter()
-                .any(|existing| fix.start < existing.end && existing.start < fix.end)
-            {
-                continue;
-            }
-            corrections.push(TextCorrection {
-                start: fix.start,
-                end: fix.end,
-                original: fix.original,
-                replacement: fix.replacement,
-                source: "dictionary".into(),
-            });
-        }
-    }
-    corrections
+    collect_inline_corrections_with(
+        &state,
+        typos_enabled,
+        Some(&dictionary),
+        &text,
+        context.as_deref(),
+        field_kind,
+        app_id.as_deref(),
+    )
 }
 
 /// Remember an explicitly accepted local correction chip. AI-origin chips are
@@ -733,10 +999,11 @@ fn enable_dictionary_meanings(app: &tauri::AppHandle) {
         let Ok(mut settings) = desktop.settings.lock() else {
             return;
         };
-        if settings.dictionary_meanings {
+        if settings.dictionary_meanings && settings.dictionary_typos {
             return;
         }
         settings.dictionary_meanings = true;
+        settings.dictionary_typos = true;
         settings.clone()
     };
     let _ = save_desktop_settings(app, &snapshot);
@@ -888,23 +1155,25 @@ async fn dictionary_remove(app: tauri::AppHandle) -> Result<dictionary::Dictiona
     .map_err(|error| format!("Dictionary task failed: {error}"))?
 }
 
-#[tauri::command]
-async fn dictionary_lookup(
-    app: tauri::AppHandle,
-    query: String,
-    field_kind: Option<FieldKind>,
+async fn compute_definition(
+    app: &tauri::AppHandle,
+    query: &str,
+    field_kind: FieldKind,
+    owner_app_id: &str,
 ) -> Result<DefinitionResult, String> {
-    let query = validate_meaning_query(&query)?;
-    let field_kind = field_kind.unwrap_or(FieldKind::Normal);
+    let query = query.to_string();
     let policy = lekhok_core::privacy::PrivacyPolicy::default();
     if policy
-        .check(field_kind, Some("app.lekhok.desktop"), &query, true)
+        .check(field_kind, Some(owner_app_id), &query, true)
         .is_some()
     {
         return Err("Lookup is disabled in this field type.".into());
     }
     if policy.contains_secret(&query) {
         return Err("Sensitive text is never looked up.".into());
+    }
+    if policy.app_blocked(Some(owner_app_id)) {
+        return Err("Lookup is disabled for this app.".into());
     }
     let (meanings_enabled, incognito, local_source) = {
         let desktop = app.state::<DesktopState>();
@@ -970,7 +1239,7 @@ async fn dictionary_lookup(
         }
         "Local model pack".to_string()
     } else {
-        let config = load_ai_config(&app);
+        let config = load_ai_config(app);
         if !config.enabled || config.active_model().trim().is_empty() {
             return Ok(DefinitionResult {
                 source: "none".into(),
@@ -1011,6 +1280,133 @@ async fn dictionary_lookup(
             source: "none".into(),
             query,
             message: format!("Not in the local dictionary, and AI lookup failed: {error}"),
+            ..Default::default()
+        }),
+    }
+}
+
+#[tauri::command]
+async fn dictionary_lookup(
+    app: tauri::AppHandle,
+    query: String,
+    field_kind: Option<FieldKind>,
+) -> Result<DefinitionResult, String> {
+    let query = validate_meaning_query(&query)?;
+    compute_definition(
+        &app,
+        &query,
+        field_kind.unwrap_or(FieldKind::Normal),
+        "app.lekhok.desktop",
+    )
+    .await
+}
+
+/// Explicit AI-only Bengali explanation request from the meaning popup when a
+/// local entry exists but has no Bengali-script definition. Same privacy,
+/// meanings-toggle, incognito and configuration gates as AI fallback on miss.
+#[tauri::command]
+async fn dictionary_ai_explain(
+    app: tauri::AppHandle,
+    query: String,
+    field_kind: Option<FieldKind>,
+) -> Result<DefinitionResult, String> {
+    let query = validate_meaning_query(&query)?;
+    let field_kind = field_kind.unwrap_or(FieldKind::Normal);
+    let policy = lekhok_core::privacy::PrivacyPolicy::default();
+    if policy
+        .check(field_kind, Some("app.lekhok.desktop"), &query, true)
+        .is_some()
+    {
+        return Err("Lookup is disabled in this field type.".into());
+    }
+    if policy.contains_secret(&query) {
+        return Err("Sensitive text is never looked up.".into());
+    }
+    let (meanings_enabled, incognito, local_source) = {
+        let desktop = app.state::<DesktopState>();
+        let settings = desktop
+            .settings
+            .lock()
+            .map_err(|_| "Settings unavailable.".to_string())?;
+        (
+            settings.dictionary_meanings,
+            settings.assist_incognito,
+            settings.assist_ai_source == "local",
+        )
+    };
+    if !meanings_enabled {
+        return Ok(DefinitionResult {
+            source: "none".into(),
+            query,
+            message:
+                "Offline dictionary meanings is off. Turn it on in Settings -> Offline Dictionary."
+                    .into(),
+            ..Default::default()
+        });
+    }
+    if incognito {
+        return Ok(DefinitionResult {
+            source: "none".into(),
+            query,
+            message: "Incognito is on, so AI explanation is unavailable.".into(),
+            ..Default::default()
+        });
+    }
+    let model_label = if local_source {
+        if app
+            .try_state::<Arc<local_model::LocalModelRuntime>>()
+            .is_none()
+        {
+            return Ok(DefinitionResult {
+                source: "none".into(),
+                query,
+                message: "The local model runtime is unavailable.".into(),
+                ..Default::default()
+            });
+        }
+        "Local model pack".to_string()
+    } else {
+        let config = load_ai_config(&app);
+        if !config.enabled || config.active_model().trim().is_empty() {
+            return Ok(DefinitionResult {
+                source: "none".into(),
+                query,
+                message: "Configure AI in Settings -> Cloud AI Model and BYOK to ask for a Bengali explanation.".into(),
+                ..Default::default()
+            });
+        }
+        config.active_model().trim().to_string()
+    };
+    let prompt = "Give a concise Bengali dictionary-style explanation of the selected word in Bengali script. Include the part of speech if known. It is okay to include a short English gloss in parentheses. Return only the explanation, with no preamble, quotes, markdown or unrelated commentary.";
+    let request = AiActionRequest {
+        action: AiAction::Custom,
+        text: query.clone(),
+        context: None,
+        instruction: Some(prompt.to_string()),
+    };
+    let app_for = app.clone();
+    let result =
+        tauri::async_runtime::spawn_blocking(move || assist::run_caret_ai(&app_for, &request))
+            .await
+            .map_err(|error| format!("AI task failed: {error}"))?;
+    match result {
+        Ok(text) if !text.trim().is_empty() => Ok(DefinitionResult {
+            source: "ai".into(),
+            query,
+            text: text.trim().to_string(),
+            model: model_label,
+            ..Default::default()
+        }),
+        Ok(_) => Ok(DefinitionResult {
+            source: "none".into(),
+            query,
+            message: "The AI model returned no explanation.".into(),
+            ..Default::default()
+        }),
+        Err(error) => Ok(DefinitionResult {
+            source: "none".into(),
+            query,
+            message: format!("AI explanation failed: {error}"),
             ..Default::default()
         }),
     }
@@ -1490,6 +1886,107 @@ pub(crate) fn app_enabled_in_settings(settings: &DesktopSettings, app_id: &str) 
             .iter()
             .any(|candidate| candidate.eq_ignore_ascii_case(&id))
     }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct StartupStatus {
+    enabled: bool,
+    registered: bool,
+    approved: bool,
+    message: String,
+}
+
+#[cfg(windows)]
+const STARTUP_RUN_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(windows)]
+const STARTUP_APPROVED_KEY: &str =
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+#[cfg(windows)]
+const STARTUP_VALUE: &str = "Lekhok";
+#[cfg(windows)]
+const LEGACY_STARTUP_VALUE: &str = "lekhok-desktop";
+#[cfg(windows)]
+const STARTUP_ENABLED_BYTES: [u8; 12] = [0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+fn startup_command_line(exe: &Path) -> String {
+    format!("\"{}\" --minimized", exe.display())
+}
+
+#[cfg(windows)]
+fn read_startup_status() -> StartupStatus {
+    let expected = std::env::current_exe()
+        .map(|exe| startup_command_line(&exe))
+        .unwrap_or_default();
+    let registered_value = CURRENT_USER
+        .open(STARTUP_RUN_KEY)
+        .and_then(|key| key.get_string(STARTUP_VALUE))
+        .ok();
+    let registered = !expected.is_empty() && registered_value.as_deref() == Some(expected.as_str());
+    let approved = CURRENT_USER
+        .open(STARTUP_APPROVED_KEY)
+        .and_then(|key| key.get_value(STARTUP_VALUE))
+        .ok()
+        .map(|value| {
+            let bytes: &[u8] = value.as_ref();
+            bytes.len() < 8 || bytes[bytes.len() - 8..].iter().all(|byte| *byte == 0)
+        })
+        .unwrap_or(true);
+    let enabled = registered && approved;
+    let message = if !registered {
+        "Not registered to start with Windows.".to_string()
+    } else if !approved {
+        "Registered, but disabled in Windows Startup Apps. Turn it on again or use Repair startup."
+            .to_string()
+    } else {
+        "Starts with Windows, hidden in the tray.".to_string()
+    };
+    StartupStatus {
+        enabled,
+        registered,
+        approved,
+        message,
+    }
+}
+
+#[cfg(not(windows))]
+fn read_startup_status() -> StartupStatus {
+    StartupStatus {
+        enabled: false,
+        registered: false,
+        approved: true,
+        message: "Start with Windows is supported on Windows only.".into(),
+    }
+}
+
+#[cfg(windows)]
+fn apply_startup(enabled: bool) -> Result<StartupStatus, String> {
+    let exe = std::env::current_exe()
+        .map_err(|error| format!("Could not locate the app executable: {error}"))?;
+    let run = CURRENT_USER
+        .create(STARTUP_RUN_KEY)
+        .map_err(|error| format!("Could not open the Windows startup registry: {error}"))?;
+    let _ = run.remove_value(LEGACY_STARTUP_VALUE);
+    if enabled {
+        run.set_string(STARTUP_VALUE, startup_command_line(&exe))
+            .map_err(|error| format!("Could not register Start with Windows: {error}"))?;
+        // Re-enable a value previously disabled in Task Manager / Startup Apps.
+        if let Ok(approved) = CURRENT_USER.create(STARTUP_APPROVED_KEY) {
+            let _ = approved.set_bytes(STARTUP_VALUE, RegistryType::Bytes, &STARTUP_ENABLED_BYTES);
+        }
+    } else {
+        let _ = run.remove_value(STARTUP_VALUE);
+    }
+    let status = read_startup_status();
+    if enabled && !status.enabled {
+        return Err("Windows did not keep the startup registration.".into());
+    }
+    Ok(status)
+}
+
+#[cfg(not(windows))]
+fn apply_startup(_enabled: bool) -> Result<StartupStatus, String> {
+    Err("Start with Windows is supported on Windows only.".into())
 }
 
 /// A saved gate must reach the engine, not only the desktop settings. A new or
@@ -2085,15 +2582,26 @@ fn apply_window_mode(app: &tauri::AppHandle, mode: &str) -> Result<(), String> {
 }
 
 fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Lekhok", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Show Lekhok", true, None::<&str>)?;
     let bar = MenuItem::with_id(app, "bar", "Floating bar", true, None::<&str>)?;
-    let pause = MenuItem::with_id(app, "pause", "Pause for 30 minutes", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
+    let details = MenuItem::with_id(app, "details", "Show details", true, None::<&str>)?;
+    let pause = MenuItem::with_id(
+        app,
+        "pause",
+        "Pause / Resume suggestions",
+        true,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", "Quit Lekhok", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &bar, &separator, &pause, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[&open, &bar, &settings, &details, &separator, &pause, &quit],
+    )?;
 
     let mut builder = TrayIconBuilder::with_id("lekhok-tray")
-        .tooltip("Lekhok — click for the floating bar")
+        .tooltip("Lekhok - click for the floating bar")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -2103,9 +2611,21 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             "bar" => {
                 let _ = apply_window_mode(app, "bar");
             }
+            "settings" => {
+                let _ = apply_window_mode(app, "full");
+                let _ = app.emit("lekhok-open-settings", "appearance");
+            }
+            "details" => {
+                let _ = apply_window_mode(app, "full");
+                let _ = app.emit("lekhok-open-settings", "about");
+            }
             "pause" => {
                 if let Ok(mut engine) = app.state::<AppState>().engine.lock() {
-                    engine.pause_minutes(30);
+                    if engine.is_paused() {
+                        engine.resume();
+                    } else {
+                        engine.pause_minutes(30);
+                    }
                 }
                 let _ = app.emit("lekhok-refresh", ());
             }
@@ -2398,15 +2918,17 @@ fn caret_close(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
-fn desktop_get_settings(app: tauri::AppHandle, state: State<'_, DesktopState>) -> DesktopSettings {
+fn desktop_get_settings(_app: tauri::AppHandle, state: State<'_, DesktopState>) -> DesktopSettings {
     let mut settings = state
         .settings
         .lock()
         .map(|settings| settings.clone())
         .unwrap_or_default();
-    // The registry is the source of truth for whether startup is registered.
-    if let Ok(enabled) = app.autolaunch().is_enabled() {
-        settings.start_with_windows = enabled;
+    // The Windows registry is the source of truth for whether startup is
+    // registered and enabled in Windows Startup Apps.
+    let startup = read_startup_status();
+    if settings.start_with_windows || startup.registered {
+        settings.start_with_windows = startup.enabled;
     }
     settings
 }
@@ -2445,6 +2967,9 @@ fn desktop_save_settings(
     settings.theme = match settings.theme.as_str() {
         "light" => "light".into(),
         "colorful" => "colorful".into(),
+        "midnight" => "midnight".into(),
+        "emerald" => "emerald".into(),
+        "sunrise" => "sunrise".into(),
         _ => "dark".into(),
     };
     settings.ui_language = match settings.ui_language.as_str() {
@@ -2623,21 +3148,18 @@ fn desktop_save_settings(
         }
     }
 
-    let previous = desktop
+    let previous_startup = desktop
         .settings
         .lock()
         .map(|current| current.start_with_windows)
         .unwrap_or(false);
-    if settings.start_with_windows != previous {
-        let autolaunch = app.autolaunch();
-        if settings.start_with_windows {
-            autolaunch
-                .enable()
-                .map_err(|error| format!("Could not enable startup: {error}"))?;
-        } else {
-            autolaunch
-                .disable()
-                .map_err(|error| format!("Could not disable startup: {error}"))?;
+    let current_status = read_startup_status();
+    if settings.start_with_windows != previous_startup
+        || (settings.start_with_windows && !current_status.enabled)
+    {
+        let status = apply_startup(settings.start_with_windows)?;
+        if settings.start_with_windows && !status.enabled {
+            return Err(status.message);
         }
     }
 
@@ -2861,18 +3383,82 @@ fn desktop_test_ai(app: tauri::AppHandle) -> Result<String, String> {
     ))
 }
 
+const MAX_PERSISTED_ISSUES: usize = 200;
+
+fn diagnostics_issues_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|dir| dir.join("lekhok-diagnostics.jsonl"))
+}
+
+/// Metadata-only issue ring persisted for later explicit issue reports. It
+/// never contains field text, titles, URLs, paths, tokens or model output.
+fn persist_desktop_issue(app: &tauri::AppHandle, issue: &DesktopIssue) {
+    let Some(dir) = app.path().app_data_dir().ok() else {
+        return;
+    };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let Some(path) = diagnostics_issues_path(app) else {
+        return;
+    };
+    let mut lines: Vec<String> = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(str::to_string)
+        .collect();
+    if let Ok(encoded) = serde_json::to_string(issue) {
+        lines.push(encoded);
+    }
+    if lines.len() > MAX_PERSISTED_ISSUES {
+        let keep_from = lines.len() - MAX_PERSISTED_ISSUES;
+        lines.drain(..keep_from);
+    }
+    let temp = path.with_extension("jsonl.tmp");
+    if std::fs::write(&temp, format!("{}\n", lines.join("\n"))).is_ok() {
+        let _ = std::fs::rename(&temp, &path);
+    }
+}
+
+fn read_persisted_issues(app: &tauri::AppHandle) -> Vec<DesktopIssue> {
+    let Some(path) = diagnostics_issues_path(app) else {
+        return Vec::new();
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let mut issues: Vec<DesktopIssue> = text
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<DesktopIssue>(line).ok())
+        .collect();
+    issues.truncate(MAX_PERSISTED_ISSUES);
+    issues
+}
+
+#[tauri::command]
+fn desktop_persisted_issues(app: tauri::AppHandle) -> Vec<DesktopIssue> {
+    read_persisted_issues(&app)
+}
+
 #[tauri::command]
 fn desktop_issues() -> Vec<DesktopIssue> {
     ISSUES.lock().map(|list| list.clone()).unwrap_or_default()
 }
 
 #[tauri::command]
-fn desktop_clear_issues() {
+fn desktop_clear_issues(app: tauri::AppHandle) {
     if let Ok(mut list) = ISSUES.lock() {
         list.clear();
     }
     if let Ok(mut last) = ISSUE_LAST.lock() {
         last.clear();
+    }
+    if let Some(path) = diagnostics_issues_path(&app) {
+        let _ = std::fs::remove_file(path);
     }
 }
 
@@ -2881,6 +3467,16 @@ fn issue_toast_close(app: tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("issue-toast") {
         let _ = window.hide();
     }
+}
+
+#[tauri::command]
+fn desktop_startup_status() -> StartupStatus {
+    read_startup_status()
+}
+
+#[tauri::command]
+fn desktop_repair_startup() -> Result<StartupStatus, String> {
+    apply_startup(true)
 }
 
 #[tauri::command]
@@ -3654,12 +4250,21 @@ fn main() {
                 paint: PaintState::default(),
             });
 
-            // Keep the login item in step with the saved preference.
-            let autolaunch = app.autolaunch();
+            // Keep the login item in step with the saved preference and repair
+            // a missing/quoted-path-broken value after installs or updates.
             if settings.start_with_windows {
-                let _ = autolaunch.enable();
-            } else if autolaunch.is_enabled().unwrap_or(false) {
-                let _ = autolaunch.disable();
+                if let Err(error) = apply_startup(true) {
+                    report_issue(
+                        app.handle(),
+                        "startup.register",
+                        "warning",
+                        &format!("Start with Windows could not be enabled: {error}"),
+                        "startup",
+                        "",
+                    );
+                }
+            } else if read_startup_status().registered {
+                let _ = apply_startup(false);
             }
 
             app.manage(DesktopState {
@@ -3677,6 +4282,9 @@ fn main() {
             }
             if let Err(error) = assist::create_caret_menu(app.handle()) {
                 eprintln!("caret menu unavailable: {error}");
+            }
+            if let Err(error) = create_meaning_popup(app.handle()) {
+                eprintln!("meaning popup unavailable: {error}");
             }
             assist::start(app.handle());
             assist::start_caret_icon(app.handle());
@@ -3805,6 +4413,8 @@ fn main() {
             dictionary_reverify,
             dictionary_remove,
             dictionary_lookup,
+            dictionary_ai_explain,
+            meaning_popup_close,
             learned_data_snapshot,
             learned_word_update,
             learned_word_remove,
@@ -3867,8 +4477,11 @@ fn main() {
             updater::desktop_update_now,
             updater::desktop_update_auto,
             desktop_issues,
+            desktop_persisted_issues,
             desktop_clear_issues,
             issue_toast_close,
+            desktop_startup_status,
+            desktop_repair_startup,
             desktop_open_settings,
             desktop_shortcut_state,
             desktop_take_shortcut_warning,
@@ -4141,6 +4754,16 @@ mod shortcut_tests {
             ..DesktopSettings::default()
         });
         assert_eq!(migrated.meaning_shortcut, DEFAULT_MEANING_SHORTCUT);
+    }
+
+    #[test]
+    fn startup_command_quotes_paths_with_spaces_and_stays_minimized() {
+        let path =
+            Path::new(r"C:\Users\First Last\AppData\Local\Programs\Lekhok\lekhok-desktop.exe");
+        assert_eq!(
+            startup_command_line(path),
+            r#""C:\Users\First Last\AppData\Local\Programs\Lekhok\lekhok-desktop.exe" --minimized"#
+        );
     }
 
     #[test]

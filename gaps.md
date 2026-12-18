@@ -221,6 +221,34 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
+**Revision 35 (2026-12-18, Phase 1 stability, external meanings, typo pipeline, autostart, themes and swatches):**
+Phase 1 additive enhancement slice implemented without removing existing settings,
+shortcuts, themes, dictionary profiles or releases. Shared surface resolver now
+falls back to the foreground UIA root, records metadata-only icon hidden reasons
+and transition counts, keeps 900 ms icon grace and 700 ms ghost transient-miss
+grace, uses a 2 px placement deadband and avoids hiding/cancelling on a single
+transient miss while preserving immediate privacy/sensitive hides. External-app
+selection meaning lookup uses `read_meaning_surface()` under existing gates and a
+new non-activating `meaning-popup` overlay with **বাংলা অর্থ** before English
+gloss, explicit `dictionary_ai_explain` action for local entries without Bengali
+lines, and shared `compute_definition()` with editor lookup. Typo corrections use
+one shared pipeline for editor and external checks, with `dictionary_typo_offer`
+for automatic external ghost offers; explicit pack install/download auto-enables
+both dictionary meanings and typo suggestions. Windows autostart uses a quoted
+HKCU Run command with read-back verification, StartupApproved detection/repair,
+`desktop_startup_status`/`desktop_repair_startup`, and a status/Repair UI; tray
+adds Settings, Show details and Pause/Resume while keeping existing actions.
+Added Midnight, Emerald and Sunrise themes (existing themes unchanged) and an
+accessible color-circle ghost swatch dropdown preserving stored values.
+Metadata-only persisted issue ring added (`lekhok-diagnostics.jsonl`, 200 max).
+Gate: desktop 121/5 ignored (+1), npm 53 (+8), contrast 174 pairs/0 fail/12
+review PASS; core 187/2 ignored, mobile 155, predict_bench p50 0.1480 / p95
+0.2858 ms, bench PASS, FFI 12/1+2, IME 23 + release DLL, caret 23/2, Android 29
+JVM + debug APK + privacy/core sync PASS, fmt PASS. Still open: live named-app UI
+verification (WhatsApp/Chrome meaning/icon stability, autostart/tray, theme and
+swatch visuals), installed artifact check, and no workflow Verified. Google
+Drive backup/sync and central opt-in issue reporting remain Phase 2/3.
+
 **Revision 34 (2026-12-17, v0.1.20-preview release prep and publication):**
 PR #80 merged (`75e0e82`) with the meaning shortcut fixes, Learned Data menu
 and Developer card slice. Version bumped to `0.1.20-preview`

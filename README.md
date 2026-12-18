@@ -523,9 +523,9 @@ flowchart LR
 
 **Goal:** Control desktop behaviour and global shortcuts.
 
-1. Use the **system tray** menu: Open, Floating bar, Pause 30 minutes, Quit. Closing the window hides to tray.
-2. Settings → **Startup & window**: **Start with Windows** and **Start minimized**.
-3. Settings → **Appearance**: Dark, Light or Colorful theme; window and startup options live under **Startup & window**.
+1. Use the **system tray** menu: Show Lekhok, Floating bar, Settings, Show details, Pause / Resume suggestions, Quit. Closing the window hides to tray.
+2. Settings → **Startup & window**: **Start with Windows**, **Start minimized**, live registration status and **Repair startup**.
+3. Settings → **Appearance**: Dark, Light, Colorful, Midnight, Emerald or Sunrise theme; window and startup options live under **Startup & window**.
 4. Shortcut fields capture language (`Ctrl+Alt+L`), layout (`Ctrl+Alt+B`), force suggestion (`Ctrl+Space`) and pause (`Ctrl+Alt+P`).
 5. On save, reserved or already-held shortcuts are rejected and a safe fallback is kept with a warning.
 
@@ -665,16 +665,20 @@ repository:
   attribution are required and shown). Two toggles are off by default:
   **Offline dictionary meanings** and **Dictionary typo suggestions**. Explicitly
   installing or downloading a dictionary pack turns **Offline dictionary
-  meanings** on; **Dictionary typo suggestions** stays off until you enable it.
-  ``Ctrl+Shift+` `` (configurable under **Settings → Keyboard shortcuts → Meaning
-  lookup shortcut**, with Reset and collision handling) looks up the selected
-  word(s) or the word at the caret in the editor: local dictionary meanings
-  appear first in a non-activating popup with headword/POS/translations and
-  attribution; only on a local miss, when AI is explicitly configured and the
-  field is not sensitive/incognito, it asks the configured model for a concise
-  meaning (labeled with the model, memory-only, never learned). From another app
-  the shortcut currently shows a clear info notice; the external-app selection
-  popup remains unimplemented. Maintainers can build deterministic packs with
+  meanings** and **Dictionary typo suggestions** on with a visible notice; either
+  can be turned off anytime, and fresh installs stay off until that explicit
+  action. ``Ctrl+Shift+` `` (configurable under **Settings → Keyboard shortcuts
+  → Meaning lookup shortcut**, with Reset and collision handling) looks up the
+  selected word(s) or the word at the caret in the editor or another app: in
+  the editor a non-activating popup opens; in another app a non-activating
+  meaning overlay anchors near the selection without stealing focus. Local
+  dictionary meanings appear first with **বাংলা অর্থ** lines before the English
+  gloss, headword/POS/translations and attribution; when local entries have
+  only English glosses, an explicit **Ask AI for Bengali explanation** button
+  calls the configured model under the same gates. Only on a local miss, when
+  AI is explicitly configured and the field is not sensitive/incognito, it asks
+  the configured model for a concise meaning (labeled with the model,
+  memory-only, never learned). Maintainers can build deterministic packs with
   `scripts/build-dictionary-pack.mjs` from normalized entries, valid words and
   frequency data.
   - **Download from the built-in online list:** open **Settings → Offline
@@ -822,8 +826,24 @@ repository:
 - The strip stays quiet: the credit **Developed by MindCoder** is the tooltip of
   its drag grip, not a chip that takes bar space. The footer appears only while
   the microphone has a status to show.
-- Close hides to the system tray. Tray menu: Open, Floating bar, Pause 30 minutes,
-  Quit. Optional **Start with Windows** launches hidden in the tray.
+- Close hides to the system tray. Tray right-click menu: Show Lekhok, Floating
+  bar, Settings, Show details, Pause / Resume suggestions, Quit. Optional
+  **Start with Windows** registers a quoted executable path with `--minimized`,
+  launches hidden in the tray, reports Startup Apps-disabled/missing status and
+  offers **Repair startup**.
+- **Appearance and ghost color:** six themes (Dark, Light, Colorful, Midnight,
+  Emerald, Sunrise) keep existing theme tokens and pass the automated contrast
+  audit. Ghost appearance uses a keyboard-accessible swatch dropdown with a
+  colored circle and name for Auto, Slate, Blue, Teal, Green, Amber, Violet and
+  Rose while preserving the existing `assistGhostColor` values.
+- **Typo pipeline:** editor and external apps share learned correction memory,
+  deterministic grammar, high-confidence typo rules and (when enabled) the open
+  dictionary typo source, including `Ctrl+Shift+T`, with the same privacy,
+  secret, URL, email, valid-word and no-silent-replacement guards.
+- **Diagnostics:** the ghost/icon surface resolver includes Chromium/Electron
+  fallbacks, transient-miss hysteresis and metadata-only hide reasons
+  (`iconHiddenReason`, `iconTransitions`, `uiaAvailable`, `floatingAiEnabled`)
+  to diagnose per-app icon state without reading field text.
 
 ### Write anywhere — the inline ghost line
 
