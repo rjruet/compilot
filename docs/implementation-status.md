@@ -41,6 +41,19 @@ setup.
 - **Post-bump reruns:** core **189 passed / 2 ignored**; desktop **150 passed /
   5 ignored**; npm build + **68 tests**; Android **29 JVM tests** + debug APK
   **BUILD SUCCESSFUL**; version verifier and Android core sync PASS.
+- **Preview release published (v0.1.24-preview, 2026-12-18T11:18:24Z):** PR #93
+  merged as `fab2ad6`; tag `v0.1.24-preview` pushed; release run **50283364845**
+  succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.24-preview as a
+  pre-release. Every downloaded asset matched `SHA256SUMS.txt`: installer
+  `ec83d3ad…` 11,735,612 bytes; portable ZIP `0fba312a…` 5,992,809 bytes
+  (contains `lekhok-desktop.exe` 17,502,720 bytes); APK `c3f789b2…` 20,099,675
+  bytes; standalone EXE `ca5f3c91…` 17,502,720 bytes. Standalone EXE
+  `--build-info` reports `version=0.1.24-preview` / `ghost_model=gpt-6-luna`;
+  Authenticode `NotSigned`; signing notes `Unsigned preview` /
+  `Debug key (preview only)`. Live OAuth/shared-folder/two-device/conflict UI,
+  installed public-artifact and clean-profile checks remain pending; no
+  workflow is Verified.
 
 ## 2026-12-18 - Phase 4 shared app.lekhok.desktop Drive sync and Sync/Backup UI
 
