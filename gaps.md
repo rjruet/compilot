@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (v0.1.26-preview release prep: simplified Sync settings UI)
+**Last revised:** 2026-12-18 (v0.1.26-preview publication: simplified Sync settings UI)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,23 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 52 (2026-12-18, v0.1.26-preview publication):**
+PR #99 merged (`533d8b0`), tag `v0.1.26-preview` pushed, release run
+**50305531709** succeeded and published pre-release
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.26-preview
+(2026-12-18T13:36:28Z); every downloaded asset matched `SHA256SUMS.txt`:
+installer `f9dd5e27…` 11,760,328 bytes, portable ZIP `a0128ff1…` 6,028,901
+bytes containing `lekhok-desktop.exe` (17,559,552 bytes), APK `7be83077…`
+20,099,675 bytes, standalone EXE `1ef7cd55…` 17,559,552 bytes. Standalone EXE
+`--build-info` reports `version=0.1.26-preview` / `ghost_model=gpt-6-luna` /
+`google_oauth_client=builtin` / `google_oauth_client_secret=embedded`;
+Authenticode `NotSigned`; signing notes `Unsigned preview` /
+`Debug key (preview only)`. Main push CI runs 50304604603 and 50305505554
+succeeded including installer OAuth build-info verification. Live installed
+cleaned Sync UI/Disconnect-reconnect/built-in sign-in/two-device UI and
+installed public-artifact checks remain pending; preview only (no Verified
+workflows).
 
 **Revision 51 (2026-12-18, v0.1.26-preview release prep):**
 PR #98 merged (`99d3c4d`) with the simplified Sync settings UI. Version bumped

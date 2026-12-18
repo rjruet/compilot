@@ -41,6 +41,25 @@ setup.
 - **Post-bump reruns:** core **189 passed / 2 ignored**; desktop **154 passed /
   5 ignored**; npm build + **72 tests**; Android **29 JVM tests** + debug APK
   **BUILD SUCCESSFUL**; version verifier and Android core sync PASS; fmt PASS.
+- **Hosted CI:** main push runs **50304604603** (`99d3c4d`) and **50305505554**
+  (`533d8b0`) succeeded across all CI jobs, including `Desktop installer (main
+  pushes)` with the repository Google OAuth defaults and embedded build-info
+  verification.
+- **Preview release published (v0.1.26-preview, 2026-12-18T13:36:28Z):** PR #99
+  merged as `533d8b0`; tag `v0.1.26-preview` pushed; release run **50305531709**
+  succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.26-preview as a
+  pre-release. Every downloaded asset matched `SHA256SUMS.txt`: installer
+  `f9dd5e27…` 11,760,328 bytes; portable ZIP `a0128ff1…` 6,028,901 bytes
+  (contains `lekhok-desktop.exe` 17,559,552 bytes); APK `7be83077…` 20,099,675
+  bytes; standalone EXE `1ef7cd55…` 17,559,552 bytes. Standalone EXE
+  `--build-info` reports `version=0.1.26-preview` / `ghost_model=gpt-6-luna` /
+  `google_oauth_client=builtin` / `google_oauth_client_secret=embedded`;
+  Authenticode `NotSigned`; signing notes `Unsigned preview` /
+  `Debug key (preview only)`. Live installed cleaned Sync UI click-through,
+  Disconnect/reconnect, built-in Google sign-in/own-Gmail folder/two-device/
+  conflict UI, installed public-artifact and clean-profile checks remain
+  pending; no workflow is **Verified**.
 
 ## 2026-12-18 - Simplified Sync settings UI
 
