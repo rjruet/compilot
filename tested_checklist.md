@@ -8,7 +8,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 - [x] PR #92 merged (`f2fa3a9`, shared `app.lekhok.desktop` Drive sync + Sync/Backup UI); `node scripts/verify-version.mjs v0.1.24-preview` PASS (`version=0.1.24-preview`, `version_code=124`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.24-preview) + core sync PASS; release notes `docs/release-notes/0.1.24-preview.md` written.
 - [x] Post-bump reruns: core **189 passed / 2 ignored**; desktop **150 passed / 5 ignored**; npm build + **68 tests**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL**; version verifier + Android core sync PASS.
-- [ ] Tag `v0.1.24-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, live OAuth/shared-folder/two-device/conflict UI checks, and installed public-artifact/clean-profile checks pending; no workflow Verified.
+- [x] Public `v0.1.24-preview` release run **50283364845** succeeded and published https://github.com/rjruet/compilot-release/releases/tag/v0.1.24-preview as a pre-release (2026-12-18T11:18:24Z) from commit `fab2ad6`; every downloaded asset matched `SHA256SUMS.txt` (installer `ec83d3ad…` 11,735,612 bytes, portable ZIP `0fba312a…` 5,992,809 bytes containing `lekhok-desktop.exe`, APK `c3f789b2…` 20,099,675 bytes, standalone EXE `ca5f3c91…` 17,502,720 bytes); standalone EXE `--build-info` `0.1.24-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` / `Debug key (preview only)`.
+- [ ] Live OAuth/shared-folder/two-device/conflict UI checks and installed public-artifact/clean-profile checks for `v0.1.24-preview` remain pending; no workflow Verified.
 
 ## 2026-12-18 - Phase 4 shared app.lekhok.desktop Drive sync and Sync/Backup UI
 

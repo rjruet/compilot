@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (Phase 4 shared app.lekhok.desktop Drive sync and Sync/Backup UI slice)
+**Last revised:** 2026-12-18 (v0.1.24-preview publication: shared app.lekhok.desktop Drive sync and Sync/Backup UI slice)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,19 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 46 (2026-12-18, v0.1.24-preview publication):**
+PR #93 merged (`fab2ad6`), tag `v0.1.24-preview` pushed, release run
+**50283364845** succeeded and published pre-release
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.24-preview
+(2026-12-18T11:18:24Z); all downloaded assets matched `SHA256SUMS.txt`
+(installer `ec83d3ad…` 11,735,612 bytes, portable ZIP `0fba312a…` 5,992,809
+bytes containing `lekhok-desktop.exe`, APK `c3f789b2…` 20,099,675 bytes,
+standalone EXE `ca5f3c91…` 17,502,720 bytes; `--build-info`
+`0.1.24-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` /
+`Debug key (preview only)`). Live OAuth/shared-folder/two-device/conflict UI,
+installed public-artifact and clean-profile checks remain pending; preview only
+(no Verified workflows).
 
 **Revision 45 (2026-12-18, v0.1.24-preview release prep):**
 PR #92 merged (`f2fa3a9`) with the Phase 4 shared per-account
