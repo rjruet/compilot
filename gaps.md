@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (v0.1.25-preview publication: built-in Google OAuth desktop client defaults for Sync)
+**Last revised:** 2026-12-18 (simplified Sync settings UI slice)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,26 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 50 (2026-12-18, simplified Sync settings UI):**
+Removed the Google OAuth client ID/secret override fields, built-in OAuth note,
+Connect Google Drive, Upload this device now and Merge from Drive from Sync ->
+Advanced. Top-level Sync calls `drive_connect` with blank `clientId`/
+`clientSecret`, selecting the built-in `lekhok-sync` client and clearing any
+legacy saved override; Advanced retains passphrase, keep-in-memory toggle,
+passphrase/DPAPI status, Lock passphrase, Auto-sync while unlocked, shared
+folder identity and Disconnect Google Drive (needed to switch Google accounts).
+Backend settings keys, Tauri commands, built-in resolver and build-time
+`LEKHOK_GOOGLE_CLIENT_ID`/`LEKHOK_GOOGLE_CLIENT_SECRET` overrides remain
+unchanged; no secret-handling or sync-data behavior changed. Gate: desktop
+154/5 ignored, npm build + 72 tests (static layout/backup/OAuth tests updated),
+core 189/2 ignored, mobile 157, predict_bench 640 calls p50 0.1462 / p95 0.2412
+ms / mean 0.1374 ms, bench PASS (175 samples p50 0.002 / p95 0.004 / p99 0.009
+ms), FFI 12/1+2, Windows IME 23 + release DLL, caret 23/2, Android 29 JVM +
+debug APK + privacy/core sync PASS, contrast 174/0/12 review PASS, fmt PASS.
+Still open: installed UI click-through of cleaned Sync Advanced, Disconnect/
+reconnect account switch, live built-in sign-in/two-device UI and installed
+artifact checks; no workflow Verified.
 
 **Revision 49 (2026-12-18, v0.1.25-preview publication):**
 PR #96 merged (`7baa0c7`), tag `v0.1.25-preview` pushed, release run
@@ -1757,7 +1777,7 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 | A.2.2 | **Broad PII/secret detector coverage** | Keystroke advertises 16 detectors: cards, SSNs, emails, phones, IPv4/6, JWTs, bearer tokens, API keys, AWS secrets, private keys, OAuth tokens, IBANs, passwords, street addresses and custom regex. | ◐ `contains_secret` detects only a 13+ digit run or a 28+ character mixed digit token (`privacy.rs:45-77`). It does not cover most of the list above, including email addresses, phone numbers, OTPs, SSNs, IBANs, JWTs, bearer/API/OAuth tokens and private-key blocks. | P1 |
 | A.2.3 | **Custom privacy rules and a live outbound-payload inspector** | Keystroke ships a user-editable `privacy-rules.json` plus a settings inspector showing exactly what would leave the machine. | ✗ Privacy patterns are fixed in source. The AI review panel shows the result, and the Phase 3 issue reporter previews its exact metadata-only GitHub title/body before anything opens, but there is still no “show the exact AI prompt/request that would be sent” inspector or user-defined redaction rule editor. | P2 |
 | A.2.4 | **Temporary incognito / never-learn session** | SwiftKey has an explicit Incognito mode that turns learning off and changes the keyboard theme; Typeahead supports per-app learning controls. | ◐ Desktop has an Incognito switch that stops ghost model calls and all assist learning (including accepted-line and editor guards); Android still lacks a temporary no-learning mode. | P1 |
-| A.2.5 | **Clear disclosure of plaintext profile consequences and encrypted export** | TypeSeer documents exactly where its local files live; Keystroke documents its local data path and DPAPI use. | ◐ Settings -> Backup & Sync states that learned words, phrases, corrections and compatible preferences are encrypted with DPAPI locally and Argon2id + AES-256-GCM for `.lekbackup` export and Drive uploads; no AI key, OAuth token, proxy password or current field text is included. Sync uses the built-in `lekhok-sync` Google OAuth desktop client by default so each user signs in with their own Google account (Advanced fields remain optional overrides; built-in secret never stored/logged/synced). The encrypted payload includes learned words/phrases (the point of backup); Phase 4 shares one encrypted `app.lekhok.desktop/lekhok-sync.lekbackup` snapshot per Google account across that account's devices with deterministic merge and folder confirmation. Android has no encrypted export/protection UI yet. | P1 |
+| A.2.5 | **Clear disclosure of plaintext profile consequences and encrypted export** | TypeSeer documents exactly where its local files live; Keystroke documents its local data path and DPAPI use. | ◐ Settings -> Backup & Sync states that learned words, phrases, corrections and compatible preferences are encrypted with DPAPI locally and Argon2id + AES-256-GCM for `.lekbackup` export and Drive uploads; no AI key, OAuth token, proxy password or current field text is included. Sync uses the built-in `lekhok-sync` Google OAuth desktop client automatically so each user signs in with their own Google account (OAuth override fields removed from Settings; build-time env/command overrides remain; built-in secret never stored/logged/synced). The encrypted payload includes learned words/phrases (the point of backup); Phase 4 shares one encrypted `app.lekhok.desktop/lekhok-sync.lekbackup` snapshot per Google account across that account's devices with deterministic merge and folder confirmation. Android has no encrypted export/protection UI yet. | P1 |
 
 ### A.3 Reusable text, snippets and clipboard
 

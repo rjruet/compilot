@@ -226,15 +226,20 @@ the typing path:
   prints the secret and the repository never stores it. CI desktop tests and
   both installer/release builds receive the repo variable and secret, and
   `--build-info` reports presence only (`google_oauth_client=builtin`,
-  `google_oauth_client_secret=embedded|missing`). With blank Advanced fields,
-  clicking Sync resolves the built-in client so any user can sign in with their
-  own Gmail/Google account and get an encrypted snapshot in that account's own
-  Drive. Non-empty Advanced fields override the client ID and bind any
-  user-supplied secret in Credential Manager only after a successful sign-in;
-  a custom client never borrows the built-in secret. Built-in secrets are
-  never written to settings, Credential Manager, backups, sync payloads or
-  logs. The Sync page opens the passphrase prompt if it is missing when folder
-  confirmation or a sync needs one.
+  `google_oauth_client_secret=embedded|missing`). Clicking Sync resolves the
+  built-in client so any user can sign in with their own Gmail/Google account
+  and get an encrypted snapshot in that account's own Drive. The Settings
+  Advanced section no longer exposes OAuth client ID/secret fields or manual
+  Connect/Upload/Merge buttons; it keeps passphrase/lock, auto-sync, shared
+  folder identity and Disconnect Google Drive. Each Sync connection calls
+  `drive_connect` with blank client arguments, selecting the built-in client
+  and clearing any legacy saved override. Backend commands and settings keys
+  remain compatible, and custom-project builds override the client through the
+  build-time variables (or explicit command arguments); a custom client never
+  borrows the built-in secret. Built-in secrets are never written to settings,
+  Credential Manager, backups, sync payloads or logs. The Sync page opens the
+  passphrase prompt if it is missing when folder confirmation or a sync needs
+  one.
 - **Portable sync data:** `drive_sync.rs` carries portable settings (themes,
   shortcuts, writing/ghost/assist/startup-independent toggles), app
   permissions and per-app styles, the learned profile, non-secret AI endpoint

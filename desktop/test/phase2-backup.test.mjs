@@ -143,16 +143,22 @@ test("Settings has a Backup & Sync panel with passphrase, DPAPI status, export/i
     "backupLock",
     "backupDriveSection",
     "backupDriveStatus",
-    "driveClientId",
-    "driveClientSecret",
-    "driveConnect",
     "driveDisconnect",
     "driveAutoSync",
-    "backupNow",
-    "backupRestore",
     "backupSyncStatus",
   ]) {
     assert.ok(index.includes(`id="${id}"`), `missing #${id}`);
+  }
+  for (const removed of [
+    "driveClientId",
+    "driveClientSecret",
+    "driveConnect",
+    "backupNow",
+    "backupRestore",
+    "driveOAuthNote",
+  ]) {
+    assert.ok(!index.includes(`id="${removed}"`), `removed #${removed} is still present`);
+    assert.ok(!main.includes(`${removed}.`), `removed ${removed} wiring is still present`);
   }
   assert.match(main, /interface BackupStatusView/);
   assert.match(main, /backup_status/);
@@ -162,13 +168,11 @@ test("Settings has a Backup & Sync panel with passphrase, DPAPI status, export/i
   assert.match(main, /drive_connect/);
   assert.match(main, /drive_disconnect/);
   assert.match(main, /drive_sync_now/);
-  assert.match(main, /drive_restore/);
   assert.match(main, /lekhok-backup-status/);
   assert.match(main, /renderBackupStatus/);
-  assert.match(main, /driveClientId\.value/);
   assert.match(main, /driveAutoSync\.checked/);
   assert.match(main, /backupKeepPassphrase\.checked/);
-  assert.match(main, /driveClientSecret/);
   assert.match(main, /Local profile: protected with Windows DPAPI/);
   assert.match(styles, /\.backup-fields/);
+  assert.doesNotMatch(main, /drive_restore/);
 });

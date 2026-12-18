@@ -1415,6 +1415,7 @@
                   <p class="ai-note" id="backupProfileStatus" role="status" aria-live="polite">Checking local profile protection…</p>
                   <div class="row">
                     <button class="ghost" id="backupLock" type="button">Lock passphrase</button>
+                    <button class="ghost" id="driveDisconnect" type="button" title="Sign out of Google Drive so you can connect a different Google account">Disconnect Google Drive</button>
                   </div>
                   <label class="toggle-row">
                     <input id="driveAutoSync" type="checkbox" />
@@ -1423,27 +1424,6 @@
                       <small>Off by default. While Lekhok is open, connected, the shared folder is confirmed and the passphrase is in memory, changes merge and upload about once a minute.</small>
                     </span>
                   </label>
-                  <p class="ai-note sync-oauth-note" id="driveOAuthNote">
-                    The built-in Lekhok Google OAuth desktop client is used
-                    automatically so each user can sign in with their own
-                    Gmail/Google account. Leave the fields below blank unless
-                    you are overriding it with your own Google Cloud OAuth
-                    desktop client for testing or a custom project.
-                  </p>
-                  <div class="backup-fields">
-                    <label for="driveClientId">Google OAuth desktop client ID (optional override)</label>
-                    <input id="driveClientId" type="text" autocomplete="off" spellcheck="false" placeholder="Built-in Lekhok client — leave blank to use it" />
-                    <label for="driveClientSecret">Client secret (optional override, stored in Credential Manager)</label>
-                    <input id="driveClientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="Built-in client is used automatically when blank" />
-                  </div>
-                  <div class="row">
-                    <button class="ghost" id="driveConnect" type="button">Connect Google Drive</button>
-                    <button class="ghost" id="driveDisconnect" type="button">Disconnect</button>
-                  </div>
-                  <div class="row">
-                    <button class="ghost" id="backupNow" type="button">Upload this device now</button>
-                    <button class="ghost" id="backupRestore" type="button">Merge from Drive</button>
-                  </div>
                   <p class="ai-note sync-folder-identity" id="syncFolderIdentity">Shared folder: app.lekhok.desktop</p>
                 </details>
               </section>
