@@ -221,6 +221,18 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
+**Revision 39 (2026-12-18, v0.1.22-preview release prep):**
+PR #86 merged (`8524223`) with the Phase 2 DPAPI/encrypted-backup slice.
+Version bumped to `0.1.22-preview` (`version_code=122`) across core/desktop/
+core-ffi/bench/windows-ime manifests and lockfiles, `desktop/package.json`,
+`desktop/src-tauri/tauri.conf.json` and `android/app/build.gradle.kts`;
+`verify-version.mjs v0.1.22-preview` PASS; Android native core rebuilt 3 ABIs
+and `android/core-artifacts.json` synced (core 0.1.22-preview), sync PASS;
+release notes `docs/release-notes/0.1.22-preview.md` added; post-bump core
+189/2 ignored, desktop 134/5 ignored, npm build + 59 tests, Android 29 JVM +
+debug APK BUILD SUCCESSFUL. Preview only (no signing secrets, no Verified
+workflows); tag/publish recorded after the release run.
+
 **Revision 38 (2026-12-18, DPAPI profile protection and encrypted Google Drive backup/sync):**
 Phase 2 additive backup slice implemented on top of v0.1.21-preview without
 removing settings, shortcuts, themes, dictionary behavior or releases. Core

@@ -2,13 +2,13 @@
   "schema": 1,
   "note": "Recorded by scripts/check-android-core-sync.mjs --update. Android .so hashes remain unchanged; the source fingerprint excludes core/src/ai.rs because core-ffi builds lekhok-core with default-features=false. Rebuild and run FullCorpusInstrumentedTest when Android-linked sources or the artifacts themselves change.",
   "recorded_at": "2026-12-18",
-  "core_version": "0.1.21-preview",
-  "source_sha256": "036fd9657450719331e8187b46abe386d79a39c2769f31f8e5e4fba54425c50f",
+  "core_version": "0.1.22-preview",
+  "source_sha256": "2b808e0fd0e8950026e842bf18e88afd075cfeb5d1eef51335a141ab3e91fd24",
   "source_files": 25,
   "bindings_sha256": "79173e82b96a75f27810d8a9bf3fadf3831cf5899f8ec93a5b293cbfdc1bd435",
   "artifacts": {
-    "arm64-v8a": "e7b6c0b515892f8f994936b8eb84dddb6af1ba217e54b5e7fb4e4505056732e7",
-    "armeabi-v7a": "f8e8883c57957fa91fd78b438c21f631decb51f027483ac476803993b14e5d95",
-    "x86_64": "c52681b6247acaba201e7f10ceed7fd857aec5035492924855a27953aee135f2"
+    "arm64-v8a": "a5dd5393287182578654ea7e5bbff0110a87a16ec25a6f529479ddf286f19b05",
+    "armeabi-v7a": "f935e48f0b5d1c203d73743b6c0a36eb3c59c28ea5a0552f3c43d0143f56d654",
+    "x86_64": "67cabaa5a11ccd6b90ddcaec32f59f062dae7cb35c05757ae557d4bac482db70"
   }
 }
