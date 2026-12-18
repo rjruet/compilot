@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (built-in Google OAuth desktop client defaults for Sync slice)
+**Last revised:** 2026-12-18 (v0.1.25-preview release prep: built-in Google OAuth desktop client defaults for Sync)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,22 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 48 (2026-12-18, v0.1.25-preview release prep):**
+PR #95 merged (`adb413d`) with the built-in Google OAuth desktop client
+defaults for Sync. Version bumped to `0.1.25-preview`
+(`version_code=125`) across core/desktop/core-ffi/bench/windows-ime manifests
+and lockfiles, `desktop/package.json`,
+`desktop/src-tauri/tauri.conf.json` and `android/app/build.gradle.kts`;
+`verify-version.mjs v0.1.25-preview` PASS; Android native core rebuilt 3 ABIs
+and `android/core-artifacts.json` synced (core 0.1.25-preview), core sync PASS;
+release notes `docs/release-notes/0.1.25-preview.md` added; post-bump core
+189/2 ignored, desktop 154/5 ignored, npm build + 72 tests, Android 29 JVM +
+debug APK BUILD SUCCESSFUL, fmt PASS; main push CI run 50296531018 succeeded
+including main installer build-info verification of real embedded OAuth
+defaults. Preview only (no signing secrets, no Verified workflows); tag/publish
+and live built-in OAuth/installed artifact checks recorded after the release
+run.
 
 **Revision 47 (2026-12-18, built-in Google OAuth desktop client defaults for Sync):**
 Sync Advanced fields are now optional overrides: blank client ID/secret use

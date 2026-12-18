@@ -4,6 +4,12 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - v0.1.25-preview release prep
+
+- [x] PR #95 merged (`adb413d`, built-in Google OAuth desktop client defaults for Sync); `node scripts/verify-version.mjs v0.1.25-preview` PASS (`version=0.1.25-preview`, `version_code=125`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.25-preview) + core sync PASS; release notes `docs/release-notes/0.1.25-preview.md` written.
+- [x] Post-bump reruns: core **189 passed / 2 ignored**; desktop **154 passed / 5 ignored**; npm build + **72 tests**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL**; version verifier + Android core sync PASS; fmt PASS. Main push CI run **50296531018** (`adb413d`) succeeded all jobs, including the main installer build with real repo var/secret and embedded `google_oauth_client=builtin` / `google_oauth_client_secret=embedded` build-info verification.
+- [ ] Tag `v0.1.25-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, live built-in OAuth own-Gmail/folder/two-device/conflict/wrong-passphrase UI checks, and installed public-artifact/clean-profile checks pending; no workflow Verified.
+
 ## 2026-12-18 - Built-in Google OAuth desktop client defaults for Sync
 
 - [x] `backup.rs`: public `lekhok-sync` desktop client ID default (`DEFAULT_GOOGLE_CLIENT_ID`), build-time `LEKHOK_GOOGLE_CLIENT_ID` override + `LEKHOK_GOOGLE_CLIENT_SECRET` presence, pure resolver/override/binding logic, user override secret stored in Credential Manager bound to its client ID only after successful sign-in, custom client never borrows built-in secret, built-in secret never written to settings/Credential Manager/backups/sync/logs; `build.rs` `rerun-if-env-changed` and generated `OUT_DIR` file with no secret printing.
