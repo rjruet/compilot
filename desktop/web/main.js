@@ -57,6 +57,19 @@ const dictionaryRemove = element("dictionaryRemove");
 const dictionaryRefresh = element("dictionaryRefresh");
 const dictionaryMeanings = element("dictionaryMeanings");
 const dictionaryTypos = element("dictionaryTypos");
+const googleTranslateEnabled = element("googleTranslateEnabled");
+const googleTranslateEdition = element("googleTranslateEdition");
+const googleTranslateBasicFields = element("googleTranslateBasicFields");
+const googleTranslateAdvancedFields = element("googleTranslateAdvancedFields");
+const googleTranslateKey = element("googleTranslateKey");
+const googleTranslateSaveKey = element("googleTranslateSaveKey");
+const googleTranslateRemoveKey = element("googleTranslateRemoveKey");
+const googleTranslateKeyState = element("googleTranslateKeyState");
+const googleTranslateProjectId = element("googleTranslateProjectId");
+const googleTranslateImport = element("googleTranslateImport");
+const googleTranslateRemoveServiceAccount = element("googleTranslateRemoveServiceAccount");
+const googleTranslateServiceAccountState = element("googleTranslateServiceAccountState");
+const googleTranslateStatus = element("googleTranslateStatus");
 const dictionaryHint = element("dictionaryHint");
 const dictionaryCatalogList = element("dictionaryCatalogList");
 const dictionaryDownloadProgress = element("dictionaryDownloadProgress");
@@ -118,6 +131,8 @@ const meaningClose = element("meaningClose");
 const meaningCopy = element("meaningCopy");
 const meaningAiExplain = element("meaningAiExplain");
 const meaningAttribution = element("meaningAttribution");
+const meaningLoading = element("meaningLoading");
+const meaningLoadingText = element("meaningLoadingText");
 const startWithWindows = element("startWithWindows");
 const startMinimized = element("startMinimized");
 const aiFindModels = element("aiFindModels");
@@ -379,6 +394,9 @@ let desktopSettings = {
     floatingAiEnabled: false,
     dictionaryMeanings: false,
     dictionaryTypos: false,
+    googleTranslateEnabled: false,
+    googleTranslateEdition: "basic",
+    googleTranslateProjectId: "",
     autoUpdate: false,
     driveClientId: "",
     driveAutoSync: false,
@@ -575,6 +593,130 @@ function renderUpdateAuto() {
     updateAuto.setAttribute("aria-pressed", on ? "true" : "false");
     updateAuto.classList.toggle("primary", on);
 }
+function updateGoogleTranslateFields() {
+    const advanced = googleTranslateEdition.value === "advanced";
+    googleTranslateBasicFields.hidden = advanced;
+    googleTranslateAdvancedFields.hidden = !advanced;
+}
+function renderGoogleTranslateStatus(status) {
+    googleTranslateKeyState.textContent = status.apiKeyPresent
+        ? `API key saved (${status.apiKeyHint || "••••"})`
+        : "No API key saved";
+    googleTranslateRemoveKey.disabled = !status.apiKeyPresent;
+    if (status.serviceAccountPresent) {
+        const email = status.serviceAccountEmail || "service account";
+        const project = status.serviceAccountProjectId || status.projectId;
+        googleTranslateServiceAccountState.textContent = project
+            ? `${email} · project ${project}`
+            : email;
+    }
+    else {
+        googleTranslateServiceAccountState.textContent = "No service account imported";
+    }
+    googleTranslateRemoveServiceAccount.disabled = !status.serviceAccountPresent;
+    if (status.projectId && document.activeElement !== googleTranslateProjectId) {
+        googleTranslateProjectId.value = status.projectId;
+    }
+    const edition = status.edition === "advanced" ? "Advanced v3" : "Basic v2";
+    if (!status.enabled) {
+        googleTranslateStatus.textContent =
+            "Google Cloud Translation is off. Local dictionaries and configured AI fallback still work on the meaning shortcut.";
+    }
+    else {
+        const ready = edition === "Advanced v3"
+            ? status.serviceAccountPresent
+            : status.apiKeyPresent;
+        googleTranslateStatus.textContent = ready
+            ? `Google Cloud Translation is on (${edition}) and ready.`
+            : `Google Cloud Translation is on (${edition}), but ${edition === "Advanced v3" ? "no service account is imported" : "no API key is saved"} yet.`;
+    }
+}
+async function refreshGoogleTranslateStatus() {
+    if (!window.__TAURI__)
+        return;
+    try {
+        renderGoogleTranslateStatus(await invoke("google_translate_status"));
+    }
+    catch (error) {
+        googleTranslateStatus.textContent = String(error).slice(0, 240);
+    }
+}
+async function saveGoogleTranslateKey() {
+    if (!window.__TAURI__)
+        return;
+    const apiKey = googleTranslateKey.value.trim();
+    if (!apiKey) {
+        googleTranslateKeyState.textContent = "Paste an API key first.";
+        return;
+    }
+    googleTranslateSaveKey.disabled = true;
+    try {
+        await invoke("google_translate_save_key", { apiKey });
+        googleTranslateKey.value = "";
+        await refreshGoogleTranslateStatus();
+        showSettingsStatus("Google Cloud Translation API key saved in Windows Credential Manager.");
+    }
+    catch (error) {
+        googleTranslateKeyState.textContent = String(error).slice(0, 240);
+    }
+    finally {
+        googleTranslateSaveKey.disabled = false;
+    }
+}
+async function removeGoogleTranslateKey() {
+    if (!window.__TAURI__)
+        return;
+    googleTranslateRemoveKey.disabled = true;
+    try {
+        await invoke("google_translate_remove_key");
+        googleTranslateKey.value = "";
+        await refreshGoogleTranslateStatus();
+        showSettingsStatus("Google Cloud Translation API key removed.");
+    }
+    catch (error) {
+        googleTranslateKeyState.textContent = String(error).slice(0, 240);
+        googleTranslateRemoveKey.disabled = false;
+    }
+}
+async function importGoogleTranslateServiceAccount() {
+    if (!window.__TAURI__)
+        return;
+    googleTranslateImport.disabled = true;
+    try {
+        const path = await invoke("google_translate_pick_service_account");
+        if (!path)
+            return;
+        const status = await invoke("google_translate_import_service_account", { path });
+        googleTranslateProjectId.value =
+            status.projectId || status.serviceAccountProjectId || "";
+        renderGoogleTranslateStatus(status);
+        if (!status.enabled) {
+            googleTranslateStatus.textContent =
+                "Service account imported. Turn on Use Google Cloud Translation and choose Save settings to use it.";
+        }
+        showSettingsStatus("Service-account JSON imported; credential stored DPAPI-protected for this Windows account.");
+    }
+    catch (error) {
+        googleTranslateServiceAccountState.textContent = String(error).slice(0, 240);
+    }
+    finally {
+        googleTranslateImport.disabled = false;
+    }
+}
+async function removeGoogleTranslateServiceAccount() {
+    if (!window.__TAURI__)
+        return;
+    googleTranslateRemoveServiceAccount.disabled = true;
+    try {
+        await invoke("google_translate_remove_service_account");
+        await refreshGoogleTranslateStatus();
+        showSettingsStatus("Google Cloud Translation service account removed.");
+    }
+    catch (error) {
+        googleTranslateServiceAccountState.textContent = String(error).slice(0, 240);
+        googleTranslateRemoveServiceAccount.disabled = false;
+    }
+}
 function renderDesktopSettings(settings) {
     desktopSettings = settings;
     applyTheme(settings.theme);
@@ -623,6 +765,12 @@ function renderDesktopSettings(settings) {
     floatingAiEnabled.checked = settings.floatingAiEnabled;
     dictionaryMeanings.checked = Boolean(settings.dictionaryMeanings);
     dictionaryTypos.checked = Boolean(settings.dictionaryTypos);
+    googleTranslateEnabled.checked = Boolean(settings.googleTranslateEnabled);
+    googleTranslateEdition.value =
+        settings.googleTranslateEdition === "advanced" ? "advanced" : "basic";
+    googleTranslateProjectId.value = settings.googleTranslateProjectId ?? "";
+    googleTranslateKey.value = "";
+    updateGoogleTranslateFields();
     driveAutoSync.checked = Boolean(settings.driveAutoSync);
     barLanguage.value = barLanguageValue(settings);
     if (!recordingShortcut) {
@@ -749,6 +897,9 @@ function collectDesktopSettings() {
         floatingAiEnabled: floatingAiEnabled.checked,
         dictionaryMeanings: dictionaryMeanings.checked,
         dictionaryTypos: dictionaryTypos.checked,
+        googleTranslateEnabled: googleTranslateEnabled.checked,
+        googleTranslateEdition: googleTranslateEdition.value === "advanced" ? "advanced" : "basic",
+        googleTranslateProjectId: googleTranslateProjectId.value.trim(),
         autoUpdate: Boolean(desktopSettings.autoUpdate),
         driveAutoSync: driveAutoSync.checked,
     };
@@ -1387,6 +1538,10 @@ const SETTINGS_PANELS = {
         title: "Cloud AI Model and BYOK",
         description: "Choose a provider, endpoint and API key. Keys stay in Windows Credential Manager.",
     },
+    "google-translate": {
+        title: "Google Cloud Translation",
+        description: "Optional Google Cloud Translation Basic v2 or Advanced v3 on an explicit meaning shortcut after local dictionaries miss.",
+    },
     network: {
         title: "Network & Proxy",
         description: "Manual proxy settings and endpoint tests for cloud AI and model downloads.",
@@ -1440,6 +1595,9 @@ const SETTINGS_DEEP_LINKS = {
     local: "local-ai",
     "cloud-ai": "cloud-ai",
     ai: "cloud-ai",
+    "google-translate": "google-translate",
+    translate: "google-translate",
+    translation: "google-translate",
     network: "network",
     apps: "apps",
     backup: "backup",
@@ -1668,6 +1826,9 @@ function activateSettingsPanel(key, scrollTarget) {
         void loadIssues();
         void loadGitHubTokenStatus();
         void loadGitHubIssues(false);
+    }
+    if (panelKey === "google-translate") {
+        void refreshGoogleTranslateStatus();
     }
     if (!scrollTarget) {
         settingsBody.scrollTop = 0;
@@ -2514,6 +2675,15 @@ let meaningOpenedAt = 0;
 let meaningShortcutGuardUntil = 0;
 let meaningExplainQuery = "";
 let currentMeaningResult = null;
+let meaningLookupActive = false;
+function cancelMeaningLookup() {
+    if (!meaningLookupActive)
+        return;
+    meaningLookupActive = false;
+    if (window.__TAURI__) {
+        void invoke("meaning_lookup_cancel").catch(() => undefined);
+    }
+}
 function hideMeaningSuggestForm() {
     meaningSuggestForm.hidden = true;
     meaningSuggestStatus.textContent = "";
@@ -2524,7 +2694,9 @@ function hideMeaningSuggestForm() {
 }
 function hideMeaningPopup() {
     meaningSeq += 1;
+    cancelMeaningLookup();
     meaningPopup.hidden = true;
+    meaningLoading.hidden = true;
     meaningBody.replaceChildren();
     meaningStatus.textContent = "";
     meaningAttribution.textContent = "";
@@ -2536,6 +2708,23 @@ function hideMeaningPopup() {
     currentMeaningResult = null;
     lastMeaningText = "";
     meaningCopy.disabled = true;
+}
+function showMeaningLoading(query, message) {
+    currentMeaningResult = null;
+    meaningExplainQuery = "";
+    lastMeaningText = "";
+    meaningPopup.hidden = false;
+    meaningWord.textContent = query || "Word meaning";
+    meaningSource.hidden = true;
+    meaningStatus.textContent = "";
+    meaningAttribution.textContent = "";
+    meaningBody.replaceChildren();
+    meaningAiExplain.hidden = true;
+    meaningSuggest.hidden = true;
+    meaningSuggestForm.hidden = true;
+    meaningCopy.disabled = true;
+    meaningLoadingText.textContent = message;
+    meaningLoading.hidden = false;
 }
 function meaningIsBengali(line) {
     return /[\u0980-\u09FF]/.test(line);
@@ -2560,6 +2749,7 @@ function currentMeaningQuery() {
     return value.slice(left, right).trim();
 }
 function renderMeaningResult(result, fallbackQuery) {
+    meaningLoading.hidden = true;
     currentMeaningResult = result;
     meaningWord.textContent = result.query || fallbackQuery || "Meaning";
     meaningBody.replaceChildren();
@@ -2643,6 +2833,19 @@ function renderMeaningResult(result, fallbackQuery) {
         lastMeaningText = result.text;
         meaningAttribution.textContent = "AI result · not stored or learned";
     }
+    else if (result.source === "google_translate") {
+        meaningSource.textContent = result.model || "Google Cloud Translation";
+        meaningSource.hidden = false;
+        meaningStatus.textContent =
+            "Not in the local dictionary — translated with Google Cloud Translation.";
+        const text = document.createElement("p");
+        text.className = "meaning-translate-text";
+        text.textContent = result.text;
+        meaningBody.append(text);
+        lastMeaningText = result.text;
+        meaningAttribution.textContent =
+            "Google Cloud Translation · not stored or learned";
+    }
     else {
         meaningStatus.textContent = result.message || "No meaning found.";
     }
@@ -2725,28 +2928,21 @@ async function lookupMeaningFromEditor() {
         return;
     }
     const query = currentMeaningQuery();
-    meaningPopup.hidden = false;
+    const seq = ++meaningSeq;
     meaningOpenedAt = performance.now();
-    currentMeaningResult = null;
-    meaningWord.textContent = query || "Word meaning";
-    meaningSource.hidden = true;
-    meaningAttribution.textContent = "";
-    meaningBody.replaceChildren();
-    meaningSuggest.hidden = true;
-    meaningSuggestForm.hidden = true;
-    meaningCopy.disabled = true;
-    lastMeaningText = "";
+    showMeaningLoading(query, "Looking up…");
     if (!query) {
+        meaningLoading.hidden = true;
         meaningStatus.textContent =
             "Select a word or place the caret on a word in the editor.";
         return;
     }
-    meaningStatus.textContent = "Looking up…";
-    const seq = ++meaningSeq;
     if (!window.__TAURI__) {
+        meaningLoading.hidden = true;
         meaningStatus.textContent = "Meaning lookup needs the desktop app.";
         return;
     }
+    meaningLookupActive = true;
     try {
         const result = await invoke("dictionary_lookup", {
             query,
@@ -2754,11 +2950,14 @@ async function lookupMeaningFromEditor() {
         });
         if (seq !== meaningSeq || meaningPopup.hidden)
             return;
+        meaningLookupActive = false;
         renderMeaningResult(result, query);
     }
     catch (error) {
         if (seq !== meaningSeq || meaningPopup.hidden)
             return;
+        meaningLookupActive = false;
+        meaningLoading.hidden = true;
         meaningStatus.textContent = String(error);
     }
 }
@@ -3126,6 +3325,9 @@ async function saveDesktopSettings(announce = false) {
         settings,
     });
     renderDesktopSettings(saved);
+    if (!settingsSheet.hidden) {
+        void refreshGoogleTranslateStatus();
+    }
     void loadStartupStatus();
     const warning = await takeShortcutWarning();
     if (warning) {
@@ -3492,6 +3694,7 @@ function wireBackupEvents() {
             if (!remember)
                 clearPassphraseInputs();
             await loadDesktopSettings();
+            void refreshGoogleTranslateStatus();
             await loadStartupStatus();
             await loadLearnedData();
             await refreshBackupStatus();
@@ -3546,6 +3749,7 @@ function openSettings(focusAi = false) {
     clearSettingsSearch(false);
     buildSettingsSearchIndex();
     void loadDictionaryStatus();
+    void refreshGoogleTranslateStatus();
     void loadLearnedData();
     activateSettingsPanel(focusAi ? "cloud-ai" : activeSettingsPanel);
     element("settingsClose").focus();
@@ -4632,6 +4836,21 @@ function wireEvents() {
         void loadDictionaryCatalog();
         void loadSharedDictionaryStatus();
         void loadSharedSuggestions();
+    });
+    googleTranslateEdition.addEventListener("change", () => {
+        updateGoogleTranslateFields();
+    });
+    googleTranslateSaveKey.addEventListener("click", () => {
+        void saveGoogleTranslateKey();
+    });
+    googleTranslateRemoveKey.addEventListener("click", () => {
+        void removeGoogleTranslateKey();
+    });
+    googleTranslateImport.addEventListener("click", () => {
+        void importGoogleTranslateServiceAccount();
+    });
+    googleTranslateRemoveServiceAccount.addEventListener("click", () => {
+        void removeGoogleTranslateServiceAccount();
     });
     sharedDictionarySync.addEventListener("click", () => {
         void syncSharedDictionary();

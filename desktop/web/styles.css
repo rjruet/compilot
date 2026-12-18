@@ -760,6 +760,12 @@ textarea#editor::placeholder { color: var(--placeholder); }
 .field { display: flex; flex-direction: column; gap: 7px; font-size: 12px; color: var(--muted); min-width: 0; }
 .field output { color: var(--text); font-variant-numeric: tabular-nums; }
 
+.google-translate-fields {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+
 select, input[type="text"], input[type="password"], input[type="number"] {
   appearance: none;
   width: 100%;
@@ -2682,6 +2688,42 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
   line-height: 1.45;
 }
 
+.meaning-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.meaning-loading[hidden] {
+  display: none;
+}
+
+.meaning-spinner {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: meaning-spin 700ms linear infinite;
+}
+
+@keyframes meaning-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meaning-spinner {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
 .meaning-body {
   min-height: 0;
   overflow-y: auto;
@@ -2743,6 +2785,15 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
 }
 
 .meaning-ai-text {
+  margin: 0;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.meaning-translate-text {
   margin: 0;
   color: var(--text);
   font-size: 12.5px;

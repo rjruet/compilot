@@ -44,6 +44,85 @@ See `docs/release-setup.md` for the secrets and signing setup.
   installed public-artifact/clean-profile checks remain pending; no workflow is
   **Verified**.
 
+## 2026-12-18 - Immediate meaning popup and optional Google Cloud Translation fallback
+
+- **Immediate loading popup:** `trigger_external_meaning` now shows the
+  pre-created non-activating `meaning-popup` loading frame (`phase: loading`,
+  quick cursor anchor) before any UIA/clipboard selection capture or network
+  call; `assist::read_meaning_surface` runs in `spawn_blocking`, the popup
+  re-anchors to the captured selection/caret, and `MEANING_POPUP_GENERATION` /
+  `MEANING_LOOKUP_GENERATION` plus `show_meaning_loading` / cancellation checks
+  drop stale capture or result frames. Closing, hiding, foreground change,
+  typing, Esc, or a new shortcut increments both generations and cancels the
+  stale lookup; the foreground watcher invalidates immediately. The editor
+  `lookupMeaningFromEditor` popup shows an inline spinner before awaiting
+  `dictionary_lookup` and calls `meaning_lookup_cancel` when hidden. Both
+  external and editor popups render a Google Cloud Translation badge/body and
+  reduced-motion spinner styling.
+- **Lookup order and privacy:** `compute_definition` resolves installed offline
+  `.lekhokdict` pack -> synced shared side dictionary cache -> optional Google
+  Cloud Translation (Basic v2 or Advanced v3) -> the existing app AI source
+  (`assist_ai_source == "local"` uses the local `.lekhokmodel` path, otherwise
+  the configured cloud AI source) with `DICTIONARY_PROMPT`.
+  Privacy field/site/app/secret gates and incognito apply before any network
+  stage; explicit action only, no typing-path network. Google failures, missing
+  credentials or empty output silently fall through to AI; the final error is
+  shown only when every stage fails. `DefinitionResult.source` adds
+  `google_translate` plus the provider label.
+- **Google Cloud Translation client:** new
+  `desktop/src-tauri/src/google_translate.rs`. Basic v2 stores the API key in
+  Windows Credential Manager service `app.lekhok.desktop.translate` and sends
+  it only in `x-goog-api-key` to the fixed v2 endpoint (never in a URL or log).
+  Advanced v3 validates imported service-account JSON (type, email, project ID,
+  PKCS#8 RSA key), stores the minimal credential in a Windows
+  DPAPI-protected file (`google-translate-service-account.bin`), mints a
+  short-lived RS256 JWT and exchanges it at the fixed token URL with
+  `cloud-translation` scope, caches the access token in memory only (bounded
+  expiry, cleared on save/remove), and posts to the fixed v3
+  `projects/{projectId}/locations/global:translateText` endpoint with a Bearer
+  header. Target is `en` for Bengali-script input and `bn` otherwise; output is
+  cleaned/bounded; errors are sanitized and credentials never logged.
+- **Settings, backup and sync:** added
+  `DesktopSettings.google_translate_enabled` (off),
+  `google_translate_edition` (`basic`/`advanced`), and
+  `google_translate_project_id` (non-secret), with serde defaults,
+  normalization/migration, backup snapshot/merge and portable sync inclusion of
+  only the non-secret fields. New Settings -> **Google Cloud Translation**
+  panel (nav/search-indexed) has off-by-default enable toggle, edition selector,
+  Basic API key save/remove, Advanced project ID + service-account import/remove,
+  masked credential statuses and privacy notes; importing a service account
+  sets Advanced edition and the project ID. New commands
+  `google_translate_status`, `google_translate_save_key`,
+  `google_translate_remove_key`, `google_translate_pick_service_account`,
+  `google_translate_import_service_account`,
+  `google_translate_remove_service_account`. Keys, service-account private key
+  and tokens are excluded from settings, backups and sync snapshots.
+- **Tests/gate:** desktop Rust **175 passed / 5 ignored** (+11: 8
+  `google_translate` tests for target script direction, service-account
+  validation, Basic header key/response/error sanitization, Advanced v3 JWT
+  token exchange/cache path, JWT claims and output cleanup; 3 main tests for
+  settings sanitization, non-secret backup fields and lookup order); npm build
+  + **86 tests** (+6 static `google-translate.test.mjs`); core **195 passed /
+  2 ignored**; `predict_bench` 640 calls p50 **0.1853 ms** / p95 **0.3989 ms**
+  / mean **0.1970 ms**; bench **10 + 1 tests** + `--check` PASS (175 samples,
+  p50 **0.003 ms** / p95 **0.005 ms** / p99 **0.011 ms**; typos/grammar 100%,
+  LID 99.1%); `langpacks` PASS (20 packs/60 cases/100%); `ablation` PASS (0.0
+  delta); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23
+  passed** + release DLL; mobile core **157 passed**; caret **23 passed / 2
+  ignored**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL** +
+  privacy guard PASS; contrast **174 pairs, 0 below threshold, 12 manual
+  review**; format, version and Android core sync PASS. Note: the local
+  desktop test run required `TEMP`/`TMP` set to the approved
+  `...\Temp\opencode` folder because the default temp folder held a
+  pre-existing file lock affecting two unrelated `ai_profiles` temp-file tests;
+  rerun under the approved temp passed all 175.
+- **Pending:** live UI/API checks (shortcut spinner and re-anchor, close/typing
+  cancel in editor and named apps, real Google Cloud Translation Basic v2 and
+  Advanced v3 credentials/quotas/errors, Settings credential save/import/remove
+  through real dialogs, installed public artifact) were not run; no workflow is
+  **Verified**. Branch `feat/immediate-meaning-popup-translation`; current
+  public release remains `v0.1.28-preview` (no new release cut in this change).
+
 ## 2026-12-18 - v0.1.28-preview release prep
 
 - **Release prep:** combined Slice A/B/C commits on public `main` (`548d729`,

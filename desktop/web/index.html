@@ -353,6 +353,10 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 18h9.2a3.8 3.8 0 0 0 .5-7.6A5.7 5.7 0 0 0 6.2 9.7 4.2 4.2 0 0 0 7.5 18z"/><circle cx="12" cy="12.5" r="1.6"/><path d="M12 14.1v2.2"/></svg>
               <span>Cloud AI Model and BYOK</span>
             </button>
+            <button class="settings-nav-item" type="button" data-settings-target="google-translate">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.5h9M9 4.5v2M6.7 6.5c.5 3 2.4 5.5 5.3 7M11.8 6.5c-.5 3-2.5 5.5-5.5 7M14 19.5l3-8 3 8M15 17h4"/></svg>
+              <span>Google Cloud Translation</span>
+            </button>
             <button class="settings-nav-item" type="button" data-settings-target="network">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.7 12h16.6M12 3.5c2.4 2.3 3.7 5.1 3.7 8.5s-1.3 6.2-3.7 8.5c-2.4-2.3-3.7-5.1-3.7-8.5S9.6 5.8 12 3.5z"/></svg>
               <span>Network &amp; Proxy</span>
@@ -636,7 +640,7 @@
                   <span class="muted" id="sharedDictionaryProgressText">Starting…</span>
                 </div>
                 <p class="ai-note" id="sharedDictionaryHint" role="status" aria-live="polite">
-                  Lookup order: installed offline pack, then the synced shared side dictionary, then optional explicit AI fallback.
+                  Lookup order: installed offline pack, then the synced shared side dictionary, then optional Google Cloud Translation and explicit AI fallback.
                 </p>
                 <div class="local-runtime">
                   <span><strong>Shared dictionary suggestions</strong></span>
@@ -1216,6 +1220,80 @@
               </section>
             </section>
 
+            <section class="settings-panel" data-settings-panel="google-translate" role="region" aria-label="Google Cloud Translation" hidden>
+              <section class="sheet-section" id="googleTranslateSection">
+                <div class="sheet-section-head">
+                  <h3>Google Cloud Translation</h3>
+                  <span class="muted">Optional online translation on an explicit meaning shortcut after local dictionaries miss.</span>
+                </div>
+                <label class="toggle-row">
+                  <input id="googleTranslateEnabled" type="checkbox" />
+                  <span>
+                    <strong>Use Google Cloud Translation</strong>
+                    <small>
+                      Off by default. On an explicit meaning shortcut, only the selected word or
+                      short phrase is sent, and only after the installed offline pack and synced
+                      shared side dictionary have no entry. Sensitive fields, blocked apps and
+                      incognito stay off. If translation fails, Lekhok quietly falls through to the
+                      configured AI source below.
+                    </small>
+                  </span>
+                </label>
+                <div class="google-translate-fields">
+                  <label class="field" for="googleTranslateEdition">
+                    <span>Google Cloud Translation edition</span>
+                    <select id="googleTranslateEdition">
+                      <option value="basic">Basic v2 (API key)</option>
+                      <option value="advanced">Advanced v3 (service account)</option>
+                    </select>
+                  </label>
+                  <div id="googleTranslateBasicFields">
+                  <label class="field" for="googleTranslateKey">
+                    <span>
+                      API key
+                      <span class="ai-note">Windows Credential Manager · leave blank to keep a saved key</span>
+                    </span>
+                    <input id="googleTranslateKey" type="password" autocomplete="off" placeholder="paste a Google Cloud Translation API key" />
+                  </label>
+                  <div class="row">
+                    <div class="pause-group">
+                      <button class="ghost" id="googleTranslateSaveKey" type="button">Save API key</button>
+                      <button class="ghost" id="googleTranslateRemoveKey" type="button" disabled>Remove API key</button>
+                      <span class="muted" id="googleTranslateKeyState" role="status" aria-live="polite">No API key saved</span>
+                    </div>
+                  </div>
+                </div>
+                <div id="googleTranslateAdvancedFields" hidden>
+                  <label class="field" for="googleTranslateProjectId">
+                    <span>Google Cloud project ID</span>
+                    <input id="googleTranslateProjectId" type="text" spellcheck="false" autocomplete="off" placeholder="my-gcp-project" />
+                  </label>
+                  <div class="row">
+                    <div class="pause-group">
+                      <button class="ghost" id="googleTranslateImport" type="button">Import service-account JSON…</button>
+                      <button class="ghost" id="googleTranslateRemoveServiceAccount" type="button" disabled>Remove service account</button>
+                      <span class="muted" id="googleTranslateServiceAccountState" role="status" aria-live="polite">No service account imported</span>
+                    </div>
+                  </div>
+                  <p class="ai-note">
+                    Advanced v3 does not accept API keys. Import the downloaded Google service-account
+                    JSON file; Lekhok keeps only the email, project ID and private key in a
+                    DPAPI-protected file on this Windows account and exchanges a short-lived token in
+                    memory. The credential file is never included in backups or sync.
+                  </p>
+                </div>
+                </div>
+                <p class="ai-note" id="googleTranslateStatus" role="status" aria-live="polite">
+                  Google Cloud Translation is off.
+                </p>
+                <p class="ai-note">
+                  Basic v2 sends the API key in the request header, never in a URL or log. Only the
+                  explicit meaning shortcut can call Google Cloud Translation; the typing path stays
+                  local and no telemetry is recorded.
+                </p>
+              </section>
+            </section>
+
             <section class="settings-panel" data-settings-panel="network" role="region" aria-label="Network &amp; Proxy" hidden>
               <section class="sheet-section" id="networkSection">
                 <div class="sheet-section-head">
@@ -1702,6 +1780,10 @@
         <button class="icon-button" id="meaningClose" type="button" aria-label="Close meaning">✕</button>
       </header>
       <p class="meaning-status" id="meaningStatus" role="status" aria-live="polite"></p>
+      <div class="meaning-loading" id="meaningLoading" role="status" aria-live="polite" hidden>
+        <span class="meaning-spinner" aria-hidden="true"></span>
+        <span id="meaningLoadingText">Looking up…</span>
+      </div>
       <div class="meaning-body" id="meaningBody"></div>
       <form class="meaning-suggest-form" id="meaningSuggestForm" hidden>
         <div class="sheet-section-head">
