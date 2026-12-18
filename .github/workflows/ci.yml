@@ -114,6 +114,9 @@ jobs:
 
       # Tests only: no `tauri build`, so no WebView2 SDK or signing is required.
       - name: Run desktop tests
+        env:
+          LEKHOK_GOOGLE_CLIENT_ID: ${{ vars.LEKHOK_GOOGLE_CLIENT_ID }}
+          LEKHOK_GOOGLE_CLIENT_SECRET: ${{ secrets.LEKHOK_GOOGLE_CLIENT_SECRET }}
         run: cargo test --manifest-path desktop/src-tauri/Cargo.toml
 
   caret-icon:
@@ -292,7 +295,32 @@ jobs:
 
       - name: Build NSIS installer
         working-directory: desktop
+        env:
+          LEKHOK_GOOGLE_CLIENT_ID: ${{ vars.LEKHOK_GOOGLE_CLIENT_ID }}
+          LEKHOK_GOOGLE_CLIENT_SECRET: ${{ secrets.LEKHOK_GOOGLE_CLIENT_SECRET }}
         run: npx tauri build
+
+      - name: Verify embedded Google OAuth defaults
+        shell: pwsh
+        run: |
+          $info = Join-Path $env:RUNNER_TEMP "lekhok-build-info.txt"
+          $env:LEKHOK_BUILD_INFO = $info
+          $exe = "desktop/src-tauri/target/release/lekhok-desktop.exe"
+          $process = Start-Process -FilePath $exe -ArgumentList "--build-info" -PassThru -Wait
+          if ($process.ExitCode -ne 0) {
+            throw "build-info probe exited $($process.ExitCode)"
+          }
+          if (-not (Test-Path $info)) {
+            throw "build-info probe wrote no file"
+          }
+          $text = Get-Content $info -Raw
+          if ($text -notmatch "google_oauth_client=builtin") {
+            throw "desktop binary lacks the built-in Google OAuth client ID"
+          }
+          if ($text -notmatch "google_oauth_client_secret=embedded") {
+            throw "desktop binary lacks the embedded Google OAuth client secret"
+          }
+          $text
 
       - name: Verify the TSF payload is bundled
         shell: pwsh

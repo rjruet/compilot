@@ -212,12 +212,29 @@ the typing path:
   snapshot `lekhok-sync.lekbackup`. There are no per-device folders or files;
   every device logged into that account reads, merges, updates and writes the
   same shared snapshot. Another Google account has its own separate Drive
-  folder. The refresh token and optional client secret live in Windows
-  Credential Manager; access tokens stay in memory. The folder is created with
-  `appProperties` (`lekhokKind=root`) and verified before every sync; a
-  duplicate/missing/changed folder or a changed Google account fails closed and
-  requires explicit confirmation/repair. Each device confirms the shared folder
-  once before its first sync (`drive_confirm_folder`).
+  folder. The refresh token and optional user-supplied client secret live in
+  Windows Credential Manager; access tokens stay in memory. The folder is
+  created with `appProperties` (`lekhokKind=root`) and verified before every
+  sync; a duplicate/missing/changed folder or a changed Google account fails
+  closed and requires explicit confirmation/repair. Each device confirms the
+  shared folder once before its first sync (`drive_confirm_folder`).
+- **Built-in Google OAuth client defaults:** `backup.rs` carries the public
+  desktop client ID for the `lekhok-sync` Google Cloud project
+  (`DEFAULT_GOOGLE_CLIENT_ID`). `build.rs` reads the optional
+  `LEKHOK_GOOGLE_CLIENT_ID` and `LEKHOK_GOOGLE_CLIENT_SECRET` build environment
+  variables and writes them to a generated `OUT_DIR` source file; it never
+  prints the secret and the repository never stores it. CI desktop tests and
+  both installer/release builds receive the repo variable and secret, and
+  `--build-info` reports presence only (`google_oauth_client=builtin`,
+  `google_oauth_client_secret=embedded|missing`). With blank Advanced fields,
+  clicking Sync resolves the built-in client so any user can sign in with their
+  own Gmail/Google account and get an encrypted snapshot in that account's own
+  Drive. Non-empty Advanced fields override the client ID and bind any
+  user-supplied secret in Credential Manager only after a successful sign-in;
+  a custom client never borrows the built-in secret. Built-in secrets are
+  never written to settings, Credential Manager, backups, sync payloads or
+  logs. The Sync page opens the passphrase prompt if it is missing when folder
+  confirmation or a sync needs one.
 - **Portable sync data:** `drive_sync.rs` carries portable settings (themes,
   shortcuts, writing/ghost/assist/startup-independent toggles), app
   permissions and per-app styles, the learned profile, non-secret AI endpoint

@@ -1368,14 +1368,15 @@
                 </div>
                 <hr class="sync-divider" />
                 <p class="ai-note sync-explainer">
-                  Enabling Sync keeps your Lekhok settings, app permissions and
-                  learned data up to date across all your devices. Data is
-                  encrypted on this computer and stored in one shared
-                  <code>app.lekhok.desktop</code> folder in your Google Drive.
-                  All devices signed into this Google account share, merge and
-                  update the same encrypted data; another Google account has its
-                  own separate folder. API keys, OAuth tokens and machine-local
-                  settings are never synced.
+                  Click <strong>Sync</strong> to sign in with your own Google
+                  account in a browser tab. Enabling Sync keeps your Lekhok
+                  settings, app permissions and learned data up to date across
+                  all your devices. Data is encrypted on this computer and
+                  stored in one shared <code>app.lekhok.desktop</code> folder in
+                  your Google Drive. All devices signed into the same Google
+                  account share, merge and update the same encrypted data;
+                  another Google account has its own separate folder. API keys,
+                  OAuth tokens and machine-local settings are never synced.
                 </p>
                 <p class="ai-note" id="backupDriveStatus" role="status" aria-live="polite">Checking Google Drive status…</p>
                 <div class="sync-confirm" id="syncConfirmSection" hidden>
@@ -1422,11 +1423,18 @@
                       <small>Off by default. While Lekhok is open, connected, the shared folder is confirmed and the passphrase is in memory, changes merge and upload about once a minute.</small>
                     </span>
                   </label>
+                  <p class="ai-note sync-oauth-note" id="driveOAuthNote">
+                    The built-in Lekhok Google OAuth desktop client is used
+                    automatically so each user can sign in with their own
+                    Gmail/Google account. Leave the fields below blank unless
+                    you are overriding it with your own Google Cloud OAuth
+                    desktop client for testing or a custom project.
+                  </p>
                   <div class="backup-fields">
-                    <label for="driveClientId">Google OAuth desktop client ID</label>
-                    <input id="driveClientId" type="text" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com" />
-                    <label for="driveClientSecret">Client secret (optional, stored in Credential Manager)</label>
-                    <input id="driveClientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="Only if Google requires one" />
+                    <label for="driveClientId">Google OAuth desktop client ID (optional override)</label>
+                    <input id="driveClientId" type="text" autocomplete="off" spellcheck="false" placeholder="Built-in Lekhok client — leave blank to use it" />
+                    <label for="driveClientSecret">Client secret (optional override, stored in Credential Manager)</label>
+                    <input id="driveClientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="Built-in client is used automatically when blank" />
                   </div>
                   <div class="row">
                     <button class="ghost" id="driveConnect" type="button">Connect Google Drive</button>
