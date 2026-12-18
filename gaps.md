@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (v0.1.25-preview release prep: built-in Google OAuth desktop client defaults for Sync)
+**Last revised:** 2026-12-18 (v0.1.25-preview publication: built-in Google OAuth desktop client defaults for Sync)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,21 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 49 (2026-12-18, v0.1.25-preview publication):**
+PR #96 merged (`7baa0c7`), tag `v0.1.25-preview` pushed, release run
+**50297598677** succeeded and published pre-release
+https://github.com/rjruet/compilot-release/releases/tag/v0.1.25-preview
+(2026-12-18T12:51:12Z); every downloaded asset matched `SHA256SUMS.txt`:
+installer `8098e792…` 11,758,940 bytes, portable ZIP `07e9adb6…` 6,026,510
+bytes containing `lekhok-desktop.exe` (17,552,896 bytes), APK `ddad0243…`
+20,099,675 bytes, standalone EXE `ce1e17e5…` 17,552,896 bytes. Standalone EXE
+`--build-info` reports `version=0.1.25-preview` / `ghost_model=gpt-6-luna` /
+`google_oauth_client=builtin` / `google_oauth_client_secret=embedded`;
+Authenticode `NotSigned`; signing notes `Unsigned preview` /
+`Debug key (preview only)`. Live built-in Google sign-in/own-Gmail folder/
+two-device/conflict/wrong-passphrase UI, installed public-artifact and
+clean-profile checks remain pending; preview only (no Verified workflows).
 
 **Revision 48 (2026-12-18, v0.1.25-preview release prep):**
 PR #95 merged (`adb413d`) with the built-in Google OAuth desktop client
