@@ -6,7 +6,7 @@
 **Latest desktop slice (v0.1.15-preview, 2026-12-16):** learned prefix buckets bound completion lookup in the shared core; local offers paint on the first observed line change and completed words are also learned at word boundaries (chat Send capture). The overlay shows `Local` / `AI` / `AI fix` source badges and a visible secondary AI lane (drafting placeholder, streamed continuation, then ready alternate) while a local suggestion stays primary. A separate opt-in **Proofread with AI** pass aligns corrected text into exact single-token `old → new` fix chips (`OfferOrigin::AiFix`, never learned, never replacing local/fix chips; multi-token/word-count rewrites rejected). Metadata-only diagnostics (`assist_diagnostics`) report app, reader, gate, counts, timing and hide reasons with no text/titles/URLs/keys/paths; text-bearing traces were scrubbed. Notepad++ Scintilla reads text before the caret and its suffix for span-safe mid-line fixes; Chromium contenteditables (WhatsApp Web) gain a bounded raw-view fallback and Chat classification. No live named-app UI acceptance was run for this slice.
 
 **Scope:** the Phase 1 correctness slice, the Phase 2 DPAPI/encrypted-backup slice, the Phase 3 opt-in metadata-only GitHub issue reporting slice and the Phase 4 shared `app.lekhok.desktop` Drive sync + Sync/Backup UI slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.23-preview (Tauri v2, Windows), Android IME v0.1.23-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
+**Build:** desktop v0.1.24-preview (Tauri v2, Windows), Android IME v0.1.24-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -24,6 +24,23 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-18 - v0.1.24-preview release prep
+
+- **Release prep:** PR #92 merged (`f2fa3a9`, Phase 4 shared
+  `app.lekhok.desktop` Drive sync and Sync/Backup UI). Version bumped to
+  `0.1.24-preview` (`version_code=124`) across core/desktop/core-ffi/bench/
+  windows-ime manifests and lockfiles, `desktop/package.json`,
+  `desktop/src-tauri/tauri.conf.json` and `android/app/build.gradle.kts`;
+  `node scripts/verify-version.mjs v0.1.24-preview` PASS. Android native core
+  rebuilt for all three ABIs with `-SkipBindings`, `android/core-artifacts.json`
+  synced (core 0.1.24-preview) and `check-android-core-sync.mjs` PASS. Release
+  notes added at `docs/release-notes/0.1.24-preview.md`; preview only (no
+  signing secrets, no Verified workflows); tag/publish recorded after the
+  release run.
+- **Post-bump reruns:** core **189 passed / 2 ignored**; desktop **150 passed /
+  5 ignored**; npm build + **68 tests**; Android **29 JVM tests** + debug APK
+  **BUILD SUCCESSFUL**; version verifier and Android core sync PASS.
 
 ## 2026-12-18 - Phase 4 shared app.lekhok.desktop Drive sync and Sync/Backup UI
 

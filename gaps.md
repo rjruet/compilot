@@ -221,6 +221,19 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
+**Revision 45 (2026-12-18, v0.1.24-preview release prep):**
+PR #92 merged (`f2fa3a9`) with the Phase 4 shared per-account
+`app.lekhok.desktop` Drive sync and Sync/Backup UI slice. Version bumped to
+`0.1.24-preview` (`version_code=124`) across core/desktop/core-ffi/bench/
+windows-ime manifests and lockfiles, `desktop/package.json`,
+`desktop/src-tauri/tauri.conf.json` and `android/app/build.gradle.kts`;
+`verify-version.mjs v0.1.24-preview` PASS; Android native core rebuilt 3 ABIs
+and `android/core-artifacts.json` synced (core 0.1.24-preview), sync PASS;
+release notes `docs/release-notes/0.1.24-preview.md` added; post-bump core
+189/2 ignored, desktop 150/5 ignored, npm build + 68 tests, Android 29 JVM +
+debug APK BUILD SUCCESSFUL. Preview only (no signing secrets, no Verified
+workflows); tag/publish recorded after the release run.
+
 **Revision 44 (2026-12-18, Phase 4 shared app.lekhok.desktop Drive sync and Sync/Backup UI):**
 Desktop Drive sync now uses the visible least-privilege `drive.file` scope and
 one `app.lekhok.desktop` folder per Google account containing one shared
