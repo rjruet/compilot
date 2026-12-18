@@ -581,7 +581,7 @@ flowchart LR
 
 ### Public builds
 
-The source repository is private at
+The source repository is public at
 [`rjruet/compilot`](https://github.com/rjruet/compilot) under the MIT License.
 Windows installers and Android APKs are published from GitHub Actions to the
 public [`rjruet/compilot-release`](https://github.com/rjruet/compilot-release)

@@ -1,6 +1,6 @@
 # GitHub release setup
 
-The source repository is private. Public builds are published to a separate
+The source repository is public. Public builds are published to a separate
 public repository, `rjruet/compilot-release`, by the `Release` workflow. The
 public repository contains release assets, support documents and the public
 issue tracker only; it never contains source code or signing keys.
