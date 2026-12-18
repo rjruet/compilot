@@ -40,6 +40,18 @@ setup.
 - **Post-bump reruns:** core **189 passed / 2 ignored**; desktop **140 passed /
   5 ignored**; npm build + **62 tests**; Android **29 JVM tests** + debug APK
   **BUILD SUCCESSFUL**; version verifier and Android core sync PASS.
+- **Preview release published (v0.1.23-preview, 2026-12-18T09:30:31Z):** PR #90
+  merged as `c173ea3`; tag `v0.1.23-preview` pushed; release run **50265608928**
+  succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.23-preview as a
+  pre-release. Every downloaded asset matched `SHA256SUMS.txt`: installer
+  `914f8cb1…` 11,619,944 bytes; portable ZIP `1ba25e5b…` 5,815,385 bytes
+  (contains `lekhok-desktop.exe` 16,928,768 bytes); APK `8f2e0444…` 20,099,675
+  bytes; standalone EXE `4799cae4…` 16,928,768 bytes. Standalone EXE
+  `--build-info` reports `version=0.1.23-preview` / `ghost_model=gpt-6-luna`;
+  Authenticode `NotSigned`; signing notes `Unsigned preview` /
+  `Debug key (preview only)`. Live issue-report UI, installed public-artifact
+  and clean-profile checks remain pending; no workflow is Verified.
 
 ## 2026-12-18 - Phase 3 opt-in metadata-only GitHub issue reporting
 
