@@ -174,6 +174,24 @@ Only use a stable tag (`v0.1.1` pushed as a tag, or channel `stable`) after:
 - The three `gaps.md` §2.5 workflows are Verified.
 - The privacy policy, support page, and changelog are published.
 
+## 5a. Shared side dictionary releases
+
+The desktop shared side-dictionary catalog is pinned in
+`desktop/src-tauri/src/dictionary.rs` (`SHARED_CATALOG`). It points at a
+versioned open-license `.lekhokdict` asset in a public
+`rjruet/compilot-release` release; the initial asset is
+`shared-dictionary-2026.12.18` / `lekhok-shared-side-2026.12.18.lekhokdict`
+(4,802 bytes, SHA-256
+`14ca7e8c827b42101b59abfbc5c3973e2813a14169b0a6aa4c2bc8a2628c7050`) with
+`SHA256SUMS.txt`. Never overwrite a published tag, asset, or checksum.
+
+User suggestions are explicit and local-only
+(`shared-dictionary-suggestions.json`); export them from Settings → Offline
+Dictionary, review licenses/attribution and meanings, then build the next
+versioned pack with `scripts/build-dictionary-pack.mjs`, publish it with its
+`SHA256SUMS.txt`, and update the pinned id/version/URL/bytes/SHA-256 and tests
+in the same change. No app workflow uploads suggestions automatically.
+
 ## 6. What runs on push
 
 `.github/workflows/ci.yml` runs on every push and pull request:

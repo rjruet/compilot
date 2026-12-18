@@ -6,7 +6,7 @@
 **Latest desktop slice (v0.1.15-preview, 2026-12-16):** learned prefix buckets bound completion lookup in the shared core; local offers paint on the first observed line change and completed words are also learned at word boundaries (chat Send capture). The overlay shows `Local` / `AI` / `AI fix` source badges and a visible secondary AI lane (drafting placeholder, streamed continuation, then ready alternate) while a local suggestion stays primary. A separate opt-in **Proofread with AI** pass aligns corrected text into exact single-token `old → new` fix chips (`OfferOrigin::AiFix`, never learned, never replacing local/fix chips; multi-token/word-count rewrites rejected). Metadata-only diagnostics (`assist_diagnostics`) report app, reader, gate, counts, timing and hide reasons with no text/titles/URLs/keys/paths; text-bearing traces were scrubbed. Notepad++ Scintilla reads text before the caret and its suffix for span-safe mid-line fixes; Chromium contenteditables (WhatsApp Web) gain a bounded raw-view fallback and Chat classification. No live named-app UI acceptance was run for this slice.
 
 **Scope:** the Phase 1 correctness slice, the Phase 2 DPAPI/encrypted-backup slice, the Phase 3 opt-in metadata-only GitHub issue reporting slice (now direct GitHub issue management), the Phase 4 shared `app.lekhok.desktop` Drive sync + Sync/Backup UI slice, its built-in Google OAuth client defaults and simplified Sync settings UI in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
-**Build:** desktop v0.1.27-preview (Tauri v2, Windows), Android IME v0.1.27-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
+**Build:** desktop v0.1.28-preview (Tauri v2, Windows), Android IME v0.1.28-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
 
@@ -24,6 +24,37 @@ installer, and `.github/workflows/release.yml` publishes tagged or manually
 approved builds to `rjruet/compilot-release`. Hosted CI passes with the Node 24
 action majors (run 44924661810), including the NSIS installer and debug APK.
 See `docs/release-setup.md` for the secrets and signing setup.
+
+## 2026-12-18 - v0.1.28-preview release prep
+
+- **Release prep:** combined Slice A/B/C commits on public `main` (`548d729`,
+  `a21aafd`, `101a3d2`) with all hosted CI runs green. Version bumped to
+  `0.1.28-preview` (`version_code=128`) across core/desktop/core-ffi/bench/
+  windows-ime manifests and lockfiles, `desktop/package.json`,
+  `desktop/src-tauri/tauri.conf.json` and `android/app/build.gradle.kts`;
+  `node scripts/verify-version.mjs v0.1.28-preview` PASS. Android native core
+  rebuilt for all three ABIs with `-SkipBindings`, `android/core-artifacts.json`
+  synced (core 0.1.28-preview) and `check-android-core-sync.mjs` PASS. Shared
+  side dictionary asset published in public `rjruet/compilot-release` release
+  `shared-dictionary-2026.12.18` (`lekhok-shared-side-2026.12.18.lekhokdict`,
+  4,802 bytes, SHA-256 `14ca7e8c…7050`) and downloaded/verified against the
+  pinned catalog. Release notes added at `docs/release-notes/0.1.28-preview.md`;
+  preview only (no signing secrets, no Verified workflows); tag/publish recorded
+  after the release run.
+- **Full local gate:** core **195 passed / 2 ignored**; `predict_bench` 640
+  calls p50 **0.1400 ms** / p95 **0.1736 ms** / mean **0.1198 ms**; bench
+  **10 + 1 assistant tests passed**, `bench --check` PASS (175 samples, p50
+  0.002 / p95 0.004 / p99 0.007 ms; typos/grammar 100%, LID 99.1%);
+  `langpacks` PASS (20 packs, 60 cases, 100% accuracy/coverage); `ablation`
+  PASS (0.0 delta); desktop Rust **164 passed / 5 ignored**; npm build + **80
+  tests**; caret **23 passed / 2 ignored**; FFI **12 passed / 1 ignored + 2
+  conformance**; Windows IME **23 passed** + release DLL; mobile core **157
+  passed**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL** +
+  privacy guard PASS; contrast audit **174 pairs, 0 below threshold, 12 manual
+  review PASS**; version verifier, Android core sync. fmt PASS. Both repos
+  remain public with Issues enabled. Live UI/selection/clipboard/shared-
+  dictionary/export checks and installed public-artifact checks remain pending;
+  no workflow **Verified**.
 
 ## 2026-12-18 - System-wide shared dictionary meanings and side-dictionary sync (Slice C)
 

@@ -4,6 +4,14 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - v0.1.28-preview release prep
+
+- [x] Combined Slice A/B/C commits merged on public `main` (`548d729`, `a21aafd`, `101a3d2`); all hosted CI runs green; both `rjruet/compilot` and `rjruet/compilot-release` remain public with Issues enabled.
+- [x] `node scripts/verify-version.mjs v0.1.28-preview` PASS (`version=0.1.28-preview`, `version_code=128`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs (`-SkipBindings`) + `android/core-artifacts.json` synced (core 0.1.28-preview) + core sync PASS; release notes `docs/release-notes/0.1.28-preview.md` written.
+- [x] Full local gate: core **195 passed / 2 ignored**; `predict_bench` 640 calls p50 **0.1400 ms** / p95 **0.1736 ms** / mean **0.1198 ms**; bench **10 + 1 assistant tests**, `bench --check` PASS (175 samples, p50 0.002 / p95 0.004 / p99 0.007 ms; typos/grammar 100%, LID 99.1%); `langpacks` PASS (20 packs, 60 cases, 100% accuracy/coverage); `ablation` PASS (0.0 delta); desktop Rust **164 passed / 5 ignored**; npm build + **80 tests**; caret **23 / 2 ignored**; FFI **12 / 1 ignored + 2**; Windows IME **23** + release DLL; mobile core **157**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL** + privacy guard PASS; contrast **174 pairs, 0 below, 12 manual review PASS**; fmt PASS.
+- [x] Shared side dictionary release `shared-dictionary-2026.12.18` published in public `rjruet/compilot-release`; downloaded asset verified `14ca7e8c827b42101b59abfbc5c3973e2813a14169b0a6aa4c2bc8a2628c7050` / 4,802 bytes against pinned catalog.
+- [ ] Live named-app/browser UI checks (frozen pending ghost, anchored chips across DPI/multi-monitor, selection+clipboard copy/restore, shared sync, suggestion export/review, live Gemini), installed public-artifact/clean-profile checks, tagged release publication, and checksums for `v0.1.28-preview` remain pending; no workflow **Verified**.
+
 ## 2026-12-18 - System-wide shared dictionary meanings and side-dictionary sync (Slice C)
 
 - [x] `assist.rs` selection capture: metadata privacy gate first, then UIA selection, then explicit shortcut bounded clipboard copy with exact restore (`capture_clipboard`/`restore_clipboard`, `send_ctrl_c`), then caret word; no background reads/logging/persistence.
