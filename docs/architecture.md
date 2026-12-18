@@ -205,19 +205,49 @@ the typing path:
   counts take the maximum so repeated syncs do not double-count. Compatible
   settings from the snapshot are validated field-by-field before the normal
   settings-save path applies them; unknown or invalid fields are ignored.
-- **Drive OAuth and storage:** explicit **Connect Google Drive** uses
-  Authorization Code + PKCE (S256) with a `127.0.0.1` loopback redirect and
-  `drive.appdata` scope only. Refresh token and optional client secret live in
-  Windows Credential Manager; access tokens stay in memory. Upload/download use
-  the hidden `appDataFolder` file `lekhok-profile.lekbackup` through the
-  existing proxy-aware HTTP agent with bounded responses. **Disconnect** revokes
-  the token and clears stored credentials and sync metadata.
-- **Auto-sync:** off by default (`driveAutoSync`). A background thread checks
-  every 60 seconds and uploads only when the writer enabled it, Drive is
-  connected, a session passphrase is in memory and a canonical content hash of
-  the profile + safe settings differs from the last uploaded hash. Restore is
-  always explicit. Manual Drive actions and auto-sync share a non-blocking sync
-  guard.
+- **Shared visible Drive folder:** Settings -> **Sync** uses Google OAuth
+  Authorization Code + PKCE (S256) with a `127.0.0.1` loopback redirect and the
+  least-privilege `drive.file` scope. Each Google account gets one visible
+  `app.lekhok.desktop` folder in My Drive containing one shared encrypted
+  snapshot `lekhok-sync.lekbackup`. There are no per-device folders or files;
+  every device logged into that account reads, merges, updates and writes the
+  same shared snapshot. Another Google account has its own separate Drive
+  folder. The refresh token and optional client secret live in Windows
+  Credential Manager; access tokens stay in memory. The folder is created with
+  `appProperties` (`lekhokKind=root`) and verified before every sync; a
+  duplicate/missing/changed folder or a changed Google account fails closed and
+  requires explicit confirmation/repair. Each device confirms the shared folder
+  once before its first sync (`drive_confirm_folder`).
+- **Portable sync data:** `drive_sync.rs` carries portable settings (themes,
+  shortcuts, writing/ghost/assist/startup-independent toggles), app
+  permissions and per-app styles, the learned profile, non-secret AI endpoint
+  configuration and installed dictionary metadata. Machine-local settings
+  (`startWithWindows`, `startMinimized`, proxy host/port, GPU), AI API keys,
+  OAuth tokens/client secret, diagnostics/logs, caches, model binaries and
+  20 MB+ dictionary pack binaries are never included. Local profile files stay
+  Windows DPAPI-encrypted.
+- **Deterministic auto-merge and optimistic concurrency:** `Sync` downloads all
+  readable shared snapshot(s), merges them with local data and uploads the
+  merged snapshot with a Drive `If-Match` ETag precondition; HTTP 409/412
+  conflicts re-fetch, re-merge and retry up to three times. Learned data merges
+  by union with forgotten words winning, max counts and deterministic
+  correction tie-breaks. Portable settings, AI config, dictionary metadata and
+  per-app grants/styles use per-field/per-app hybrid-logical-clock LWW values;
+  app removals carry tombstones; dictionary metadata is additive. Merged
+  results apply through the validated desktop settings path, DPAPI profile save
+  and non-secret AI config update (API key and local AI enable/session state
+  stay untouched).
+- **Legacy migration and auto-sync:** before re-consenting for `drive.file`, a
+  best-effort one-time read of the old hidden `appDataFolder/lekhok-profile.lekbackup`
+  (existing `drive.appdata` grant) stores an encrypted pending backup that merges
+  locally on the first unlocked sync. `drive_auto_sync` remains off by default;
+  while enabled, connected, folder-confirmed and the passphrase is kept in
+  memory, a 60-second background cycle runs the same merge/upload flow. Disconnect
+  revokes the token and clears stored credentials and folder metadata.
+- **Manual Backup/Restore:** Settings -> **Backup** is a separate local
+  passphrase-encrypted `.lekbackup` export/import path (Windows file dialogs)
+  containing the same portable data plus legacy Phase 2 import compatibility and
+  a storage-space warning. It does not use Google Drive.
 
 ## Opt-in metadata-only GitHub issue reporting
 

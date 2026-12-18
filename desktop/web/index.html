@@ -365,9 +365,13 @@
             </button>
 
             <p class="settings-nav-group">System &amp; support</p>
+            <button class="settings-nav-item" type="button" data-settings-target="sync">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.7M20 12a8 8 0 0 1-13.7 5.7"/><path d="M17.5 3.5v3h-3M6.5 20.5v-3h3"/></svg>
+              <span>Sync</span>
+            </button>
             <button class="settings-nav-item" type="button" data-settings-target="backup">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 18h9.2a3.8 3.8 0 0 0 .5-7.6A5.7 5.7 0 0 0 6.2 9.7 4.2 4.2 0 0 0 7.5 18z"/><path d="M12 11v5M9.8 13.2L12 11l2.2 2.2"/></svg>
-              <span>Backup &amp; Sync</span>
+              <span>Backup</span>
             </button>
             <button class="settings-nav-item" type="button" data-settings-target="update">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10M8 10l4 4 4-4M4.5 18.5h15"/></svg>
@@ -1342,67 +1346,148 @@
               </section>
             </section>
 
-            <section class="settings-panel" data-settings-panel="backup" role="region" aria-label="Backup &amp; Sync" hidden>
+            <section class="settings-panel" data-settings-panel="sync" role="region" aria-label="Sync" hidden>
+              <section class="sheet-section" id="backupDriveSection">
+                <div class="sheet-section-head">
+                  <h3>Sync</h3>
+                  <span class="muted">One shared folder for this Google account</span>
+                </div>
+                <div class="drive-sync-card">
+                  <span class="drive-sync-brand">
+                    <svg class="drive-sync-logo" viewBox="0 0 24 24" aria-hidden="true">
+                      <path fill="#0F9D58" d="M8.4 3.5h7.2l6 10.4-3.6 6.2L8.4 3.5z"/>
+                      <path fill="#F4B400" d="M8.4 3.5L2.4 13.9l3.6 6.2 6-10.4-3.6-6.2z"/>
+                      <path fill="#4285F4" d="M6 20.1h12l3.6-6.2H9.6L6 20.1z"/>
+                    </svg>
+                    <strong>Google Drive</strong>
+                  </span>
+                  <button class="ghost primary" id="syncNow" type="button">Sync</button>
+                </div>
+                <div class="sync-disclosure-row">
+                  <button class="link-button" id="googleApiDisclosure" type="button">Google API Disclosure</button>
+                </div>
+                <hr class="sync-divider" />
+                <p class="ai-note sync-explainer">
+                  Enabling Sync keeps your Lekhok settings, app permissions and
+                  learned data up to date across all your devices. Data is
+                  encrypted on this computer and stored in one shared
+                  <code>app.lekhok.desktop</code> folder in your Google Drive.
+                  All devices signed into this Google account share, merge and
+                  update the same encrypted data; another Google account has its
+                  own separate folder. API keys, OAuth tokens and machine-local
+                  settings are never synced.
+                </p>
+                <p class="ai-note" id="backupDriveStatus" role="status" aria-live="polite">Checking Google Drive status…</p>
+                <div class="sync-confirm" id="syncConfirmSection" hidden>
+                  <div class="sheet-section-head">
+                    <h3>Confirm shared folder</h3>
+                    <span class="muted">All devices on this Google account use the same encrypted data.</span>
+                  </div>
+                  <p class="ai-note" id="syncConfirmDetails">Checking the shared app.lekhok.desktop folder…</p>
+                  <label class="toggle-row" for="syncFolderConsent">
+                    <input id="syncFolderConsent" type="checkbox" />
+                    <span>
+                      <strong>Confirm this device may sync with the shared app.lekhok.desktop folder</strong>
+                      <small>One folder belongs to this Google account; every logged-in device shares, merges and updates the same data. Other Google accounts have their own separate folder.</small>
+                    </span>
+                  </label>
+                  <div class="row">
+                    <button class="ghost primary" id="syncConfirmButton" type="button" disabled>Confirm folder &amp; Sync</button>
+                    <button class="ghost" id="syncCheckFolder" type="button">Check folder</button>
+                  </div>
+                </div>
+                <p class="ai-note" id="backupSyncStatus" role="status" aria-live="polite">Not synced yet.</p>
+                <details class="sync-advanced" id="syncAdvanced">
+                  <summary>Encryption, connection and advanced options</summary>
+                  <div class="backup-fields">
+                    <label for="backupPassphrase">Sync passphrase</label>
+                    <input id="backupPassphrase" type="password" autocomplete="new-password" spellcheck="false" placeholder="At least 8 characters" />
+                  </div>
+                  <label class="toggle-row">
+                    <input id="backupKeepPassphrase" type="checkbox" />
+                    <span>
+                      <strong>Keep passphrase in memory until quit</strong>
+                      <small>Required for automatic Drive sync. Every device on this Google account must use the same passphrase. Cleared by Lock passphrase, Disconnect, or when Lekhok closes.</small>
+                    </span>
+                  </label>
+                  <p class="ai-note" id="backupPassphraseStatus" role="status" aria-live="polite">Passphrase not stored.</p>
+                  <p class="ai-note" id="backupProfileStatus" role="status" aria-live="polite">Checking local profile protection…</p>
+                  <div class="row">
+                    <button class="ghost" id="backupLock" type="button">Lock passphrase</button>
+                  </div>
+                  <label class="toggle-row">
+                    <input id="driveAutoSync" type="checkbox" />
+                    <span>
+                      <strong>Auto-sync while unlocked</strong>
+                      <small>Off by default. While Lekhok is open, connected, the shared folder is confirmed and the passphrase is in memory, changes merge and upload about once a minute.</small>
+                    </span>
+                  </label>
+                  <div class="backup-fields">
+                    <label for="driveClientId">Google OAuth desktop client ID</label>
+                    <input id="driveClientId" type="text" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com" />
+                    <label for="driveClientSecret">Client secret (optional, stored in Credential Manager)</label>
+                    <input id="driveClientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="Only if Google requires one" />
+                  </div>
+                  <div class="row">
+                    <button class="ghost" id="driveConnect" type="button">Connect Google Drive</button>
+                    <button class="ghost" id="driveDisconnect" type="button">Disconnect</button>
+                  </div>
+                  <div class="row">
+                    <button class="ghost" id="backupNow" type="button">Upload this device now</button>
+                    <button class="ghost" id="backupRestore" type="button">Merge from Drive</button>
+                  </div>
+                  <p class="ai-note sync-folder-identity" id="syncFolderIdentity">Shared folder: app.lekhok.desktop</p>
+                </details>
+              </section>
+            </section>
+
+            <section class="settings-panel" data-settings-panel="backup" role="region" aria-label="Backup" hidden>
               <section class="sheet-section" id="backupSection">
                 <div class="sheet-section-head">
-                  <h3>Local profile &amp; encrypted backup</h3>
-                  <span class="muted">Encrypted on this computer; nothing leaves it unless you choose.</span>
+                  <h3>Manual backup</h3>
+                  <span class="muted">Local encrypted file; does not use Google Drive.</span>
                 </div>
-                <p class="ai-note" id="backupProfileStatus" role="status" aria-live="polite">Checking local profile protection…</p>
-                <p class="ai-note">
-                  Learned words, phrases and corrections are protected at rest with
-                  Windows DPAPI. Encrypted backup files and Google Drive backups use
-                  Argon2id + AES-256-GCM with a passphrase only you know. Passphrases
-                  are never saved to settings; keeping one in memory lasts until you
-                  lock it or quit. The encrypted payload holds your learned words,
-                  phrases, corrections and compatible preferences — never your AI
-                  key, OAuth tokens, proxy password or current field text.
-                </p>
-                <div class="backup-fields">
-                  <label for="backupPassphrase">Backup passphrase</label>
-                  <input id="backupPassphrase" type="password" autocomplete="new-password" spellcheck="false" placeholder="At least 8 characters" />
-                </div>
-                <label class="toggle-row">
-                  <input id="backupKeepPassphrase" type="checkbox" />
-                  <span><strong>Keep passphrase in memory until quit</strong><small>Required for automatic Drive sync. Cleared by Lock passphrase, Disconnect, or when Lekhok closes.</small></span>
-                </label>
-                <p class="ai-note" id="backupPassphraseStatus" role="status" aria-live="polite">Passphrase not stored.</p>
-                <div class="row">
-                  <button class="ghost" id="backupExport" type="button">Export encrypted backup</button>
-                  <button class="ghost" id="backupImport" type="button">Import encrypted backup</button>
-                  <button class="ghost" id="backupLock" type="button">Lock passphrase</button>
+                <div class="sync-row">
+                  <span>
+                    <strong>Data backup</strong>
+                    <small>Save portable settings, permissions, learned data, AI endpoint config and dictionary metadata to a passphrase-encrypted .lekbackup file.</small>
+                  </span>
+                  <button class="ghost primary" id="backupExport" type="button">Backup</button>
                 </div>
               </section>
 
-              <section class="sheet-section" id="backupDriveSection">
+              <section class="sheet-section" id="backupRestoreSection">
                 <div class="sheet-section-head">
-                  <h3>Google Drive backup &amp; sync</h3>
-                  <span class="muted" id="backupDriveStatus" role="status" aria-live="polite">Checking Google Drive status…</span>
+                  <h3>Restore</h3>
+                  <span class="muted">Import and merge a local encrypted backup.</span>
                 </div>
-                <p class="ai-note">
-                  Optional and off by default. Google sign-in uses PKCE with the hidden
-                  <code>drive.appdata</code> scope only; the refresh token stays in
-                  Windows Credential Manager. Only the encrypted backup is uploaded.
+                <div class="sync-row">
+                  <span>
+                    <strong>Data restore</strong>
+                    <small>API keys, OAuth tokens and machine-local settings are never in the backup. Restore merges learned data and applies portable settings.</small>
+                  </span>
+                  <button class="ghost primary" id="backupImport" type="button">Restore</button>
+                </div>
+                <p class="sync-storage-warning" id="backupStorageWarning">
+                  Backup and restoration can require significant storage space.
+                  Make sure enough disk space is available before continuing.
                 </p>
-                <div class="backup-fields">
-                  <label for="driveClientId">Google OAuth desktop client ID</label>
-                  <input id="driveClientId" type="text" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com" />
-                  <label for="driveClientSecret">Client secret (optional, stored in Credential Manager)</label>
-                  <input id="driveClientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="Only if Google requires one" />
-                </div>
-                <div class="row">
-                  <button class="ghost" id="driveConnect" type="button">Connect Google Drive</button>
-                  <button class="ghost" id="driveDisconnect" type="button">Disconnect</button>
-                </div>
-                <label class="toggle-row">
-                  <input id="driveAutoSync" type="checkbox" />
-                  <span><strong>Auto-sync learned data while unlocked</strong><small>Off by default. While Lekhok is open, connected and the passphrase is in memory, changes upload about once a minute. Restore stays explicit.</small></span>
-                </label>
-                <div class="row">
-                  <button class="ghost primary" id="backupNow" type="button">Back up now</button>
-                  <button class="ghost" id="backupRestore" type="button">Restore from Drive</button>
-                </div>
-                <p class="ai-note" id="backupSyncStatus" role="status" aria-live="polite">Not synced yet.</p>
+                <details class="sync-advanced" id="manualEncryption">
+                  <summary>Encryption passphrase</summary>
+                  <div class="backup-fields">
+                    <label for="manualPassphrase">Backup passphrase</label>
+                    <input id="manualPassphrase" type="password" autocomplete="new-password" spellcheck="false" placeholder="At least 8 characters" />
+                  </div>
+                  <label class="toggle-row">
+                    <input id="manualKeepPassphrase" type="checkbox" />
+                    <span>
+                      <strong>Keep passphrase in memory until quit</strong>
+                      <small>Shared with Sync in this session; never saved.</small>
+                    </span>
+                  </label>
+                  <p class="ai-note" id="manualPassphraseStatus" role="status" aria-live="polite">Passphrase not stored.</p>
+                </details>
+                <p class="ai-note" id="backupManualStatus" role="status" aria-live="polite">No manual backup action yet.</p>
               </section>
             </section>
 

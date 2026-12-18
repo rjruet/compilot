@@ -42,12 +42,14 @@ test("backup payloads are passphrase-encrypted with Argon2id + AES-256-GCM befor
   assert.match(rustMain, /backup::seal_payload\(&payload, &passphrase\)/);
 });
 
-test("Google Drive OAuth uses PKCE, appDataFolder and Credential Manager only", () => {
-  assert.match(backup, /drive\.appdata/);
+test("Google Drive OAuth uses PKCE, drive.file scope and Credential Manager only", () => {
+  assert.match(backup, /drive\.file/);
   assert.match(backup, /code_challenge_method=S256/);
   assert.match(backup, /127\.0\.0\.1:0/);
   assert.match(backup, /oauth-refresh-token/);
   assert.match(backup, /oauth-client-secret/);
+  // The hidden appDataFolder is referenced only by legacy migration reads.
+  assert.match(backup, /read_legacy_hidden_backup/);
   assert.match(backup, /appDataFolder/);
   assert.match(backup, /lekhok-profile\.lekbackup/);
   assert.match(backup, /keyring::Entry::new/);
@@ -116,15 +118,15 @@ test("Drive commands and auto-sync are explicit, opt-in and off the typing path"
   );
   assert.match(autoSync, /settings\.drive_auto_sync/);
   assert.match(autoSync, /session_passphrase\(\)/);
-  assert.match(autoSync, /stored_content_hash\(\)/);
+  assert.match(autoSync, /confirmed_folder_id/);
+  assert.match(autoSync, /perform_sync/);
   assert.match(autoSync, /Duration::from_secs\(60\)/);
-  assert.match(autoSync, /load_client_secret\(\)/);
   assert.match(rustMain, /drive_auto_sync: false/);
   assert.match(
     rustMain,
     /drive_client_id: String::new\(\),\s*drive_auto_sync: false/,
   );
-  assert.doesNotMatch(assist, /backup::|DriveClient|drive_backup|drive_restore/);
+  assert.doesNotMatch(assist, /drive_sync::|DriveClient|drive_backup|drive_restore/);
 });
 
 test("Settings has a Backup & Sync panel with passphrase, DPAPI status, export/import and Drive controls", () => {
@@ -159,7 +161,7 @@ test("Settings has a Backup & Sync panel with passphrase, DPAPI status, export/i
   assert.match(main, /backup_lock/);
   assert.match(main, /drive_connect/);
   assert.match(main, /drive_disconnect/);
-  assert.match(main, /drive_backup/);
+  assert.match(main, /drive_sync_now/);
   assert.match(main, /drive_restore/);
   assert.match(main, /lekhok-backup-status/);
   assert.match(main, /renderBackupStatus/);

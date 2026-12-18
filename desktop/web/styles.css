@@ -1727,6 +1727,107 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
 
 .backup-fields input:disabled { opacity: 0.55; }
 
+.drive-sync-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 16px 0 8px;
+}
+
+.drive-sync-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.drive-sync-logo {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+.sync-disclosure-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: 4px 0 10px;
+}
+
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:hover { color: var(--text); }
+
+.sync-divider {
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+  margin: 10px 0 12px;
+}
+
+.sync-explainer { margin-top: 0; }
+
+.sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.sync-row > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sync-row small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.sync-storage-warning {
+  margin: 14px 0 4px;
+  color: var(--warning);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.sync-advanced {
+  margin-top: 14px;
+  border-top: 1px solid var(--line-soft);
+  padding-top: 10px;
+}
+
+.sync-advanced summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sync-advanced[open] summary { margin-bottom: 10px; }
+
+.sync-confirm {
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  padding: 12px;
+  margin: 10px 0;
+  background: var(--surface-2);
+}
+
+.sync-folder-identity { margin-top: 10px; }
+
 .issues-list {
   display: flex;
   flex-direction: column;
