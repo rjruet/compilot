@@ -4,6 +4,15 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - Phase 3 opt-in metadata-only GitHub issue reporting
+
+- [x] `issue_report.rs`: fixed public destination `https://github.com/rjruet/compilot/issues/new`; local-only builder with app version, OS/architecture, build profile, six boolean feature flags and five newest deduplicated issue metadata entries; no HTTP client, token, logging, automatic build/send or telemetry; **6 unit tests** cover scrubbing (URLs/emails/paths/tokens/cards/control chars), bounds (5 entries, body/URL limits), environment/flags, fingerprint stability/change, URL encoding and UTC formatting.
+- [x] Scrubber redacts URLs, emails, Windows/POSIX paths, long tokens/keys, 13+ digit runs and control characters; app ids restricted; message/title/body/URL bounded; fingerprint is SHA-256 of exact title+body.
+- [x] Tauri commands: `issue_report_preview` gathers local metadata; `issue_report_open(fingerprint, confirmed)` rejects unconfirmed clicks or changed previews and opens the prefilled HTTPS issue URL through the HTTPS-only `backup::open_external_url`; both registered. Nothing is posted or stored; no startup/timer/typing network call.
+- [x] Settings -> Issues panel: `issueReportSection`, Preview metadata report button, full destination/title/body preview, explicit consent checkbox, disabled-until-confirmed Open GitHub issue button, status text and stale-preview/clear handling; static tests in `phase3-issue-report.test.mjs`; npm build + **62 tests**; contrast audit **174 pairs, 0 below threshold, 12 manual review PASS**.
+- [x] Local gate: desktop Rust **140 passed / 5 ignored** (+6 issue-report tests); core **189 passed / 2 ignored**; mobile **157 passed** (`--no-default-features`); `predict_bench` 640 calls p50 0.1457 ms / p95 0.2248 ms / mean 0.1351 ms; bench `--check` PASS (175 samples, p50 0.002 / p95 0.004 / p99 0.013 ms; typos/grammar 100%, LID 99.1%); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed** + release DLL; caret **23 passed / 2 ignored**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL** + privacy/core-sync PASS; fmt PASS.
+- [ ] Live UI check: preview -> consent -> open prefilled GitHub issue composer in the default browser, verify URL contents and cancel without submitting, verify changed/cleared preview invalidation and disabled states; installed public-artifact check and Android reporting parity pending; no workflow **Verified**.
+
 ## 2026-12-18 - v0.1.22-preview release prep
 
 - [x] PR #86 merged (`8524223`, DPAPI profile protection + encrypted Google Drive backup/sync); `node scripts/verify-version.mjs v0.1.22-preview` PASS (`version=0.1.22-preview`, `version_code=122`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.22-preview) + core sync PASS; release notes `docs/release-notes/0.1.22-preview.md` written.

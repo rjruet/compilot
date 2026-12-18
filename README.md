@@ -451,7 +451,8 @@ flowchart LR
 2. Refresh **Ghost activity** metrics: shown/accepted/dismissed, acceptance rate, model outcomes, first-token p50/p95.
 3. Refresh **Write-anywhere diagnostics**: app id/name, field kind, reader path (`uia-text`, `uia-value`, `scintilla`), gate/failure reason, line flags, offer counts, source, AI fix state, UIA read/local timing (`lastUiaReadUs`, `lastLocalUs`) and learned-word count.
 4. If an operation fails, check Settings → **Issues** and adjust app access, settings or model config.
-5. Diagnostics never contain field text, titles, URLs, keys or paths.
+5. To report a problem, open Settings → **Issues**, click **Preview metadata report**, review the exact destination/title/body (scrubbed error metadata, app version, OS/architecture and boolean flags), tick the consent checkbox, and click **Open GitHub issue…** to open the prefilled public issue in your browser. Lekhok never posts; submit only if you choose.
+6. Diagnostics never contain field text, titles, URLs, keys or paths.
 
 ```mermaid
 flowchart LR
@@ -901,6 +902,18 @@ repository:
   Write-anywhere diagnostics panel showing app, reader path, gate, field kind,
   counts, active source, AI/fix state, timing and the last no-offer reason. It
   never displays or stores field text, titles, URLs, keys or paths.
+- **Opt-in metadata-only GitHub issue report (Settings -> Issues).** Nothing is
+  sent automatically and there is no telemetry. **Preview metadata report**
+  builds the exact title/body locally from app version, OS/architecture, build
+  profile, six boolean feature flags and up to five newest error metadata
+  entries (code, severity, action, app id, time and scrubbed message), and shows
+  the whole preview including the fixed destination
+  `github.com/rjruet/compilot/issues/new`. URLs, emails, paths, long tokens,
+  card-like numbers and control characters are redacted before preview. After
+  you tick the consent checkbox, **Open GitHub issue** rebuilds the report,
+  verifies its fingerprint matches the reviewed preview, and opens the
+  prefilled public issue page in your browser. Lekhok never posts or sends the
+  report; you review it and press **Submit new issue** on GitHub yourself.
 - **Works mid-sentence.** The text after the caret is preserved: accepting at
   `hel| world` produces `hello world`, never `hellolo world`. A caret inside a word
   only gets a change that replaces typed text, not an append.
@@ -1118,11 +1131,13 @@ selection surfaces, DPAPI profile-cipher migration, encrypted backup envelopes,
 conservative profile merge, OAuth/PKCE URL and loopback validation, backup
 settings whitelist/validation, Scintilla mid-line splitting, OpenCode lane
 migration and shared-key handling, verified model-pack storage and fail-closed
-runtime, host font sanitising, the prose PII guard and the caret-popup
-whole-field/selection contracts (134 tests, plus five ignored
+runtime, host font sanitising, the prose PII guard, the caret-popup
+whole-field/selection contracts and the metadata-only issue report scrubber,
+preview/fingerprint and URL bounds (140 tests, plus five ignored
 local-model/live-release probes). Web/npm tests cover settings search/layout,
 inline chips, typing responsiveness, dictionary meaning, phase-2 backup/DPAPI
-contracts and the open dictionary pack builder/normalizers (59 tests). The
+contracts, phase-3 issue-report preview/consent wiring and the open dictionary
+pack builder/normalizers (62 tests). The
 standalone caret-icon crate has 23 unit tests and a manually exercised Windows
 native-window contract.
 
@@ -1145,6 +1160,9 @@ These are product rules, not settings:
    explicitly connect Google Drive, enable Auto-sync and keep the backup
    passphrase in memory — encrypted backup uploads containing your learned
    profile and compatible settings. No plaintext learned data leaves the device.
+   Issue reporting is explicit: Lekhok builds a metadata-only preview locally
+   and opens a prefilled public GitHub issue in your browser only after you
+   review it and confirm; nothing is posted or sent automatically.
 2. Password fields, password managers, finance apps, card-like numbers and
    secret tokens are never suggested on and never learned.
 3. The AI key is stored in Windows Credential Manager (desktop), is never

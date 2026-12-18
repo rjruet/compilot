@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (v0.1.22-preview publication: DPAPI profile protection and encrypted Google Drive backup slice)
+**Last revised:** 2026-12-18 (opt-in metadata-only GitHub issue reporting slice)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,32 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 41 (2026-12-18, opt-in metadata-only GitHub issue reporting):**
+Phase 3 additive slice implemented on top of v0.1.22-preview without removing
+settings, shortcuts, themes, dictionary, backup or release behavior. New
+`desktop/src-tauri/src/issue_report.rs` builds a local metadata-only report
+from app version, OS/architecture, build profile, six boolean feature flags and
+the newest five deduplicated error metadata entries (in-memory + persisted
+`lekhok-diagnostics.jsonl` ring). Issue text is scrubbed (control characters,
+URLs, emails, Windows/POSIX paths, long tokens/keys and 13+ digit runs ->
+`[redacted-*]`), identifiers are restricted, and title/body/URL sizes are
+bounded. `issue_report_preview` returns title, body, counts, fixed destination
+`https://github.com/rjruet/compilot/issues/new` and a SHA-256 fingerprint;
+Settings -> Issues shows the complete preview and requires an explicit consent
+checkbox. `issue_report_open(fingerprint, confirmed)` rejects unconfirmed or
+changed reports, then opens the prefilled issue composer in the default browser
+via the HTTPS-only `backup::open_external_url` helper. Nothing is posted or sent
+by Lekhok; the writer presses **Submit new issue** on GitHub. No HTTP client,
+token or telemetry is added to `issue_report.rs`; no network call runs on
+startup, a timer or the typing path. Gate: desktop 140/5 ignored (+6 issue
+report scrubber/bounds/fingerprint/UTC tests), npm build + 62 tests (+3 static
+tests in `phase3-issue-report.test.mjs`), core 189/2 ignored, mobile 157,
+predict_bench 640 calls p50 0.1457 / p95 0.2248 ms, bench PASS, FFI 12/1+2,
+Windows IME 23 + release DLL, caret 23/2, Android 29 JVM + debug APK + privacy
+and core sync PASS, contrast 174 pairs/0 fail/12 review PASS, fmt PASS. Still
+open: live UI preview/confirm/open prefilled GitHub issue and cancel/no-submit
+check, installed artifact check, Android reporting parity; no workflow Verified.
 
 **Revision 40 (2026-12-18, v0.1.22-preview publication):**
 PR #87 merged (`0a935e1`), tag `v0.1.22-preview` pushed, release run
@@ -1345,10 +1371,10 @@ Being free removes the pricing/licensing gaps but does not remove the distributi
 | 3.7.3 | **Signed Android release** | n/a | n/a | ◐ v0.1.6-preview is debug-signed and labelled; release keystore/minify absent | P0 |
 | 3.7.4 | **Auto-update and release notes** | ✅ | ✅ | ◐ dated release notes and public changelog exist; Tauri updater not configured | P0 |
 | 3.7.5 | **Privacy policy and terms** | ✅ | ✅ | ✅ public `PRIVACY.md`, `SUPPORT.md`, `SECURITY.md`, `RELEASE-POLICY.md`; terms still absent | P0 |
-| 3.7.6 | **Support channel** | ✅ email/phone | ✅ | ✅ public Issues with `[Windows]`/`[Android]`/`[Release]` prefixes | P1 |
+| 3.7.6 | **Support channel** | ✅ email/phone | ✅ | ◐ Settings -> Issues builds a local preview and, after explicit consent, opens a prefilled public `github.com/rjruet/compilot/issues/new` issue with a `[Windows]` prefix; Lekhok never posts, live GitHub submission/cancel check is pending, Android has no report path and support email is absent | P1 |
 | 3.7.7 | **Docs/changelog site** | ✅ | ✅ | ✅ public changelog and release docs; no standalone site | P1 |
 | 3.7.8 | **Store presence / SmartScreen reputation** | ✅ | ✅ | ✗ | P1 |
-| 3.7.9 | **Local diagnostics export** | ✅ | ✅ | ✗ no crash/diagnostic export | P2 |
+| 3.7.9 | **Local diagnostics export** | ✅ | ✅ | ◐ Settings -> Issues has an explicit metadata-only GitHub report preview (scrubbed issue metadata + environment/flags, no local file export yet) | P2 |
 | 3.7.10 | **No account, no ads, no telemetry** | ✗ account/licence | ✅ | ✅ | ✅ |
 
 **Free-release package:** signed installer, signed APK/AAB, auto-update with a privacy-preserving update check, privacy policy, terms, a support email, a changelog, and a "no account, no ads, no telemetry" statement. Optional donations are fine; do not add ads or data monetisation.
@@ -1592,7 +1618,7 @@ This appendix adds only gaps that were not already explicit in the audit above. 
 |---|---|---|---|---|
 | A.2.1 | **Encrypted-at-rest learning profile** | Keystroke uses DPAPI for secrets; TypeSeer publishes that its settings and learned data are plain files. Competitor practice is mixed, but `profile.rs` itself names SQLite + SQLCipher as the production target. | ◐ Desktop now encrypts `lekhok-profile.json` with Windows DPAPI through core `ProfileCipher` (plaintext migrates on first save; unreadable encrypted files are not overwritten), with passphrase-encrypted `.lekbackup` export/import and opt-in Google Drive backup/sync (Argon2id + AES-256-GCM). Android learning data remains JSON in ordinary app storage (`BilingualEngine.kt:22`, `219-231`); key rotation and a documented threat model are still absent. | P1 |
 | A.2.2 | **Broad PII/secret detector coverage** | Keystroke advertises 16 detectors: cards, SSNs, emails, phones, IPv4/6, JWTs, bearer tokens, API keys, AWS secrets, private keys, OAuth tokens, IBANs, passwords, street addresses and custom regex. | ◐ `contains_secret` detects only a 13+ digit run or a 28+ character mixed digit token (`privacy.rs:45-77`). It does not cover most of the list above, including email addresses, phone numbers, OTPs, SSNs, IBANs, JWTs, bearer/API/OAuth tokens and private-key blocks. | P1 |
-| A.2.3 | **Custom privacy rules and a live outbound-payload inspector** | Keystroke ships a user-editable `privacy-rules.json` plus a settings inspector showing exactly what would leave the machine. | ✗ Privacy patterns are fixed in source. The AI review panel shows the result, but there is no “show the exact prompt/request that would be sent” inspector or user-defined redaction rule editor. | P2 |
+| A.2.3 | **Custom privacy rules and a live outbound-payload inspector** | Keystroke ships a user-editable `privacy-rules.json` plus a settings inspector showing exactly what would leave the machine. | ✗ Privacy patterns are fixed in source. The AI review panel shows the result, and the Phase 3 issue reporter previews its exact metadata-only GitHub title/body before anything opens, but there is still no “show the exact AI prompt/request that would be sent” inspector or user-defined redaction rule editor. | P2 |
 | A.2.4 | **Temporary incognito / never-learn session** | SwiftKey has an explicit Incognito mode that turns learning off and changes the keyboard theme; Typeahead supports per-app learning controls. | ◐ Desktop has an Incognito switch that stops ghost model calls and all assist learning (including accepted-line and editor guards); Android still lacks a temporary no-learning mode. | P1 |
 | A.2.5 | **Clear disclosure of plaintext profile consequences and encrypted export** | TypeSeer documents exactly where its local files live; Keystroke documents its local data path and DPAPI use. | ◐ Settings -> Backup & Sync states that learned words, phrases, corrections and compatible preferences are encrypted with DPAPI locally and Argon2id + AES-256-GCM for `.lekbackup` export and Drive uploads; no AI key, OAuth token, proxy password or current field text is included. The encrypted payload does include learned words/phrases (the point of backup); Android has no encrypted export/protection UI yet. | P1 |
 
