@@ -4,6 +4,20 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - Phase 2 DPAPI profile protection and encrypted Google Drive backup
+
+- [x] Core `ProfileCipher` + `Engine::with_profile_cipher`: encrypted atomic profile saves, plaintext migration on first load/save, and refusal to overwrite an unreadable encrypted profile; core **189 passed / 2 ignored** (+2), mobile **157 passed** (`--no-default-features`).
+- [x] Desktop Windows DPAPI `DpapiProfileCipher` (`CryptProtectData`/`CryptUnprotectData`, `LEKHOKENC1`) wired into startup and clean-learned-words engines; DPAPI round-trip unit test passed.
+- [x] Encrypted backup envelope: Argon2id (19 MiB, t=2, p=1) + AES-256-GCM with passphrase minimum 8, `plain_sha256` check, tamper/wrong-passphrase tests; zeroization not claimed (strings in memory only while kept).
+- [x] Local `.lekbackup` export/import with bounded read, conservative profile merge (forgotten words win; max counts), validated settings snapshot whitelist and restore; unit tests prove snapshot excludes Drive id/auto-sync/proxy/auto-update/startup/GPU options and restore ignores invalid/unknown keys.
+- [x] Google Drive OAuth PKCE/S256 loopback + `drive.appdata` only, Credential Manager refresh token and optional client secret, hidden `appDataFolder` upload/download, disconnect/revoke; URL/loopback/client-secret encoding tests passed. Live Google sign-in/upload/download not run.
+- [x] Settings -> Backup & Sync panel (DPAPI/Drive/passphrase status, export/import, connect/disconnect, Back up now, Restore from Drive, Lock passphrase, opt-in auto-sync, keep-passphrase checkbox) wired in `main.ts` + static tests; npm build + **59 tests**; contrast audit **174 pairs, 0 below threshold, 12 manual review PASS**.
+- [x] Auto-sync is off by default and only runs every 60 s with auto-sync on, Drive connected, session passphrase present and a changed canonical content hash; no network call on the typing path (`assist.rs` untouched by backup). Manual action and auto-sync share a sync lock.
+- [x] Desktop Rust **134 passed / 5 ignored** (+13); core `predict_bench` 640 calls p50 0.1478 ms / p95 0.2266 ms / mean 0.1383 ms; bench `--check` PASS (175 samples, p50 0.002 / p95 0.004 / p99 0.012 ms; typos/grammar 100%, LID 99.1%); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed** + release DLL; caret icon **23 passed / 2 ignored**; fmt PASS.
+- [x] Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL** + privacy PASS; Android native core rebuilt for 3 ABIs and `android/core-artifacts.json` synced (core 0.1.21-preview), `check-android-core-sync.mjs` PASS.
+- [ ] Live UI checks: Google OAuth connect/disconnect with a real Google Cloud project, Drive backup/restore round-trip, local `.lekbackup` export/import through file dialogs, DPAPI migration of a real existing plaintext profile, auto-sync upload after unlock, locked-passphrase refusal, and passphrase lock/quit clearing; no workflow **Verified**.
+- [ ] Installed public-artifact/clean-profile checks for v0.1.22-preview (after release), Android at-rest encryption/key rotation, and Phase 3 opt-in metadata-only GitHub issue reporting remain pending.
+
 ## 2026-12-18 - v0.1.21-preview release prep
 
 - [x] PR #83 merged (`2d70e08`); `node scripts/verify-version.mjs v0.1.21-preview` PASS (`version=0.1.21-preview`, `version_code=121`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.21-preview) + core sync PASS; release notes `docs/release-notes/0.1.21-preview.md` written. Hosted CI on PR #83 green (Core, Bench, Desktop, FFI, Windows IME, caret icon, Android core sync, Android debug APK).

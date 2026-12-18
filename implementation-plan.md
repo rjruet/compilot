@@ -180,7 +180,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 | On-device personal learning | Yes | Yes | Yes, partial | Phase 1–4 |
 | Go-to lines, signatures, names | Yes | Yes | No | Phase 4 |
 | Vocabulary import | Yes | No | No | Post-1.0 |
-| Profile backup/restore/portability | Yes | No | Partial; JSON profile, no UI | Phase 1/8 |
+| Profile backup/restore/portability | Yes | No | Partial; desktop DPAPI profile, encrypted `.lekbackup` export/import and opt-in Google Drive backup/sync; Android plaintext/no UI | Phase 1/8 |
 | Learning management UI | Partial | Yes | No | Phase 4 |
 | Window/screen context | No | Yes | Partial; 600-char UIA context | Phase 4 |
 | Clipboard context, opt-in | No | Yes | No | Phase 4 |
@@ -1086,7 +1086,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 - Team dictionary, team analytics, silent enterprise deployment, SSO.
 - 68 content domains and domain-tuned models.
 - Vocabulary import and full learning-management UI.
-- Profile backup/restore UI and cross-device sync.
+- Android profile backup/restore and broader cross-platform sync (desktop encrypted `.lekbackup` export/import and opt-in encrypted Google Drive backup/sync landed in the 2026-12-18 Phase 2 slice).
 - Metrics/insights dashboard.
 - Publisher-signed custom model marketplace and advanced model sleep/memory controls for user models; the x64 runtime and idle unload already exist.
 - Browser extension, if UIA/TSF cannot cover Chrome/Gmail reliably.
@@ -1099,6 +1099,7 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 
 | Date | Item | Status |
 |---|---|---|
+| 2026-12-18 | Phase 2 DPAPI profile + encrypted Drive backup | Core `ProfileCipher`/`with_profile_cipher` (atomic encrypted writes, plaintext migration, unreadable-encrypted refusal); desktop `DpapiProfileCipher` (`LEKHOKENC1`); `backup.rs` Argon2id + AES-256-GCM `.lekbackup` payload with safe settings snapshot, conservative merge, local export/import, Google OAuth PKCE/S256 loopback `drive.appdata` + Credential Manager refresh token/optional secret + hidden `appDataFolder` upload/download + disconnect/revoke, 60 s opt-in auto-sync (enabled + connected + unlocked + changed content hash) off the typing path; Settings -> Backup & Sync panel. Gate: core 189/2 ignored (+2), mobile 157, desktop 134/5 ignored (+13), npm build + 59 tests (+6), contrast 174 pairs/0 fail/12 review PASS, predict_bench 640 calls p50 0.1478 / p95 0.2266 ms, bench PASS, FFI 12/1+2, Windows IME 23 + release DLL, caret 23/2, Android 29 JVM + debug APK + 3-ABI core rebuild/sync + privacy PASS, fmt PASS. Live OAuth/Drive and DPAPI-migration UI checks + installed artifact check pending; Android at-rest encryption/key rotation and Phase 3 issue reporting open; no workflow Verified |
 | 2026-12-18 | v0.1.21-preview published | Release run 50248726837 published pre-release https://github.com/rjruet/compilot-release/releases/tag/v0.1.21-preview from commit `8048190` (2026-12-18T07:36:40Z); all downloaded assets matched `SHA256SUMS.txt` (installer `b233187e…` 11,498,534 bytes, portable ZIP `5180b094…` 5,529,215 bytes, APK `0bc35540…` 20,099,675 bytes, standalone EXE `1cf42dbb…` 16,118,272 bytes); `--build-info` `0.1.21-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` / `Debug key (preview only)`; live named-app/installed artifact checks pending; no workflow Verified |
 | 2026-12-18 | v0.1.21-preview release prep | PR #83 merged (`2d70e08`); version bumped to `0.1.21-preview` (`version_code=121`) across core/desktop/core-ffi/bench/windows-ime manifests/lockfiles, package/tauri/Android config; Android 3-ABI core rebuilt + synced (core 0.1.21-preview) + sync PASS; release notes `docs/release-notes/0.1.21-preview.md` added; preview only (no secrets/Verified workflows); tag/publish recorded after release run |
 | 2026-12-18 | Phase 1 stability, external meanings, typo pipeline, autostart, themes and swatches | Shared UIA foreground-root fallback + 900 ms icon grace / 700 ms ghost grace / 2 px deadband and metadata-only icon diagnostics; external selection meaning overlay with Bengali section + explicit AI Bengali explanation; shared editor/external typo pipeline with dictionary typo offers and opt-in auto-enable on explicit pack install; quoted HKCU Run autostart with StartupApproved repair + tray Settings/Show details/Pause-Resume; Midnight/Emerald/Sunrise themes + accessible color-circle ghost swatch dropdown; persisted metadata-only issue ring. Gate: desktop 121/5 ignored, npm 53, contrast PASS (174 pairs, 0 fail), core 187/2, mobile 155, bench PASS, FFI 12/1+2, IME 23 + DLL, caret 23/2, Android 29 JVM + debug APK + privacy/core sync PASS, fmt PASS; live named-app UI and installed artifact checks pending; no workflow Verified |

@@ -121,6 +121,10 @@ interface DesktopSettings {
   dictionaryMeanings: boolean;
   dictionaryTypos: boolean;
   autoUpdate: boolean;
+  /// Non-secret Google OAuth desktop client ID for opt-in Drive backup.
+  driveClientId: string;
+  /// Opt-in upload of changed learned data while the passphrase is unlocked.
+  driveAutoSync: boolean;
 }
 
 interface UpdateState {
@@ -432,6 +436,22 @@ const assistGhostColorList = element<HTMLDivElement>("assistGhostColorList");
 const ghostColorSelect = element<HTMLElement>("ghostColorSelect");
 const startupStatus = element<HTMLElement>("startupStatus");
 const startupRepair = element<HTMLButtonElement>("startupRepair");
+const backupProfileStatus = element<HTMLElement>("backupProfileStatus");
+const backupPassphrase = element<HTMLInputElement>("backupPassphrase");
+const backupKeepPassphrase = element<HTMLInputElement>("backupKeepPassphrase");
+const backupPassphraseStatus = element<HTMLElement>("backupPassphraseStatus");
+const backupExport = element<HTMLButtonElement>("backupExport");
+const backupImport = element<HTMLButtonElement>("backupImport");
+const backupLock = element<HTMLButtonElement>("backupLock");
+const backupDriveStatus = element<HTMLElement>("backupDriveStatus");
+const driveClientId = element<HTMLInputElement>("driveClientId");
+const driveClientSecret = element<HTMLInputElement>("driveClientSecret");
+const driveConnect = element<HTMLButtonElement>("driveConnect");
+const driveDisconnect = element<HTMLButtonElement>("driveDisconnect");
+const driveAutoSync = element<HTMLInputElement>("driveAutoSync");
+const backupNow = element<HTMLButtonElement>("backupNow");
+const backupRestore = element<HTMLButtonElement>("backupRestore");
+const backupSyncStatus = element<HTMLElement>("backupSyncStatus");
 const assistBold = element<HTMLInputElement>("assistBold");
 const assistIncognito = element<HTMLInputElement>("assistIncognito");
 const assistLearning = element<HTMLInputElement>("assistLearning");
@@ -652,6 +672,8 @@ let desktopSettings: DesktopSettings = {
   dictionaryMeanings: false,
   dictionaryTypos: false,
   autoUpdate: false,
+  driveClientId: "",
+  driveAutoSync: false,
 };
 let recordingShortcut = false;
 let recordingLayoutShortcut = false;
@@ -916,6 +938,8 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   floatingAiEnabled.checked = settings.floatingAiEnabled;
   dictionaryMeanings.checked = Boolean(settings.dictionaryMeanings);
   dictionaryTypos.checked = Boolean(settings.dictionaryTypos);
+  driveClientId.value = settings.driveClientId ?? "";
+  driveAutoSync.checked = Boolean(settings.driveAutoSync);
   barLanguage.value = barLanguageValue(settings);
   if (!recordingShortcut) {
     setShortcutField(settings.languageShortcut);
@@ -1066,6 +1090,8 @@ function collectDesktopSettings(): DesktopSettings {
     dictionaryMeanings: dictionaryMeanings.checked,
     dictionaryTypos: dictionaryTypos.checked,
     autoUpdate: Boolean(desktopSettings.autoUpdate),
+    driveClientId: driveClientId.value.trim(),
+    driveAutoSync: driveAutoSync.checked,
   };
 }
 
@@ -1499,6 +1525,7 @@ type SettingsPanelKey =
   | "cloud-ai"
   | "network"
   | "apps"
+  | "backup"
   | "update"
   | "diagnostics"
   | "issues"
@@ -1559,6 +1586,10 @@ const SETTINGS_PANELS: Record<SettingsPanelKey, SettingsPanelInfo> = {
     title: "Apps accession permission",
     description: "Choose where Write anywhere may read the focused field and what stays private.",
   },
+  backup: {
+    title: "Backup & Sync",
+    description: "Encrypted local profile protection, passphrase-encrypted backup files and opt-in Google Drive backup.",
+  },
   update: {
     title: "Update",
     description: "Check for a newer build and choose whether preview updates install automatically.",
@@ -1599,6 +1630,10 @@ const SETTINGS_DEEP_LINKS: Record<string, SettingsPanelKey> = {
   ai: "cloud-ai",
   network: "network",
   apps: "apps",
+  backup: "backup",
+  "backup-sync": "backup",
+  drive: "backup",
+  sync: "backup",
   update: "update",
   updates: "update",
   diagnostics: "diagnostics",
@@ -1853,6 +1888,9 @@ function activateSettingsPanel(
   settingsPanelDescription.textContent = info.description;
   if (panelKey === "learned-data") {
     void loadLearnedData();
+  }
+  if (panelKey === "backup") {
+    void refreshBackupStatus();
   }
   if (!scrollTarget) {
     settingsBody.scrollTop = 0;
@@ -3265,6 +3303,254 @@ async function repairStartup(): Promise<void> {
   }
 }
 
+// --- Encrypted backup and opt-in Google Drive sync ------------------------
+
+interface BackupDriveStatusView {
+  clientIdConfigured: boolean;
+  clientSecretStored: boolean;
+  connected: boolean;
+  fileId: string | null;
+  lastSyncUnix: number | null;
+  lastHash: string | null;
+  lastContentHash: string | null;
+  message: string;
+}
+
+interface BackupStatusView {
+  drive: BackupDriveStatusView;
+  localProfileProtected: boolean;
+  passphraseInMemory: boolean;
+  autoSync: boolean;
+  lastError: string | null;
+}
+
+interface BackupRestoreResultView {
+  message: string;
+  words: number;
+  phrases: number;
+  corrections: number;
+  settingsApplied: boolean;
+}
+
+let backupBusy = false;
+let lastBackupStatus: BackupStatusView | null = null;
+
+function formatBackupSyncTime(unix: number | null): string {
+  if (!unix) return "Never synced";
+  return new Date(unix * 1000).toLocaleString();
+}
+
+function setBackupBusy(busy: boolean): void {
+  backupBusy = busy;
+  const disabled = busy || !window.__TAURI__;
+  [
+    backupExport,
+    backupImport,
+    driveConnect,
+    driveDisconnect,
+    backupNow,
+    backupRestore,
+  ].forEach((button) => {
+    button.disabled = disabled;
+  });
+  backupLock.disabled =
+    disabled || !lastBackupStatus?.passphraseInMemory;
+  if (!disabled && lastBackupStatus) {
+    driveDisconnect.disabled = !lastBackupStatus.drive.connected;
+  }
+}
+
+function renderBackupStatus(status: BackupStatusView): void {
+  lastBackupStatus = status;
+  backupProfileStatus.textContent = status.localProfileProtected
+    ? "Local profile: protected with Windows DPAPI."
+    : "Local profile: plaintext until the next save, then protected with Windows DPAPI.";
+  backupProfileStatus.dataset.tone = status.localProfileProtected
+    ? "ok"
+    : "warn";
+  backupPassphraseStatus.textContent = status.passphraseInMemory
+    ? "Passphrase kept in memory until quit."
+    : "Passphrase not stored; enter it for each backup or restore.";
+  backupPassphraseStatus.dataset.tone = status.passphraseInMemory
+    ? "ok"
+    : "idle";
+  const drive = status.drive;
+  const parts = [
+    drive.connected ? "Connected" : "Not connected",
+    drive.clientIdConfigured ? "client ID saved" : "client ID missing",
+    drive.clientSecretStored ? "client secret stored" : "",
+  ].filter(Boolean);
+  backupDriveStatus.textContent = `${drive.message} (${parts.join(", ")})`;
+  backupDriveStatus.dataset.tone = drive.connected ? "ok" : "idle";
+  const syncBits = [`Last sync: ${formatBackupSyncTime(drive.lastSyncUnix)}.`];
+  if (status.autoSync) {
+    syncBits.push(
+      status.passphraseInMemory
+        ? "Auto-sync on while unlocked."
+        : "Auto-sync on; waiting for passphrase.",
+    );
+  } else {
+    syncBits.push("Auto-sync off.");
+  }
+  if (status.lastError) syncBits.push(status.lastError);
+  backupSyncStatus.textContent = syncBits.join(" ");
+  backupSyncStatus.dataset.tone = status.lastError
+    ? "warn"
+    : status.autoSync
+      ? "ok"
+      : "idle";
+  setBackupBusy(backupBusy);
+}
+
+async function refreshBackupStatus(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    renderBackupStatus(await invoke<BackupStatusView>("backup_status"));
+  } catch (error) {
+    backupSyncStatus.textContent = String(error).slice(0, 220);
+    backupSyncStatus.dataset.tone = "warn";
+  }
+}
+
+async function runBackupAction(task: () => Promise<void>): Promise<void> {
+  if (backupBusy) return;
+  setBackupBusy(true);
+  try {
+    await task();
+  } catch (error) {
+    backupSyncStatus.textContent = String(error).slice(0, 260);
+    backupSyncStatus.dataset.tone = "warn";
+    showSettingsStatus(String(error).slice(0, 220), true);
+  } finally {
+    setBackupBusy(false);
+  }
+}
+
+function wireBackupEvents(): void {
+  backupExport.addEventListener("click", () => {
+    void runBackupAction(async () => {
+      backupSyncStatus.textContent = "Encrypting backup…";
+      const message = await invoke<string | null>("backup_export", {
+        passphrase: backupPassphrase.value,
+        remember: backupKeepPassphrase.checked,
+      });
+      if (!message) {
+        backupSyncStatus.textContent = "Backup export cancelled.";
+        return;
+      }
+      if (!backupKeepPassphrase.checked) backupPassphrase.value = "";
+      backupSyncStatus.textContent = message;
+      showSettingsStatus("Encrypted backup exported.");
+      await refreshBackupStatus();
+    });
+  });
+  backupImport.addEventListener("click", () => {
+    void runBackupAction(async () => {
+      backupSyncStatus.textContent = "Select an encrypted backup to import…";
+      const result = await invoke<BackupRestoreResultView | null>(
+        "backup_import",
+        {
+          passphrase: backupPassphrase.value,
+          remember: backupKeepPassphrase.checked,
+        },
+      );
+      if (!result) {
+        backupSyncStatus.textContent = "Backup import cancelled.";
+        return;
+      }
+      if (!backupKeepPassphrase.checked) backupPassphrase.value = "";
+      await loadDesktopSettings();
+      await loadStartupStatus();
+      await loadLearnedData();
+      await refreshBackupStatus();
+      backupSyncStatus.textContent = result.message;
+      showSettingsStatus(result.message);
+    });
+  });
+  backupLock.addEventListener("click", () => {
+    void runBackupAction(async () => {
+      const status = await invoke<BackupStatusView>("backup_lock");
+      backupPassphrase.value = "";
+      backupKeepPassphrase.checked = false;
+      renderBackupStatus(status);
+      backupSyncStatus.textContent = "Passphrase cleared from memory.";
+      showSettingsStatus("Backup passphrase locked.");
+    });
+  });
+  driveConnect.addEventListener("click", () => {
+    void runBackupAction(async () => {
+      backupSyncStatus.textContent =
+        "Waiting for Google sign-in in your browser…";
+      const status = await invoke<BackupStatusView>("drive_connect", {
+        clientId: driveClientId.value.trim(),
+        clientSecret: driveClientSecret.value,
+      });
+      driveClientSecret.value = "";
+      renderBackupStatus(status);
+      await loadDesktopSettings();
+      showSettingsStatus("Google Drive connected.");
+    });
+  });
+  driveDisconnect.addEventListener("click", () => {
+    void runBackupAction(async () => {
+      backupSyncStatus.textContent = "Disconnecting Google Drive…";
+      const status = await invoke<BackupStatusView>("drive_disconnect");
+      renderBackupStatus(status);
+      await refreshBackupStatus();
+      backupSyncStatus.textContent =
+        "Google Drive disconnected; stored token and client secret were removed.";
+      showSettingsStatus("Google Drive disconnected.");
+    });
+  });
+  backupNow.addEventListener("click", () => {
+    void runBackupAction(async () => {
+      await saveDesktopSettings(false);
+      backupSyncStatus.textContent = "Encrypting and uploading backup…";
+      const status = await invoke<BackupStatusView>("drive_backup", {
+        passphrase: backupPassphrase.value,
+        remember: backupKeepPassphrase.checked,
+      });
+      if (!backupKeepPassphrase.checked) backupPassphrase.value = "";
+      renderBackupStatus(status);
+      backupSyncStatus.textContent = `Backup uploaded. Last sync: ${formatBackupSyncTime(status.drive.lastSyncUnix)}.`;
+      showSettingsStatus("Encrypted backup uploaded to Google Drive.");
+    });
+  });
+  backupRestore.addEventListener("click", () => {
+    void runBackupAction(async () => {
+      await saveDesktopSettings(false);
+      backupSyncStatus.textContent = "Downloading and decrypting Drive backup…";
+      const result = await invoke<BackupRestoreResultView>("drive_restore", {
+        passphrase: backupPassphrase.value,
+        remember: backupKeepPassphrase.checked,
+      });
+      if (!backupKeepPassphrase.checked) backupPassphrase.value = "";
+      await loadDesktopSettings();
+      await loadStartupStatus();
+      await loadLearnedData();
+      await refreshBackupStatus();
+      backupSyncStatus.textContent = result.message;
+      showSettingsStatus(result.message);
+    });
+  });
+  driveAutoSync.addEventListener("change", () => {
+    void (async () => {
+      if (!window.__TAURI__) return;
+      try {
+        await saveDesktopSettings(false);
+        await refreshBackupStatus();
+        showSettingsStatus(
+          driveAutoSync.checked
+            ? "Auto-sync saved. It uploads while connected and unlocked."
+            : "Auto-sync turned off.",
+        );
+      } catch (error) {
+        showSettingsStatus(String(error).slice(0, 220), true);
+      }
+    })();
+  });
+}
+
 function openSettings(focusAi = false): void {
   settingsStatus.textContent = "";
   settingsSheet.hidden = false;
@@ -3272,6 +3558,7 @@ function openSettings(focusAi = false): void {
   void loadUpdateState();
   void loadDesktopSettings();
   void loadStartupStatus();
+  void refreshBackupStatus();
   clearSettingsSearch(false);
   buildSettingsSearchIndex();
   void loadDictionaryStatus();
@@ -4354,6 +4641,7 @@ function wireDragHandles(): void {
 function wireEvents(): void {
   wireSettingsNavigation();
   wireGhostColorPicker();
+  wireBackupEvents();
   startupRepair.addEventListener("click", () => {
     void repairStartup();
   });
@@ -6403,6 +6691,12 @@ async function wireTauriEvents(): Promise<void> {
     await event.listen("lekhok-refresh", () => {
       void updateStatus();
     });
+    await event.listen<BackupStatusView>(
+      "lekhok-backup-status",
+      (message) => {
+        if (message.payload) renderBackupStatus(message.payload);
+      },
+    );
     await event.listen<boolean>("lekhok-assist-enabled", (message) => {
       desktopSettings.assistEnabled = Boolean(message.payload);
       assistEnabled.checked = desktopSettings.assistEnabled;
