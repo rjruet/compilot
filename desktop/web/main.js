@@ -285,6 +285,7 @@ let inlineAiTimer = null;
 let inlineLocalSeq = 0;
 let inlineAiSeq = 0;
 let inlineAiBusy = false;
+let inlineAiPendingValue = null;
 let lastInlineAiValue = "";
 const INLINE_LOCAL_IDLE_MS = 300;
 const INLINE_AI_IDLE_MS = 1800;
@@ -3495,6 +3496,12 @@ function finishPaintMeasurement(renderStart) {
 }
 /** Draw the rest of the sentence inline, like ghost text in the reference app. */
 function renderGhost() {
+    // While an opt-in AI fallback request is in flight for the exact same text,
+    // keep the current local ghost frozen. Typing changes editor.value and
+    // immediately leaves this guard so stale visuals still disappear at once.
+    if (inlineAiPendingValue !== null && inlineAiPendingValue === editor.value) {
+        return;
+    }
     const suffix = document.hidden || compositionActive || document.activeElement !== editor
         ? null
         : ghostSuffix();
@@ -3601,6 +3608,11 @@ function sourceBadge(source) {
     return "typo";
 }
 function renderInlineChips() {
+    // Same pending-FIFO rule as the ghost: freeze mounted chips while an AI
+    // correction request is pending for this exact text.
+    if (inlineAiPendingValue !== null && inlineAiPendingValue === editor.value) {
+        return;
+    }
     chipsLayer
         .querySelectorAll(".correction-chip")
         .forEach((node) => node.remove());
@@ -3633,6 +3645,11 @@ function renderInlineChips() {
     if (!wrap)
         return;
     const wrapRect = wrap.getBoundingClientRect();
+    // Each chip is anchored directly above its corrected word/span (DOM Range
+    // rect from the mirror span). Neighbors that would overlap are stacked into
+    // additional lanes above the same span and clamped inside the editor wrap.
+    const placed = [];
+    const gap = 4;
     for (const { fix, node } of markers) {
         const rect = node.getBoundingClientRect();
         const button = document.createElement("button");
@@ -3645,14 +3662,42 @@ function renderInlineChips() {
         button.append(badge);
         button.title = `${fix.original} → ${fix.replacement} (${sourceBadge(fix.source)}) · Tab accepts`;
         button.setAttribute("aria-label", `Accept ${fix.source} correction ${fix.original} to ${fix.replacement}`);
-        const maxLeft = Math.max(2, wrap.clientWidth - 140);
-        button.style.left = `${Math.max(2, Math.min(maxLeft, rect.left - wrapRect.left))}px`;
-        button.style.top = `${Math.max(2, rect.top - wrapRect.top - 26)}px`;
         button.addEventListener("click", (event) => {
             event.preventDefault();
             acceptInlineCorrection(fix);
         });
         chipsLayer.append(button);
+        const width = button.offsetWidth || 120;
+        const height = button.offsetHeight || 22;
+        const center = rect.left - wrapRect.left + (rect.width || 0) / 2;
+        const left = Math.max(2, Math.min(Math.max(2, wrap.clientWidth - width - 2), Math.round(center - width / 2)));
+        const spanTop = rect.top - wrapRect.top;
+        let lane = 0;
+        let top = Math.max(2, Math.round(spanTop - height - 3));
+        for (let candidateLane = 0; candidateLane < 8; candidateLane += 1) {
+            const candidateTop = candidateLane < 4
+                ? Math.max(2, Math.round(spanTop - height - 3 - candidateLane * (height + gap)))
+                : Math.min(Math.max(2, wrap.clientHeight - height - 2), Math.round(rect.bottom - wrapRect.top + 3 + (candidateLane - 4) * (height + gap)));
+            const candidate = {
+                left,
+                right: left + width,
+                top: candidateTop,
+                bottom: candidateTop + height,
+            };
+            const overlaps = placed.some((other) => candidate.left < other.right + gap &&
+                other.left < candidate.right + gap &&
+                candidate.top < other.bottom + gap &&
+                other.top < candidate.bottom + gap);
+            if (!overlaps) {
+                top = candidateTop;
+                lane = candidateLane;
+                break;
+            }
+        }
+        placed.push({ left, right: left + width, top, bottom: top + height });
+        button.style.left = `${left}px`;
+        button.style.top = `${top}px`;
+        button.dataset.lane = String(lane);
     }
     inlineChipsMounted = chipsLayer.querySelector(".correction-chip") !== null;
 }
@@ -3915,6 +3960,7 @@ async function runAiInline() {
     const seq = ++inlineAiSeq;
     const local = aiSource.value === "lekhokmodel";
     inlineAiBusy = true;
+    inlineAiPendingValue = value;
     try {
         const corrected = await invoke("inline_ai_grammar", {
             text: value,
@@ -3939,6 +3985,13 @@ async function runAiInline() {
     }
     finally {
         inlineAiBusy = false;
+        if (inlineAiPendingValue === value) {
+            inlineAiPendingValue = null;
+            if (editor.value === value) {
+                renderGhost();
+                renderInlineChips();
+            }
+        }
     }
 }
 function scheduleInlineCheck() {

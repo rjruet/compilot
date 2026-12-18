@@ -25,6 +25,44 @@ approved builds to `rjruet/compilot-release`. Hosted CI passes with the Node 24
 action majors (run 44924661810), including the NSIS installer and debug APK.
 See `docs/release-setup.md` for the secrets and signing setup.
 
+## 2026-12-18 - Stable local-first ghost and anchored typo/grammar chips (Slice B)
+
+- **Frozen pending AI:** `assist.rs` no longer paints streamed partials,
+  placeholders or a drafting secondary slot. While an AI fallback request is
+  pending the current local ghost and fix chips stay frozen; only a validated
+  final answer can append an alternate or become primary. Removed
+  `paint_partial`, `update_ai_draft`, `merge_ai_draft`, `should_paint_ai_partial`
+  and the `ai_draft` field; the secondary slot is final/ready only. Stale results
+  are dropped by generation, line/suffix/app/target/context checks and a stable
+  fingerprint; cancellation is checked before/after execution. A 16-entry
+  session-only in-memory cache (`ghost_cache`) avoids duplicate network calls
+  for the same line/caret/context/app/style fingerprint and is never persisted.
+- **Ghost state machine:** `GhostPhase` records `idle`, `local-resolving`,
+  `local-shown`, `ai-pending`, `ai-ready`, `accepted`, and `dismissed`
+  transitions; `WriteAnywhereDiagnostics.ghost_phase` exposes only the phase
+  name (metadata-only).
+- **Editor chips:** `desktop/src/main.ts` centers correction chips above the
+  DOM Range rect of the corrected span, clamps horizontally inside the editor
+  wrap, stacks overlapping neighbor chips into additional lanes (above or below
+  when the top edge is tight), and freezes mounted ghost/chips while an AI
+  correction request is pending for the exact same text. Typing changes the
+  value and immediately leaves the freeze so stale visuals still hide at once.
+- **External chips:** `assist.rs` computes corrected char spans (word-expanded,
+  pure insertions anchored to the adjacent word), reads UIA TextRange bounding
+  rectangles (`GetBoundingRectangles`, unioned) only on the display path, falls
+  back to the caret/ghost position when UIA geometry is unavailable, converts
+  physical pixels with the window DPI scale, clamps per-monitor work areas, lane-
+  stacks neighbors, and sends overlay-local chip boxes to `assist.html`. The
+  overlay renders a separate anchored chips layer, highlights the active chip,
+  keeps the normal ghost/fallback behavior, and never uses screenshot/OCR or
+  background capture.
+- **Tests:** desktop Rust **160 passed / 5 ignored** (+3: word-expanded/insertion
+  chip spans, chip centering/lane-stacking/monitor clamp/fallback, ghost phase +
+  fingerprint stability); npm build + **78 tests** (+1 static `assist-overlay`
+  anchored-chip/freeze assertions, updated draft assertions); core unchanged
+  **195 passed / 2 ignored**; fmt PASS. Live named-app/browser UI checks and
+  installed artifact checks remain pending; no workflow **Verified**.
+
 ## 2026-12-18 - Google AI Studio (Gemini) model discovery and reliable AI connectivity (Slice A)
 
 - **Gemini provider/model list:** `core/src/ai.rs` now accepts `ApiFormat::Google`

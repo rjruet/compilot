@@ -15,6 +15,18 @@ test("editor renders square-bracket correction chips anchored above spans", () =
   assert.match(main, /\[ \$\{fix\.original\} → \$\{fix\.replacement\} \]/);
   assert.match(main, /chipsMirror/);
   assert.match(main, /correction-chip/);
+  // Anchor directly above the corrected span (centered), stack overlapping
+  // neighbors into lanes, and clamp inside the editor wrap.
+  assert.match(main, /const center = rect\.left - wrapRect\.left \+ \(rect\.width \|\| 0\) \/ 2/);
+  assert.match(main, /Math\.round\(center - width \/ 2\)/);
+  assert.match(main, /button\.dataset\.lane = String\(lane\)/);
+  assert.match(main, /wrap\.clientWidth - width - 2/);
+  // Keep the current ghost/chips frozen while an AI fallback is pending for
+  // the exact same text, then release on typing or completion.
+  assert.match(main, /let inlineAiPendingValue: string \| null = null/);
+  assert.match(main, /if \(inlineAiPendingValue !== null && inlineAiPendingValue === editor\.value\) \{\s*return;\s*\}/);
+  assert.match(main, /inlineAiPendingValue = value;/);
+  assert.match(main, /inlineAiPendingValue = null;/);
 });
 
 test("inline corrections are local-first with learned/grammar/typo/AI sources", () => {

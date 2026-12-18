@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (Slice A: Google AI Studio Gemini model discovery + reliable AI connectivity; prior v0.1.27-preview publication: GitHub issue management)
+**Last revised:** 2026-12-18 (Slice B: stable local-first ghost + anchored typo/grammar chips; Slice A: Google AI Studio Gemini model discovery + reliable AI connectivity; prior v0.1.27-preview publication: GitHub issue management)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,24 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 57 (2026-12-18, Slice B — stable local-first ghost + anchored chips):**
+The external inline ghost no longer repaints token-by-token: pending AI freezes
+the visible local ghost and fix chips and only a validated final answer may
+append an alternate or become primary; streamed draft/placeholder code was
+removed. `GhostPhase` tracks `idle → local-resolving → local-shown → ai-pending
+→ ai-ready/accepted/dismissed` (metadata-only diagnostics field `ghost_phase`);
+stale responses drop by generation/context/fingerprint, cancellation is checked,
+and a 16-entry session-only in-memory fingerprint cache avoids duplicate calls
+(never persisted). Editor chips center above DOM Range span rects with wrap clamp
+and neighbor lane stacking; ghost/chips freeze while an AI correction request is
+pending for the same text. External chips use word-expanded char spans and UIA
+TextRange `GetBoundingRectangles` (unioned), DPI conversion, per-monitor work
+area clamp, lane stacking, and caret/ghost fallback; a separate anchored chips
+layer renders them with active highlight and no screenshot/OCR/background reads.
+Evidence: desktop Rust **160 passed / 5 ignored** (+3), npm build + **78 tests**
+(+1 static), core unchanged **195 / 2 ignored**, fmt PASS. Live named-app/browser
+and installed artifact checks remain pending; no workflow Verified.
 
 **Revision 56 (2026-12-18, Slice A — Google AI Studio + reliable AI connectivity):**
 `core/src/ai.rs` now lists Gemini models from `GET {base}/models` with
