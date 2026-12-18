@@ -154,9 +154,23 @@ The desktop shell now resolves external selection meanings through one shared
 `compute_definition()` path used by editor and the non-activating
 `meaning-popup` window (opened only on the explicit configured shortcut; the
 selection/word is read on that action, gated by the same app/privacy rules and
-never stored). Bengali-script lines render under **বাংলা অর্থ** before English
-gloss, and an explicit `dictionary_ai_explain` action handles entries without
-Bengali local definitions. Editor and external typo checks share
+never stored). The popup opens immediately with a loading frame/spinner before
+selection capture or any network stage: external capture runs in a background
+task (UIA/clipboard/caret) with a cursor anchor that re-anchors to the captured
+selection, and editor lookup shows an inline spinner before `dictionary_lookup`.
+Popup/lookup generations and `meaning_lookup_cancel` prevent stale captures or
+results from appearing after close, hide, typing, or a new shortcut. Lookup
+order is installed offline pack → synced shared side dictionary cache → optional
+Google Cloud Translation (Basic v2 API key in Credential Manager via
+`x-goog-api-key`, or Advanced v3 imported service-account JSON DPAPI-protected
+with fixed-URL RS256 token exchange cached in memory) → existing app AI source
+(local `.lekhokmodel` when `assistAiSource` is local, otherwise configured
+cloud AI). Google failures silently fall through to AI; only the explicit
+shortcut can invoke either, and sensitive/blocked/incognito fields never do.
+Google credential files are excluded from settings, backups and sync. Bengali-
+script lines render under **বাংলা অর্থ** before English gloss, and an explicit
+`dictionary_ai_explain` action handles entries without Bengali local
+definitions. Editor and external typo checks share
 `collect_inline_corrections_with()`, including dictionary typo offers when the
 opt-in toggle is on. The icon and ghost readers tolerate transient UIA misses
 with bounded grace/hysteresis and expose metadata-only hidden reasons; issue

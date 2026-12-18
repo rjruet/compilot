@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (v0.1.28-preview publication: combined Slices A/B/C; prior v0.1.28-preview release prep, Slice C, Slice B, Slice A, v0.1.27-preview publication)
+**Last revised:** 2026-12-18 (immediate meaning popup + optional Google Cloud Translation fallback; prior v0.1.28-preview publication: combined Slices A/B/C; earlier v0.1.28-preview release prep, Slice C, Slice B, Slice A, v0.1.27-preview publication)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,47 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 61 (2026-12-18, immediate meaning popup + optional Google Cloud Translation fallback):**
+The meaning shortcut now opens the pre-created external `meaning-popup` loading
+frame (cursor anchor, spinner, `phase: loading`) before any selection capture
+or network work; UIA/clipboard/caret capture runs in `spawn_blocking`, the
+popup re-anchors to the captured selection, and popup/lookup generations plus
+`meaning_lookup_cancel` drop stale results when the popup closes, hides, loses
+foreground, the writer types, presses Esc, or starts a new shortcut. The editor
+popup shows an inline spinner before `dictionary_lookup` and cancels the
+in-flight lookup when hidden; both popups render a Google Cloud Translation
+source badge/body with reduced-motion spinner fallback. Lookup order is
+installed offline `.lekhokdict` pack -> synced shared side dictionary cache ->
+optional Google Cloud Translation -> existing app AI source (`assistAiSource`
+local `.lekhokmodel` path or configured cloud model), with privacy/secret/app
+gates and incognito enforced before network; Google missing/failed/empty
+responses silently fall through to AI and a final error appears only when all
+stages fail. New `google_translate.rs` adds Basic v2 (API key in Windows
+Credential Manager `app.lekhok.desktop.translate`, sent only in
+`x-goog-api-key`, fixed URL) and Advanced v3 (validated service-account JSON,
+minimal credential DPAPI-encrypted on disk, fixed token URL RS256 JWT exchange,
+`cloud-translation` scope, memory-only bounded token cache, fixed v3
+`translateText` URL with Bearer header); target language is English for
+Bengali-script input and Bengali otherwise; errors are sanitized and credentials
+are never logged or put in URLs. Settings adds
+`google_translate_enabled` (off by default), `google_translate_edition`
+(`basic`/`advanced`), and non-secret `google_translate_project_id`, included
+in backup snapshot/merge and portable sync without secrets; new Settings ->
+Google Cloud Translation panel (off-by-default toggle, edition selector, Basic
+key save/remove, Advanced project ID + service-account import/remove, masked
+statuses, privacy note) and credential commands. Evidence: desktop Rust **175
+passed / 5 ignored** (+11 tests), npm build + **86 tests** (+6 static), core
+**195 / 2 ignored**, bench **10 + 1 tests** + `--check` PASS (175 samples p50
+0.003 / p95 0.005 / p99 0.011 ms), langpacks/ablation PASS, FFI **12 / 1
+ignored + 2**, Windows IME **23** + release DLL, mobile **157**, caret **23 / 2
+ignored**, Android **29 JVM** + debug APK + privacy guard PASS, contrast **174
+pairs / 0 below / 12 manual**, fmt/version/Android core sync PASS. Still open:
+live UI/API verification (real shortcut spinner/re-anchor/cancel in editor and
+named apps, real Basic v2 and Advanced v3 Google Cloud credentials/quotas/error
+paths, real Settings credential dialogs, installed public artifact); no
+workflow Verified and no new release cut (current public release remains
+`v0.1.28-preview`).
 
 **Revision 60 (2026-12-18, v0.1.28-preview publication):**
 PR #106 merged (`4260496`), tag `v0.1.28-preview` pushed, release run
