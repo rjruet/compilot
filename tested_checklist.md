@@ -4,6 +4,12 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - v0.1.24-preview release prep
+
+- [x] PR #92 merged (`f2fa3a9`, shared `app.lekhok.desktop` Drive sync + Sync/Backup UI); `node scripts/verify-version.mjs v0.1.24-preview` PASS (`version=0.1.24-preview`, `version_code=124`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.24-preview) + core sync PASS; release notes `docs/release-notes/0.1.24-preview.md` written.
+- [x] Post-bump reruns: core **189 passed / 2 ignored**; desktop **150 passed / 5 ignored**; npm build + **68 tests**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL**; version verifier + Android core sync PASS.
+- [ ] Tag `v0.1.24-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, live OAuth/shared-folder/two-device/conflict UI checks, and installed public-artifact/clean-profile checks pending; no workflow Verified.
+
 ## 2026-12-18 - Phase 4 shared app.lekhok.desktop Drive sync and Sync/Backup UI
 
 - [x] `drive_sync.rs`: visible `drive.file` scope, `ROOT_FOLDER_NAME = app.lekhok.desktop`, one shared `SHARED_FILE_NAME = lekhok-sync.lekbackup` per Google account; root/file `appProperties` verification; duplicate/missing/changed folder and changed-account fail-closed; no per-device folders/files.
