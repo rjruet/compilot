@@ -4,6 +4,12 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - v0.1.26-preview release prep
+
+- [x] PR #98 merged (`99d3c4d`, simplified Sync settings UI); `node scripts/verify-version.mjs v0.1.26-preview` PASS (`version=0.1.26-preview`, `version_code=126`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.26-preview) + core sync PASS; release notes `docs/release-notes/0.1.26-preview.md` written.
+- [x] Post-bump reruns: core **189 passed / 2 ignored**; desktop **154 passed / 5 ignored**; npm build + **72 tests**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL**; version verifier + Android core sync PASS; fmt PASS.
+- [ ] Tag `v0.1.26-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, live installed cleaned Sync UI/Disconnect-reconnect/built-in sign-in/two-device UI checks, and installed public-artifact/clean-profile checks pending; no workflow Verified.
+
 ## 2026-12-18 - Simplified Sync settings UI
 
 - [x] `desktop/web/index.html`: removed Google OAuth client ID/secret override fields, built-in OAuth explanation, and redundant Connect Google Drive / Upload this device now / Merge from Drive buttons from Sync → Advanced; retained passphrase/keep-in-memory/lock/passphrase+DPAPI status, Auto-sync while unlocked, shared folder identity, and Disconnect Google Drive.
