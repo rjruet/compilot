@@ -98,6 +98,8 @@ jobs:
         env:
           WINDOWS_CERTIFICATE_PFX_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          LEKHOK_GOOGLE_CLIENT_ID: ${{ vars.LEKHOK_GOOGLE_CLIENT_ID }}
+          LEKHOK_GOOGLE_CLIENT_SECRET: ${{ secrets.LEKHOK_GOOGLE_CLIENT_SECRET }}
         run: npx tauri build
 
       - name: Verify the ghost build marker
@@ -116,6 +118,12 @@ jobs:
           $text = Get-Content $info -Raw
           if ($text -notmatch "ghost_model=gpt-6-luna") {
             throw "release binary reports the wrong ghost model: $text"
+          }
+          if ($text -notmatch "google_oauth_client=builtin") {
+            throw "release binary lacks the built-in Google OAuth client ID"
+          }
+          if ($text -notmatch "google_oauth_client_secret=embedded") {
+            throw "release binary lacks the embedded Google OAuth client secret"
           }
           $text
 

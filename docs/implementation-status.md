@@ -2,10 +2,10 @@
 
 **Snapshot date:** 2026-12-18 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The Write-anywhere ghost is local-first: learned words, two-character word completions and phrase continuations from the local profile paint immediately and stay the primary suggestion, while an opt-in AI pass for uncommon continuations adds a secondary cycle alternate instead of overwriting the local primary. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Settings → Backup & Sync protects the learned profile with Windows DPAPI at rest and offers passphrase-encrypted `.lekbackup` export/import plus explicit opt-in encrypted Google Drive backup/sync. Settings now separates **Sync** and **Backup**: Sync uses one visible `app.lekhok.desktop` folder per Google account with one shared encrypted snapshot auto-merged across all devices on that account (`drive.file` scope, per-field clocks/tombstones, ETag conflict retry, explicit folder confirmation); Backup handles local encrypted manual backup/restore. Settings → Issues adds an opt-in metadata-only GitHub issue report with a scrubbed local preview, consent checkbox, fingerprint check and prefilled-browser open (nothing is posted by Lekhok). Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
+**Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The Write-anywhere ghost is local-first: learned words, two-character word completions and phrase continuations from the local profile paint immediately and stay the primary suggestion, while an opt-in AI pass for uncommon continuations adds a secondary cycle alternate instead of overwriting the local primary. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Settings → Backup & Sync protects the learned profile with Windows DPAPI at rest and offers passphrase-encrypted `.lekbackup` export/import plus explicit opt-in encrypted Google Drive backup/sync. Settings now separates **Sync** and **Backup**: Sync uses the built-in `lekhok-sync` Google OAuth desktop client by default (blank Advanced fields; each user signs in with their own Google account) and one visible `app.lekhok.desktop` folder per Google account with one shared encrypted snapshot auto-merged across all devices on that account (`drive.file` scope, per-field clocks/tombstones, ETag conflict retry, explicit folder confirmation); Backup handles local encrypted manual backup/restore. Settings → Issues adds an opt-in metadata-only GitHub issue report with a scrubbed local preview, consent checkbox, fingerprint check and prefilled-browser open (nothing is posted by Lekhok). Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Latest desktop slice (v0.1.15-preview, 2026-12-16):** learned prefix buckets bound completion lookup in the shared core; local offers paint on the first observed line change and completed words are also learned at word boundaries (chat Send capture). The overlay shows `Local` / `AI` / `AI fix` source badges and a visible secondary AI lane (drafting placeholder, streamed continuation, then ready alternate) while a local suggestion stays primary. A separate opt-in **Proofread with AI** pass aligns corrected text into exact single-token `old → new` fix chips (`OfferOrigin::AiFix`, never learned, never replacing local/fix chips; multi-token/word-count rewrites rejected). Metadata-only diagnostics (`assist_diagnostics`) report app, reader, gate, counts, timing and hide reasons with no text/titles/URLs/keys/paths; text-bearing traces were scrubbed. Notepad++ Scintilla reads text before the caret and its suffix for span-safe mid-line fixes; Chromium contenteditables (WhatsApp Web) gain a bounded raw-view fallback and Chat classification. No live named-app UI acceptance was run for this slice.
 
-**Scope:** the Phase 1 correctness slice, the Phase 2 DPAPI/encrypted-backup slice, the Phase 3 opt-in metadata-only GitHub issue reporting slice and the Phase 4 shared `app.lekhok.desktop` Drive sync + Sync/Backup UI slice in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
+**Scope:** the Phase 1 correctness slice, the Phase 2 DPAPI/encrypted-backup slice, the Phase 3 opt-in metadata-only GitHub issue reporting slice, the Phase 4 shared `app.lekhok.desktop` Drive sync + Sync/Backup UI slice and its built-in Google OAuth client defaults in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
 **Build:** desktop v0.1.24-preview (Tauri v2, Windows), Android IME v0.1.24-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
@@ -24,6 +24,61 @@ approved builds to the public `rjruet/compilot-release` repository. Hosted CI
 passes with the Node 24 action majors (run 44924661810), including the NSIS
 installer and debug APK. See `docs/release-setup.md` for the secrets and signing
 setup.
+
+## 2026-12-18 - Built-in Google OAuth desktop client defaults for Sync
+
+- **Built-in client + build-time secret:** `desktop/src-tauri/src/backup.rs`
+  now defaults blank Sync Advanced fields to the public `lekhok-sync` Google
+  OAuth desktop client ID (`DEFAULT_GOOGLE_CLIENT_ID`) and resolves an optional
+  build-time client secret from `LEKHOK_GOOGLE_CLIENT_SECRET` (with
+  `LEKHOK_GOOGLE_CLIENT_ID` override support). `desktop/src-tauri/build.rs`
+  reads both environment variables (emitting `cargo:rerun-if-env-changed`) and
+  writes them to a generated `OUT_DIR` source file without printing the
+  secret. Non-empty Advanced fields remain a custom-project override; a
+  user-supplied secret is stored bound to that client ID in Windows Credential
+  Manager only after Google accepts sign-in, and a custom client never borrows
+  the built-in secret. Built-in secrets are never written to settings,
+  Credential Manager, backups, sync payloads or logs; `--build-info` reports
+  only `google_oauth_client=builtin|missing` and
+  `google_oauth_client_secret=embedded|missing`.
+- **Workflow wiring:** `.github/workflows/ci.yml` passes the repository
+  variable/secret to desktop tests and main installer builds and verifies the
+  installer `--build-info`; `.github/workflows/release.yml` passes them to the
+  Windows release build and fails the build-info probe if the built-in client
+  ID or embedded secret is missing. `.gitignore` excludes local
+  `client_secret_*.json` files. `docs/release-setup.md` records the Google
+  Cloud project, consent-screen, Drive API and repository setup.
+- **Per-user Sync flow:** Clicking **Sync** with blank fields opens the
+  browser Google sign-in with the built-in app client; each user picks their
+  own Gmail/Google account and consents to `drive.file`, receiving their own
+  `My Drive/app.lekhok.desktop/lekhok-sync.lekbackup` shared folder per
+  account. The Sync UI explains the built-in default and optional override,
+  and opens/highlights the passphrase field if a passphrase is missing before
+  folder confirmation, Sync, or Merge from Drive. Existing advanced controls,
+  IDs, settings keys, portable-data exclusions, DPAPI profile protection and
+  backup behavior are preserved.
+- **Tests/gate:** desktop Rust **154 passed / 5 ignored** (+4: blank-field
+  built-in resolution, custom override never borrowing the built-in secret,
+  stored-override/embedded precedence, build-info presence without values);
+  npm build + **72 tests** (+4 static tests in
+  `builtin-google-oauth.test.mjs`: built-in ID/client defaults, build/workflow
+  secret wiring without secret prefixes, blank-field UI/passphrase flow,
+  snapshot/backup/portable secret exclusion); local debug `--build-info` with
+  an injected non-real build secret reported `google_oauth_client=builtin` /
+  `google_oauth_client_secret=embedded` and leaked no value. Full gate: core
+  **189 passed / 2 ignored**, mobile **157 passed** (`--no-default-features`);
+  `predict_bench` 640 calls p50 0.1436 ms / p95 0.1774 ms / mean 0.1229 ms;
+  bench `--check` PASS (175 samples, p50 0.002 / p95 0.004 / p99 0.008 ms;
+  typos/grammar 100%, LID 99.1%; bench tests 10 + 1 assistant corpus); FFI **12
+  passed / 1 ignored + 2 conformance**; Windows IME **23 passed** + release
+  DLL; caret **23 passed / 2 ignored**; Android **29 JVM tests** + debug APK
+  **BUILD SUCCESSFUL** + privacy/core-sync PASS; contrast audit **174 pairs, 0
+  below threshold, 12 manual review PASS**; fmt PASS.
+- **Still open:** live Google sign-in/consent using the embedded built-in
+  client in the published preview (with real GitHub Actions secret injection),
+  own-Gmail folder inspection, two-device sync/merge/conflict, wrong-passphrase
+  failure, installed public-artifact and clean-profile checks; no workflow is
+  **Verified**.
 
 ## 2026-12-18 - v0.1.24-preview release prep
 

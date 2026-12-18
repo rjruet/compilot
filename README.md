@@ -728,20 +728,30 @@ repository:
   Google account (Google Drive API `drive.file` scope, PKCE loopback sign-in in
   a browser tab) contains one shared encrypted `lekhok-sync.lekbackup` snapshot
   for all devices signed into that account — no per-device folders or files;
-  another Google account has its own separate folder. Each device confirms the
-  shared folder before syncing, and the folder/account is verified before every
-  sync. Every Sync auto-merges all devices: learned profile unions conservatively
-  (forgotten words win, max counts), portable settings/permissions/AI endpoint
-  config/dictionary metadata use per-field LWW clocks with app tombstones and
-  deterministic merge; conflicts re-fetch/re-merge up to three times using
-  Drive ETag preconditions. Portable data includes themes, shortcuts, assist,
-  dictionary toggles, per-app permissions/styles, learned data, non-secret AI
-  endpoint config and dictionary metadata; API keys, OAuth tokens, proxy,
-  startup/GPU machine settings, logs, caches, pack/model binaries are never
-  synced. Argon2id + AES-256-GCM with a shared passphrase (min 8, never stored;
-  optional in-memory session/lock). Current profile stays DPAPI-encrypted
-  locally. **Auto-sync** is separately opt-in and off by default; when enabled,
-  connected, folder-confirmed and unlocked it merges/uploads about once a minute.
+  another Google account has its own separate folder. Click **Sync** to open
+  Google sign-in in a browser tab and sign in with your own Gmail/Google
+  account: the built-in `lekhok-sync` desktop OAuth client is the default, so
+  the client ID and secret fields under Advanced can stay blank (they remain
+  optional overrides for a custom Google Cloud project, and any user-supplied
+  secret stays in Windows Credential Manager). The built-in client identifies
+  Lekhok, not the user: each account's refresh token is stored per device, and
+  the build-time client secret is never shown, logged, stored in settings,
+  backed up or synced. Each device confirms the shared folder before syncing,
+  and the folder/account is verified before every sync. Every Sync auto-merges
+  all devices: learned profile unions conservatively (forgotten words win, max
+  counts), portable settings/permissions/AI endpoint config/dictionary metadata
+  use per-field LWW clocks with app tombstones and deterministic merge;
+  conflicts re-fetch/re-merge up to three times using Drive ETag preconditions.
+  Portable data includes themes, shortcuts, assist, dictionary toggles, per-app
+  permissions/styles, learned data, non-secret AI endpoint config and
+  dictionary metadata; API keys, OAuth tokens, proxy, startup/GPU machine
+  settings, logs, caches, pack/model binaries are never synced. Argon2id +
+  AES-256-GCM with a shared passphrase (min 8, never stored; optional
+  in-memory session/lock); if the passphrase is missing when confirming or
+  syncing, Advanced opens at the passphrase field. Current profile stays
+  DPAPI-encrypted locally. **Auto-sync** is separately opt-in and off by
+  default; when enabled, connected, folder-confirmed and unlocked it
+  merges/uploads about once a minute.
 - **Backup (Settings -> Backup).** Manual local encrypted `.lekbackup` backup
   (Data backup -> **Backup**) and restore (Data restore -> **Restore**) through
   Windows file dialogs with a storage-space warning and the same portable data
@@ -1137,18 +1147,19 @@ idle scheduling, offline dictionary pack loading/lookup, online dictionary
 catalog download/verification, meaning shortcut local/AI fallback, automatic AI
 grammar/typo, metadata-only diagnostics, stable caret-popup keys and read-only
 selection surfaces, DPAPI profile-cipher migration, encrypted backup envelopes,
-conservative profile merge, OAuth/PKCE URL and loopback validation, backup
-settings whitelist/validation, Scintilla mid-line splitting, OpenCode lane
+conservative profile merge, OAuth/PKCE URL and loopback validation, built-in
+Google OAuth client resolution/override binding and build-info presence checks,
+backup settings whitelist/validation, Scintilla mid-line splitting, OpenCode lane
 migration and shared-key handling, verified model-pack storage and fail-closed
 runtime, host font sanitising, the prose PII guard, the caret-popup
 whole-field/selection contracts, the metadata-only issue report scrubber,
 preview/fingerprint and URL bounds, deterministic multi-device clocks/tombstone
 merge, portable-data exclusions and shared folder/file verification
-(150 tests, plus five ignored local-model/live-release probes). Web/npm tests
+(154 tests, plus five ignored local-model/live-release probes). Web/npm tests
 cover settings search/layout, inline chips, typing responsiveness, dictionary
 meaning, phase-2 backup/DPAPI contracts, phase-3 issue-report preview/consent
-wiring, the phase-4 Sync/Backup pages and the open dictionary pack
-builder/normalizers (68 tests). The
+wiring, the phase-4 Sync/Backup pages, built-in Google OAuth default wiring and
+the open dictionary pack builder/normalizers (72 tests). The
 standalone caret-icon crate has 23 unit tests and a manually exercised Windows
 native-window contract.
 

@@ -106,6 +106,52 @@ enabled, but the plugin/config is not added in this slice. When it is:
 Do not publish an updater endpoint before the signing keys and the public
 release repository are both live.
 
+## 4.1 Google OAuth desktop client defaults (Sync)
+
+Lekhok Sync opens a browser tab for each user to sign in with their own
+Gmail/Google account. The public OAuth desktop client ID for the
+`lekhok-sync` Google Cloud project is built into `backup.rs`
+(`DEFAULT_GOOGLE_CLIENT_ID`), and builds can override it with
+`LEKHOK_GOOGLE_CLIENT_ID`. The client secret must never be committed. Store
+it as a repository Actions secret; official workflows pass both values into
+the desktop test, main installer and release Windows builds:
+
+- Repository variable `LEKHOK_GOOGLE_CLIENT_ID` (public desktop client ID).
+- Repository secret `LEKHOK_GOOGLE_CLIENT_SECRET` (never log, print, commit or
+  paste into chat).
+
+```powershell
+gh variable set LEKHOK_GOOGLE_CLIENT_ID --repo rjruet/compilot --body "<desktop client id>"
+gh secret set LEKHOK_GOOGLE_CLIENT_SECRET --repo rjruet/compilot
+```
+
+Configure the Google Cloud project (`lekhok-sync` or your own equivalent):
+
+- Enable **Google Drive API**.
+- OAuth consent screen: **External** for personal Gmail users, scope
+  `https://www.googleapis.com/auth/drive.file`, publish to **Production** when
+  any Gmail user should be able to connect (Testing limits sign-in to listed
+  test users).
+- OAuth client type: **Desktop app** (not Web application). PKCE loopback uses
+  `http://127.0.0.1:<random-port>/callback`, so no redirect URI needs to be
+  registered.
+
+`desktop/src-tauri/build.rs` writes these values to a generated source file in
+`OUT_DIR` and never prints them. `.gitignore` excludes local
+`client_secret_*.json` downloads. `--build-info` reports only presence:
+
+```text
+google_oauth_client=builtin
+google_oauth_client_secret=embedded
+```
+
+Main installer and release workflow checks fail when either is missing. Users
+leave Settings → Sync → Advanced blank to use the built-in client; non-empty
+fields override it for a custom Google Cloud project, and a user-supplied
+secret is bound to that client ID in Windows Credential Manager only after
+Google accepts the sign-in. Built-in secrets are never written to settings,
+Credential Manager, backups, synced data or logs.
+
 ## 5. First preview release
 
 Use **Actions -> Release -> Run workflow**:

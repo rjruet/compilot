@@ -32,6 +32,18 @@ use sha2::{Digest, Sha256};
 
 pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 pub const BACKUP_NAME: &str = "lekhok-profile.lekbackup";
+
+/// Public Google OAuth desktop client ID for the `lekhok-sync` Cloud project.
+/// It identifies Lekhok the app, not any user: every user signs in with their
+/// own Google account and stores an encrypted snapshot in that account's own
+/// Google Drive. `LEKHOK_GOOGLE_CLIENT_ID` can override it at build time.
+pub const DEFAULT_GOOGLE_CLIENT_ID: &str =
+    "551118804138-sahbkg6scur625l22bhvtqqfrjh0geg6.apps.googleusercontent.com";
+
+mod google_oauth_build_defaults {
+    include!(concat!(env!("OUT_DIR"), "/google_oauth_defaults.rs"));
+}
+
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
@@ -40,6 +52,7 @@ const DRIVE_UPLOAD_URL: &str = "https://www.googleapis.com/upload/drive/v3/files
 const CREDENTIAL_SERVICE: &str = "app.lekhok.desktop.drive";
 const REFRESH_TOKEN_ACCOUNT: &str = "oauth-refresh-token";
 const CLIENT_SECRET_ACCOUNT: &str = "oauth-client-secret";
+const CLIENT_ID_ACCOUNT: &str = "oauth-client-id";
 pub const MAX_BACKUP_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_DRIVE_RESPONSE_BYTES: u64 = 1024 * 1024;
 const PROFILE_MAGIC: &[u8] = b"LEKHOKENC1\n";
@@ -456,15 +469,153 @@ pub fn clear_refresh_token() -> Result<(), String> {
     }
 }
 
-pub fn store_client_secret(secret: &str) -> Result<(), String> {
-    let entry = credential_entry(CLIENT_SECRET_ACCOUNT)?;
+fn non_empty_trimmed(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|value| !value.is_empty())
+}
+
+/// Effective built-in Google OAuth desktop client ID. A build-time
+/// `LEKHOK_GOOGLE_CLIENT_ID` override wins; otherwise the public `lekhok-sync`
+/// desktop client ID is used.
+pub fn default_google_client_id() -> &'static str {
+    non_empty_trimmed(google_oauth_build_defaults::BUILD_GOOGLE_CLIENT_ID)
+        .unwrap_or(DEFAULT_GOOGLE_CLIENT_ID)
+}
+
+/// Whether this build embedded the Google OAuth desktop client secret from
+/// `LEKHOK_GOOGLE_CLIENT_SECRET`. Only reports presence, never the value.
+pub fn has_builtin_google_client_secret() -> bool {
+    builtin_google_client_secret().is_some()
+}
+
+fn builtin_google_client_secret() -> Option<&'static str> {
+    non_empty_trimmed(google_oauth_build_defaults::BUILD_GOOGLE_CLIENT_SECRET)
+}
+
+/// A resolved OAuth desktop client for one sign-in or Drive call. The secret
+/// stays in memory for this call only; built-in secrets are never persisted
+/// to settings, Credential Manager, backups or logs.
+pub(crate) struct ResolvedOAuthClient {
+    pub client_id: String,
+    pub client_secret: String,
+    /// A user-supplied secret that may be stored in Windows Credential Manager
+    /// only after Google accepts the sign-in.
+    pub secret_to_store: Option<String>,
+    /// True when the build's embedded secret was selected; any stale stored
+    /// override for another client is cleared after a successful sign-in.
+    pub uses_embedded_secret: bool,
+}
+
+/// Pure resolver used by `resolve_oauth_client` and unit tests. A blank client
+/// ID selects the built-in Lekhok desktop client; a non-empty ID is a user
+/// override. Secrets never cross between the built-in client and an override.
+fn resolve_oauth_client_parts(
+    override_client_id: &str,
+    provided_secret: Option<&str>,
+    stored_secret: Option<&str>,
+    default_id: &str,
+    default_secret: Option<&str>,
+) -> Result<ResolvedOAuthClient, String> {
+    let override_id = override_client_id.trim();
+    let using_default = override_id.is_empty();
+    let client_id = if using_default {
+        default_id.trim()
+    } else {
+        override_id
+    };
+    if client_id.is_empty() {
+        return Err("Enter a Google OAuth desktop client ID under Advanced first.".into());
+    }
+    if client_id.chars().count() > 256 {
+        return Err("The Google OAuth client ID is too long.".into());
+    }
+    let provided = non_empty_trimmed(provided_secret);
+    let stored = non_empty_trimmed(stored_secret);
+    let embedded = non_empty_trimmed(default_secret);
+    let (client_secret, secret_to_store, uses_embedded_secret) = if let Some(secret) = provided {
+        (secret.to_string(), Some(secret.to_string()), false)
+    } else if let Some(secret) = stored {
+        (secret.to_string(), None, false)
+    } else if using_default {
+        if let Some(secret) = embedded {
+            (secret.to_string(), None, true)
+        } else {
+            return Err(
+                "This build has no built-in Google OAuth client secret. Enter the client secret under Advanced or rebuild with LEKHOK_GOOGLE_CLIENT_SECRET."
+                    .into(),
+            );
+        }
+    } else {
+        return Err(
+            "Enter the Google OAuth desktop client secret for your custom client ID under Advanced."
+                .into(),
+        );
+    };
+    Ok(ResolvedOAuthClient {
+        client_id: client_id.to_string(),
+        client_secret,
+        secret_to_store,
+        uses_embedded_secret,
+    })
+}
+
+/// Resolve the effective Google OAuth desktop client for a command. Blank
+/// Advanced fields use the built-in Lekhok client and embedded build secret;
+/// explicit fields override it for custom Google Cloud projects.
+pub(crate) fn resolve_oauth_client(
+    override_client_id: &str,
+    provided_secret: Option<&str>,
+) -> Result<ResolvedOAuthClient, String> {
+    let override_id = override_client_id.trim();
+    let using_default = override_id.is_empty();
+    let default_id = default_google_client_id();
+    let lookup_id = if using_default {
+        default_id.trim()
+    } else {
+        override_id
+    };
+    let stored = if non_empty_trimmed(provided_secret).is_none() && !lookup_id.is_empty() {
+        load_stored_client_secret_for(lookup_id, !using_default)
+    } else {
+        None
+    };
+    resolve_oauth_client_parts(
+        override_client_id,
+        provided_secret,
+        stored.as_deref(),
+        default_id,
+        builtin_google_client_secret(),
+    )
+}
+
+/// Store a user-supplied OAuth override secret, bound to the client ID it was
+/// entered for. Built-in build-time secrets are never sent here.
+pub fn store_client_secret_for(client_id: &str, secret: &str) -> Result<(), String> {
+    let client_id = client_id.trim();
     let trimmed = secret.trim();
     if trimmed.is_empty() {
         return clear_client_secret();
     }
+    if client_id.is_empty() {
+        return Err("A Google OAuth client ID is required before storing its secret.".into());
+    }
+    let entry = credential_entry(CLIENT_SECRET_ACCOUNT)?;
     entry
         .set_password(trimmed)
-        .map_err(|error| format!("Could not save the Google OAuth client secret: {error}"))
+        .map_err(|error| format!("Could not save the Google OAuth client secret: {error}"))?;
+    let id_entry = match credential_entry(CLIENT_ID_ACCOUNT) {
+        Ok(entry) => entry,
+        Err(error) => {
+            let _ = clear_client_secret();
+            return Err(error);
+        }
+    };
+    if let Err(error) = id_entry.set_password(client_id) {
+        let _ = clear_client_secret();
+        return Err(format!(
+            "Could not save the Google OAuth client binding: {error}"
+        ));
+    }
+    Ok(())
 }
 
 pub fn load_client_secret() -> Option<String> {
@@ -475,13 +626,36 @@ pub fn load_client_secret() -> Option<String> {
         .filter(|secret| !secret.trim().is_empty())
 }
 
-pub fn clear_client_secret() -> Result<(), String> {
-    match credential_entry(CLIENT_SECRET_ACCOUNT)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(error) => Err(format!(
-            "Could not clear the Google OAuth client secret: {error}"
-        )),
+fn load_stored_client_secret_for(client_id: &str, allow_legacy: bool) -> Option<String> {
+    let secret = load_client_secret()?;
+    let associated = credential_entry(CLIENT_ID_ACCOUNT)
+        .ok()
+        .and_then(|entry| entry.get_password().ok())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    match associated {
+        Some(id) if id == client_id.trim() => Some(secret),
+        Some(_) => None,
+        // Version 0.1.24 stored only the secret; trust that legacy entry only
+        // for an explicit custom client ID, never for the built-in default.
+        None if allow_legacy => Some(secret),
+        None => None,
     }
+}
+
+pub fn clear_client_secret() -> Result<(), String> {
+    let mut result = Ok(());
+    for account in [CLIENT_SECRET_ACCOUNT, CLIENT_ID_ACCOUNT] {
+        match credential_entry(account)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(error) => {
+                result = Err(format!(
+                    "Could not clear the Google OAuth client secret: {error}"
+                ));
+            }
+        }
+    }
+    result
 }
 
 // --- Drive client ------------------------------------------------------------
@@ -580,7 +754,8 @@ impl DriveClient {
     pub fn status(&self, client_id_from_settings: &str) -> DriveStatus {
         let metadata = self.metadata();
         let connected = load_refresh_token().is_some();
-        let client_id_configured = !client_id_from_settings.trim().is_empty();
+        let client_id_configured =
+            !client_id_from_settings.trim().is_empty() || !default_google_client_id().is_empty();
         let client_secret_stored = load_client_secret().is_some();
         DriveStatus {
             client_id_configured,
@@ -594,12 +769,12 @@ impl DriveClient {
                 if !client_id_configured {
                     "Google session saved; enter a Google OAuth client ID to sync.".into()
                 } else {
-                    "Connected to Google Drive app data.".into()
+                    "Connected to Google Drive.".into()
                 }
             } else if !client_id_configured {
-                "Enter a Google OAuth desktop client ID, then Connect Google Drive.".into()
+                "Enter a Google OAuth desktop client ID, then click Sync.".into()
             } else {
-                "Not connected. Click Connect Google Drive.".into()
+                "Not connected. Click Sync to sign in with Google Drive.".into()
             },
         }
     }
@@ -688,9 +863,6 @@ impl DriveClient {
             "Google did not return a refresh token. Remove Lekhok from your Google account permissions and connect again.".to_string()
         })?;
         store_refresh_token(&refresh)?;
-        if let Some(secret) = client_secret.filter(|secret| !secret.trim().is_empty()) {
-            store_client_secret(secret)?;
-        }
         if let Ok(mut guard) = self.session.lock() {
             *guard = Some(DriveSession {
                 access_token,
@@ -1440,6 +1612,102 @@ mod tests {
         assert_eq!(token, "tok");
         assert_eq!(refresh.as_deref(), Some("ref"));
         assert_eq!(expires, 3600);
+    }
+
+    #[test]
+    fn builtin_google_oauth_client_resolves_when_user_fields_are_blank() {
+        assert_eq!(
+            DEFAULT_GOOGLE_CLIENT_ID,
+            "551118804138-sahbkg6scur625l22bhvtqqfrjh0geg6.apps.googleusercontent.com"
+        );
+        assert!(default_google_client_id().ends_with(".apps.googleusercontent.com"));
+        let resolved = resolve_oauth_client_parts(
+            "   ",
+            None,
+            None,
+            "public-client.apps.googleusercontent.com",
+            Some("build-secret"),
+        )
+        .unwrap();
+        assert_eq!(
+            resolved.client_id,
+            "public-client.apps.googleusercontent.com"
+        );
+        assert_eq!(resolved.client_secret, "build-secret");
+        assert!(resolved.uses_embedded_secret);
+        assert!(resolved.secret_to_store.is_none());
+    }
+
+    #[test]
+    fn custom_google_oauth_override_never_borrows_the_builtin_secret() {
+        let resolved = resolve_oauth_client_parts(
+            " custom-client.apps.googleusercontent.com ",
+            Some(" user-secret "),
+            Some("stored-secret"),
+            "builtin-client.apps.googleusercontent.com",
+            Some("build-secret"),
+        )
+        .unwrap();
+        assert_eq!(
+            resolved.client_id,
+            "custom-client.apps.googleusercontent.com"
+        );
+        assert_eq!(resolved.client_secret, "user-secret");
+        assert!(!resolved.uses_embedded_secret);
+        assert_eq!(resolved.secret_to_store.as_deref(), Some("user-secret"));
+
+        let stored_override = resolve_oauth_client_parts(
+            "custom-client.apps.googleusercontent.com",
+            None,
+            Some("stored-secret"),
+            "builtin-client.apps.googleusercontent.com",
+            Some("build-secret"),
+        )
+        .unwrap();
+        assert_eq!(stored_override.client_secret, "stored-secret");
+        assert!(stored_override.secret_to_store.is_none());
+
+        assert!(resolve_oauth_client_parts(
+            "custom-client.apps.googleusercontent.com",
+            None,
+            None,
+            "builtin-client.apps.googleusercontent.com",
+            Some("build-secret"),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn stored_google_oauth_override_beats_embedded_only_for_same_client() {
+        let override_secret = resolve_oauth_client_parts(
+            "",
+            None,
+            Some("stored-override"),
+            "builtin-client.apps.googleusercontent.com",
+            Some("build-secret"),
+        )
+        .unwrap();
+        assert_eq!(override_secret.client_secret, "stored-override");
+        assert!(!override_secret.uses_embedded_secret);
+
+        let embedded = resolve_oauth_client_parts(
+            "",
+            None,
+            None,
+            "builtin-client.apps.googleusercontent.com",
+            Some("build-secret"),
+        )
+        .unwrap();
+        assert_eq!(embedded.client_secret, "build-secret");
+
+        assert!(resolve_oauth_client_parts(
+            "",
+            None,
+            None,
+            "builtin-client.apps.googleusercontent.com",
+            None,
+        )
+        .is_err());
     }
 
     #[cfg(windows)]

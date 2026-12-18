@@ -2940,9 +2940,21 @@ async function runBackupAction(task) {
         setBackupBusy(false);
     }
 }
+function hasUsablePassphrase() {
+    return currentBackupPassphrase().trim().length >= 8;
+}
+function promptForSyncPassphrase() {
+    syncAdvanced.open = true;
+    backupPassphrase.focus();
+    setBackupStatusMessage("Enter a Sync passphrase of at least 8 characters under Advanced. Use the same passphrase on every device signed into this Google account.", "warn");
+}
 async function doDriveSync(status) {
     if (!window.__TAURI__)
         return;
+    if (!hasUsablePassphrase()) {
+        promptForSyncPassphrase();
+        return;
+    }
     if (!status.folderConfirmed) {
         syncConfirmSection.hidden = false;
         updateSyncConfirmControls();
@@ -2965,15 +2977,9 @@ async function doDriveSync(status) {
     showSettingsStatus(result.message);
 }
 async function connectGoogleDrive(syncAfterConnect) {
-    const clientId = driveClientId.value.trim();
-    if (!clientId) {
-        syncAdvanced.open = true;
-        syncAdvanced.scrollIntoView({ behavior: "smooth", block: "center" });
-        throw new Error("Enter the Google OAuth desktop client ID under Advanced, then click Sync again.");
-    }
     setBackupStatusMessage("Waiting for Google sign-in in the browser tab…", "idle");
     const status = await invoke("drive_connect", {
-        clientId,
+        clientId: driveClientId.value.trim(),
         clientSecret: driveClientSecret.value,
     });
     driveClientSecret.value = "";
@@ -2983,8 +2989,16 @@ async function connectGoogleDrive(syncAfterConnect) {
         await doDriveSync(status);
     }
     else if (status.accountKey && !status.folderConfirmed) {
-        setBackupStatusMessage("Google Drive connected. Confirm the shared app.lekhok.desktop folder below before syncing.", "idle");
-        syncConfirmSection.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (!hasUsablePassphrase()) {
+            syncAdvanced.open = true;
+            backupPassphrase.focus();
+            setBackupStatusMessage("Google Drive connected. Enter a Sync passphrase of at least 8 characters under Advanced, then confirm the shared app.lekhok.desktop folder below.", "warn");
+            syncAdvanced.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        else {
+            setBackupStatusMessage("Google Drive connected. Confirm the shared app.lekhok.desktop folder below before syncing.", "idle");
+            syncConfirmSection.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
     }
     else {
         setBackupStatusMessage("Google Drive connected.", "ok");
@@ -3029,6 +3043,10 @@ function wireBackupEvents() {
         void runBackupAction(async () => {
             if (!syncFolderConsent.checked) {
                 throw new Error("Confirm the shared app.lekhok.desktop folder first.");
+            }
+            if (!hasUsablePassphrase()) {
+                promptForSyncPassphrase();
+                return;
             }
             setBackupStatusMessage("Checking and confirming shared folder…", "idle");
             const confirmed = await invoke("drive_confirm_folder");
@@ -3135,6 +3153,10 @@ function wireBackupEvents() {
     backupRestore.addEventListener("click", () => {
         void runBackupAction(async () => {
             await saveDesktopSettings(false);
+            if (!hasUsablePassphrase()) {
+                promptForSyncPassphrase();
+                return;
+            }
             const remember = currentKeepPassphrase();
             setBackupStatusMessage("Merging shared app.lekhok.desktop data from Google Drive…", "idle");
             const result = await invoke("drive_restore", {

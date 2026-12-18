@@ -45,6 +45,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+client_secret_*.json
 *.jks
 *.keystore
 *.pfx

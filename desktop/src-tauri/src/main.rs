@@ -553,7 +553,8 @@ struct DesktopSettings {
     /// Automatic download and install of verified preview updates. Off by
     /// default; update metadata checks still notify when a newer build exists.
     auto_update: bool,
-    /// Non-secret Google OAuth desktop client ID used for opt-in Drive backup.
+    /// Non-secret Google OAuth desktop client ID override for opt-in Drive
+    /// backup. Empty uses the built-in Lekhok desktop OAuth client.
     #[serde(default)]
     drive_client_id: String,
     /// Opt-in in-session auto-sync while the unlock passphrase is in memory.
@@ -2163,7 +2164,8 @@ fn backup_status_view(state: &BackupState, settings: &DesktopSettings) -> Backup
     let device_id = backup::device_id(&state.app_data_dir);
     let local = drive_sync::load_state(&state.sync_state_path(), &device_id);
     let connected = backup::load_refresh_token().is_some();
-    let client_id_configured = !settings.drive_client_id.trim().is_empty();
+    let client_id_configured = !settings.drive_client_id.trim().is_empty()
+        || !backup::default_google_client_id().is_empty();
     let needs_reconnect = local.needs_reconnect
         || (connected && local.scope != drive_sync::DRIVE_SCOPE && local.account_key.is_none());
     let folder_confirmed = local.root_folder_id.is_some()
@@ -2173,8 +2175,7 @@ fn backup_status_view(state: &BackupState, settings: &DesktopSettings) -> Backup
         if client_id_configured {
             "Not connected. Click Sync to sign in with Google Drive.".to_string()
         } else {
-            "Enter a Google OAuth desktop client ID once under Google API setup, then click Sync."
-                .to_string()
+            "Enter a Google OAuth desktop client ID under Advanced, then click Sync.".to_string()
         }
     } else if needs_reconnect {
         "Reconnect Google Drive to grant drive.file access to the shared app.lekhok.desktop folder."
@@ -2763,10 +2764,9 @@ async fn perform_sync(
     let passphrase = resolve_backup_passphrase(&backup, &input_passphrase, remember)?;
     let _guard = backup.begin_sync()?;
     let settings = current_desktop_settings(&app)?;
-    let client_id = settings.drive_client_id.trim().to_string();
-    if client_id.is_empty() {
-        return Err("Enter a Google OAuth desktop client ID in Google API setup first.".into());
-    }
+    let oauth = backup::resolve_oauth_client(&settings.drive_client_id, None)?;
+    let client_id = oauth.client_id;
+    let client_secret = oauth.client_secret;
     if backup::load_refresh_token().is_none() {
         return Err("Connect Google Drive first.".into());
     }
@@ -2800,16 +2800,18 @@ async fn perform_sync(
             .map_err(|_| "engine lock poisoned".to_string())?;
         engine.to_profile()
     };
-    let client_secret = backup::load_client_secret();
     let app_version = env!("CARGO_PKG_VERSION").to_string();
     let now = unix_now();
     let pass_clone = passphrase.clone();
     let client_id_clone = client_id.clone();
+    let client_secret_clone = client_secret.clone();
     let state_for_sync = state.clone();
     let result = tauri::async_runtime::spawn_blocking(
         move || -> Result<(drive_sync::SyncOutcome, drive_sync::LocalSyncState), String> {
-            let client =
-                drive_sync::SharedDriveClient::new(&client_id_clone, client_secret.as_deref())?;
+            let client = drive_sync::SharedDriveClient::new(
+                &client_id_clone,
+                Some(client_secret_clone.as_str()),
+            )?;
             drive_sync::synchronize_remote(
                 &client,
                 state_for_sync,
@@ -2923,7 +2925,7 @@ fn spawn_backup_auto_sync(app: tauri::AppHandle, backup: Arc<BackupState>) {
             Ok(settings) => settings.clone(),
             Err(_) => continue,
         };
-        if !settings.drive_auto_sync || settings.drive_client_id.trim().is_empty() {
+        if !settings.drive_auto_sync {
             continue;
         }
         let Some(passphrase) = backup.session_passphrase() else {
@@ -3071,13 +3073,17 @@ async fn drive_connect(
     client_id: String,
     client_secret: Option<String>,
 ) -> Result<BackupStatus, String> {
-    let client_id = client_id.trim().to_string();
-    if client_id.is_empty() {
-        return Err("Enter a Google OAuth desktop client ID first.".into());
-    }
-    if client_id.chars().count() > 256 {
-        return Err("The Google OAuth client ID is too long.".into());
-    }
+    let override_client_id = client_id.trim().to_string();
+    let provided_secret = client_secret
+        .as_deref()
+        .map(str::trim)
+        .filter(|secret| !secret.is_empty())
+        .map(str::to_string);
+    let resolved = backup::resolve_oauth_client(&override_client_id, provided_secret.as_deref())?;
+    let effective_client_id = resolved.client_id;
+    let effective_secret = resolved.client_secret;
+    let secret_to_store = resolved.secret_to_store;
+    let uses_embedded_secret = resolved.uses_embedded_secret;
     let backup = app
         .try_state::<Arc<BackupState>>()
         .map(|state| state.inner().clone())
@@ -3085,24 +3091,18 @@ async fn drive_connect(
     let desktop = app
         .try_state::<DesktopState>()
         .ok_or_else(|| "Settings unavailable.".to_string())?;
-    let provided_secret = client_secret.unwrap_or_default().trim().to_string();
-    let secret = if provided_secret.is_empty() {
-        backup::load_client_secret()
-    } else {
-        Some(provided_secret)
-    };
     let device_id = backup::device_id(&backup.app_data_dir);
     let state_path = backup.sync_state_path();
     let mut local_state = drive_sync::load_state(&state_path, &device_id);
     let legacy_checked = local_state.legacy_checked;
     let app_data_dir = backup.app_data_dir.clone();
-    let client_id_for = client_id.clone();
-    let secret_for = secret.clone();
+    let client_id_for = effective_client_id.clone();
+    let secret_for = effective_secret.clone();
     let prepared = tauri::async_runtime::spawn_blocking(
         move || -> Result<drive_sync::PreparedAccount, String> {
             if !legacy_checked {
                 if let Ok(Some(envelope)) =
-                    backup::read_legacy_hidden_backup(&client_id_for, secret_for.as_deref())
+                    backup::read_legacy_hidden_backup(&client_id_for, Some(&secret_for))
                 {
                     let pending = app_data_dir.join("legacy-pending.lekbackup");
                     let _ = std::fs::write(&pending, envelope);
@@ -3110,9 +3110,14 @@ async fn drive_connect(
             }
             backup::clear_oauth_token_cache();
             let legacy_client = backup::DriveClient::new(app_data_dir.clone());
-            legacy_client.connect(&client_id_for, secret_for.as_deref())?;
+            legacy_client.connect(&client_id_for, Some(&secret_for))?;
+            if let Some(secret) = secret_to_store.as_deref() {
+                backup::store_client_secret_for(&client_id_for, secret)?;
+            } else if uses_embedded_secret {
+                let _ = backup::clear_client_secret();
+            }
             backup::clear_oauth_token_cache();
-            let client = drive_sync::SharedDriveClient::new(&client_id_for, secret_for.as_deref())?;
+            let client = drive_sync::SharedDriveClient::new(&client_id_for, Some(&secret_for))?;
             client.prepare_account()
         },
     )
@@ -3149,7 +3154,9 @@ async fn drive_connect(
             .settings
             .lock()
             .map_err(|_| "settings lock poisoned".to_string())?;
-        settings.drive_client_id = client_id;
+        // Keep only an explicit override. Blank means the built-in client, so
+        // a future build's default can replace the public client ID cleanly.
+        settings.drive_client_id = override_client_id;
         let snapshot = settings.clone();
         save_desktop_settings(&app, &snapshot)?;
         snapshot
@@ -3174,20 +3181,19 @@ async fn drive_confirm_folder(app: tauri::AppHandle) -> Result<BackupStatus, Str
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
-    let client_id = settings.drive_client_id.trim().to_string();
-    if client_id.is_empty() {
-        return Err("Enter a Google OAuth desktop client ID first.".into());
-    }
+    let oauth = backup::resolve_oauth_client(&settings.drive_client_id, None)?;
     if backup::load_refresh_token().is_none() {
         return Err("Connect Google Drive first.".into());
     }
     let device_id = backup::device_id(&backup.app_data_dir);
     let state_path = backup.sync_state_path();
     let mut local = drive_sync::load_state(&state_path, &device_id);
-    let secret = backup::load_client_secret();
     let prepared = tauri::async_runtime::spawn_blocking(
         move || -> Result<drive_sync::PreparedAccount, String> {
-            let client = drive_sync::SharedDriveClient::new(&client_id, secret.as_deref())?;
+            let client = drive_sync::SharedDriveClient::new(
+                &oauth.client_id,
+                Some(oauth.client_secret.as_str()),
+            )?;
             client.prepare_account()
         },
     )
@@ -3236,20 +3242,19 @@ async fn drive_check_folder(app: tauri::AppHandle) -> Result<BackupStatus, Strin
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
-    let client_id = settings.drive_client_id.trim().to_string();
-    if client_id.is_empty() {
-        return Err("Enter a Google OAuth desktop client ID first.".into());
-    }
+    let oauth = backup::resolve_oauth_client(&settings.drive_client_id, None)?;
     if backup::load_refresh_token().is_none() {
         return Err("Connect Google Drive first.".into());
     }
     let device_id = backup::device_id(&backup.app_data_dir);
     let state_path = backup.sync_state_path();
     let mut local = drive_sync::load_state(&state_path, &device_id);
-    let secret = backup::load_client_secret();
     let prepared = tauri::async_runtime::spawn_blocking(
         move || -> Result<drive_sync::PreparedAccount, String> {
-            let client = drive_sync::SharedDriveClient::new(&client_id, secret.as_deref())?;
+            let client = drive_sync::SharedDriveClient::new(
+                &oauth.client_id,
+                Some(oauth.client_secret.as_str()),
+            )?;
             client.prepare_account()
         },
     )
@@ -3298,8 +3303,12 @@ async fn drive_disconnect(app: tauri::AppHandle) -> Result<BackupStatus, String>
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
-    let client_id = settings.drive_client_id.trim().to_string();
-    let secret = backup::load_client_secret();
+    let override_client_id = settings.drive_client_id.trim().to_string();
+    let resolved = backup::resolve_oauth_client(&override_client_id, None).ok();
+    let (client_id, secret) = match resolved {
+        Some(oauth) => (oauth.client_id, Some(oauth.client_secret)),
+        None => (override_client_id, backup::load_client_secret()),
+    };
     let app_data_dir = backup.app_data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         let client = backup::DriveClient::new(app_data_dir);
@@ -5562,17 +5571,31 @@ fn local_runtime_open_download() -> Result<(), String> {
     }
 }
 
+fn build_info() -> String {
+    format!(
+        "version={}\nghost_model={}\ngoogle_oauth_client={}\ngoogle_oauth_client_secret={}\n",
+        env!("CARGO_PKG_VERSION"),
+        assist::ghost_model(),
+        if backup::default_google_client_id().is_empty() {
+            "missing"
+        } else {
+            "builtin"
+        },
+        if backup::has_builtin_google_client_secret() {
+            "embedded"
+        } else {
+            "missing"
+        }
+    )
+}
+
 fn main() {
-    // Release smoke test: prove which ghost model is compiled into this
-    // binary without starting Tauri or touching a window. LLVM can split a
-    // short string literal across instructions, so a byte scan of the exe is
-    // not reliable; this reports the value the code actually uses.
+    // Release smoke test: prove which ghost model and OAuth defaults are
+    // compiled into this binary without starting Tauri or touching a window.
+    // LLVM can split a short string literal across instructions, so a byte
+    // scan of the exe is not reliable; this reports the values the code uses.
     if std::env::args().any(|arg| arg == "--build-info") {
-        let info = format!(
-            "version={}\nghost_model={}\n",
-            env!("CARGO_PKG_VERSION"),
-            assist::ghost_model()
-        );
+        let info = build_info();
         let path = std::env::var_os("LEKHOK_BUILD_INFO")
             .map(PathBuf::from)
             .unwrap_or_else(|| std::env::temp_dir().join("lekhok-build-info.txt"));
@@ -6257,6 +6280,18 @@ mod shortcut_tests {
             startup_command_line(path),
             r#""C:\Users\First Last\AppData\Local\Programs\Lekhok\lekhok-desktop.exe" --minimized"#
         );
+    }
+
+    #[test]
+    fn build_info_reports_oauth_default_presence_without_secret_values() {
+        let info = build_info();
+        assert!(info.contains("google_oauth_client=builtin"));
+        assert!(info.lines().any(|line| {
+            line == "google_oauth_client_secret=embedded"
+                || line == "google_oauth_client_secret=missing"
+        }));
+        assert_eq!(info.lines().count(), 4);
+        assert!(!info.contains("googleusercontent.com"));
     }
 
     #[test]
