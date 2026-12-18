@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (Slice C: system-wide shared dictionary meanings; Slice B: stable local-first ghost + anchored typo/grammar chips; Slice A: Google AI Studio Gemini model discovery + reliable AI connectivity; prior v0.1.27-preview publication: GitHub issue management)
+**Last revised:** 2026-12-18 (v0.1.28-preview release prep: combined Slices A/B/C; prior Slice C system-wide shared dictionary meanings, Slice B stable local-first ghost + anchored chips, Slice A Google AI Studio Gemini discovery + connectivity, v0.1.27-preview publication)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,32 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 59 (2026-12-18, v0.1.28-preview release prep):**
+Combined Slices A/B/C landed on public `main` (`548d729` Google AI Studio +
+AI connectivity; `a21aafd` frozen local-first ghost + anchored chips;
+`101a3d2` system-wide meanings + shared side dictionary), all hosted CI runs
+green. Version bumped to `0.1.28-preview` (`version_code=128`) across
+core/desktop/core-ffi/bench/windows-ime manifests and lockfiles,
+`desktop/package.json`, `tauri.conf.json`, `android/app/build.gradle.kts`;
+`verify-version.mjs v0.1.28-preview` PASS; Android native core rebuilt 3 ABIs
+(`-SkipBindings`), `android/core-artifacts.json` synced (core 0.1.28-preview),
+core sync PASS. Shared side dictionary asset
+`lekhok-shared-side-2026.12.18.lekhokdict` (4,802 bytes, SHA-256
+`14ca7e8c827b42101b59abfbc5c3973e2813a14169b0a6aa4c2bc8a2628c7050`) published in
+public `rjruet/compilot-release` release `shared-dictionary-2026.12.18` and
+downloaded/verified. Full local gate: core **195 passed / 2 ignored**;
+`predict_bench` 640 calls p50 **0.1400 ms** / p95 **0.1736 ms** / mean
+**0.1198 ms**; bench **10 + 1 assistant tests**, `bench --check` PASS (175
+samples, p50 0.002 / p95 0.004 / p99 0.007 ms; typos/grammar 100%, LID 99.1%);
+`langpacks` PASS (20 packs, 60 cases, 100% accuracy/coverage); `ablation` PASS
+(0.0 delta); desktop Rust **164 / 5 ignored**; npm build + **80 tests**; caret
+**23 / 2 ignored**; FFI **12 / 1 ignored + 2**; Windows IME **23** + release
+DLL; mobile **157**; Android **29 JVM** + debug APK **BUILD SUCCESSFUL** +
+privacy guard PASS; contrast **174 pairs, 0 below, 12 manual review PASS**;
+fmt PASS. Preview only (unsigned/debug, no Verified workflows); both repos
+remain public with Issues enabled. Tag/publish, installed public-artifact and
+live UI checks recorded after the release run.
 
 **Revision 58 (2026-12-18, Slice C — system-wide shared dictionary meanings):**
 `assist::read_meaning_surface` now checks privacy metadata before reading any
