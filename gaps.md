@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (GitHub issue management: direct report + GitHub issues list)
+**Last revised:** 2026-12-18 (v0.1.27-preview release prep: GitHub issue management)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -221,6 +221,22 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
+**Revision 54 (2026-12-18, v0.1.27-preview release prep):**
+GitHub issue management commit `a297d7f` on public `main` (CI run
+**50319706247** succeeded all jobs, including main installer embedded OAuth
+build-info verification; `rjruet/compilot` and `rjruet/compilot-release` both
+remain public with Issues enabled). Version bumped to `0.1.27-preview`
+(`version_code=127`) across core/desktop/core-ffi/bench/windows-ime manifests
+and lockfiles, `desktop/package.json`,
+`desktop/src-tauri/tauri.conf.json` and `android/app/build.gradle.kts`;
+`verify-version.mjs v0.1.27-preview` PASS; Android native core rebuilt 3 ABIs
+and `android/core-artifacts.json` synced (core 0.1.27-preview), core sync PASS;
+release notes `docs/release-notes/0.1.27-preview.md` added; post-bump core
+189/2 ignored, desktop 157/5 ignored, npm build + 73 tests, Android 29 JVM +
+debug APK BUILD SUCCESSFUL, fmt PASS. Preview only (no signing secrets, no
+Verified workflows); tag/publish and live authenticated GitHub UI/installed
+artifact checks recorded after the release run.
+
 **Revision 53 (2026-12-18, GitHub issue management):**
 Collected issues now carry stable local IDs and are merged/deduplicated across
 memory and `lekhok-diagnostics.jsonl` (200 ring; legacy hash migration); sent
@@ -234,7 +250,7 @@ replaces old preview/consent/browser controls with token save/test/remove,
 local Not sent / Sent #number rows, and fetched open/closed GitHub issues
 (excluding PRs) refreshed on open/Refresh without polling. Removed obsolete
 preview/open commands and UI; unrelated features untouched. Source repo
-`rjruet/compilot` is private; `rjruet/compilot-release` remains public with
+`rjruet/compilot` is public; `rjruet/compilot-release` remains public with
 Issues enabled. Gate: desktop 157/5 ignored (+3), npm build + 73 tests (+1),
 core 189/2 ignored, mobile 157, predict_bench 640 calls p50 0.1430 / p95 0.1861
 ms / mean 0.1249 ms, bench PASS (175 samples p50 0.002 / p95 0.004 / p99 0.008

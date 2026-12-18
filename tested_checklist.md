@@ -4,9 +4,16 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - v0.1.27-preview release prep
+
+- [x] Feature commit `a297d7f` on public `main`; CI run **50319706247** succeeded all jobs including main installer embedded OAuth build-info verification; `rjruet/compilot` and `rjruet/compilot-release` remain public with Issues enabled.
+- [x] `node scripts/verify-version.mjs v0.1.27-preview` PASS (`version=0.1.27-preview`, `version_code=127`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.27-preview) + core sync PASS; release notes `docs/release-notes/0.1.27-preview.md` written.
+- [x] Post-bump reruns: core **189 passed / 2 ignored**; desktop **157 passed / 5 ignored**; npm build + **73 tests**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL**; version verifier + Android core sync PASS; fmt PASS.
+- [ ] Tag `v0.1.27-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, live authenticated GitHub token save/test/report/fetch + popup Report/Issues menu UI checks, and installed public-artifact/clean-profile checks pending; no workflow Verified.
+
 ## 2026-12-18 - GitHub issue management
 
-- [x] Repositories: `rjruet/compilot` is private; `rjruet/compilot-release` is public with Issues enabled (verified).
+- [x] Repositories: `rjruet/compilot` is public; `rjruet/compilot-release` is public with Issues enabled (verified).
 - [x] Collection: `DesktopIssue` stable IDs, in-memory + persisted JSONL merge/dedup with legacy migration, 200 ring, `lekhok-issue-reports.json` sent map, Clear removes both.
 - [x] Popup: `issue-toast.html` Fix / Report / Close (updates hide Report), busy hold, inline Reporting/Sent #number/error states; `issue_toast_busy`.
 - [x] GitHub API/token: fine-grained token save/status/remove/test in Windows Credential Manager (`app.lekhok.desktop.github`/`github-token`); direct `compilot-release` create issue with metadata-only scrubbed payload, marker duplicate search, Sent tracking on success, error mapping; list open/closed repo issues excluding PRs; `github_issue_open` validated URL.
