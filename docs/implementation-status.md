@@ -25,6 +25,25 @@ approved builds to `rjruet/compilot-release`. Hosted CI passes with the Node 24
 action majors (run 44924661810), including the NSIS installer and debug APK.
 See `docs/release-setup.md` for the secrets and signing setup.
 
+- **Preview release published (v0.1.28-preview, 2026-12-18T16:32:27Z):**
+  PR #106 merged as `4260496`; tag `v0.1.28-preview` pushed; release run
+  **50338002195** succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.28-preview as a
+  pre-release. Every downloaded asset matched `SHA256SUMS.txt`: installer
+  `31271b6f…` 11,819,399 bytes; portable ZIP `7427b62e…` 6,153,202 bytes
+  (contains `lekhok-desktop.exe` 17,982,464 bytes); APK `c8cb956d…` 20,099,675
+  bytes; standalone EXE `3cb09618…` 17,982,464 bytes. Standalone EXE
+  `--build-info` reports `version=0.1.28-preview` / `ghost_model=gpt-6-luna` /
+  `google_oauth_client=builtin` / `google_oauth_client_secret=embedded`;
+  Authenticode `NotSigned`; signing notes `Unsigned preview` /
+  `Debug key (preview only)`. Shared side dictionary asset
+  `lekhok-shared-side-2026.12.18.lekhokdict` remains published in
+  `rjruet/compilot-release` release `shared-dictionary-2026.12.18` (4,802 bytes,
+  SHA-256 `14ca7e8c…7050`). `rjruet/compilot` and `rjruet/compilot-release`
+  remain public with Issues enabled. Live named-app/browser UI checks and
+  installed public-artifact/clean-profile checks remain pending; no workflow is
+  **Verified**.
+
 ## 2026-12-18 - v0.1.28-preview release prep
 
 - **Release prep:** combined Slice A/B/C commits on public `main` (`548d729`,
