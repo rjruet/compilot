@@ -43,6 +43,21 @@ See `docs/release-setup.md` for the secrets and signing setup.
 - **Post-bump reruns:** core **189 passed / 2 ignored**; desktop **157 passed /
   5 ignored**; npm build + **73 tests**; Android **29 JVM tests** + debug APK
   **BUILD SUCCESSFUL**; version verifier and Android core sync PASS; fmt PASS.
+- **Preview release published (v0.1.27-preview, 2026-12-18T15:10:34Z):** PR #101
+  merged as `2fe2d84`; tag `v0.1.27-preview` pushed; release run **50322330542**
+  succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.27-preview as a
+  pre-release. Every downloaded asset matched `SHA256SUMS.txt`: installer
+  `c1aa0f72…` 11,778,374 bytes; portable ZIP `a9a7fdfc…` 6,092,327 bytes
+  (contains `lekhok-desktop.exe` 17,794,048 bytes); APK `b39a8a76…` 20,099,675
+  bytes; standalone EXE `50740f6a…` 17,794,048 bytes. Standalone EXE
+  `--build-info` reports `version=0.1.27-preview` / `ghost_model=gpt-6-luna` /
+  `google_oauth_client=builtin` / `google_oauth_client_secret=embedded`;
+  Authenticode `NotSigned`; signing notes `Unsigned preview` /
+  `Debug key (preview only)`. `rjruet/compilot` and `rjruet/compilot-release`
+  remain public. Live authenticated GitHub token/report/fetch, popup Report
+  click-through, installed public-artifact and clean-profile checks remain
+  pending; no workflow is **Verified**.
 
 ## 2026-12-18 - GitHub issue management
 
