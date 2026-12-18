@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (simplified Sync settings UI slice)
+**Last revised:** 2026-12-18 (v0.1.26-preview release prep: simplified Sync settings UI)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,19 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 51 (2026-12-18, v0.1.26-preview release prep):**
+PR #98 merged (`99d3c4d`) with the simplified Sync settings UI. Version bumped
+to `0.1.26-preview` (`version_code=126`) across core/desktop/core-ffi/bench/
+windows-ime manifests and lockfiles, `desktop/package.json`,
+`desktop/src-tauri/tauri.conf.json` and `android/app/build.gradle.kts`;
+`verify-version.mjs v0.1.26-preview` PASS; Android native core rebuilt 3 ABIs
+and `android/core-artifacts.json` synced (core 0.1.26-preview), core sync PASS;
+release notes `docs/release-notes/0.1.26-preview.md` added; post-bump core
+189/2 ignored, desktop 154/5 ignored, npm build + 72 tests, Android 29 JVM +
+debug APK BUILD SUCCESSFUL, fmt PASS. Preview only (no signing secrets, no
+Verified workflows); tag/publish and live cleaned-UI/installed artifact checks
+recorded after the release run.
 
 **Revision 50 (2026-12-18, simplified Sync settings UI):**
 Removed the Google OAuth client ID/secret override fields, built-in OAuth note,

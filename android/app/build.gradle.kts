@@ -4,8 +4,8 @@ plugins {
 }
 
 // Release builds receive the version and signing material from the release
-// workflow. Local debug builds keep the 0.1.25-preview defaults.
-val releaseVersionName = System.getenv("LEKHOK_VERSION_NAME") ?: "0.1.25-preview"
+// workflow. Local debug builds keep the 0.1.26-preview defaults.
+val releaseVersionName = System.getenv("LEKHOK_VERSION_NAME") ?: "0.1.26-preview"
 val releaseVersionCode = System.getenv("LEKHOK_VERSION_CODE")?.toIntOrNull() ?: 1
 val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
