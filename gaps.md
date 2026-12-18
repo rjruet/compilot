@@ -221,6 +221,17 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
+**Revision 36 (2026-12-18, v0.1.21-preview release prep):**
+PR #83 merged (`2d70e08`) with the Phase 1 slice. Version bumped to
+`0.1.21-preview` (`version_code=121`) across core/desktop/core-ffi/bench/
+windows-ime manifests and lockfiles, `desktop/package.json`,
+`desktop/src-tauri/tauri.conf.json` and `android/app/build.gradle.kts`;
+`verify-version.mjs v0.1.21-preview` PASS; Android native core rebuilt 3 ABIs
+and `android/core-artifacts.json` synced (core 0.1.21-preview), sync PASS;
+release notes `docs/release-notes/0.1.21-preview.md` added. Preview only (no
+signing secrets, no Verified workflows); tag/publish recorded after release
+run.
+
 **Revision 35 (2026-12-18, Phase 1 stability, external meanings, typo pipeline, autostart, themes and swatches):**
 Phase 1 additive enhancement slice implemented without removing existing settings,
 shortcuts, themes, dictionary profiles or releases. Shared surface resolver now
