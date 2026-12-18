@@ -38,6 +38,18 @@ setup.
   notes added at `docs/release-notes/0.1.21-preview.md`; preview only (no
   signing secrets, no Verified workflows); tag/publish recorded after the
   release run.
+- **Preview release published (v0.1.21-preview, 2026-12-18T07:36:40Z):** PR #84
+  merged as `8048190`; tag `v0.1.21-preview` pushed; release run **50248726837**
+  succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.21-preview as a
+  pre-release. Every downloaded asset matched `SHA256SUMS.txt`: installer
+  `b233187e…` 11,498,534 bytes; portable ZIP `5180b094…` 5,529,215 bytes
+  (contains `lekhok-desktop.exe` 16,118,272 bytes); APK `0bc35540…` 20,099,675
+  bytes; standalone EXE `1cf42dbb…` 16,118,272 bytes. Standalone EXE
+  `--build-info` reports `version=0.1.21-preview` / `ghost_model=gpt-6-luna`;
+  Authenticode `NotSigned`; signing notes `Unsigned preview` /
+  `Debug key (preview only)`. Live named-app UI, installed public-artifact and
+  clean-profile checks remain pending; no workflow is Verified.
 
 ## 2026-12-18 - Phase 1 stability, external meanings, typo pipeline, autostart, themes and swatches
 
