@@ -5085,7 +5085,7 @@ const AI_PRESETS = {
         modelPlaceholder: "e.g. claude-sonnet-5-5",
     },
     google: {
-        label: "Gemini",
+        label: "Google AI Studio (Gemini)",
         format: "google",
         baseUrl: "https://generativelanguage.googleapis.com/v1beta",
         modelPlaceholder: "e.g. gemini-2.5-flash",
@@ -5839,7 +5839,7 @@ async function runAiAction() {
             "Done. Nothing was learned from this text and no keystroke data was sent.";
     }
     catch (error) {
-        aiStatus.textContent = String(error);
+        aiStatus.textContent = `Last failed: ${formatAiError(error)}`;
     }
     finally {
         aiRun.disabled = false;
@@ -5849,6 +5849,8 @@ async function runAiAction() {
 async function testAi() {
     aiTest.disabled = true;
     aiTest.textContent = "Testing…";
+    aiStatus.textContent = "Connecting… transient network errors retry automatically.";
+    let failed = false;
     try {
         const request = {
             action: "rewrite",
@@ -5867,12 +5869,26 @@ async function testAi() {
         }
     }
     catch (error) {
-        aiStatus.textContent = String(error);
+        failed = true;
+        aiStatus.textContent = `Last failed: ${formatAiError(error)}`;
     }
     finally {
         aiTest.disabled = false;
-        aiTest.textContent = "Test";
+        aiTest.textContent = failed ? "Retry" : "Test";
     }
+}
+function formatAiError(error) {
+    const message = String(error).slice(0, 320);
+    if (/Authentication failed|HTTP 401|HTTP 403/i.test(message)) {
+        return message;
+    }
+    if (/HTTP 429|rate limit/i.test(message)) {
+        return "AI endpoint is rate limited — retried automatically; press Retry in a moment.";
+    }
+    if (/Network unavailable|timed out|timeout|connection|offline|transport|reset|DNS/i.test(message)) {
+        return "AI endpoint connection was unstable — retried automatically; check the URL/proxy, then Retry.";
+    }
+    return message;
 }
 function fillModelPicker(models, picker = aiModelPick, input = aiModel) {
     picker.replaceChildren();
@@ -5881,9 +5897,12 @@ function fillModelPicker(models, picker = aiModelPick, input = aiModel) {
     placeholder.textContent = "Choose a model…";
     picker.append(placeholder);
     const groups = [
-        ["Free", models.filter((model) => model.free === true)],
+        ["Free tier available", models.filter((model) => model.free === true)],
         ["Paid", models.filter((model) => model.free === false)],
-        ["Other", models.filter((model) => model.free === null)],
+        [
+            "Pricing unknown — check Google AI Studio",
+            models.filter((model) => model.free === null),
+        ],
     ];
     for (const [label, list] of groups) {
         if (list.length === 0)
@@ -5911,7 +5930,7 @@ async function findModels() {
     const label = aiFindModels.textContent ?? "Find models";
     aiFindModels.disabled = true;
     aiFindModels.textContent = "Looking…";
-    aiStatus.textContent = "Asking the endpoint for its model list…";
+    aiStatus.textContent = "Asking the endpoint for its model list (transient network errors retry automatically)…";
     try {
         await saveAiConfig(false);
         const models = await invoke("ai_list_models");
@@ -5930,9 +5949,11 @@ async function findModels() {
         }
         const free = models.filter((model) => model.free === true).length;
         const paid = models.filter((model) => model.free === false).length;
+        const unknown = models.filter((model) => model.free === null).length;
         const counts = [
-            free > 0 ? `${free} free` : "",
+            free > 0 ? `${free} free tier` : "",
             paid > 0 ? `${paid} paid` : "",
+            unknown > 0 ? `${unknown} pricing unknown` : "",
         ]
             .filter(Boolean)
             .join(" · ");
@@ -5940,7 +5961,7 @@ async function findModels() {
         aiModelPick.focus();
     }
     catch (error) {
-        aiStatus.textContent = String(error);
+        aiStatus.textContent = `Last failed: ${formatAiError(error)}`;
     }
     finally {
         aiFindModels.disabled = false;
