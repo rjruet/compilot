@@ -402,10 +402,65 @@ struct Shown {
     font_px: f64,
     font_style: FontStyle,
     dark: bool,
-    /// A live AI continuation tail painted in a secondary slot while a local
-    /// primary is active. `Some("")` means the request is in flight; it never
-    /// modifies the active offer or cycle order.
-    ai_draft: Option<String>,
+    /// Anchored fix-chip geometry for this offer list (may be empty).
+    chips: Vec<ChipSpec>,
+}
+
+#[derive(Clone)]
+struct ChipSpec {
+    offer_index: usize,
+    label: String,
+    source: String,
+    anchor: Option<RECT>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct ChipPayload {
+    label: String,
+    source: String,
+    active: bool,
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+}
+
+/// Local-first ghost lifecycle. `AiPending` freezes whatever the writer can
+/// already see: no placeholder, token reprojection, replacement or relayout
+/// happens until the model returns a final, still-fresh answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GhostPhase {
+    Idle,
+    LocalResolving,
+    LocalShown,
+    AiPending,
+    AiReady,
+    Accepted,
+    Dismissed,
+}
+
+impl GhostPhase {
+    fn as_str(self) -> &'static str {
+        match self {
+            GhostPhase::Idle => "idle",
+            GhostPhase::LocalResolving => "local-resolving",
+            GhostPhase::LocalShown => "local-shown",
+            GhostPhase::AiPending => "ai-pending",
+            GhostPhase::AiReady => "ai-ready",
+            GhostPhase::Accepted => "accepted",
+            GhostPhase::Dismissed => "dismissed",
+        }
+    }
+}
+
+/// Session-only memo keyed by a non-persisted fingerprint of the line, caret,
+/// context, app and style. Model results are cached only after they pass the
+/// same freshness checks as the visible ghost.
+#[derive(Clone)]
+struct GhostCacheEntry {
+    fingerprint: u64,
+    offer: Offer,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -539,6 +594,8 @@ struct AssistState {
     proofread_cancel: AtomicBool,
     metrics: Mutex<GhostMetrics>,
     generation: AtomicU64,
+    phase: Mutex<GhostPhase>,
+    ghost_cache: Mutex<Vec<GhostCacheEntry>>,
     /// The base line the writer dismissed with Esc. Local offers stay hidden
     /// for this line until the text or caret changes, so the next 80 ms tick
     /// cannot immediately repaint what the writer just dismissed.
@@ -637,8 +694,62 @@ fn state() -> &'static AssistState {
         proofread_cancel: AtomicBool::new(false),
         metrics: Mutex::new(GhostMetrics::default()),
         generation: AtomicU64::new(0),
+        phase: Mutex::new(GhostPhase::Idle),
+        ghost_cache: Mutex::new(Vec::new()),
         dismissed: Mutex::new(String::new()),
     })
+}
+
+fn set_ghost_phase(phase: GhostPhase) {
+    if let Ok(mut slot) = state().phase.lock() {
+        *slot = phase;
+    }
+    diag_update(|value| value.ghost_phase = phase.as_str().to_string());
+}
+
+fn ghost_fingerprint(
+    app_id: &str,
+    target: isize,
+    base: &str,
+    suffix: &str,
+    reference: &str,
+    length: &str,
+    style: &str,
+) -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    app_id.to_ascii_lowercase().hash(&mut hasher);
+    target.hash(&mut hasher);
+    base.hash(&mut hasher);
+    suffix.hash(&mut hasher);
+    tail_chars(reference, GHOST_CONTEXT_CHARS).hash(&mut hasher);
+    length.hash(&mut hasher);
+    style.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn ghost_cache_get(fingerprint: u64) -> Option<Offer> {
+    state().ghost_cache.lock().ok().and_then(|entries| {
+        entries
+            .iter()
+            .find(|entry| entry.fingerprint == fingerprint)
+            .map(|entry| entry.offer.clone())
+    })
+}
+
+fn ghost_cache_put(fingerprint: u64, offer: &Offer) {
+    if let Ok(mut entries) = state().ghost_cache.lock() {
+        entries.retain(|entry| entry.fingerprint != fingerprint);
+        entries.push(GhostCacheEntry {
+            fingerprint,
+            offer: offer.clone(),
+        });
+        if entries.len() > 16 {
+            let drop = entries.len() - 16;
+            entries.drain(..drop);
+        }
+    }
 }
 
 /// A second, non-active preview rendered below the primary ghost. Used for a
@@ -651,7 +762,7 @@ struct SecondaryPayload {
     label: String,
     fix: bool,
     source: String,
-    /// `drafting`, `streaming`, or `ready`.
+    /// Final AI alternate state; pending requests never paint a draft here.
     state: String,
 }
 
@@ -671,7 +782,8 @@ struct AssistPayload {
     label: String,
     /// `local`, `ai`, `ai-fix`, `phonetic`, or `review`.
     source: String,
-    /// Visible parallel AI draft or alternate while the primary stays local.
+    /// Final AI alternate while the primary stays local. Pending requests never
+    /// paint a draft here.
     secondary: Option<SecondaryPayload>,
     /// The writer's accept key, so the key hint never names a key that will
     /// not accept the suggestion.
@@ -692,6 +804,16 @@ struct AssistPayload {
     font_weight: u32,
     italic: bool,
     underline: bool,
+    /// Ghost box inside the overlay window, in CSS pixels.
+    ghost_left: f64,
+    ghost_top: f64,
+    ghost_width: f64,
+    ghost_height: f64,
+    /// Fix chips anchored above their corrected spans, in overlay CSS pixels.
+    chips: Vec<ChipPayload>,
+    /// Physical screen box for the overlay window; not sent to the webview.
+    #[serde(skip)]
+    window_rect: Option<RECT>,
 }
 
 /// Metadata-only snapshot for Settings → Write-anywhere diagnostics. It never
@@ -714,6 +836,7 @@ pub struct WriteAnywhereDiagnostics {
     pub alternatives: usize,
     pub active_source: String,
     pub ai_state: String,
+    pub ghost_phase: String,
     pub proofread_state: String,
     pub last_local_us: u64,
     pub last_uia_read_us: u64,
@@ -2344,6 +2467,7 @@ fn hide(app: &AppHandle) {
         *slot = None;
     }
     state().generation.fetch_add(1, Ordering::SeqCst);
+    set_ghost_phase(GhostPhase::Idle);
     if let Some(window) = app.get_webview_window("assist") {
         let _ = window.emit("lekhok-assist-hide", ());
         let _ = window.hide();
@@ -2361,6 +2485,7 @@ fn dismiss(app: &AppHandle) {
         }
     }
     hide(app);
+    set_ghost_phase(GhostPhase::Dismissed);
 }
 
 /// True while the writer has dismissed the ghost for this exact line. The
@@ -2480,6 +2605,370 @@ fn change_label(base: &str, replacement: &str) -> String {
     String::new()
 }
 
+/// Character span in `base` that a fix replaces. Trailing/leading shared
+/// characters are trimmed so a typo chip anchors over the wrong word, not the
+/// whole line. Pure and shared with the editor's span alignment.
+fn changed_span_chars(base: &str, replacement: &str) -> Option<(usize, usize)> {
+    if base == replacement {
+        return None;
+    }
+    let before: Vec<char> = base.chars().collect();
+    let after: Vec<char> = replacement.chars().collect();
+    let mut prefix = 0usize;
+    while prefix < before.len() && prefix < after.len() && before[prefix] == after[prefix] {
+        prefix += 1;
+    }
+    let mut suffix = 0usize;
+    while suffix < before.len() - prefix
+        && suffix < after.len() - prefix
+        && before[before.len() - 1 - suffix] == after[after.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+    let end = before.len().saturating_sub(suffix);
+    // Anchor over the whole corrected word when the edit is inside a word.
+    let is_word = |ch: char| {
+        ch.is_alphanumeric()
+            || ('\u{0980}'..='\u{09FF}').contains(&ch)
+            || ch == '\''
+            || ch == '\u{2019}'
+    };
+    let mut start = prefix;
+    if start >= end {
+        // Pure insertion (for example `a` → `an`) changes no base character;
+        // anchor the adjacent word so the chip still sits over its span.
+        if start > 0 && is_word(before[start - 1]) {
+            while start > 0 && is_word(before[start - 1]) {
+                start -= 1;
+            }
+            let mut stop = end;
+            while stop < before.len() && is_word(before[stop]) {
+                stop += 1;
+            }
+            return Some((start, stop));
+        }
+        if end < before.len() && is_word(before[end]) {
+            let mut stop = end;
+            while stop < before.len() && is_word(before[stop]) {
+                stop += 1;
+            }
+            return Some((start, stop));
+        }
+        return None;
+    }
+    let mut end = end;
+    if before[start..end].iter().any(|ch| is_word(*ch)) {
+        while start > 0 && is_word(before[start - 1]) {
+            start -= 1;
+        }
+        while end < before.len() && is_word(before[end]) {
+            end += 1;
+        }
+    }
+    Some((start, end))
+}
+
+fn chip_box_width(label_chars: usize, font_px: f64, scale: f64) -> i32 {
+    let width = (label_chars as f64 + 10.0) * font_px * 0.62 + 28.0;
+    width.clamp(84.0 * scale, 440.0 * scale).round() as i32
+}
+
+fn clamp_chip_rect(mut rect: RECT, work: Option<(i32, i32, i32, i32)>) -> RECT {
+    if let Some((left, top, right, bottom)) = work {
+        let width = (rect.right - rect.left).max(1);
+        let height = (rect.bottom - rect.top).max(1);
+        let margin = 4;
+        let max_left = (right - margin - width).max(left + margin);
+        let max_top = (bottom - margin - height).max(top + margin);
+        let x = rect.left.clamp(left + margin, max_left);
+        let y = rect.top.clamp(top + margin, max_top);
+        rect = RECT {
+            left: x,
+            top: y,
+            right: x + width,
+            bottom: y + height,
+        };
+    }
+    rect
+}
+
+/// Pure chip layout: center each chip above its UIA span rect (or fallback to
+/// the caret/ghost position), stack overlapping neighbors into extra lanes,
+/// and clamp every chip inside its monitor work area. Inputs/outputs are
+/// physical screen pixels.
+fn layout_chip_boxes(
+    anchors: &[Option<RECT>],
+    labels_chars: &[usize],
+    fallback: RECT,
+    font_px: f64,
+    scale: f64,
+    works: &[Option<(i32, i32, i32, i32)>],
+    gap: i32,
+) -> Vec<RECT> {
+    let height = ((font_px * 1.8).max(20.0 * scale)).round() as i32;
+    let mut placed: Vec<RECT> = Vec::new();
+    let mut out = Vec::with_capacity(anchors.len());
+    for (index, anchor) in anchors.iter().enumerate() {
+        let label_chars = labels_chars.get(index).copied().unwrap_or(4);
+        let width = chip_box_width(label_chars, font_px, scale);
+        let work = works.get(index).copied().flatten();
+        let (base_left, anchor_top, anchor_bottom) = match anchor {
+            Some(rect) => {
+                let center = rect.left + (rect.right - rect.left) / 2;
+                (
+                    center - width / 2,
+                    rect.top - height - gap,
+                    rect.bottom + gap,
+                )
+            }
+            None => (
+                fallback.left,
+                fallback.top - height - gap,
+                fallback.bottom + gap,
+            ),
+        };
+        let mut chosen = None;
+        // Prefer lanes above the span; if there is no room above (top edge),
+        // try lanes just below so neighboring chips never overlap.
+        for lane in 0..8 {
+            let top = if lane < 4 {
+                anchor_top - lane * (height + gap)
+            } else {
+                anchor_bottom + (lane - 4) * (height + gap)
+            };
+            let candidate = clamp_chip_rect(
+                RECT {
+                    left: base_left,
+                    top,
+                    right: base_left + width,
+                    bottom: top + height,
+                },
+                work,
+            );
+            let overlaps = placed.iter().any(|other| {
+                candidate.left < other.right + gap
+                    && other.left < candidate.right + gap
+                    && candidate.top < other.bottom + gap
+                    && other.top < candidate.bottom + gap
+            });
+            if !overlaps {
+                chosen = Some(candidate);
+                break;
+            }
+        }
+        let rect = chosen.unwrap_or_else(|| {
+            clamp_chip_rect(
+                RECT {
+                    left: base_left,
+                    top: anchor_top,
+                    right: base_left + width,
+                    bottom: anchor_top + height,
+                },
+                work,
+            )
+        });
+        placed.push(rect);
+        out.push(rect);
+    }
+    out
+}
+
+#[cfg(windows)]
+fn display_work_area(x: i32, y: i32) -> Option<(i32, i32, i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    unsafe {
+        let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        if monitor.is_invalid() {
+            return None;
+        }
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return None;
+        }
+        Some((
+            info.rcWork.left,
+            info.rcWork.top,
+            info.rcWork.right,
+            info.rcWork.bottom,
+        ))
+    }
+}
+
+#[cfg(not(windows))]
+fn display_work_area(_x: i32, _y: i32) -> Option<(i32, i32, i32, i32)> {
+    None
+}
+
+fn work_area_for_anchor(anchor: Option<RECT>, fallback: RECT) -> Option<(i32, i32, i32, i32)> {
+    let rect = anchor.unwrap_or(fallback);
+    display_work_area((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2)
+}
+
+/// Build anchored fix chips for all fix offers in the same ranked list.
+/// UIA TextRange bounding rectangles are read only on this display path, never
+/// from pixels or in the background, and fall back to the caret when a
+/// provider exposes no range geometry.
+fn build_chips(offers: &[Offer]) -> Vec<ChipSpec> {
+    let mut pending: Vec<(usize, String, String, (usize, usize))> = Vec::new();
+    for (index, offer) in offers.iter().enumerate() {
+        if !ghost_text(offer).1 {
+            continue;
+        }
+        let Some(span) = changed_span_chars(&offer.base, &offer.replacement) else {
+            continue;
+        };
+        let label = change_label(&offer.base, &offer.replacement);
+        if label.is_empty() {
+            continue;
+        }
+        pending.push((index, label, source_label(offer.origin).to_string(), span));
+    }
+    if pending.is_empty() {
+        return Vec::new();
+    }
+    let first_offer = offers.get(pending[0].0);
+    let base = first_offer.map(|offer| offer.base.as_str()).unwrap_or("");
+    let app_id = first_offer.map(|offer| offer.app_id.as_str()).unwrap_or("");
+    let spans: Vec<(usize, usize)> = pending.iter().map(|entry| entry.3).collect();
+    let anchors = read_fix_span_rects(base, app_id, &spans);
+    pending
+        .into_iter()
+        .enumerate()
+        .map(|(index, (offer_index, label, source, _))| ChipSpec {
+            offer_index,
+            label,
+            source,
+            anchor: anchors.get(index).copied().flatten(),
+        })
+        .collect()
+}
+
+#[cfg(windows)]
+fn read_fix_span_rects(
+    base: &str,
+    expected_app: &str,
+    spans: &[(usize, usize)],
+) -> Vec<Option<RECT>> {
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationTextPattern, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
+        TextUnit_Character, UIA_TextPatternId,
+    };
+    let mut out = vec![None; spans.len()];
+    if spans.is_empty() {
+        return out;
+    }
+    let Some(automation) = automation() else {
+        return out;
+    };
+    let Ok(element) = (unsafe { automation.GetFocusedElement() }) else {
+        return out;
+    };
+    let Ok(pid) = (unsafe { element.CurrentProcessId() }) else {
+        return out;
+    };
+    if pid as u32 == std::process::id() {
+        return out;
+    }
+    if !expected_app.is_empty()
+        && process_name(pid as u32).is_some_and(|name| !name.eq_ignore_ascii_case(expected_app))
+    {
+        return out;
+    }
+    if unsafe { element.CurrentIsPassword().ok() }
+        .map(|value| value.as_bool())
+        .unwrap_or(true)
+    {
+        return out;
+    }
+    let Ok(pattern) =
+        (unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) })
+    else {
+        return out;
+    };
+    let Ok(selection) = (unsafe { pattern.GetSelection() }) else {
+        return out;
+    };
+    if unsafe { selection.Length().ok() } != Some(1) {
+        return out;
+    }
+    let Ok(caret) = (unsafe { selection.GetElement(0) }) else {
+        return out;
+    };
+    if unsafe {
+        caret
+            .CompareEndpoints(
+                TextPatternRangeEndpoint_Start,
+                &caret,
+                TextPatternRangeEndpoint_End,
+            )
+            .ok()
+    } != Some(0)
+    {
+        return out;
+    }
+    let base_chars = base.chars().count();
+    for (slot, &(start, end)) in out.iter_mut().zip(spans) {
+        if start >= end || end > base_chars {
+            continue;
+        }
+        let Ok(range) = (unsafe { caret.Clone() }) else {
+            continue;
+        };
+        let back_end = (base_chars - end) as i32;
+        let back_start = (base_chars - start) as i32;
+        if back_end > 0
+            && unsafe {
+                range.MoveEndpointByUnit(
+                    TextPatternRangeEndpoint_End,
+                    TextUnit_Character,
+                    -back_end,
+                )
+            }
+            .is_err()
+        {
+            continue;
+        }
+        if back_start > 0
+            && unsafe {
+                range.MoveEndpointByUnit(
+                    TextPatternRangeEndpoint_Start,
+                    TextUnit_Character,
+                    -back_start,
+                )
+            }
+            .is_err()
+        {
+            continue;
+        }
+        *slot = unsafe { range_union_rect(&range) };
+    }
+    out
+}
+
+#[cfg(not(windows))]
+fn read_fix_span_rects(
+    _base: &str,
+    _expected_app: &str,
+    spans: &[(usize, usize)],
+) -> Vec<Option<RECT>> {
+    vec![None; spans.len()]
+}
+
+fn merge_rect(left: RECT, right: RECT) -> RECT {
+    RECT {
+        left: left.left.min(right.left),
+        top: left.top.min(right.top),
+        right: left.right.max(right.right),
+        bottom: left.bottom.max(right.bottom),
+    }
+}
+
 /// Build the overlay payload from the selected offer. The font is physical
 /// pixels from UI Automation; the webview styles in CSS pixels, so it is
 /// divided by the window scale here.
@@ -2487,19 +2976,6 @@ fn secondary_for(shown: &Shown) -> Option<SecondaryPayload> {
     let active = shown.offers.get(shown.index)?;
     if matches!(active.origin, OfferOrigin::Ai | OfferOrigin::AiFix) {
         return None;
-    }
-    if let Some(draft) = &shown.ai_draft {
-        return Some(SecondaryPayload {
-            text: draft.clone(),
-            label: String::new(),
-            fix: false,
-            source: "ai".into(),
-            state: if draft.is_empty() {
-                "drafting".into()
-            } else {
-                "streaming".into()
-            },
-        });
     }
     let (_, alternate) = shown.offers.iter().enumerate().find(|(index, offer)| {
         *index != shown.index && matches!(offer.origin, OfferOrigin::Ai | OfferOrigin::AiFix)
@@ -2517,6 +2993,77 @@ fn secondary_for(shown: &Shown) -> Option<SecondaryPayload> {
     })
 }
 
+/// Physical screen box for the ghost text block at the caret. Sizes are
+/// calculated in CSS pixels and converted through the window DPI scale.
+fn layout_ghost_box(
+    caret: RECT,
+    payload: &AssistPayload,
+    scale: f64,
+    work: Option<(i32, i32, i32, i32)>,
+) -> RECT {
+    let font = payload.font_px;
+    let line = (font * 1.8).max(18.0);
+    let shown = if payload.fix {
+        &payload.label
+    } else {
+        &payload.text
+    };
+    let chars = shown.chars().count() as f64;
+    let active_desired = if payload.fix {
+        (chars * font * 0.62 + 118.0).clamp(96.0, 420.0)
+    } else {
+        chars * font * 0.62 + 46.0
+    };
+    let secondary_chars = payload
+        .secondary
+        .as_ref()
+        .map(secondary_display_chars)
+        .unwrap_or(0.0);
+    let secondary_desired = (secondary_chars * font * 0.58 + 24.0).clamp(96.0, 640.0);
+    let desired = active_desired.max(if secondary_chars > 0.0 {
+        secondary_desired
+    } else {
+        0.0
+    });
+    let available = work
+        .map(|(left, top, right, bottom)| {
+            let _ = (left, top, bottom);
+            ((right - caret.left) as f64 - 8.0).max(70.0 * scale)
+        })
+        .unwrap_or(900.0 * scale);
+    let width_css = (desired * scale).min(available) / scale;
+    let width = (width_css * scale).round().max(1.0) as i32;
+    let active_lines = if payload.fix {
+        1.0
+    } else {
+        (active_desired / width_css).ceil().clamp(1.0, 5.0)
+    };
+    let secondary_lines = match payload.secondary.as_ref() {
+        None => 0.0,
+        Some(secondary) if secondary.fix => 1.0,
+        Some(_) => (secondary_chars * font * 0.58 / width_css)
+            .ceil()
+            .clamp(1.0, 2.0),
+    };
+    let lines = active_lines + secondary_lines;
+    let height = ((line * lines) * scale).round().max(1.0) as i32;
+    let mut x = caret.left;
+    let mut y = (caret.bottom - font.round() as i32).max(0);
+    if let Some((left, top, right, bottom)) = work {
+        x = x.clamp(left, (right - width).max(left));
+        if y + height > bottom {
+            y = caret.top - height - 2;
+        }
+        y = y.clamp(top, (bottom - height).max(top));
+    }
+    RECT {
+        left: x,
+        top: y,
+        right: x + width,
+        bottom: y + height,
+    }
+}
+
 fn build_payload(app: &AppHandle, shown: &Shown, assist: &AssistPrefs) -> Option<AssistPayload> {
     let offer = shown.offers.get(shown.index)?;
     let (text, fix) = ghost_text(offer);
@@ -2527,7 +3074,7 @@ fn build_payload(app: &AppHandle, shown: &Shown, assist: &AssistPrefs) -> Option
         .get_webview_window("assist")
         .and_then(|window| window.scale_factor().ok())
         .unwrap_or(1.0);
-    Some(AssistPayload {
+    let mut payload = AssistPayload {
         text,
         label: change_label(&offer.base, &offer.replacement),
         source: source_label(offer.origin).to_string(),
@@ -2549,7 +3096,97 @@ fn build_payload(app: &AppHandle, shown: &Shown, assist: &AssistPrefs) -> Option
         },
         italic: shown.font_style.italic,
         underline: shown.font_style.underline,
-    })
+        ghost_left: 0.0,
+        ghost_top: 0.0,
+        ghost_width: 0.0,
+        ghost_height: 0.0,
+        chips: Vec::new(),
+        window_rect: None,
+    };
+    let caret = shown.caret;
+    let caret_work = work_area_for_anchor(Some(caret), caret);
+    let chips_only = payload.fix && !shown.chips.is_empty();
+    let ghost_box = if chips_only {
+        None
+    } else {
+        Some(layout_ghost_box(caret, &payload, scale, caret_work))
+    };
+    if !shown.chips.is_empty() {
+        let anchors: Vec<Option<RECT>> = shown.chips.iter().map(|chip| chip.anchor).collect();
+        let label_chars: Vec<usize> = shown
+            .chips
+            .iter()
+            .map(|chip| chip.label.chars().count())
+            .collect();
+        let works: Vec<Option<(i32, i32, i32, i32)>> = anchors
+            .iter()
+            .map(|anchor| work_area_for_anchor(*anchor, caret))
+            .collect();
+        let gap = (4.0 * scale).round() as i32;
+        let boxes = layout_chip_boxes(
+            &anchors,
+            &label_chars,
+            caret,
+            shown.font_px,
+            scale,
+            &works,
+            gap,
+        );
+        for spec in &shown.chips {
+            payload.chips.push(ChipPayload {
+                label: spec.label.clone(),
+                source: spec.source.clone(),
+                active: spec.offer_index == shown.index,
+                left: 0.0,
+                top: 0.0,
+                width: 0.0,
+                height: 0.0,
+            });
+        }
+        let mut union: Option<RECT> = ghost_box;
+        for rect in &boxes {
+            union = Some(match union {
+                Some(previous) => merge_rect(previous, *rect),
+                None => *rect,
+            });
+        }
+        if let Some(mut overlay) = union {
+            if let Some((left, top, right, bottom)) = caret_work {
+                let width = (overlay.right - overlay.left).max(1);
+                let height = (overlay.bottom - overlay.top).max(1);
+                let x = overlay.left.clamp(left, (right - width).max(left));
+                let y = overlay.top.clamp(top, (bottom - height).max(top));
+                overlay = RECT {
+                    left: x,
+                    top: y,
+                    right: x + width,
+                    bottom: y + height,
+                };
+            }
+            let origin_x = overlay.left;
+            let origin_y = overlay.top;
+            if let Some(ghost) = ghost_box {
+                payload.ghost_left = (ghost.left - origin_x) as f64 / scale;
+                payload.ghost_top = (ghost.top - origin_y) as f64 / scale;
+                payload.ghost_width = (ghost.right - ghost.left) as f64 / scale;
+                payload.ghost_height = (ghost.bottom - ghost.top) as f64 / scale;
+            }
+            for (slot, rect) in payload.chips.iter_mut().zip(boxes.iter()) {
+                slot.left = (rect.left - origin_x) as f64 / scale;
+                slot.top = (rect.top - origin_y) as f64 / scale;
+                slot.width = (rect.right - rect.left) as f64 / scale;
+                slot.height = (rect.bottom - rect.top) as f64 / scale;
+            }
+            payload.window_rect = Some(overlay);
+        }
+    } else if let Some(ghost) = ghost_box {
+        payload.ghost_left = 0.0;
+        payload.ghost_top = 0.0;
+        payload.ghost_width = (ghost.right - ghost.left) as f64 / scale;
+        payload.ghost_height = (ghost.bottom - ghost.top) as f64 / scale;
+        payload.window_rect = Some(ghost);
+    }
+    Some(payload)
 }
 
 /// Show one ranked list of offers for the current caret. Keeping the list
@@ -2595,6 +3232,7 @@ fn show_offers(
         hide(app);
         return false;
     };
+    let chips = build_chips(&offers);
     let shown = Shown {
         offers,
         index: 0,
@@ -2602,11 +3240,21 @@ fn show_offers(
         font_px,
         font_style,
         dark,
-        ai_draft: None,
+        chips,
     };
     let Some(payload) = build_payload(app, &shown, &assist) else {
         return false;
     };
+    set_ghost_phase(
+        if matches!(
+            shown.offers[shown.index].origin,
+            OfferOrigin::Ai | OfferOrigin::AiFix
+        ) {
+            GhostPhase::AiReady
+        } else {
+            GhostPhase::LocalShown
+        },
+    );
     trace(format!(
         "show alternatives={} chars={} label_chars={} source={} fix={}",
         shown.offers.len(),
@@ -2665,148 +3313,10 @@ fn show_offers(
     true
 }
 
-/// Replace the painted ghost with the streamed partial answer, keeping the
-/// original base, suffix, app and caret identity. The partial is merged through
-/// the same heuristics as the final answer so a model that returns only the tail
-/// does not delete the typed line.
 fn visible_offer_matches(base: &str, suffix: &str) -> bool {
     current_offer()
         .map(|offer| offer.base.trim_end() == base.trim_end() && offer.suffix == suffix)
         .unwrap_or(false)
-}
-
-/// A streamed AI partial may repaint only when AI already owns the visible
-/// slot (or nothing is visible yet). A local learned offer stays primary even
-/// while the model is thinking; the final AI answer is appended as an
-/// alternate instead of replacing it. Fix chips are never overwritten.
-fn should_paint_ai_partial(current: Option<&Offer>, base: &str, suffix: &str) -> bool {
-    match current {
-        None => true,
-        Some(offer) => {
-            offer.origin == OfferOrigin::Ai
-                && !ghost_text(offer).1
-                && offer.base.trim_end() == base.trim_end()
-                && offer.suffix == suffix
-        }
-    }
-}
-
-/// The displayable tail of a streaming AI partial, or `None` when the partial
-/// looks like a correction or has no safe continuation. Never modifies stored
-/// offers.
-fn merge_ai_draft(base: &str, suffix: &str, partial: &str) -> Option<String> {
-    let replacement = merge_ai(base, partial)?;
-    let offer = Offer {
-        base: base.to_string(),
-        replacement,
-        suffix: suffix.to_string(),
-        allow_replace: false,
-        app_id: String::new(),
-        target: 0,
-        origin: OfferOrigin::Ai,
-    };
-    let (text, fix) = ghost_text(&offer);
-    (!fix && !text.is_empty()).then_some(text)
-}
-
-/// Update only the parallel AI draft slot while a local continuation stays
-/// primary. Emits a new overlay payload so the draft is visible while it
-/// streams, without adding an alternate or changing the accept target.
-fn update_ai_draft(app: &AppHandle, base: &str, suffix: &str, draft: Option<String>) -> bool {
-    let assist = prefs(app);
-    let mut emit: Option<(AssistPayload, RECT)> = None;
-    {
-        let Ok(mut slot) = state().shown.lock() else {
-            return false;
-        };
-        let Some(shown) = slot.as_mut() else {
-            return false;
-        };
-        let Some(active) = shown.offers.get(shown.index) else {
-            return false;
-        };
-        if matches!(active.origin, OfferOrigin::Ai | OfferOrigin::AiFix)
-            || active.base.trim_end() != base.trim_end()
-            || active.suffix != suffix
-            || ghost_text(active).1
-        {
-            return false;
-        }
-        shown.ai_draft = draft;
-        if let Some(payload) = build_payload(app, shown, &assist) {
-            emit = Some((payload, shown.caret));
-        }
-    }
-    if let Some((payload, caret)) = emit {
-        if let Some(window) = app.get_webview_window("assist") {
-            place_window(&window, caret, &payload);
-            let _ = window.emit("lekhok-assist-show", payload);
-        }
-        return true;
-    }
-    false
-}
-
-fn paint_partial(
-    app: &AppHandle,
-    base: &str,
-    suffix: &str,
-    partial: &str,
-    generation: u64,
-    app_id: &str,
-    target: isize,
-    caret: Option<RECT>,
-    font_px: f64,
-    font_style: &FontStyle,
-    dark: bool,
-    allow_replace: bool,
-) {
-    // A partial that was produced before the writer accepted, dismissed, or
-    // typed again must never repaint over the newer state. A repaint of the
-    // same offer (the poll re-showing the same line) is not a new state.
-    if state().generation.load(Ordering::SeqCst) != generation
-        && !visible_offer_matches(base, suffix)
-    {
-        return;
-    }
-    // While a local continuation owns the primary slot, paint the streaming AI
-    // draft in the visible secondary slot only; never replace the local offer.
-    if let Some(active) = current_offer() {
-        if active.origin != OfferOrigin::Ai
-            && active.base.trim_end() == base.trim_end()
-            && active.suffix == suffix
-            && !ghost_text(&active).1
-        {
-            if let Some(tail) = merge_ai_draft(base, suffix, partial) {
-                update_ai_draft(app, base, suffix, Some(tail));
-            }
-            return;
-        }
-    }
-    if !should_paint_ai_partial(current_offer().as_ref(), base, suffix) {
-        return;
-    }
-    let Some(replacement) = merge_ai(base, partial) else {
-        return;
-    };
-    if state().generation.load(Ordering::SeqCst) != generation
-        && !visible_offer_matches(base, suffix)
-    {
-        return;
-    }
-    if !should_paint_ai_partial(current_offer().as_ref(), base, suffix) {
-        return;
-    }
-    let offer = Offer {
-        base: base.to_string(),
-        replacement,
-        suffix: suffix.to_string(),
-        allow_replace,
-        app_id: app_id.to_string(),
-        target,
-        origin: OfferOrigin::Ai,
-    };
-    let _ = show_ai_offer(app, offer, caret, font_px, font_style.clone(), dark);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2875,31 +3385,33 @@ fn show_ai_offer(
         };
         if let Some(shown) = slot.as_mut() {
             let outcome = merge_ai_offer(&mut shown.offers, shown.index, &offer);
-            if !matches!(outcome, AiOfferOutcome::Empty | AiOfferOutcome::Stale) {
-                shown.ai_draft = None;
-            }
             match outcome {
                 AiOfferOutcome::Empty => create_primary = true,
                 AiOfferOutcome::Stale => return false,
-                AiOfferOutcome::Duplicate => {
-                    keep = true;
-                    shown.ai_draft = None;
-                    if let Some(payload) = build_payload(app, shown, &assist) {
-                        emit = Some((payload, shown.caret));
-                    }
-                }
-                AiOfferOutcome::Updated { displayed } => {
-                    keep = true;
-                    if displayed {
-                        if let Some(payload) = build_payload(app, shown, &assist) {
-                            emit = Some((payload, shown.caret));
+                _ => {
+                    shown.chips = build_chips(&shown.offers);
+                    match outcome {
+                        AiOfferOutcome::Duplicate => {
+                            keep = true;
+                            if let Some(payload) = build_payload(app, shown, &assist) {
+                                emit = Some((payload, shown.caret));
+                            }
                         }
-                    }
-                }
-                AiOfferOutcome::Appended => {
-                    keep = true;
-                    if let Some(payload) = build_payload(app, shown, &assist) {
-                        emit = Some((payload, shown.caret));
+                        AiOfferOutcome::Updated { displayed } => {
+                            keep = true;
+                            if displayed {
+                                if let Some(payload) = build_payload(app, shown, &assist) {
+                                    emit = Some((payload, shown.caret));
+                                }
+                            }
+                        }
+                        AiOfferOutcome::Appended => {
+                            keep = true;
+                            if let Some(payload) = build_payload(app, shown, &assist) {
+                                emit = Some((payload, shown.caret));
+                            }
+                        }
+                        AiOfferOutcome::Empty | AiOfferOutcome::Stale => {}
                     }
                 }
             }
@@ -3004,7 +3516,7 @@ fn show_ai_fixes(
                 shown.index = 0;
             }
             shown.index = shown.index.min(shown.offers.len().saturating_sub(1));
-            shown.ai_draft = None;
+            shown.chips = build_chips(&shown.offers);
             if let Some(payload) = build_payload(app, shown, &assist) {
                 emit = Some((payload, shown.caret));
             }
@@ -3092,12 +3604,18 @@ fn show_local(
     field_kind: FieldKind,
 ) -> bool {
     let started = Instant::now();
+    if !state().ai_busy.load(Ordering::SeqCst) {
+        set_ghost_phase(GhostPhase::LocalResolving);
+    }
     let mut offers = build_local_offers(app, line, context, exact, app_id, target, field_kind);
     // Corrections are first-class fix chips (`old → new`), not append ghosts.
-    // Local learned offers paint immediately even when AI is enabled; the
-    // asynchronous model pass can only add a cycle alternate or visible
-    // secondary draft, never replace the learned primary suggestion.
+    // Local learned offers paint immediately even when AI is enabled; an
+    // asynchronous model pass is opt-in and may only add a final cycle alternate
+    // after local work is empty, never replace or relayout the local primary.
     if offers.is_empty() {
+        if !state().ai_busy.load(Ordering::SeqCst) {
+            set_ghost_phase(GhostPhase::Idle);
+        }
         diag_update(|value| value.last_hide_reason = "local-empty".into());
         return false;
     }
@@ -4258,6 +4776,40 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             }
         }
     }
+    let length = assist.length.clone();
+    let style = app_style(app, &field.app_id);
+    let request_fingerprint = ghost_fingerprint(
+        &field.app_id,
+        field.target,
+        &field.line,
+        &field.suffix,
+        &reference,
+        &length,
+        &style,
+    );
+    if let Some(cached) = ghost_cache_get(request_fingerprint) {
+        // Same surface, line, caret, context and style in this session: show
+        // the validated final answer without another network call.
+        if let Ok(mut last) = state().last_ai.lock() {
+            *last = Some(AiMemo {
+                at: Instant::now(),
+                key,
+            });
+        }
+        let shown = show_ai_offer(
+            app,
+            cached,
+            field.caret,
+            field.font_px,
+            field.font_style.clone(),
+            field.dark,
+        );
+        if shown {
+            set_ghost_phase(GhostPhase::AiReady);
+            diag_update(|value| value.ai_state = "ready-cached".into());
+        }
+        return;
+    }
     if state().ai_busy.swap(true, Ordering::SeqCst) {
         diag_update(|value| value.ai_state = "busy".into());
         return;
@@ -4280,14 +4832,12 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     let font_style = field.font_style.clone();
     let dark = field.dark;
     let allow_replace = field.exact;
-    let length = assist.length.clone();
-    let style = app_style(&app, &field.app_id);
     let window_context = field.window_context.clone();
     state().ai_cancel.store(false, Ordering::SeqCst);
-    // A visible local primary gets an immediate secondary placeholder while
-    // the model is in flight. If no local offer exists, AI will stream as the
-    // primary ghost once its first token arrives.
-    let _ = update_ai_draft(&app, &base, &suffix, Some(String::new()));
+    // Freeze whatever is already visible (a local ghost, fix chips, or an
+    // empty slot). Pending AI never paints a placeholder or token-by-token
+    // draft; only the validated final answer can appear.
+    set_ghost_phase(GhostPhase::AiPending);
     diag_update(|value| value.ai_state = "requesting".into());
     if let Ok(mut metrics) = state().metrics.lock() {
         metrics.model_started = metrics.model_started.saturating_add(1);
@@ -4297,41 +4847,14 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         let _busy = busy;
         let started = Instant::now();
         let mut first_token_ms: Option<u64> = None;
-        let mut last_paint = Instant::now();
-        let mut painted = false;
-        let stream_app_id = app_id.clone();
-        let stream_font_style = font_style.clone();
-        let mut stream = |partial: &str| {
+        let mut stream = |_partial: &str| {
             if first_token_ms.is_none() {
                 first_token_ms = Some(started.elapsed().as_millis() as u64);
                 let token_ms = first_token_ms.unwrap_or(0);
-                diag_update(|value| {
-                    value.ai_state = "streaming".into();
-                    value.last_ai_first_token_ms = token_ms;
-                });
+                // First-token time is diagnostics only. The visible ghost is
+                // frozen until the final answer arrives, so nothing flickers.
+                diag_update(|value| value.last_ai_first_token_ms = token_ms);
             }
-            if state().ai_cancel.load(Ordering::SeqCst) {
-                return;
-            }
-            if painted && last_paint.elapsed() < Duration::from_millis(70) {
-                return;
-            }
-            painted = true;
-            last_paint = Instant::now();
-            paint_partial(
-                &app,
-                &base,
-                &suffix,
-                partial,
-                generation,
-                &stream_app_id,
-                target,
-                caret,
-                font_px,
-                &stream_font_style,
-                dark,
-                allow_replace,
-            );
         };
         let result = run_ai(
             &app,
@@ -4362,42 +4885,55 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             }
         }
         state().ai_busy.store(false, Ordering::SeqCst);
+        let restore_local = || {
+            if current_offer().is_some() {
+                set_ghost_phase(GhostPhase::LocalShown);
+            } else {
+                set_ghost_phase(GhostPhase::Idle);
+            }
+        };
         let Some(replacement) = result else {
             let cancelled = state().ai_cancel.load(Ordering::SeqCst);
-            let _ = update_ai_draft(&app, &base, &suffix, None);
             diag_update(|value| {
                 value.ai_state = if cancelled { "cancelled" } else { "failed" }.into();
             });
             if current_offer().is_none() {
                 hide(&app);
+            } else {
+                restore_local();
             }
             return;
         };
+        if state().ai_cancel.load(Ordering::SeqCst) {
+            diag_update(|value| value.ai_state = "cancelled".into());
+            restore_local();
+            return;
+        }
         if state().generation.load(Ordering::SeqCst) != generation {
             if !visible_offer_matches(&base, &suffix) {
                 trace("AI result discarded: offer gone or changed");
-                let _ = update_ai_draft(&app, &base, &suffix, None);
                 diag_update(|value| value.ai_state = "stale".into());
+                restore_local();
                 return;
             }
             trace("AI result kept across a repaint");
         }
         if let Some(current) = current_offer() {
             if current.base.trim_end() != base.trim_end() || current.suffix != suffix {
-                let _ = update_ai_draft(&app, &base, &suffix, None);
                 diag_update(|value| value.ai_state = "stale".into());
+                restore_local();
                 return;
             }
             if ghost_text(&current).1 {
                 // A local fix chip took the slot while the model was running.
-                let _ = update_ai_draft(&app, &base, &suffix, None);
                 diag_update(|value| value.ai_state = "paused-by-fix".into());
+                restore_local();
                 return;
             }
         }
         let Some(fresh) = read_focused_field() else {
-            let _ = update_ai_draft(&app, &base, &suffix, None);
             diag_update(|value| value.ai_state = "stale".into());
+            restore_local();
             return;
         };
         if fresh.app_id != app_id
@@ -4406,8 +4942,22 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             || fresh.suffix != suffix
             || fresh.window_context != window_context
         {
-            let _ = update_ai_draft(&app, &base, &suffix, None);
             diag_update(|value| value.ai_state = "stale".into());
+            restore_local();
+            return;
+        }
+        let fresh_fingerprint = ghost_fingerprint(
+            &fresh.app_id,
+            fresh.target,
+            &fresh.line,
+            &fresh.suffix,
+            &reference,
+            &length,
+            &style,
+        );
+        if fresh_fingerprint != request_fingerprint {
+            diag_update(|value| value.ai_state = "stale".into());
+            restore_local();
             return;
         }
         let offer = Offer {
@@ -4419,7 +4969,13 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             target,
             origin: OfferOrigin::Ai,
         };
+        ghost_cache_put(request_fingerprint, &offer);
         let shown = show_ai_offer(&app, offer, caret, font_px, font_style, dark);
+        if shown {
+            set_ghost_phase(GhostPhase::AiReady);
+        } else {
+            restore_local();
+        }
         diag_update(|value| value.ai_state = if shown { "ready" } else { "stale" }.into());
     });
 }
@@ -7938,6 +8494,36 @@ fn line_from_text_pattern(
     }
 }
 
+/// Union of every rectangle a text range covers (physical screen pixels).
+#[cfg(windows)]
+unsafe fn range_union_rect(
+    range: &windows::Win32::UI::Accessibility::IUIAutomationTextRange,
+) -> Option<RECT> {
+    let array = range.GetBoundingRectangles().ok()?;
+    if array.is_null() {
+        return None;
+    }
+    let values = f64_array(array);
+    let mut union: Option<RECT> = None;
+    for chunk in values.chunks_exact(4) {
+        let (x, y, width, height) = (chunk[0], chunk[1], chunk[2], chunk[3]);
+        if !x.is_finite() || !y.is_finite() || width < 0.0 || height <= 0.0 {
+            continue;
+        }
+        let rect = RECT {
+            left: x as i32,
+            top: y as i32,
+            right: (x + width) as i32,
+            bottom: (y + height) as i32,
+        };
+        union = Some(match union {
+            Some(previous) => merge_rect(previous, rect),
+            None => rect,
+        });
+    }
+    union
+}
+
 /// Screen box of one text range. UI Automation reports a flat array of
 /// doubles: x, y, width, height for each rectangle the range covers.
 #[cfg(windows)]
@@ -8358,9 +8944,6 @@ fn behind_is_dark(_caret: RECT) -> bool {
 }
 
 fn secondary_display_chars(secondary: &SecondaryPayload) -> f64 {
-    if secondary.state == "drafting" && secondary.text.is_empty() {
-        return 14.0;
-    }
     if secondary.fix {
         secondary.label.chars().count() as f64 + 12.0
     } else {
@@ -8368,80 +8951,14 @@ fn secondary_display_chars(secondary: &SecondaryPayload) -> f64 {
     }
 }
 
-fn place_window(window: &tauri::WebviewWindow, caret: RECT, payload: &AssistPayload) {
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let font = payload.font_px;
-    let line = (font * 1.8).max(18.0);
-    let shown = if payload.fix {
-        &payload.label
-    } else {
-        &payload.text
+fn place_window(window: &tauri::WebviewWindow, _caret: RECT, payload: &AssistPayload) {
+    let Some(rect) = payload.window_rect else {
+        return;
     };
-    let chars = shown.chars().count() as f64;
-    let active_desired = if payload.fix {
-        // The fix chip shows the whole change (`dont → doesn't`), so it must
-        // be as wide as that text plus the Tab key.
-        (chars * font * 0.62 + 118.0).clamp(96.0, 420.0)
-    } else {
-        // A wide run of ghost text is what makes a sentence suggestion feel
-        // like typing: grow until the screen runs out, then wrap to a second
-        // or third line instead of cutting the sentence off mid-word.
-        chars * font * 0.62 + 46.0
-    };
-    let secondary_chars = payload
-        .secondary
-        .as_ref()
-        .map(secondary_display_chars)
-        .unwrap_or(0.0);
-    let secondary_desired = (secondary_chars * font * 0.58 + 24.0).clamp(96.0, 640.0);
-    let desired = active_desired.max(if secondary_chars > 0.0 {
-        secondary_desired
-    } else {
-        0.0
-    });
-    let mut x = caret.left;
-    // The provider sometimes reports a caret rectangle that is taller than one
-    // line (Notepad 11 reports two line heights). Anchoring to the bottom keeps
-    // the ghost on the writer's line instead of painting one line above it.
-    let mut y = (caret.bottom - font.round() as i32).max(0);
-    let mut available = 900.0 * scale;
-    let mut area = None;
-    let anchor_x = caret.left as f64;
-    let anchor_y = caret.top as f64;
-    if let Ok(Some(monitor)) = window.monitor_from_point(anchor_x, anchor_y) {
-        let work = monitor.work_area();
-        let left = work.position.x;
-        let top = work.position.y;
-        let right = left + work.size.width as i32;
-        let bottom = top + work.size.height as i32;
-        available = ((right - caret.left) as f64 - 8.0).max(70.0 * scale);
-        area = Some((left, top, right, bottom));
-    }
-    let width_css = (desired * scale).min(available) / scale;
-    let width = (width_css * scale).round().max(1.0) as i32;
-    let active_lines = if payload.fix {
-        1.0
-    } else {
-        (active_desired / width_css).ceil().clamp(1.0, 5.0)
-    };
-    let secondary_lines = match payload.secondary.as_ref() {
-        None => 0.0,
-        Some(secondary) if secondary.fix => 1.0,
-        Some(_) => (secondary_chars * font * 0.58 / width_css)
-            .ceil()
-            .clamp(1.0, 2.0),
-    };
-    let lines = active_lines + secondary_lines;
-    let height = ((line * lines) * scale).round().max(1.0) as i32;
-    if let Some((left, top, right, bottom)) = area {
-        x = x.clamp(left, (right - width).max(left));
-        if y + height > bottom {
-            y = caret.top - height - 2;
-        }
-        y = y.clamp(top, (bottom - height).max(top));
-    }
-    let _ = window.set_size(tauri::PhysicalSize::new(width as u32, height as u32));
-    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    let width = (rect.right - rect.left).max(1) as u32;
+    let height = (rect.bottom - rect.top).max(1) as u32;
+    let _ = window.set_size(tauri::PhysicalSize::new(width, height));
+    let _ = window.set_position(tauri::PhysicalPosition::new(rect.left, rect.top));
 }
 
 // --- Keyboard: installed only while a suggestion is visible ----------------
@@ -8878,11 +9395,13 @@ fn accept(app: &AppHandle) {
     };
     hide(app);
     wait_for_accept_release();
-    if apply_offer(app, &offer) {
+    let applied = apply_offer(app, &offer);
+    if applied {
         record_local_accept(app, &offer);
         if let Ok(mut metrics) = state().metrics.lock() {
             metrics.record_accepted(&offer.app_id);
         }
+        set_ghost_phase(GhostPhase::Accepted);
     }
 }
 
@@ -8901,12 +9420,14 @@ fn accept_word(app: &AppHandle) {
     let offer = first_word_offer(&offer).unwrap_or(offer);
     hide(app);
     wait_for_accept_release();
-    if apply_offer(app, &offer) {
+    let applied = apply_offer(app, &offer);
+    if applied {
         record_local_accept(app, &offer);
         if let Ok(mut metrics) = state().metrics.lock() {
             metrics.record_accepted(&offer.app_id);
             metrics.record_word_accepted();
         }
+        set_ghost_phase(GhostPhase::Accepted);
     }
 }
 
@@ -9280,18 +9801,18 @@ mod tests {
         accepted_chunk_skip, accepted_line_guard, accepted_line_matches, ai_reference,
         assist_instruction, binding_id, bound_clipboard_text, bound_menu_text, caret_icon_anchor,
         caret_instruction, caret_is_continuation, caret_stuck_before_insert, change_label,
-        clamp_continuation, classify_field_text, clipboard_fallback_allowed, field_matches_pending,
-        finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
-        ghost_mode_label, ghost_text, is_learnable_text, language_from_name,
-        last_finished_sentence, learning_candidate, learning_delta, local_accept_learning_text,
-        menu_action_can_apply, menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension,
-        normalize_key_choice, normalize_theme, preceding_value_context, prose_has_sensitive_data,
-        replacement_plan, sanitize_font_family, sanitize_font_weight, short_completion_probe,
-        should_paint_ai_partial, style_for_app, tail_chars, AiOfferOutcome, BusyCounter, Dpi,
-        FocusedField, FontStyle, GhostMetrics, KeyBinding, Offer, OfferOrigin, PendingMenuAction,
-        PendingMenuResult, Point, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES,
-        DISMISS_KEY_CHOICES, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, RECT,
-        WORD_KEY_CHOICES,
+        changed_span_chars, clamp_continuation, classify_field_text, clipboard_fallback_allowed,
+        field_matches_pending, finished_word_offer_with, first_word_offer, font_px_from_points,
+        ghost_char_limit, ghost_fingerprint, ghost_mode_label, ghost_text, is_learnable_text,
+        language_from_name, last_finished_sentence, layout_chip_boxes, learning_candidate,
+        learning_delta, local_accept_learning_text, menu_action_can_apply, menu_target_lost,
+        merge_ai, merge_ai_offer, merge_field_extension, normalize_key_choice, normalize_theme,
+        preceding_value_context, prose_has_sensitive_data, replacement_plan, sanitize_font_family,
+        sanitize_font_weight, short_completion_probe, style_for_app, tail_chars, AiOfferOutcome,
+        BusyCounter, Dpi, FocusedField, FontStyle, GhostMetrics, GhostPhase, KeyBinding, Offer,
+        OfferOrigin, PendingMenuAction, PendingMenuResult, Point, ACCEPT_KEY_CHOICES,
+        CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, MAX_LINE_CHARS,
+        MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, RECT, WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
     use std::collections::BTreeMap;
@@ -10127,13 +10648,6 @@ mod tests {
         assert_eq!(offers[0].replacement, "I will get back");
         assert_eq!(offers[2].origin, OfferOrigin::Ai);
 
-        // While the local learned suggestion is the displayed primary, a
-        // streamed AI partial must not repaint over it.
-        assert!(!should_paint_ai_partial(
-            Some(&offers[0]),
-            "I will get ba",
-            ""
-        ));
         // The final AI answer updates the alternate in place without changing
         // the local primary or cycle order.
         let ai_partial = Offer {
@@ -10147,11 +10661,6 @@ mod tests {
         assert_eq!(offers.len(), 3);
         assert_eq!(offers[0].replacement, "I will get back");
         assert_eq!(offers[2].replacement, "I will get back tomorrow.");
-        assert!(should_paint_ai_partial(
-            Some(&offers[2]),
-            "I will get ba",
-            ""
-        ));
 
         // A duplicate or stale AI result never adds another cycle entry.
         let duplicate = Offer {
@@ -10174,17 +10683,12 @@ mod tests {
         );
         assert_eq!(offers.len(), 3);
 
-        // When no local offer exists, the AI offer is the primary and later
-        // partials may update it in place.
+        // When no local offer exists, the AI offer becomes the primary and
+        // later final results update it in place.
         let mut ai_only = Vec::new();
         assert_eq!(merge_ai_offer(&mut ai_only, 0, &ai), AiOfferOutcome::Empty);
         assert!(ai_only.is_empty());
         ai_only.push(ai.clone());
-        assert!(should_paint_ai_partial(
-            ai_only.first(),
-            "I will get ba",
-            ""
-        ));
         let final_ai = Offer {
             replacement: "I will get back to you soon.".into(),
             ..ai
@@ -10427,7 +10931,7 @@ mod tests {
         assert_eq!(change_label(&fix.base, &fix.replacement), "teh → the");
         assert_eq!(local_accept_learning_text(&fix), None);
         // A fix chip is not a valid AI continuation either: apply the same
-        // guard used by `maybe_ai_with` and `paint_partial`.
+        // Guard used by the frozen local-first `maybe_ai_with` path.
         assert!(ghost_text(&offer("i went to the markt", "I went to the market.")).1);
         // Normal continuations keep their ghost and are learnable.
         let next = offer("I will get ba", "I will get back");
@@ -10481,7 +10985,116 @@ mod tests {
     }
 
     #[test]
-    fn secondary_slot_shows_ai_draft_and_final_ai_alternate() {
+    fn fix_chip_spans_expand_to_corrected_word() {
+        assert_eq!(changed_span_chars("teh ", "the "), Some((0, 3)));
+        assert_eq!(
+            changed_span_chars("i has a apple ", "I has a apple "),
+            Some((0, 1))
+        );
+        assert_eq!(
+            changed_span_chars("i has a apple ", "i have a apple "),
+            Some((2, 5))
+        );
+        assert_eq!(
+            changed_span_chars("i has a apple ", "i has an apple "),
+            Some((6, 7))
+        );
+        assert_eq!(changed_span_chars("dont ", "doesn't "), Some((0, 4)));
+        assert_eq!(changed_span_chars("same", "same"), None);
+        assert_eq!(changed_span_chars("hello", ""), Some((0, 5)));
+    }
+
+    #[test]
+    fn chip_layout_centers_clamps_and_stacks_neighbors() {
+        let work = Some((0, 0, 800, 600));
+        let span1 = RECT {
+            left: 100,
+            top: 200,
+            right: 140,
+            bottom: 218,
+        };
+        let span2 = RECT {
+            left: 120,
+            top: 200,
+            right: 170,
+            bottom: 218,
+        };
+        let fallback = RECT {
+            left: 300,
+            top: 220,
+            right: 301,
+            bottom: 238,
+        };
+        let boxes = layout_chip_boxes(
+            &[Some(span1), Some(span2)],
+            &[8, 8],
+            fallback,
+            15.0,
+            1.0,
+            &[work, work],
+            4,
+        );
+        assert_eq!(boxes.len(), 2);
+        // Both sit above the corrected spans, are centered near them, and the
+        // second neighbor is stacked into another lane instead of overlapping.
+        assert!(boxes[0].bottom <= span1.top);
+        assert!(boxes[1].bottom <= span2.top || boxes[1].top >= span2.bottom);
+        assert!(boxes[0].left < span1.right && boxes[0].right > span1.left);
+        let overlap = boxes[0].left < boxes[1].right
+            && boxes[1].left < boxes[0].right
+            && boxes[0].top < boxes[1].bottom
+            && boxes[1].top < boxes[0].bottom;
+        assert!(!overlap, "neighbor chips must not overlap: {boxes:?}");
+
+        // A correction near a monitor edge clamps inside the work area.
+        let edge = RECT {
+            left: 790,
+            top: 595,
+            right: 800,
+            bottom: 599,
+        };
+        let clamped = layout_chip_boxes(&[Some(edge)], &[4], fallback, 15.0, 1.0, &[work], 4);
+        assert!(clamped[0].right <= 800);
+        assert!(clamped[0].left >= 0);
+        assert!(clamped[0].top >= 0);
+        assert!(clamped[0].bottom <= 600);
+
+        // No UIA geometry falls back to the caret/ghost position.
+        let fallback_box = layout_chip_boxes(&[None], &[4], fallback, 15.0, 1.0, &[work], 4);
+        assert!(fallback_box[0].top < fallback.top);
+        assert!(fallback_box[0].left <= fallback.left);
+    }
+
+    #[test]
+    fn ghost_phase_and_session_fingerprint_are_stable() {
+        assert_eq!(GhostPhase::Idle.as_str(), "idle");
+        assert_eq!(GhostPhase::LocalResolving.as_str(), "local-resolving");
+        assert_eq!(GhostPhase::LocalShown.as_str(), "local-shown");
+        assert_eq!(GhostPhase::AiPending.as_str(), "ai-pending");
+        assert_eq!(GhostPhase::AiReady.as_str(), "ai-ready");
+        assert_eq!(GhostPhase::Accepted.as_str(), "accepted");
+        assert_eq!(GhostPhase::Dismissed.as_str(), "dismissed");
+        let base = ghost_fingerprint("notepad", 7, "I will", "", "ctx", "short", "neutral");
+        assert_eq!(
+            base,
+            ghost_fingerprint("notepad", 7, "I will", "", "ctx", "short", "neutral")
+        );
+        assert_ne!(
+            base,
+            ghost_fingerprint("notepad", 7, "I will go", "", "ctx", "short", "neutral")
+        );
+        assert_ne!(
+            base,
+            ghost_fingerprint("chrome", 7, "I will", "", "ctx", "short", "neutral")
+        );
+        assert_ne!(
+            base,
+            ghost_fingerprint("notepad", 7, "I will", " there", "ctx", "short", "neutral")
+        );
+    }
+
+    #[test]
+    fn secondary_slot_shows_only_final_ai_alternate() {
         let local = offer("I will get ba", "I will get back");
         let ai = Offer {
             base: "I will get ba".into(),
@@ -10504,24 +11117,12 @@ mod tests {
             font_px: 15.0,
             font_style: FontStyle::default(),
             dark: false,
-            ai_draft: None,
+            chips: Vec::new(),
         };
         let ready = super::secondary_for(&shown).expect("AI alternate preview");
         assert_eq!(ready.state, "ready");
         assert_eq!(ready.source, "ai");
         assert_eq!(ready.text, " tomorrow.");
-
-        let mut drafting = shown.clone();
-        drafting.ai_draft = Some(String::new());
-        let drafting = super::secondary_for(&drafting).expect("drafting placeholder");
-        assert_eq!(drafting.state, "drafting");
-        assert!(drafting.text.is_empty());
-
-        let mut streaming = shown.clone();
-        streaming.ai_draft = Some(" tomorrow".into());
-        let streaming = super::secondary_for(&streaming).expect("streaming draft");
-        assert_eq!(streaming.state, "streaming");
-        assert_eq!(streaming.text, " tomorrow");
 
         // When AI itself is primary, no secondary slot duplicates it.
         let mut ai_active = shown;
@@ -10569,6 +11170,7 @@ mod tests {
             alternatives: 2,
             active_source: "local".into(),
             ai_state: "streaming".into(),
+            ghost_phase: "ai-pending".into(),
             proofread_state: "idle".into(),
             last_local_us: 120,
             last_uia_read_us: 64,

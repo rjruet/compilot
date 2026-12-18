@@ -4,6 +4,15 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - Stable local-first ghost and anchored typo/grammar chips (Slice B)
+
+- [x] `assist.rs`: pending AI no longer paints streamed partials/placeholders; current local ghost/chips stay frozen until a validated final answer. Removed `paint_partial`/`update_ai_draft`/`merge_ai_draft`/`should_paint_ai_partial`/`ai_draft`; final-only secondary slot.
+- [x] `assist.rs`: `GhostPhase` state machine (`idle`, `local-resolving`, `local-shown`, `ai-pending`, `ai-ready`, `accepted`, `dismissed`) + metadata-only `ghost_phase` diagnostics; stale drop by generation/context/fingerprint; cancellation checked; 16-entry session-only in-memory ghost cache, never persisted.
+- [x] `desktop/src/main.ts`: editor chips centered above DOM Range span rect, clamped to wrap, lane-stacked for neighbors; ghost/chips frozen while AI correction request pending for the same text (typing leaves the freeze immediately).
+- [x] `assist.rs` + `desktop/web/assist.html`: external chips from word-expanded char spans + UIA TextRange `GetBoundingRectangles` (unioned), physical/DPI conversion, per-monitor work-area clamp, lane stacking, caret/ghost fallback; separate anchored overlay chips layer with active highlight; no screenshot/OCR/background capture.
+- [x] Tests: desktop Rust **160 passed / 5 ignored** (+3), npm build + **78 tests** (+1 static), core unchanged **195 / 2 ignored**, fmt PASS.
+- [ ] Live named-app/browser checks of frozen pending ghost, anchored external chips across DPI/multi-monitor, and installed public-artifact checks remain pending; no workflow **Verified**.
+
 ## 2026-12-18 - Google AI Studio (Gemini) model discovery and reliable AI connectivity (Slice A)
 
 - [x] `core/src/ai.rs`: Google model discovery uses `GET /v1beta/models` with `x-goog-api-key` header auth (no URL key), requires a key, parses `models[]`, strips `models/` prefixes, filters `generateContent`, and groups known flash free / pro paid / unknown left unknown.
