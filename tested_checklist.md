@@ -4,6 +4,12 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - v0.1.22-preview release prep
+
+- [x] PR #86 merged (`8524223`, DPAPI profile protection + encrypted Google Drive backup/sync); `node scripts/verify-version.mjs v0.1.22-preview` PASS (`version=0.1.22-preview`, `version_code=122`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.22-preview) + core sync PASS; release notes `docs/release-notes/0.1.22-preview.md` written.
+- [x] Post-bump reruns: core **189 passed / 2 ignored**; desktop **134 passed / 5 ignored**; npm build + **59 tests**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL**; version verifier + Android core sync PASS.
+- [ ] Tag `v0.1.22-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, live Google OAuth/Drive and DPAPI-migration UI checks, and installed public-artifact/clean-profile checks pending; no workflow Verified.
+
 ## 2026-12-18 - Phase 2 DPAPI profile protection and encrypted Google Drive backup
 
 - [x] Core `ProfileCipher` + `Engine::with_profile_cipher`: encrypted atomic profile saves, plaintext migration on first load/save, and refusal to overwrite an unreadable encrypted profile; core **189 passed / 2 ignored** (+2), mobile **157 passed** (`--no-default-features`).
