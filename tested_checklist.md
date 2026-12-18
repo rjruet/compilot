@@ -8,7 +8,8 @@ Unchecked items are either not done or not yet verified; they are for later work
 
 - [x] PR #86 merged (`8524223`, DPAPI profile protection + encrypted Google Drive backup/sync); `node scripts/verify-version.mjs v0.1.22-preview` PASS (`version=0.1.22-preview`, `version_code=122`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.22-preview) + core sync PASS; release notes `docs/release-notes/0.1.22-preview.md` written.
 - [x] Post-bump reruns: core **189 passed / 2 ignored**; desktop **134 passed / 5 ignored**; npm build + **59 tests**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL**; version verifier + Android core sync PASS.
-- [ ] Tag `v0.1.22-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, live Google OAuth/Drive and DPAPI-migration UI checks, and installed public-artifact/clean-profile checks pending; no workflow Verified.
+- [x] Public `v0.1.22-preview` release run **50259433103** succeeded and published https://github.com/rjruet/compilot-release/releases/tag/v0.1.22-preview as a pre-release (2026-12-18T08:51:23Z) from commit `0a935e1`; every downloaded asset matched `SHA256SUMS.txt` (installer `1ac4f59f…` 11,589,325 bytes, portable ZIP `7f21ebb9…` 5,773,032 bytes containing `lekhok-desktop.exe`, APK `163854da…` 20,099,675 bytes, standalone EXE `86a70027…` 16,812,544 bytes); standalone EXE `--build-info` `0.1.22-preview`/`gpt-6-luna`, `NotSigned`; signing notes `Unsigned preview` / `Debug key (preview only)`.
+- [ ] Live Google OAuth/Drive backup/restore UI, local `.lekbackup` dialog export/import, real-profile DPAPI migration, auto-sync after unlock and installed public-artifact/clean-profile checks for `v0.1.22-preview` remain pending; no workflow Verified.
 
 ## 2026-12-18 - Phase 2 DPAPI profile protection and encrypted Google Drive backup
 

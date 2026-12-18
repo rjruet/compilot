@@ -41,6 +41,19 @@ setup.
 - **Post-bump reruns:** core **189 passed / 2 ignored**; desktop **134 passed
   / 5 ignored**; npm build + **59 tests**; Android **29 JVM tests** + debug APK
   **BUILD SUCCESSFUL**; version verifier and Android core sync PASS.
+- **Preview release published (v0.1.22-preview, 2026-12-18T08:51:23Z):** PR #87
+  merged as `0a935e1`; tag `v0.1.22-preview` pushed; release run **50259433103**
+  succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.22-preview as a
+  pre-release. Every downloaded asset matched `SHA256SUMS.txt`: installer
+  `1ac4f59f…` 11,589,325 bytes; portable ZIP `7f21ebb9…` 5,773,032 bytes
+  (contains `lekhok-desktop.exe` 16,812,544 bytes); APK `163854da…` 20,099,675
+  bytes; standalone EXE `86a70027…` 16,812,544 bytes. Standalone EXE
+  `--build-info` reports `version=0.1.22-preview` / `ghost_model=gpt-6-luna`;
+  Authenticode `NotSigned`; signing notes `Unsigned preview` /
+  `Debug key (preview only)`. Live Google OAuth/Drive UI, DPAPI-migration UI,
+  installed public-artifact and clean-profile checks remain pending; no
+  workflow is Verified.
 
 ## 2026-12-18 - Phase 2 DPAPI profile protection and encrypted Google Drive backup
 
