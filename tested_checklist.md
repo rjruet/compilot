@@ -4,6 +4,16 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - GitHub issue management
+
+- [x] Repositories: `rjruet/compilot` is private; `rjruet/compilot-release` is public with Issues enabled (verified).
+- [x] Collection: `DesktopIssue` stable IDs, in-memory + persisted JSONL merge/dedup with legacy migration, 200 ring, `lekhok-issue-reports.json` sent map, Clear removes both.
+- [x] Popup: `issue-toast.html` Fix / Report / Close (updates hide Report), busy hold, inline Reporting/Sent #number/error states; `issue_toast_busy`.
+- [x] GitHub API/token: fine-grained token save/status/remove/test in Windows Credential Manager (`app.lekhok.desktop.github`/`github-token`); direct `compilot-release` create issue with metadata-only scrubbed payload, marker duplicate search, Sent tracking on success, error mapping; list open/closed repo issues excluding PRs; `github_issue_open` validated URL.
+- [x] Menu cleanup: removed preview/consent/prefilled-browser UI and `issue_report_preview`/`issue_report_open`/`desktop_persisted_issues`/`desktop_issues`; added compact connection/local/GitHub issue sections.
+- [x] Tests/gate: desktop Rust **157 passed / 5 ignored** (+3); npm build + **73 tests** (+1 static suite); core **189 / 2 ignored**; mobile **157**; `predict_bench` 640 calls p50 **0.1430 ms** / p95 **0.1861 ms** / mean **0.1249 ms**; bench PASS (175 samples, p50 0.002 / p95 0.004 / p99 0.008 ms; typos/grammar 100%, LID 99.1%; 10 + 1 assistant tests); FFI **12 / 1 ignored + 2**; Windows IME **23** + release DLL; caret **23 / 2 ignored**; Android **29 JVM** + debug APK + privacy/core-sync PASS; contrast **174 pairs, 0 below, 12 manual review PASS**; fmt PASS.
+- [ ] Live authenticated GitHub token save/test/report/fetch against `rjruet/compilot-release`, real popup Report click-through, wrong-permission/error checks, installed public-artifact/clean-profile checks; no workflow **Verified**.
+
 ## 2026-12-18 - v0.1.26-preview release prep
 
 - [x] PR #98 merged (`99d3c4d`, simplified Sync settings UI); `node scripts/verify-version.mjs v0.1.26-preview` PASS (`version=0.1.26-preview`, `version_code=126`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.26-preview) + core sync PASS; release notes `docs/release-notes/0.1.26-preview.md` written.

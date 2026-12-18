@@ -1,29 +1,33 @@
-//! Opt-in, metadata-only GitHub issue reporting.
+//! Explicit, metadata-only GitHub issue management.
 //!
-//! No network request is made by this module: it builds a report locally, the
-//! writer reviews the exact title/body preview, and an explicit confirmation
-//! opens a prefilled public GitHub issue in the default browser. Nothing is
-//! submitted until the writer presses Submit new issue on GitHub.
-//!
-//! The report contains app version, OS/architecture, build profile, a small
-//! set of boolean feature flags and recent error metadata. Issue messages are
-//! scrubbed for URLs, emails, file paths, long tokens, long digit runs and
-//! control characters before they ever appear in the preview.
+//! Issues are collected locally with a stable id. Nothing is sent until the
+//! writer clicks **Report** on a Windows issue popup or **Report Now** in
+//! Settings. Posting uses a fine-grained GitHub token stored only in Windows
+//! Credential Manager and sends scrubbed metadata to the public
+//! `rjruet/compilot-release` issue tracker. Public issue fetching uses the
+//! GitHub REST API.
 
-use serde::Serialize;
-use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::time::Duration;
 
-/// Public repository issue composer opened only after preview + confirmation.
-pub const PUBLIC_ISSUE_URL: &str = "https://github.com/rjruet/compilot/issues/new";
+use serde::{Deserialize, Serialize};
 
-const MAX_REPORT_ISSUES: usize = 5;
+pub const GITHUB_REPO: &str = "rjruet/compilot-release";
+pub const GITHUB_API_BASE: &str = "https://api.github.com";
+pub const CREDENTIAL_SERVICE: &str = "app.lekhok.desktop.github";
+pub const CREDENTIAL_ACCOUNT: &str = "github-token";
+
+const ISSUE_MARKER_PREFIX: &str = "Lekhok-Issue-ID:";
 const MAX_TITLE_BYTES: usize = 120;
 const MAX_BODY_BYTES: usize = 4200;
 const MAX_MESSAGE_BYTES: usize = 160;
-const MAX_URL_BYTES: usize = 7500;
+const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReportIssue {
+    pub id: String,
     pub code: String,
     pub severity: String,
     pub action: String,
@@ -50,62 +54,150 @@ pub struct ReportContext {
     pub build: String,
     pub generated_at_unix: u64,
     pub flags: ReportFlags,
-    pub issues: Vec<ReportIssue>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IssueReportPreview {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportDraft {
+    pub issue_id: String,
     pub title: String,
     pub body: String,
-    pub fingerprint: String,
-    pub destination: String,
-    pub issue_count: usize,
-    pub total_issue_count: usize,
-    pub generated_at_unix: u64,
 }
 
-/// Build the metadata-only report and a stable fingerprint of its exact
-/// title/body. The caller shows this preview before anything opens.
-pub fn build_report(context: &ReportContext) -> IssueReportPreview {
-    let mut issues = context.issues.clone();
-    issues.sort_by(|a, b| b.at_unix.cmp(&a.at_unix));
-    let total_issue_count = issues.len();
-    let shown_count = total_issue_count.min(MAX_REPORT_ISSUES);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostedIssue {
+    pub number: u64,
+    pub url: String,
+    pub already_reported: bool,
+}
 
-    let mut lines: Vec<String> = Vec::new();
-    for issue in issues.iter().take(shown_count) {
-        let code = scrub_metadata_text(&issue.code, 64);
-        let code = if code.is_empty() {
-            "unknown".to_string()
-        } else {
-            code
-        };
-        let severity = normalize_severity(&issue.severity);
-        let action = scrub_metadata_text(&issue.action, 40);
-        let action = if action.is_empty() {
-            "-".to_string()
-        } else {
-            action
-        };
-        let app = scrub_app_id(&issue.app_id);
-        let message = scrub_metadata_text(&issue.message, MAX_MESSAGE_BYTES);
-        let message = if message.is_empty() {
-            "-".to_string()
-        } else {
-            message
-        };
-        lines.push(format!(
-            "- {} | `{}` | {} | action=`{}` | app=`{}` | {}",
-            format_utc(issue.at_unix),
-            code,
-            severity,
-            action,
-            app,
-            message
-        ));
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubIssueItem {
+    pub number: u64,
+    pub title: String,
+    pub state: String,
+    pub url: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubTokenStatus {
+    pub has_token: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubTestResult {
+    pub connected: bool,
+    pub repo: String,
+    pub issues_enabled: bool,
+    pub message: String,
+}
+
+pub fn issue_url(number: u64) -> String {
+    format!("https://github.com/{GITHUB_REPO}/issues/{number}")
+}
+
+pub fn normalize_token(input: &str) -> Result<String, String> {
+    let token = input.trim();
+    if token.is_empty() {
+        return Err("Enter a GitHub token first.".into());
     }
+    if token.len() < 16 || token.len() > 512 {
+        return Err("That does not look like a valid GitHub token.".into());
+    }
+    if token.chars().any(char::is_control) {
+        return Err("The GitHub token contains invalid control characters.".into());
+    }
+    Ok(token.to_string())
+}
 
+fn credential_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT)
+        .map_err(|error| format!("Credential store unavailable: {error}"))
+}
+
+pub fn load_token() -> Option<String> {
+    credential_entry()
+        .ok()?
+        .get_password()
+        .ok()
+        .filter(|token| !token.trim().is_empty())
+}
+
+pub fn save_token(input: &str) -> Result<(), String> {
+    let token = normalize_token(input)?;
+    credential_entry()?
+        .set_password(&token)
+        .map_err(|error| format!("Could not save the GitHub token: {error}"))
+}
+
+pub fn clear_token() -> Result<(), String> {
+    match credential_entry()?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(error) => Err(format!("Could not remove the GitHub token: {error}")),
+    }
+}
+
+pub fn token_status() -> GitHubTokenStatus {
+    let has_token = load_token().is_some();
+    GitHubTokenStatus {
+        has_token,
+        message: if has_token {
+            "GitHub token saved in Windows Credential Manager.".into()
+        } else {
+            "No GitHub token saved. Add a fine-grained token with Issues read/write access to rjruet/compilot-release.".into()
+        },
+    }
+}
+
+fn safe_issue_id(input: &str) -> String {
+    let cleaned: String = input
+        .trim()
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+        .take(64)
+        .collect();
+    if cleaned.is_empty() {
+        "unknown".into()
+    } else {
+        cleaned
+    }
+}
+
+pub fn issue_marker(issue_id: &str) -> String {
+    format!("{ISSUE_MARKER_PREFIX} {}", safe_issue_id(issue_id))
+}
+
+pub fn dedupe_search_query(issue_id: &str) -> String {
+    format!("repo:{GITHUB_REPO} in:body \"{}\"", issue_marker(issue_id))
+}
+
+/// Build the metadata-only GitHub issue for one collected issue.
+pub fn build_issue_report(context: &ReportContext, issue: &ReportIssue) -> ReportDraft {
+    let issue_id = safe_issue_id(&issue.id);
+    let code = scrub_metadata_text(&issue.code, 64);
+    let code = if code.is_empty() {
+        "unknown".to_string()
+    } else {
+        code
+    };
+    let severity = normalize_severity(&issue.severity);
+    let action = scrub_metadata_text(&issue.action, 40);
+    let action = if action.is_empty() {
+        "-".to_string()
+    } else {
+        action
+    };
+    let app = scrub_app_id(&issue.app_id);
+    let message = scrub_metadata_text(&issue.message, MAX_MESSAGE_BYTES);
+    let message = if message.is_empty() {
+        "-".to_string()
+    } else {
+        message
+    };
     let platform = if context.os.eq_ignore_ascii_case("windows") {
         "Windows"
     } else if context.os.is_empty() {
@@ -114,25 +206,28 @@ pub fn build_report(context: &ReportContext) -> IssueReportPreview {
         "Desktop"
     };
     let version = truncate_utf8_bytes(context.app_version.trim(), 48);
-    let first_code = issues
-        .first()
-        .map(|issue| scrub_metadata_text(&issue.code, 48))
-        .filter(|code| !code.is_empty());
-    let raw_title = match first_code {
-        Some(code) => format!("[{platform}] Lekhok {version} issue report: {code}"),
-        None => format!("[{platform}] Lekhok {version} issue report"),
-    };
-    let title = truncate_utf8_bytes(&raw_title, MAX_TITLE_BYTES);
+    let title = truncate_utf8_bytes(
+        &format!("[{platform}] Lekhok {version} issue: {code}"),
+        MAX_TITLE_BYTES,
+    );
 
     let mut body = String::new();
     body.push_str("### Lekhok issue report (metadata only)\n\n");
     body.push_str(
-        "Generated locally by Lekhok after an explicit preview and opt-in. This issue is \
-         public when submitted. It contains environment metadata, feature flags and recent \
-         error metadata only - no typed text, window titles, URLs, file paths, AI keys, \
-         tokens or proxy passwords. Add any details you want to share before clicking \
-         **Submit new issue**.\n\n",
+        "Generated directly by Lekhok after an explicit Report action. This issue is public. \
+         It contains environment metadata, feature flags and scrubbed issue metadata only - no \
+         typed text, window titles, URLs, file paths, AI keys, tokens or proxy passwords.\n\n",
     );
+    body.push_str("### Issue\n");
+    body.push_str(&format!(
+        "- Time: {}\n- Code: `{}`\n- Severity: {}\n- Action: `{}`\n- App: `{}`\n- Message: {}\n\n",
+        format_utc(issue.at_unix),
+        code,
+        severity,
+        action,
+        app,
+        message
+    ));
     body.push_str("### Environment\n");
     body.push_str(&format!(
         "- App version: {}\n",
@@ -173,69 +268,21 @@ pub fn build_report(context: &ReportContext) -> IssueReportPreview {
         yes_no(context.flags.use_proxy)
     ));
     body.push_str(&format!(
-        "- Auto-update: {}\n\n",
+        "- Auto-update: {}\n",
         yes_no(context.flags.auto_update)
     ));
-    body.push_str("### Recent issue metadata\n");
-    if lines.is_empty() {
-        body.push_str("- No recent issues recorded on this computer.\n");
-    } else {
-        for line in &lines {
-            body.push_str(line);
-            body.push('\n');
-        }
-        if total_issue_count > shown_count {
-            body.push_str(&format!(
-                "\n_Showing the {shown_count} most recent of {total_issue_count} recorded metadata entries._\n"
-            ));
-        }
-    }
-    body.push_str(
-        "\n_Generated locally by Lekhok. Nothing was sent automatically; you decide whether \
-         to submit this issue on GitHub._\n",
+    let marker = issue_marker(&issue_id);
+    let marker_block = format!("\n{marker}\n");
+    let budget = MAX_BODY_BYTES.saturating_sub(marker_block.len());
+    let body = format!(
+        "{}{}",
+        truncate_utf8_bytes(body.trim(), budget),
+        marker_block
     );
-    let body = truncate_utf8_bytes(body.trim(), MAX_BODY_BYTES);
-
-    let fingerprint = sha256_hex(&format!("{title}\n{body}"));
-    IssueReportPreview {
+    ReportDraft {
+        issue_id,
         title,
         body,
-        fingerprint,
-        destination: PUBLIC_ISSUE_URL.to_string(),
-        issue_count: shown_count,
-        total_issue_count,
-        generated_at_unix: context.generated_at_unix,
-    }
-}
-
-/// Prefilled GitHub issue composer URL. The URL is built from the reviewed
-/// preview only; the caller opens it in the default browser after confirming
-/// the fingerprint still matches.
-pub fn report_url(preview: &IssueReportPreview) -> String {
-    let url = format!(
-        "{}?title={}&body={}",
-        PUBLIC_ISSUE_URL,
-        percent_encode(&preview.title),
-        percent_encode(&preview.body)
-    );
-    if url.len() <= MAX_URL_BYTES {
-        return url;
-    }
-    // Extremely defensive fallback: keep a valid, bounded URL even if the
-    // report grew unexpectedly. Callers always pass the bounded body above.
-    let mut cut = preview.body.len();
-    loop {
-        let body = truncate_utf8_bytes(&preview.body, cut);
-        let candidate = format!(
-            "{}?title={}&body={}",
-            PUBLIC_ISSUE_URL,
-            percent_encode(&preview.title),
-            percent_encode(&body)
-        );
-        if candidate.len() <= MAX_URL_BYTES || cut <= 64 {
-            return candidate;
-        }
-        cut = (cut / 2).max(64);
     }
 }
 
@@ -255,22 +302,8 @@ fn yes_no(value: bool) -> &'static str {
     }
 }
 
-fn sha256_hex(text: &str) -> String {
-    let mut digest = Sha256::new();
-    digest.update(text.as_bytes());
-    digest
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-fn byte_len(text: &str) -> usize {
-    text.len()
-}
-
 fn truncate_utf8_bytes(text: &str, max_bytes: usize) -> String {
-    if byte_len(text) <= max_bytes {
+    if text.len() <= max_bytes {
         return text.to_string();
     }
     let budget = max_bytes.saturating_sub(3);
@@ -337,8 +370,6 @@ fn scrubbed_token(raw: &str) -> Option<&'static str> {
     None
 }
 
-/// Keep a short metadata field safe for a public issue: strip control
-/// characters, redact URLs/emails/paths/secrets/numbers and bound the size.
 fn scrub_metadata_text(input: &str, max_bytes: usize) -> String {
     let cleaned: String = input
         .chars()
@@ -360,8 +391,7 @@ fn scrub_metadata_text(input: &str, max_bytes: usize) -> String {
             parts.push(token.to_string());
         }
     }
-    let joined = parts.join(" ");
-    truncate_utf8_bytes(&joined, max_bytes.max(8))
+    truncate_utf8_bytes(&parts.join(" "), max_bytes.max(8))
 }
 
 fn scrub_app_id(input: &str) -> String {
@@ -410,13 +440,241 @@ pub fn format_utc(unix_seconds: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
+fn github_error(status: u16, body: &str) -> String {
+    let detail = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("message")
+                .and_then(|m| m.as_str())
+                .map(str::to_string)
+        })
+        .map(|message| scrub_metadata_text(&message, 180))
+        .filter(|message| !message.is_empty());
+    match status {
+        401 => "GitHub rejected the token (401). Update the token in Settings -> Issues.".into(),
+        403 => {
+            if detail
+                .as_deref()
+                .is_some_and(|m| m.to_ascii_lowercase().contains("rate limit"))
+            {
+                "GitHub API rate limit reached (403). Try again later.".into()
+            } else {
+                "GitHub denied access (403). The token needs Issues read/write permission on rjruet/compilot-release.".into()
+            }
+        }
+        404 => "GitHub repository or issue was not found (404). Check the token repository access."
+            .into(),
+        410 => "GitHub Issues are disabled for rjruet/compilot-release (410).".into(),
+        422 => format!(
+            "GitHub rejected the issue (422): {}",
+            detail.unwrap_or_else(|| "validation failed".into())
+        ),
+        429 => "GitHub rate limit reached (429). Try again later.".into(),
+        _ => {
+            if let Some(detail) = detail {
+                format!("GitHub request failed (HTTP {status}): {detail}")
+            } else {
+                format!("GitHub request failed (HTTP {status}).")
+            }
+        }
+    }
+}
+
+fn request_github(
+    method: &str,
+    url: &str,
+    token: Option<&str>,
+    body: Option<&str>,
+) -> Result<(u16, String), String> {
+    let mut request = lekhok_core::ai::http_agent()
+        .request(method, url)
+        .set("Accept", "application/vnd.github+json")
+        .set("X-GitHub-Api-Version", "2022-11-28")
+        .set(
+            "User-Agent",
+            &format!("Lekhok/{}", env!("CARGO_PKG_VERSION")),
+        )
+        .timeout(REQUEST_TIMEOUT);
+    if let Some(token) = token.map(str::trim).filter(|token| !token.is_empty()) {
+        request = request.set("Authorization", &format!("Bearer {token}"));
+    }
+    let result = match body {
+        Some(body) => request
+            .set("Content-Type", "application/json")
+            .send_string(body),
+        None => request.call(),
+    };
+    let response = match result {
+        Ok(response) => response,
+        Err(ureq::Error::Status(_, response)) => response,
+        Err(ureq::Error::Transport(error)) => {
+            return Err(format!("GitHub request failed: {error}"));
+        }
+    };
+    let status = response.status();
+    let mut text = String::new();
+    response
+        .into_reader()
+        .take(MAX_RESPONSE_BYTES)
+        .read_to_string(&mut text)
+        .map_err(|error| format!("GitHub response read failed: {error}"))?;
+    Ok((status, text))
+}
+
+#[derive(Deserialize)]
+struct RepoInfo {
+    #[serde(default)]
+    full_name: Option<String>,
+    #[serde(default)]
+    has_issues: bool,
+}
+
+#[derive(Deserialize)]
+struct RawIssue {
+    number: u64,
+    title: String,
+    state: String,
+    updated_at: String,
+    #[serde(default)]
+    pull_request: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct CreatedIssue {
+    number: u64,
+}
+
+#[derive(Deserialize)]
+struct SearchResponse {
+    #[serde(default)]
+    items: Vec<SearchItem>,
+}
+
+#[derive(Deserialize)]
+struct SearchItem {
+    number: u64,
+    #[serde(default)]
+    pull_request: Option<serde_json::Value>,
+}
+
+fn parse_created_issue(status: u16, body: &str) -> Result<PostedIssue, String> {
+    if status != 201 {
+        return Err(github_error(status, body));
+    }
+    let created: CreatedIssue = serde_json::from_str(body)
+        .map_err(|_| "GitHub returned an invalid issue response.".to_string())?;
+    Ok(PostedIssue {
+        number: created.number,
+        url: issue_url(created.number),
+        already_reported: false,
+    })
+}
+
+fn parse_issue_list(status: u16, body: &str) -> Result<Vec<GitHubIssueItem>, String> {
+    if status != 200 {
+        return Err(github_error(status, body));
+    }
+    let raw: Vec<RawIssue> = serde_json::from_str(body)
+        .map_err(|_| "GitHub returned an invalid issue list.".to_string())?;
+    Ok(raw
+        .into_iter()
+        .filter(|issue| issue.pull_request.is_none())
+        .map(|issue| GitHubIssueItem {
+            number: issue.number,
+            title: issue.title.chars().take(180).collect(),
+            state: match issue.state.as_str() {
+                "closed" => "closed".into(),
+                _ => "open".into(),
+            },
+            url: issue_url(issue.number),
+            updated_at: issue.updated_at.chars().take(40).collect(),
+        })
+        .collect())
+}
+
+fn parse_search_response(status: u16, body: &str) -> Result<Option<u64>, String> {
+    if status != 200 {
+        return Err(github_error(status, body));
+    }
+    let parsed: SearchResponse = serde_json::from_str(body)
+        .map_err(|_| "GitHub returned an invalid issue search response.".to_string())?;
+    Ok(parsed
+        .items
+        .into_iter()
+        .find(|item| item.pull_request.is_none())
+        .map(|item| item.number))
+}
+
+/// Fetch repository metadata and verify the token can access the public issue tracker.
+pub fn test_github_connection() -> Result<GitHubTestResult, String> {
+    let token = load_token().ok_or_else(|| "Save a GitHub token first.".to_string())?;
+    let url = format!("{GITHUB_API_BASE}/repos/{GITHUB_REPO}");
+    let (status, body) = request_github("GET", &url, Some(&token), None)?;
+    if status != 200 {
+        return Err(github_error(status, &body));
+    }
+    let repo: RepoInfo = serde_json::from_str(&body)
+        .map_err(|_| "GitHub returned invalid repository metadata.".to_string())?;
+    let issues_enabled = repo.has_issues;
+    Ok(GitHubTestResult {
+        connected: true,
+        repo: repo.full_name.unwrap_or_else(|| GITHUB_REPO.to_string()),
+        issues_enabled,
+        message: if issues_enabled {
+            "GitHub token works and Issues are enabled on rjruet/compilot-release.".into()
+        } else {
+            "GitHub token works, but Issues are disabled on rjruet/compilot-release.".into()
+        },
+    })
+}
+
+/// Fetch repository issues for the Issues menu; pull requests are excluded.
+pub fn list_github_issues() -> Result<Vec<GitHubIssueItem>, String> {
+    let token = load_token();
+    let url = format!(
+        "{GITHUB_API_BASE}/repos/{GITHUB_REPO}/issues?state=all&sort=updated&direction=desc&per_page=30"
+    );
+    let (status, body) = request_github("GET", &url, token.as_deref(), None)?;
+    parse_issue_list(status, &body)
+}
+
+/// Best-effort duplicate check by the unique local issue marker.
+fn find_existing_issue(token: &str, issue_id: &str) -> Result<Option<u64>, String> {
+    let query = percent_encode(&dedupe_search_query(issue_id));
+    let url = format!("{GITHUB_API_BASE}/search/issues?q={query}&per_page=5");
+    let (status, body) = request_github("GET", &url, Some(token), None)?;
+    parse_search_response(status, &body)
+}
+
+/// Create one public GitHub issue for a collected local issue. The caller
+/// stores the returned number/url only after success.
+pub fn create_github_issue(token: &str, draft: &ReportDraft) -> Result<PostedIssue, String> {
+    let token = normalize_token(token)?;
+    if let Ok(Some(number)) = find_existing_issue(&token, &draft.issue_id) {
+        return Ok(PostedIssue {
+            number,
+            url: issue_url(number),
+            already_reported: true,
+        });
+    }
+    let url = format!("{GITHUB_API_BASE}/repos/{GITHUB_REPO}/issues");
+    let payload = serde_json::json!({
+        "title": draft.title,
+        "body": draft.body,
+    })
+    .to_string();
+    let (status, body) = request_github("POST", &url, Some(&token), Some(&payload))?;
+    parse_created_issue(status, &body)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn sample_context(issues: Vec<ReportIssue>) -> ReportContext {
+    fn sample_context() -> ReportContext {
         ReportContext {
-            app_version: "0.1.23-preview".into(),
+            app_version: "0.1.27-preview".into(),
             os: "windows".into(),
             arch: "x86_64".into(),
             build: "release".into(),
@@ -429,17 +687,17 @@ mod tests {
                 use_proxy: false,
                 auto_update: false,
             },
-            issues,
         }
     }
 
-    fn issue(at_unix: u64, code: &str, message: &str) -> ReportIssue {
+    fn sample_issue(message: &str) -> ReportIssue {
         ReportIssue {
-            code: code.into(),
+            id: "i-test-1".into(),
+            code: "ai.failed".into(),
             severity: "error".into(),
             action: "ai".into(),
             app_id: "chrome".into(),
-            at_unix,
+            at_unix: 1_700_000_000,
             message: message.into(),
         }
     }
@@ -459,7 +717,7 @@ mod tests {
             sk-abcdefghijklmnopqrstuvwxyz0123456789 \
             abcdefghijklmnopqrstuvwxyz0123456789 \
             control\x07char";
-        let preview = build_report(&sample_context(vec![issue(10, "ai.failed", message)]));
+        let draft = build_issue_report(&sample_context(), &sample_issue(message));
         for leaked in [
             "evil.example",
             "token=abc123",
@@ -471,9 +729,9 @@ mod tests {
             "control\x07char",
         ] {
             assert!(
-                !preview.body.contains(leaked),
+                !draft.body.contains(leaked),
                 "report leaked {leaked}: {}",
-                preview.body
+                draft.body
             );
         }
         for marker in [
@@ -483,89 +741,120 @@ mod tests {
             "[redacted-number]",
             "[redacted-token]",
         ] {
-            assert!(preview.body.contains(marker), "missing {marker}");
+            assert!(draft.body.contains(marker), "missing {marker}");
         }
-        assert!(!preview.body.chars().any(|ch| ch.is_control() && ch != '\n'));
-        assert!(!preview.title.chars().any(char::is_control));
+        assert!(!draft.body.chars().any(|ch| ch.is_control() && ch != '\n'));
+        assert!(!draft.title.chars().any(char::is_control));
     }
 
     #[test]
-    fn report_is_bounded_to_the_five_most_recent_entries() {
-        let issues: Vec<ReportIssue> = (0..12)
-            .map(|index| {
-                issue(
-                    1_700_000_000 + index,
-                    &format!("code.{index}"),
-                    &format!("message number {index}"),
-                )
-            })
-            .collect();
-        let preview = build_report(&sample_context(issues));
-        assert_eq!(preview.issue_count, 5);
-        assert_eq!(preview.total_issue_count, 12);
-        assert!(preview.title.contains("code.11"));
-        assert!(preview.body.contains("code.11"));
-        assert!(preview.body.contains("code.7"));
-        assert!(!preview.body.contains("code.6"));
-        assert!(preview.body.contains("Showing the 5 most recent of 12"));
-        assert!(preview.body.len() <= MAX_BODY_BYTES + 3);
-    }
-
-    #[test]
-    fn report_contains_environment_flags_and_no_issue_fallback() {
-        let preview = build_report(&sample_context(Vec::new()));
-        assert!(preview
+    fn report_contains_issue_environment_flags_and_marker() {
+        let draft = build_issue_report(
+            &sample_context(),
+            &sample_issue("ordinary failure message here"),
+        );
+        assert!(draft
             .title
-            .contains("[Windows] Lekhok 0.1.23-preview issue report"));
-        assert!(preview.body.contains("App version: 0.1.23-preview"));
-        assert!(preview.body.contains("OS: windows (x86_64)"));
-        assert!(preview.body.contains("Build: release"));
-        assert!(preview.body.contains("Generated: 2023-11-14T22:13:20Z"));
-        assert!(preview.body.contains("Write anywhere enabled: yes"));
-        assert!(preview.body.contains("Floating AI icon enabled: no"));
-        assert!(preview
+            .starts_with("[Windows] Lekhok 0.1.27-preview issue: ai.failed"));
+        assert!(draft.body.contains("Code: `ai.failed`"));
+        assert!(draft.body.contains("Severity: error"));
+        assert!(draft.body.contains("Action: `ai`"));
+        assert!(draft.body.contains("App: `chrome`"));
+        assert!(draft
             .body
-            .contains("No recent issues recorded on this computer."));
-        assert!(preview.body.contains("Nothing was sent automatically"));
-        assert_eq!(preview.destination, PUBLIC_ISSUE_URL);
-        assert_eq!(preview.issue_count, 0);
+            .contains("Message: ordinary failure message here"));
+        assert!(draft.body.contains("App version: 0.1.27-preview"));
+        assert!(draft.body.contains("OS: windows (x86_64)"));
+        assert!(draft.body.contains("Build: release"));
+        assert!(draft.body.contains("Generated: 2023-11-14T22:13:20Z"));
+        assert!(draft.body.contains("Write anywhere enabled: yes"));
+        assert!(draft.body.contains("Floating AI icon enabled: no"));
+        assert!(draft.body.contains("Lekhok-Issue-ID: i-test-1"));
+        assert!(draft.body.len() <= MAX_BODY_BYTES + 3);
+        assert!(draft.title.len() <= MAX_TITLE_BYTES + 3);
     }
 
     #[test]
-    fn fingerprint_tracks_content_and_url_is_prefilled_and_bounded() {
-        let first = build_report(&sample_context(vec![issue(
-            10,
-            "a.code",
-            "ordinary failure message here",
-        )]));
-        let same = build_report(&sample_context(vec![issue(
-            10,
-            "a.code",
-            "ordinary failure message here",
-        )]));
-        assert_eq!(first.fingerprint, same.fingerprint);
-        assert_eq!(first.fingerprint.len(), 64);
-        let changed = build_report(&sample_context(vec![issue(
-            10,
-            "b.code",
-            "ordinary failure message here",
-        )]));
-        assert_ne!(first.fingerprint, changed.fingerprint);
+    fn report_body_is_bounded_and_keeps_marker() {
+        let issue = ReportIssue {
+            id: "issue-".to_string() + &"a".repeat(120),
+            message: "বাংলা ".repeat(2000),
+            ..sample_issue("long")
+        };
+        let draft = build_issue_report(&sample_context(), &issue);
+        assert!(draft.body.len() <= MAX_BODY_BYTES + 3);
+        assert!(draft.body.contains("Lekhok-Issue-ID: issue-"));
+    }
 
-        let url = report_url(&first);
-        assert!(url.starts_with("https://github.com/rjruet/compilot/issues/new?title="));
-        assert!(url.contains("&body="));
-        assert!(url.contains("%5BWindows%5D"));
-        assert!(!url.contains('\n'));
-        assert!(!url.contains(' '));
-        assert!(url.len() <= MAX_URL_BYTES);
+    #[test]
+    fn marker_and_search_query_are_safe_and_stable() {
+        assert_eq!(issue_marker("i-abc_123"), "Lekhok-Issue-ID: i-abc_123");
+        assert_eq!(issue_marker("bad id/.."), "Lekhok-Issue-ID: badid");
+        assert_eq!(issue_marker(""), "Lekhok-Issue-ID: unknown");
+        let query = dedupe_search_query("i-abc_123");
+        assert_eq!(
+            query,
+            "repo:rjruet/compilot-release in:body \"Lekhok-Issue-ID: i-abc_123\""
+        );
+        assert!(percent_encode("a b\"c").contains("%20"));
+        assert_eq!(
+            issue_url(42),
+            "https://github.com/rjruet/compilot-release/issues/42"
+        );
+    }
 
-        let worst = build_report(&sample_context(
-            (0..5)
-                .map(|index| issue(10 + index, "a.code", &"বাংলা ".repeat(40)))
-                .collect(),
-        ));
-        assert!(report_url(&worst).len() <= MAX_URL_BYTES);
+    #[test]
+    fn github_responses_and_errors_are_parsed_safely() {
+        let created = parse_created_issue(201, r#"{"number":17,"html_url":"x"}"#).unwrap();
+        assert_eq!(created.number, 17);
+        assert_eq!(
+            created.url,
+            "https://github.com/rjruet/compilot-release/issues/17"
+        );
+        assert!(!created.already_reported);
+        assert!(
+            parse_created_issue(422, r#"{"message":"Validation Failed"}"#)
+                .unwrap_err()
+                .contains("Validation Failed")
+        );
+        assert!(parse_created_issue(401, "{}").unwrap_err().contains("401"));
+        assert!(parse_created_issue(403, "{}").unwrap_err().contains("403"));
+        assert!(parse_created_issue(500, "{}").unwrap_err().contains("500"));
+
+        let listed = parse_issue_list(
+            200,
+            r#"[
+              {"number":2,"title":"Bug","state":"open","updated_at":"2026-12-18T00:00:00Z"},
+              {"number":1,"title":"PR","state":"closed","updated_at":"2026-12-17T00:00:00Z","pull_request":{}}
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].number, 2);
+        assert_eq!(listed[0].state, "open");
+        assert_eq!(
+            listed[0].url,
+            "https://github.com/rjruet/compilot-release/issues/2"
+        );
+
+        let found = parse_search_response(
+            200,
+            r#"{"items":[{"number":9},{"number":10,"pull_request":{}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(found, Some(9));
+        assert_eq!(parse_search_response(200, r#"{"items":[]}"#).unwrap(), None);
+    }
+
+    #[test]
+    fn token_validation_and_status_do_not_expose_secret() {
+        assert!(normalize_token("   ").is_err());
+        assert!(normalize_token("short").is_err());
+        assert!(normalize_token("github_pat_1234567890abcdef").is_ok());
+        assert!(normalize_token(&("a".repeat(600))).is_err());
+        assert!(normalize_token("github_pat_abc\ndef").is_err());
+        let status = token_status();
+        assert!(!status.message.contains("github_pat_"));
     }
 
     #[test]

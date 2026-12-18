@@ -143,6 +143,7 @@ interface UpdateStatusEvent {
 }
 
 interface DesktopIssue {
+  id: string;
   code: string;
   severity: string;
   message: string;
@@ -151,14 +152,31 @@ interface DesktopIssue {
   atUnix: number;
 }
 
-interface IssueReportPreviewView {
+interface LocalIssueView extends DesktopIssue {
+  sent: boolean;
+  githubNumber: number | null;
+  githubUrl: string | null;
+  sentAtUnix: number | null;
+}
+
+interface GitHubTokenStatusView {
+  hasToken: boolean;
+  message: string;
+}
+
+interface GitHubTestResultView {
+  connected: boolean;
+  repo: string;
+  issuesEnabled: boolean;
+  message: string;
+}
+
+interface GitHubIssueItemView {
+  number: number;
   title: string;
-  body: string;
-  fingerprint: string;
-  destination: string;
-  issueCount: number;
-  totalIssueCount: number;
-  generatedAtUnix: number;
+  state: string;
+  url: string;
+  updatedAt: string;
 }
 
 interface Stats {
@@ -518,11 +536,16 @@ const updateStatusText = element<HTMLElement>("updateStatus");
 const issuesList = element<HTMLDivElement>("issuesList");
 const issuesRefresh = element<HTMLButtonElement>("issuesRefresh");
 const issuesClear = element<HTMLButtonElement>("issuesClear");
-const issueReportPreviewButton = element<HTMLButtonElement>("issueReportPreviewButton");
-const issueReportStatus = element<HTMLElement>("issueReportStatus");
-const issueReportPreview = element<HTMLPreElement>("issueReportPreview");
-const issueReportConsent = element<HTMLInputElement>("issueReportConsent");
-const issueReportOpen = element<HTMLButtonElement>("issueReportOpen");
+const issuesStatus = element<HTMLElement>("issuesStatus");
+const githubTokenStatus = element<HTMLElement>("githubTokenStatus");
+const githubTokenInput = element<HTMLInputElement>("githubTokenInput");
+const githubTokenSave = element<HTMLButtonElement>("githubTokenSave");
+const githubTokenTest = element<HTMLButtonElement>("githubTokenTest");
+const githubTokenRemove = element<HTMLButtonElement>("githubTokenRemove");
+const githubConnectionMessage = element<HTMLElement>("githubConnectionMessage");
+const githubIssuesList = element<HTMLDivElement>("githubIssuesList");
+const githubIssuesStatus = element<HTMLElement>("githubIssuesStatus");
+const githubIssuesRefresh = element<HTMLButtonElement>("githubIssuesRefresh");
 const ghostShown = element<HTMLElement>("ghostShown");
 const ghostAccepted = element<HTMLElement>("ghostAccepted");
 const ghostDismissed = element<HTMLElement>("ghostDismissed");
@@ -1487,7 +1510,16 @@ function wireUpdateEvents(): void {
   );
 }
 
-function renderIssues(issues: DesktopIssue[]): void {
+function setIssuesStatus(
+  target: HTMLElement,
+  message: string,
+  tone: "idle" | "ok" | "warn" = "idle",
+): void {
+  target.textContent = message;
+  target.dataset.tone = tone;
+}
+
+function renderIssues(issues: LocalIssueView[]): void {
   issuesList.replaceChildren();
   if (issues.length === 0) {
     const empty = document.createElement("p");
@@ -1505,21 +1537,95 @@ function renderIssues(issues: DesktopIssue[]): void {
     code.textContent = issue.code;
     const time = document.createElement("span");
     time.className = "muted";
-    time.textContent = new Date(issue.atUnix * 1000).toLocaleTimeString();
+    time.textContent = new Date(issue.atUnix * 1000).toLocaleString();
     head.append(code, time);
+    const meta = document.createElement("div");
+    meta.className = "issue-meta";
+    if (issue.sent && issue.githubNumber !== null) {
+      const badge = document.createElement("span");
+      badge.className = "issue-status issue-status-sent";
+      badge.textContent = `Sent #${issue.githubNumber}`;
+      meta.append(badge);
+      if (issue.githubUrl) {
+        const link = document.createElement("button");
+        link.type = "button";
+        link.className = "link-button issue-link";
+        link.textContent = "Open on GitHub";
+        link.addEventListener("click", () => {
+          if (issue.githubNumber === null) return;
+          void invoke("github_issue_open", { number: issue.githubNumber }).catch(
+            (error) => {
+              setIssuesStatus(issuesStatus, String(error).slice(0, 260), "warn");
+            },
+          );
+        });
+        meta.append(link);
+      }
+    } else {
+      const badge = document.createElement("span");
+      badge.className = "issue-status";
+      badge.textContent = "Not sent";
+      const report = document.createElement("button");
+      report.type = "button";
+      report.className = "ghost issue-report-button";
+      report.textContent = "Report Now";
+      report.addEventListener("click", () => {
+        void reportIssueNow(issue, report);
+      });
+      meta.append(badge, report);
+    }
     const message = document.createElement("p");
     message.textContent = issue.message;
-    row.append(head, message);
+    row.append(head, meta, message);
     issuesList.append(row);
   }
 }
 
-async function loadIssues(): Promise<void> {
+async function loadIssues(announce = false): Promise<void> {
   if (!window.__TAURI__) return;
   try {
-    renderIssues(await invoke<DesktopIssue[]>("desktop_persisted_issues"));
-  } catch {
-    /* the list is diagnostics only */
+    const issues = await invoke<LocalIssueView[]>("issues_local_list");
+    renderIssues(issues);
+    if (announce) {
+      setIssuesStatus(
+        issuesStatus,
+        `Refreshed ${issues.length} local ${issues.length === 1 ? "issue" : "issues"}.`,
+        "ok",
+      );
+    }
+  } catch (error) {
+    setIssuesStatus(issuesStatus, String(error).slice(0, 260), "warn");
+  }
+}
+
+async function reportIssueNow(
+  issue: LocalIssueView,
+  button?: HTMLButtonElement,
+): Promise<void> {
+  if (!window.__TAURI__) return;
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Reporting…";
+  }
+  setIssuesStatus(issuesStatus, `Reporting ${issue.code} to GitHub…`, "idle");
+  try {
+    const updated = await invoke<LocalIssueView>("issue_report_now", {
+      issueId: issue.id,
+    });
+    await loadIssues();
+    setIssuesStatus(
+      issuesStatus,
+      updated.githubNumber !== null
+        ? `Reported as GitHub issue #${updated.githubNumber}.`
+        : "Issue reported to GitHub.",
+      "ok",
+    );
+  } catch (error) {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Report Now";
+    }
+    setIssuesStatus(issuesStatus, String(error).slice(0, 280), "warn");
   }
 }
 
@@ -1528,104 +1634,158 @@ async function clearIssues(): Promise<void> {
   try {
     await invoke("desktop_clear_issues");
     renderIssues([]);
-    resetIssueReport();
-  } catch {
-    /* ignore */
+    setIssuesStatus(issuesStatus, "Local issues and report status cleared.", "ok");
+  } catch (error) {
+    setIssuesStatus(issuesStatus, String(error).slice(0, 260), "warn");
   }
 }
 
-let currentIssueReport: IssueReportPreviewView | null = null;
-
-function updateIssueReportOpenState(): void {
-  issueReportOpen.disabled =
-    !currentIssueReport ||
-    !issueReportConsent.checked ||
-    !window.__TAURI__;
+function renderGitHubTokenStatus(status: GitHubTokenStatusView): void {
+  githubTokenStatus.textContent = status.message;
+  githubTokenStatus.dataset.tone = status.hasToken ? "ok" : "idle";
+  githubTokenRemove.disabled = !status.hasToken || !window.__TAURI__;
 }
 
-function resetIssueReport(
-  message = "No report preview generated yet; nothing has left Lekhok.",
-): void {
-  currentIssueReport = null;
-  issueReportPreview.textContent = "";
-  issueReportPreview.hidden = true;
-  issueReportConsent.checked = false;
-  issueReportStatus.textContent = message;
-  issueReportStatus.dataset.tone = "idle";
-  updateIssueReportOpenState();
-}
-
-function renderIssueReportPreview(preview: IssueReportPreviewView): void {
-  currentIssueReport = preview;
-  const counts =
-    preview.totalIssueCount > preview.issueCount
-      ? `${preview.issueCount} of ${preview.totalIssueCount} recent issue metadata entries`
-      : `${preview.issueCount} recent issue metadata ${
-          preview.issueCount === 1 ? "entry" : "entries"
-        }`;
-  issueReportPreview.textContent =
-    `Destination: ${preview.destination}\nTitle: ${preview.title}\n\n${preview.body}`;
-  issueReportPreview.hidden = false;
-  issueReportStatus.textContent = `Preview generated locally (${counts}). Review everything above; no data has left Lekhok.`;
-  issueReportStatus.dataset.tone = "idle";
-  updateIssueReportOpenState();
-}
-
-async function loadIssueReportPreview(): Promise<void> {
-  if (!window.__TAURI__) {
-    issueReportStatus.textContent = "Issue reporting needs the desktop app.";
-    issueReportStatus.dataset.tone = "warn";
-    return;
-  }
-  issueReportPreviewButton.disabled = true;
-  issueReportStatus.textContent = "Building metadata-only report locally…";
-  issueReportStatus.dataset.tone = "idle";
+async function loadGitHubTokenStatus(): Promise<void> {
+  if (!window.__TAURI__) return;
   try {
-    const preview = await invoke<IssueReportPreviewView>(
-      "issue_report_preview",
+    renderGitHubTokenStatus(
+      await invoke<GitHubTokenStatusView>("github_token_status"),
     );
-    issueReportConsent.checked = false;
-    renderIssueReportPreview(preview);
   } catch (error) {
-    resetIssueReport(String(error).slice(0, 240));
-    issueReportStatus.dataset.tone = "warn";
-  } finally {
-    issueReportPreviewButton.disabled = false;
+    setIssuesStatus(githubConnectionMessage, String(error).slice(0, 260), "warn");
   }
 }
 
-async function openIssueReport(): Promise<void> {
-  if (
-    !currentIssueReport ||
-    !issueReportConsent.checked ||
-    !window.__TAURI__
-  ) {
+async function saveGitHubToken(): Promise<void> {
+  if (!window.__TAURI__) return;
+  const token = githubTokenInput.value.trim();
+  if (!token) {
+    setIssuesStatus(githubConnectionMessage, "Enter a GitHub token first.", "warn");
     return;
   }
-  const preview = currentIssueReport;
-  issueReportOpen.disabled = true;
-  issueReportStatus.textContent = "Opening GitHub in your default browser…";
-  issueReportStatus.dataset.tone = "idle";
+  githubTokenSave.disabled = true;
+  setIssuesStatus(
+    githubConnectionMessage,
+    "Saving token in Windows Credential Manager…",
+    "idle",
+  );
   try {
-    await invoke<IssueReportPreviewView>("issue_report_open", {
-      fingerprint: preview.fingerprint,
-      confirmed: true,
+    const status = await invoke<GitHubTokenStatusView>("github_token_save", {
+      token,
     });
-    issueReportConsent.checked = false;
-    issueReportStatus.textContent =
-      "GitHub opened with the metadata-only report prefilled. Nothing was submitted by Lekhok; review it on GitHub and click Submit new issue only if you want to publish it.";
-    issueReportStatus.dataset.tone = "ok";
+    githubTokenInput.value = "";
+    renderGitHubTokenStatus(status);
+    setIssuesStatus(
+      githubConnectionMessage,
+      "GitHub token saved in Windows Credential Manager.",
+      "ok",
+    );
   } catch (error) {
-    const message = String(error);
-    issueReportStatus.textContent = message.slice(0, 240);
-    issueReportStatus.dataset.tone = "warn";
-    if (/changed since the preview|review the new preview/i.test(message)) {
-      currentIssueReport = null;
-      issueReportConsent.checked = false;
-      issueReportPreview.hidden = true;
-    }
+    setIssuesStatus(githubConnectionMessage, String(error).slice(0, 260), "warn");
   } finally {
-    updateIssueReportOpenState();
+    githubTokenSave.disabled = false;
+  }
+}
+
+async function testGitHubConnection(): Promise<void> {
+  if (!window.__TAURI__) return;
+  githubTokenTest.disabled = true;
+  setIssuesStatus(githubConnectionMessage, "Testing GitHub connection…", "idle");
+  try {
+    const result = await invoke<GitHubTestResultView>("github_token_test");
+    setIssuesStatus(
+      githubConnectionMessage,
+      result.message,
+      result.connected && result.issuesEnabled ? "ok" : "warn",
+    );
+  } catch (error) {
+    setIssuesStatus(githubConnectionMessage, String(error).slice(0, 280), "warn");
+  } finally {
+    githubTokenTest.disabled = false;
+  }
+}
+
+async function removeGitHubToken(): Promise<void> {
+  if (!window.__TAURI__) return;
+  githubTokenRemove.disabled = true;
+  try {
+    const status = await invoke<GitHubTokenStatusView>("github_token_remove");
+    githubTokenInput.value = "";
+    renderGitHubTokenStatus(status);
+    setIssuesStatus(
+      githubConnectionMessage,
+      "GitHub token removed from Windows Credential Manager.",
+      "ok",
+    );
+  } catch (error) {
+    setIssuesStatus(githubConnectionMessage, String(error).slice(0, 260), "warn");
+  }
+}
+
+function renderGitHubIssues(issues: GitHubIssueItemView[]): void {
+  githubIssuesList.replaceChildren();
+  if (issues.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No GitHub issues found.";
+    githubIssuesList.append(empty);
+    return;
+  }
+  for (const issue of issues) {
+    const row = document.createElement("div");
+    row.className = "issue-row";
+    const head = document.createElement("div");
+    head.className = "issue-head";
+    const title = document.createElement("strong");
+    title.textContent = `#${issue.number} · ${issue.title}`;
+    const state = document.createElement("span");
+    state.className = `issue-status issue-state-${issue.state === "closed" ? "closed" : "open"}`;
+    state.textContent = issue.state === "closed" ? "Closed" : "Open";
+    head.append(title, state);
+    const meta = document.createElement("div");
+    meta.className = "issue-meta";
+    const updated = document.createElement("span");
+    updated.className = "muted";
+    const parsed = new Date(issue.updatedAt);
+    updated.textContent = Number.isNaN(parsed.getTime())
+      ? `Updated ${issue.updatedAt}`
+      : `Updated ${parsed.toLocaleString()}`;
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "link-button issue-link";
+    link.textContent = "Open on GitHub";
+    link.addEventListener("click", () => {
+      void invoke("github_issue_open", { number: issue.number }).catch((error) => {
+        setIssuesStatus(githubIssuesStatus, String(error).slice(0, 260), "warn");
+      });
+    });
+    meta.append(updated, link);
+    row.append(head, meta);
+    githubIssuesList.append(row);
+  }
+}
+
+async function loadGitHubIssues(announce = true): Promise<void> {
+  if (!window.__TAURI__) return;
+  githubIssuesRefresh.disabled = true;
+  if (announce) {
+    setIssuesStatus(githubIssuesStatus, "Fetching GitHub issues…", "idle");
+  }
+  try {
+    const issues = await invoke<GitHubIssueItemView[]>("github_issues_list");
+    renderGitHubIssues(issues);
+    setIssuesStatus(
+      githubIssuesStatus,
+      issues.length === 0
+        ? "No GitHub issues found."
+        : `Fetched ${issues.length} GitHub ${issues.length === 1 ? "issue" : "issues"}.`,
+      "ok",
+    );
+  } catch (error) {
+    setIssuesStatus(githubIssuesStatus, String(error).slice(0, 280), "warn");
+  } finally {
+    githubIssuesRefresh.disabled = false;
   }
 }
 
@@ -1722,7 +1882,7 @@ const SETTINGS_PANELS: Record<SettingsPanelKey, SettingsPanelInfo> = {
   },
   issues: {
     title: "Issues",
-    description: "Last 20 cloud, proxy or surface errors. No text is stored.",
+    description: "Manage local error metadata and report issues directly to GitHub.",
   },
   about: {
     title: "About",
@@ -2015,6 +2175,11 @@ function activateSettingsPanel(
   }
   if (panelKey === "sync" || panelKey === "backup") {
     void refreshBackupStatus();
+  }
+  if (panelKey === "issues") {
+    void loadIssues();
+    void loadGitHubTokenStatus();
+    void loadGitHubIssues(false);
   }
   if (!scrollTarget) {
     settingsBody.scrollTop = 0;
@@ -2998,22 +3163,26 @@ function openSettingsSection(section: string): void {
   const key = SETTINGS_DEEP_LINKS[section] ?? "appearance";
   openSettings(false);
   activateSettingsPanel(key);
-  void loadIssues();
 }
 
 function wireIssueEvents(): void {
   issuesRefresh.addEventListener("click", () => {
-    void loadIssues();
+    void loadIssues(true);
   });
   issuesClear.addEventListener("click", () => {
     void clearIssues();
   });
-  issueReportPreviewButton.addEventListener("click", () => {
-    void loadIssueReportPreview();
+  githubTokenSave.addEventListener("click", () => {
+    void saveGitHubToken();
   });
-  issueReportConsent.addEventListener("change", updateIssueReportOpenState);
-  issueReportOpen.addEventListener("click", () => {
-    void openIssueReport();
+  githubTokenTest.addEventListener("click", () => {
+    void testGitHubConnection();
+  });
+  githubTokenRemove.addEventListener("click", () => {
+    void removeGitHubToken();
+  });
+  githubIssuesRefresh.addEventListener("click", () => {
+    void loadGitHubIssues(true);
   });
   window.__TAURI__?.event?.listen<string>("lekhok-open-settings", (event) => {
     openSettingsSection(String(event.payload ?? "network"));
@@ -3903,7 +4072,6 @@ function wireBackupEvents(): void {
 function openSettings(focusAi = false): void {
   settingsStatus.textContent = "";
   settingsSheet.hidden = false;
-  void loadIssues();
   void loadUpdateState();
   void loadDesktopSettings();
   void loadStartupStatus();

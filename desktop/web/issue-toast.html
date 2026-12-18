@@ -47,19 +47,32 @@
     }
     .body p {
       margin: 3px 0 0;
-      font-size: 11.5px;
-      line-height: 1.4;
+      font-size: 11px;
+      line-height: 1.35;
       color: #cbd5e1;
       display: -webkit-box;
-      -webkit-line-clamp: 3;
+      -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
+    .body .toast-status {
+      margin-top: 3px;
+      font-size: 10.5px;
+      color: #93c5fd;
+      display: block;
+      -webkit-line-clamp: unset;
+      overflow: visible;
+    }
+    .body .toast-status[data-tone="ok"] { color: #6ee7b7; }
+    .body .toast-status[data-tone="warn"] { color: #fbbf24; }
     .actions {
       flex: 0 0 auto;
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
+      justify-content: flex-end;
       gap: 4px;
+      max-width: 150px;
     }
     button {
       border: 1px solid rgba(148, 163, 184, 0.35);
@@ -67,19 +80,13 @@
       background: rgba(30, 41, 59, 0.9);
       color: #f8fafc;
       font: inherit;
-      font-size: 11px;
-      padding: 5px 8px;
+      font-size: 10.5px;
+      padding: 5px 7px;
       cursor: pointer;
     }
     button:hover { border-color: #38bdf8; }
-    #dismiss {
-      width: 26px;
-      height: 26px;
-      padding: 0;
-      font-size: 15px;
-      line-height: 1;
-      color: #94a3b8;
-    }
+    button:disabled { opacity: 0.6; cursor: default; }
+    #report { border-color: rgba(56, 189, 248, 0.65); }
   </style>
 </head>
 <body>
@@ -88,15 +95,25 @@
     <div class="body">
       <strong id="title">Lekhok</strong>
       <p id="message">Checking the cloud connection…</p>
+      <p class="toast-status" id="toastStatus" hidden></p>
     </div>
     <div class="actions">
       <button id="fix" type="button">Fix</button>
-      <button id="dismiss" type="button" aria-label="Dismiss">×</button>
+      <button id="report" type="button">Report</button>
+      <button id="close" type="button">Close</button>
     </div>
   </div>
   <script>
     var bridge = window.__TAURI__;
     var current = null;
+    var statusTimer = 0;
+
+    function setStatus(text, tone) {
+      var status = document.getElementById("toastStatus");
+      status.textContent = text || "";
+      status.hidden = !text;
+      status.dataset.tone = tone || "idle";
+    }
 
     function render() {
       if (!current) return;
@@ -108,8 +125,15 @@
         : current.severity === "warning"
           ? "Lekhok warning"
           : "Lekhok needs attention";
-      document.getElementById("fix").textContent = isUpdate ? "Update" : "Fix";
+      var fix = document.getElementById("fix");
+      fix.textContent = isUpdate ? "Update" : "Fix";
+      document.getElementById("report").hidden = isUpdate || !current.id;
       document.getElementById("message").textContent = current.message || "Something needs attention.";
+      if (!isUpdate) {
+        document.getElementById("report").disabled = false;
+        document.getElementById("report").textContent = "Report";
+      }
+      setStatus("", "idle");
     }
 
     if (bridge) {
@@ -125,7 +149,40 @@
         }
         bridge.core.invoke("issue_toast_close").catch(function () {});
       });
-      document.getElementById("dismiss").addEventListener("click", function () {
+      document.getElementById("report").addEventListener("click", function () {
+        if (!current || !current.id) return;
+        var report = document.getElementById("report");
+        report.disabled = true;
+        report.textContent = "Reporting…";
+        setStatus("Posting metadata-only issue to GitHub…", "idle");
+        bridge.core.invoke("issue_toast_busy", { busy: true }).catch(function () {});
+        bridge.core
+          .invoke("issue_report_now", { issueId: current.id })
+          .then(function (updated) {
+            var number = updated && updated.githubNumber;
+            report.textContent = number ? "Sent #" + number : "Sent";
+            report.disabled = true;
+            setStatus(
+              number
+                ? "Reported as GitHub issue #" + number + "."
+                : "Issue reported to GitHub.",
+              "ok",
+            );
+            window.clearTimeout(statusTimer);
+            statusTimer = window.setTimeout(function () {
+              bridge.core.invoke("issue_toast_close").catch(function () {});
+            }, 3500);
+          })
+          .catch(function (error) {
+            report.disabled = false;
+            report.textContent = "Report";
+            setStatus(String(error).slice(0, 180), "warn");
+          })
+          .finally(function () {
+            bridge.core.invoke("issue_toast_busy", { busy: false }).catch(function () {});
+          });
+      });
+      document.getElementById("close").addEventListener("click", function () {
         bridge.core.invoke("issue_toast_close").catch(function () {});
       });
     }

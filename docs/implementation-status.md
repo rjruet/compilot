@@ -2,10 +2,10 @@
 
 **Snapshot date:** 2026-12-18 (Windows desktop build evidence); **latest automatable Gate 1:** 2026-12-04 (local, code/build only — no workflow Verified).
 
-**Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The Write-anywhere ghost is local-first: learned words, two-character word completions and phrase continuations from the local profile paint immediately and stay the primary suggestion, while an opt-in AI pass for uncommon continuations adds a secondary cycle alternate instead of overwriting the local primary. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Settings → Backup & Sync protects the learned profile with Windows DPAPI at rest and offers passphrase-encrypted `.lekbackup` export/import plus explicit opt-in encrypted Google Drive backup/sync. Settings now separates **Sync** and **Backup**: Sync uses the built-in `lekhok-sync` Google OAuth desktop client automatically (no OAuth fields in Settings; each user signs in with their own Google account) and one visible `app.lekhok.desktop` folder per Google account with one shared encrypted snapshot auto-merged across all devices on that account (`drive.file` scope, per-field clocks/tombstones, ETag conflict retry, explicit folder confirmation); Backup handles local encrypted manual backup/restore. Settings → Issues adds an opt-in metadata-only GitHub issue report with a scrubbed local preview, consent checkbox, fingerprint check and prefilled-browser open (nothing is posted by Lekhok). Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
+**Current desktop state (2026-12-16):** the UIA ghost has ranked alternatives and a cycle key, rebindable Shift/Ctrl chords, host-font matching, language lock, caret-unknown suppression, an all-eligible-apps master switch with a per-app opt-out (the explicit allow-list mode remains), opt-in incremental word/phrase learning plus local accepted-suggestion learning, and a configurable "Suggest now" global shortcut. The Write-anywhere ghost is local-first: learned words, two-character word completions and phrase continuations from the local profile paint immediately and stay the primary suggestion, while an opt-in AI pass for uncommon continuations adds a secondary cycle alternate instead of overwriting the local primary. The local-model path now has a curated Qwen catalog with verified downloads, streaming and cancellation, a 4K KV prefix cache, opt-in visible-window context, a bundled and measured Vulkan runtime, per-app tone, session ghost metrics, a stable themed non-activating caret action popup that works on the whole focused field (up to 8,000 characters) or the selected text with explicit whole-field/selection Apply, Copy and animated busy icon states, and Settings → Updates with manual Update now, opt-in Auto-update, and automatic available-update notices. The floating bar selects three Bengali boards (sign-first UniBijoy, historical UniBijoy Old with AltGr, and Avro) and `Ctrl+Alt+B` cycles them. Settings → Backup & Sync protects the learned profile with Windows DPAPI at rest and offers passphrase-encrypted `.lekbackup` export/import plus explicit opt-in encrypted Google Drive backup/sync. Settings now separates **Sync** and **Backup**: Sync uses the built-in `lekhok-sync` Google OAuth desktop client automatically (no OAuth fields in Settings; each user signs in with their own Google account) and one visible `app.lekhok.desktop` folder per Google account with one shared encrypted snapshot auto-merged across all devices on that account (`drive.file` scope, per-field clocks/tombstones, ETag conflict retry, explicit folder confirmation); Backup handles local encrypted manual backup/restore. Settings → Issues adds direct GitHub issue management: collected metadata-only issues use stable IDs; the Windows issue popup offers Fix/Report/Close; Report and Report Now create one scrubbed metadata-only public issue in `rjruet/compilot-release` via a fine-grained token stored only in Windows Credential Manager; Sent #number links are tracked and failures remain retryable; Settings -> Issues lists open/closed GitHub issues on open/Refresh and removes the old preview/consent/prefilled-browser flow. Named-app ghost checks pass in Notepad, Notepad++, Chrome, Gmail and Edge; line-end undo, named-app live checks for the latest popup/update changes, TSF English candidate and signing still block a Verified workflow, so no compatibility row is Verified.
 **Latest desktop slice (v0.1.15-preview, 2026-12-16):** learned prefix buckets bound completion lookup in the shared core; local offers paint on the first observed line change and completed words are also learned at word boundaries (chat Send capture). The overlay shows `Local` / `AI` / `AI fix` source badges and a visible secondary AI lane (drafting placeholder, streamed continuation, then ready alternate) while a local suggestion stays primary. A separate opt-in **Proofread with AI** pass aligns corrected text into exact single-token `old → new` fix chips (`OfferOrigin::AiFix`, never learned, never replacing local/fix chips; multi-token/word-count rewrites rejected). Metadata-only diagnostics (`assist_diagnostics`) report app, reader, gate, counts, timing and hide reasons with no text/titles/URLs/keys/paths; text-bearing traces were scrubbed. Notepad++ Scintilla reads text before the caret and its suffix for span-safe mid-line fixes; Chromium contenteditables (WhatsApp Web) gain a bounded raw-view fallback and Chat classification. No live named-app UI acceptance was run for this slice.
 
-**Scope:** the Phase 1 correctness slice, the Phase 2 DPAPI/encrypted-backup slice, the Phase 3 opt-in metadata-only GitHub issue reporting slice, the Phase 4 shared `app.lekhok.desktop` Drive sync + Sync/Backup UI slice, its built-in Google OAuth client defaults and simplified Sync settings UI in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
+**Scope:** the Phase 1 correctness slice, the Phase 2 DPAPI/encrypted-backup slice, the Phase 3 opt-in metadata-only GitHub issue reporting slice (now direct GitHub issue management), the Phase 4 shared `app.lekhok.desktop` Drive sync + Sync/Backup UI slice, its built-in Google OAuth client defaults and simplified Sync settings UI in [implementation-plan.md](../implementation-plan.md), the Windows TSF input path, the completed Windows integration slice (OpenCode provider lanes, local model packs, native caret AI icon with animated busy state, stable whole-field caret popup, local-first/AI-alternate ghost routing and in-app updater), and the roadmap in [verdict-1.md](opencode/verdict-1.md).
 **Build:** desktop v0.1.26-preview (Tauri v2, Windows), Android IME v0.1.26-preview, Windows TSF text service v0.1.10-preview (as staged in current installer payload).
 
 Status vocabulary (same as `gaps.md`):
@@ -17,13 +17,63 @@ Status vocabulary (same as `gaps.md`):
 A passing build or unit test is **not** a compatibility result. Nothing is marked Verified
 without a real UI check.
 
-The repository is now public on GitHub as `rjruet/compilot`.
+The source repository `rjruet/compilot` is private; public builds and public
+issues live in `rjruet/compilot-release` (public, Issues enabled).
 `.github/workflows/ci.yml` runs on every push, `main` pushes build the Windows
 installer, and `.github/workflows/release.yml` publishes tagged or manually
-approved builds to the public `rjruet/compilot-release` repository. Hosted CI
-passes with the Node 24 action majors (run 44924661810), including the NSIS
-installer and debug APK. See `docs/release-setup.md` for the secrets and signing
-setup.
+approved builds to `rjruet/compilot-release`. Hosted CI passes with the Node 24
+action majors (run 44924661810), including the NSIS installer and debug APK.
+See `docs/release-setup.md` for the secrets and signing setup.
+
+## 2026-12-18 - GitHub issue management
+
+- **Source/release repositories:** `rjruet/compilot` is private;
+  `rjruet/compilot-release` remains public with Issues enabled (verified with
+  `gh repo view`).
+- **Collection fixes:** `DesktopIssue` now carries a stable `id`;
+  `report_issue` assigns `i-<millis>-<seq>` IDs, persists immediately, keeps a
+  200-entry `lekhok-diagnostics.jsonl` ring, and `merged_issues` combines
+  in-memory and persisted records newest-first, deduplicated by ID. Legacy
+  records without IDs migrate deterministically to `legacy-<hash>`.
+  `lekhok-issue-reports.json` stores `issueId -> {number,url,sentAtUnix}`;
+  Clear removes both files and memory.
+- **Windows popup:** `issue-toast.html` now has **Fix / Report / Close**
+  (non-issue update notices hide Report), shows inline Reporting/Sent/error
+  state, pauses auto-hide via `issue_toast_busy`, and closes after success;
+  popup size 430x132.
+- **GitHub connection + direct posting:** `issue_report.rs` stores a
+  fine-grained token only in Windows Credential Manager (`app.lekhok.desktop.github`
+  / `github-token`, target `github-token.app.lekhok.desktop.github`), provides
+  save/status/remove/test, posts scrubbed metadata-only issues to
+  `https://api.github.com/repos/rjruet/compilot-release/issues` with
+  `Lekhok-Issue-ID` marker duplicate search and API version/User-Agent headers,
+  marks Sent only on GitHub success, and fetches open/closed repo issues
+  (excluding PRs) for the menu. No token or content is logged; no network call
+  runs on the typing path/startup.
+- **Simplified Issues menu:** removed the old preview `<pre>`, consent checkbox,
+  Preview metadata report/Open GitHub issue buttons and obsolete
+  `issue_report_preview`/`issue_report_open`/`desktop_persisted_issues`/
+  `desktop_issues` commands. Added GitHub connection controls, local issue rows
+  with Not sent + **Report Now** or **Sent #number** + Open on GitHub, and a
+  GitHub issues list with Open/Closed state + refresh. `github_issue_open`
+  validates the number and opens the HTTPS issue URL.
+- **Tests/gate:** desktop Rust **157 passed / 5 ignored** (+3: 8 rewritten
+  `issue_report` unit tests for scrubber/payload marker/bounds/API parsing/error
+  mapping/token validation plus stable issue-ID/legacy migration test); npm
+  build + **73 tests** (+1 rewritten static suite covering direct posting,
+  popup buttons, menu cleanup and GitHub list); core **189 passed / 2 ignored**;
+  mobile **157 passed**; `predict_bench` 640 calls p50 **0.1430 ms** / p95
+  **0.1861 ms** / mean **0.1249 ms**; bench `--check` PASS (175 samples, p50
+  0.002 / p95 0.004 / p99 0.008 ms; typos/grammar 100%, LID 99.1%; bench 10 + 1
+  assistant tests); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME
+  **23 passed** + release DLL; caret **23 passed / 2 ignored**; Android **29
+  JVM tests** + debug APK **BUILD SUCCESSFUL** + privacy/core-sync PASS;
+  contrast audit **174 pairs, 0 below threshold, 12 manual review PASS**; fmt
+  PASS.
+- **Still open:** live authenticated GitHub token save/test/report/fetch against
+  `rjruet/compilot-release`, real popup Report click-through, token error/path
+  checks, installed public-artifact/clean-profile checks; no workflow is
+  **Verified**.
 
 ## 2026-12-18 - v0.1.26-preview release prep
 

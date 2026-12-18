@@ -1541,47 +1541,48 @@
             <section class="settings-panel" data-settings-panel="issues" role="region" aria-label="Issues" hidden>
               <section class="sheet-section" id="issuesSection">
                 <div class="sheet-section-head">
-                  <h3>Recent issues</h3>
-                  <span class="muted">Last 20 cloud, proxy or surface errors. No text is stored.</span>
+                  <h3>GitHub issue management</h3>
+                  <span class="muted">Report collected metadata-only issues to rjruet/compilot-release.</span>
+                </div>
+                <div class="issue-connection" id="githubConnectionSection">
+                  <h4>GitHub connection</h4>
+                  <p class="ai-note" id="githubTokenStatus" role="status" aria-live="polite">Checking GitHub token…</p>
+                  <div class="backup-fields">
+                    <label for="githubTokenInput">GitHub fine-grained token</label>
+                    <input id="githubTokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a token with Issues read/write on rjruet/compilot-release" />
+                  </div>
+                  <div class="row">
+                    <button class="ghost primary" id="githubTokenSave" type="button">Save token</button>
+                    <button class="ghost" id="githubTokenTest" type="button">Test</button>
+                    <button class="ghost" id="githubTokenRemove" type="button">Remove token</button>
+                  </div>
+                  <p class="ai-note" id="githubConnectionMessage" role="status" aria-live="polite">The token is stored only in Windows Credential Manager.</p>
+                </div>
+                <div class="sheet-section-head issues-list-head">
+                  <h3>Local issues</h3>
+                  <span class="muted">Metadata only; click Report Now to create a GitHub issue.</span>
                 </div>
                 <div class="issues-list" id="issuesList">
                   <p class="muted">No issues recorded.</p>
                 </div>
+                <p class="ai-note" id="issuesStatus" role="status" aria-live="polite"></p>
                 <div class="row">
                   <button class="ghost" id="issuesRefresh" type="button">Refresh</button>
                   <button class="ghost" id="issuesClear" type="button">Clear</button>
                 </div>
               </section>
 
-              <section class="sheet-section" id="issueReportSection">
+              <section class="sheet-section" id="githubIssuesSection">
                 <div class="sheet-section-head">
-                  <h3>Report a metadata-only issue</h3>
-                  <span class="muted">Optional. Nothing is sent automatically.</span>
+                  <h3>GitHub issues</h3>
+                  <span class="muted">Open and closed issues from rjruet/compilot-release.</span>
                 </div>
-                <p class="ai-note">
-                  Builds a public GitHub issue in your browser at
-                  github.com/rjruet/compilot/issues/new with app version, OS and
-                  architecture, a few boolean feature flags and recent error
-                  metadata (codes, severity, action, app id, time and scrubbed
-                  messages). It never includes typed text, window titles, URLs,
-                  file paths, AI keys, tokens or proxy passwords. Review the exact
-                  title and body below first; nothing is submitted until you press
-                  <strong>Submit new issue</strong> on GitHub.
-                </p>
-                <div class="row">
-                  <button class="ghost" id="issueReportPreviewButton" type="button">Preview metadata report</button>
+                <div class="issues-list" id="githubIssuesList">
+                  <p class="muted">Open Refresh to fetch GitHub issues.</p>
                 </div>
-                <p class="ai-note" id="issueReportStatus" role="status" aria-live="polite">No report preview generated yet; nothing has left Lekhok.</p>
-                <pre class="ai-note context-preview" id="issueReportPreview" hidden></pre>
-                <label class="toggle-row" for="issueReportConsent">
-                  <input id="issueReportConsent" type="checkbox" />
-                  <span>
-                    <strong>I reviewed this metadata-only report and want to open a public GitHub issue</strong>
-                    <small>This only opens GitHub in your default browser with the title and body prefilled. Lekhok does not post or send anything; you must click Submit new issue on GitHub.</small>
-                  </span>
-                </label>
+                <p class="ai-note" id="githubIssuesStatus" role="status" aria-live="polite"></p>
                 <div class="row">
-                  <button class="ghost primary" id="issueReportOpen" type="button" disabled>Open GitHub issue…</button>
+                  <button class="ghost" id="githubIssuesRefresh" type="button">Refresh GitHub issues</button>
                 </div>
               </section>
             </section>

@@ -271,30 +271,46 @@ the typing path:
   containing the same portable data plus legacy Phase 2 import compatibility and
   a storage-space warning. It does not use Google Drive.
 
-## Opt-in metadata-only GitHub issue reporting
+## Opt-in metadata-only GitHub issue management
 
-`desktop/src-tauri/src/issue_report.rs` adds a strictly explicit reporting route
-with no telemetry and no HTTP client:
+`desktop/src-tauri/src/issue_report.rs` implements explicit GitHub issue
+management for collected local error metadata:
 
-- `issue_report_preview` builds the report locally from app version,
-  OS/architecture, build profile, six boolean feature flags and the newest five
-  error metadata entries collected from the in-memory `ISSUES` list plus the
-  persisted `lekhok-diagnostics.jsonl` ring (deduplicated and sorted newest
-  first).
-- Issue fields are scrubbed before they can appear in the preview: control
-  characters are removed; URLs, emails, Windows/POSIX paths, long tokens/keys
-  and 13+ digit runs become `[redacted-*]` markers; app ids are restricted to
-  safe characters; title, body and URL sizes are bounded.
-- The preview returns title, body, counts, the fixed destination
-  `https://github.com/rjruet/compilot/issues/new` and a SHA-256 fingerprint of
-  the exact title/body. Settings → Issues shows the full preview and requires an
-  explicit consent checkbox before enabling **Open GitHub issue**.
-- `issue_report_open(fingerprint, confirmed)` rebuilds the report, rejects an
-  unconfirmed click or changed fingerprint, and opens the prefilled composer URL
-  in the default browser via the HTTPS-only `backup::open_external_url` helper.
-  Nothing is posted by Lekhok; the writer must press **Submit new issue** on
-  GitHub. No report is built or sent on startup, on a timer or on the typing
-  path.
+- **Issue collection:** each recorded error gets a stable `id` plus code,
+  severity, scrubbed message, action, app ID and timestamp. Issues are persisted
+  in `lekhok-diagnostics.jsonl` (200-entry ring), merged with the in-memory list
+  by ID, newest first; legacy entries without IDs receive deterministic
+  `legacy-<hash>` IDs. Report status lives separately in
+  `lekhok-issue-reports.json` (`issueId` → GitHub number, URL, sent time) and is
+  removed by Clear.
+- **Explicit actions only:** the Windows issue popup offers **Fix**,
+  **Report** and **Close**. **Report** and Settings → Issues **Report Now**
+  invoke `issue_report_now(issueId)`; the popup hides Report for non-issue
+  notices. Opening the Issues panel or clicking Refresh fetches public GitHub
+  issues from `rjruet/compilot-release` (pull requests excluded). Nothing runs
+  on the typing path or startup, and there is no background polling or
+  telemetry.
+- **GitHub token:** a fine-grained PAT with Issues read/write is entered in
+  Settings → Issues and stored only in Windows Credential Manager at service
+  `app.lekhok.desktop.github`, account `github-token` (target
+  `github-token.app.lekhok.desktop.github`). It is never written to settings,
+  profiles, backups, Drive sync payloads or logs; Test/Remove/Save commands are
+  explicit.
+- **Direct posting:** `create_github_issue` posts to
+  `https://api.github.com/repos/rjruet/compilot-release/issues` with
+  `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` and
+  a `Lekhok/<version>` User-Agent. The report contains app version,
+  OS/architecture, build, six boolean flags and one scrubbed issue record.
+  Control characters are stripped; URLs, emails, paths, long tokens/keys and
+  13+ digit runs become `[redacted-*]` markers; sizes are bounded. A
+  `Lekhok-Issue-ID: <id>` marker supports a best-effort duplicate search before
+  create. **Sent #number** is stored only after GitHub returns a created issue;
+  failures remain retryable. HTTP 401/403/404/410/422/429 and transport errors
+  map to readable messages without exposing the token.
+- **GitHub issues list:** `GET /repos/rjruet/compilot-release/issues` returns
+  open/closed title/number/state/updated time for the Issues menu; `Sent`
+  issues open their GitHub URL through the HTTPS-only external URL helper.
+  Public reads use the saved token when present or anonymous access otherwise.
 
 ## Verified Windows model packs
 

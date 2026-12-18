@@ -451,7 +451,7 @@ flowchart LR
 2. Refresh **Ghost activity** metrics: shown/accepted/dismissed, acceptance rate, model outcomes, first-token p50/p95.
 3. Refresh **Write-anywhere diagnostics**: app id/name, field kind, reader path (`uia-text`, `uia-value`, `scintilla`), gate/failure reason, line flags, offer counts, source, AI fix state, UIA read/local timing (`lastUiaReadUs`, `lastLocalUs`) and learned-word count.
 4. If an operation fails, check Settings → **Issues** and adjust app access, settings or model config.
-5. To report a problem, open Settings → **Issues**, click **Preview metadata report**, review the exact destination/title/body (scrubbed error metadata, app version, OS/architecture and boolean flags), tick the consent checkbox, and click **Open GitHub issue…** to open the prefilled public issue in your browser. Lekhok never posts; submit only if you choose.
+5. To report a problem, connect a fine-grained GitHub token under Settings → **Issues** (scope `rjruet/compilot-release`, permission Issues read/write; stored only in Windows Credential Manager). Click **Report Now** on an unsent local issue, or click **Report** on the Windows issue popup. It directly creates a metadata-only public GitHub issue (scrubbed error metadata, app version, OS/architecture and boolean flags; never typed text, URLs, paths, keys or tokens). Sent issues show `Sent #number` with a GitHub link; failures remain retryable. The same panel fetches open/closed GitHub issues from `rjruet/compilot-release`.
 6. Diagnostics never contain field text, titles, URLs, keys or paths.
 
 ```mermaid
@@ -581,7 +581,7 @@ flowchart LR
 
 ### Public builds
 
-The source is public at
+The source repository is private at
 [`rjruet/compilot`](https://github.com/rjruet/compilot) under the MIT License.
 Windows installers and Android APKs are published from GitHub Actions to the
 public [`rjruet/compilot-release`](https://github.com/rjruet/compilot-release)
@@ -927,18 +927,23 @@ repository:
   Write-anywhere diagnostics panel showing app, reader path, gate, field kind,
   counts, active source, AI/fix state, timing and the last no-offer reason. It
   never displays or stores field text, titles, URLs, keys or paths.
-- **Opt-in metadata-only GitHub issue report (Settings -> Issues).** Nothing is
-  sent automatically and there is no telemetry. **Preview metadata report**
-  builds the exact title/body locally from app version, OS/architecture, build
-  profile, six boolean feature flags and up to five newest error metadata
-  entries (code, severity, action, app id, time and scrubbed message), and shows
-  the whole preview including the fixed destination
-  `github.com/rjruet/compilot/issues/new`. URLs, emails, paths, long tokens,
-  card-like numbers and control characters are redacted before preview. After
-  you tick the consent checkbox, **Open GitHub issue** rebuilds the report,
-  verifies its fingerprint matches the reviewed preview, and opens the
-  prefilled public issue page in your browser. Lekhok never posts or sends the
-  report; you review it and press **Submit new issue** on GitHub yourself.
+- **GitHub issue management (Settings -> Issues).** Collected metadata-only
+  errors get a stable local ID and are persisted in
+  `lekhok-diagnostics.jsonl`; the Windows issue popup offers **Fix**,
+  **Report** and **Close**. **Report** and the menu's **Report Now** button
+  directly create a public GitHub issue in `rjruet/compilot-release` (Issues
+  REST API) only after an explicit click. A fine-grained token with Issues
+  read/write is stored only in Windows Credential Manager and can be saved,
+  tested or removed in Settings; it never enters settings, backups, Drive sync
+  or logs. The payload is metadata-only and scrubbed: app version,
+  OS/architecture, build, boolean feature flags and scrubbed issue metadata
+  (no typed text, window titles, URLs, file paths, AI keys, tokens or proxy
+  passwords). A unique `Lekhok-Issue-ID` marker prevents duplicate posts on
+  retry. Success is shown as `Sent #number` with an open-on-GitHub link;
+  failed reports remain **Not sent** and retryable. The Issues menu refreshes
+  local issues and fetches open/closed issues (excluding pull requests) from
+  `rjruet/compilot-release` on opening or via Refresh, with no background
+  polling. The old local preview/consent/prefilled-browser flow is removed.
 - **Works mid-sentence.** The text after the caret is preserved: accepting at
   `hel| world` produces `hello world`, never `hellolo world`. A caret inside a word
   only gets a change that replaces typed text, not an append.
@@ -1158,15 +1163,17 @@ Google OAuth client resolution/override binding and build-info presence checks,
 backup settings whitelist/validation, Scintilla mid-line splitting, OpenCode lane
 migration and shared-key handling, verified model-pack storage and fail-closed
 runtime, host font sanitising, the prose PII guard, the caret-popup
-whole-field/selection contracts, the metadata-only issue report scrubber,
-preview/fingerprint and URL bounds, deterministic multi-device clocks/tombstone
-merge, portable-data exclusions and shared folder/file verification
-(154 tests, plus five ignored local-model/live-release probes). Web/npm tests
-cover settings search/layout, inline chips, typing responsiveness, dictionary
-meaning, phase-2 backup/DPAPI contracts, phase-3 issue-report preview/consent
-wiring, the phase-4 Sync/Backup pages, the cleaned Sync Advanced controls with
-automatic built-in Google OAuth wiring and the open dictionary pack
-builder/normalizers (72 tests). The
+whole-field/selection contracts, the metadata-only issue scrubber, stable
+issue-ID migration, GitHub report/response/error parsing, deterministic
+multi-device clocks/tombstone merge, portable-data exclusions and shared
+folder/file verification (157 tests, plus five ignored local-model/live-release
+probes). Web/npm tests cover settings search/layout, inline chips, typing
+responsiveness, dictionary meaning, phase-2 backup/DPAPI contracts, phase-3
+GitHub issue management (Fix/Report/Close popup, Report Now/Sent status, GitHub
+issues list, token handling, removed preview/consent flow), the phase-4
+Sync/Backup pages, the cleaned Sync Advanced controls with automatic built-in
+Google OAuth wiring and the open dictionary pack builder/normalizers (73
+tests). The
 standalone caret-icon crate has 23 unit tests and a manually exercised Windows
 native-window contract.
 
@@ -1190,9 +1197,12 @@ These are product rules, not settings:
    passphrase in memory — encrypted sync merges/uploads containing your learned
    profile and portable settings inside that Google account's shared
    `app.lekhok.desktop` folder. No plaintext learned data leaves the device.
-   Issue reporting is explicit: Lekhok builds a metadata-only preview locally
-   and opens a prefilled public GitHub issue in your browser only after you
-   review it and confirm; nothing is posted or sent automatically.
+   Issue reporting is explicit: only after you save a GitHub token and click
+   **Report** / **Report Now** does Lekhok post one scrubbed metadata-only issue
+   to the public `rjruet/compilot-release` tracker. Opening the Issues menu or
+   clicking Refresh also fetches public GitHub issues. The token stays in
+   Windows Credential Manager; no typed text, titles, URLs, paths or secrets are
+   sent, and nothing is posted automatically.
 2. Password fields, password managers, finance apps, card-like numbers and
    secret tokens are never suggested on and never learned.
 3. The AI key is stored in Windows Credential Manager (desktop), is never

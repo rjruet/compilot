@@ -633,6 +633,8 @@ struct DesktopState {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DesktopIssue {
+    #[serde(default)]
+    id: String,
     code: String,
     severity: String,
     message: String,
@@ -644,6 +646,57 @@ struct DesktopIssue {
 static ISSUES: Mutex<Vec<DesktopIssue>> = Mutex::new(Vec::new());
 static ISSUE_LAST: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
 static ISSUE_TOAST_GENERATION: AtomicU64 = AtomicU64::new(0);
+static ISSUE_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
+static ISSUE_TOAST_BUSY: AtomicBool = AtomicBool::new(false);
+
+fn new_issue_id() -> String {
+    let seq = ISSUE_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0);
+    format!("i-{millis}-{seq}")
+}
+
+fn legacy_issue_id(issue: &DesktopIssue) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for part in [
+        issue.code.as_str(),
+        issue.severity.as_str(),
+        issue.message.as_str(),
+        issue.action.as_str(),
+        issue.app_id.as_str(),
+    ] {
+        for byte in part.bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        hash ^= 0xff;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let stamp = issue.at_unix.to_string();
+    for byte in stamp.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("legacy-{hash:016x}")
+}
+
+fn normalize_issue(mut issue: DesktopIssue) -> DesktopIssue {
+    let cleaned: String = issue
+        .id
+        .trim()
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+        .take(64)
+        .collect();
+    issue.id = if cleaned.is_empty() {
+        legacy_issue_id(&issue)
+    } else {
+        cleaned
+    };
+    issue
+}
 
 /// Record an actionable issue and show a non-activating toast. Throttled per
 /// code+app so a failing request cannot spam the writer.
@@ -668,6 +721,7 @@ pub(crate) fn report_issue(
         last.insert(key, Instant::now());
     }
     let issue = DesktopIssue {
+        id: new_issue_id(),
         code: code.to_string(),
         severity: severity.to_string(),
         message: message.chars().take(220).collect(),
@@ -697,7 +751,7 @@ fn ensure_issue_toast(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
         tauri::WebviewUrl::App("issue-toast.html".into()),
     )
     .title("Lekhok notice")
-    .inner_size(390.0, 116.0)
+    .inner_size(430.0, 132.0)
     .resizable(false)
     .maximizable(false)
     .minimizable(false)
@@ -730,12 +784,13 @@ fn show_issue_toast(app: &tauri::AppHandle, issue: &DesktopIssue) {
     let Some(window) = ensure_issue_toast(app) else {
         return;
     };
+    ISSUE_TOAST_BUSY.store(false, Ordering::SeqCst);
     let _ = window.emit("lekhok-issue-toast", issue.clone());
     if let Ok(Some(monitor)) = window.current_monitor() {
         let scale = window.scale_factor().unwrap_or(1.0);
         let work = monitor.work_area();
-        let width = (390.0 * scale) as i32;
-        let height = (116.0 * scale) as i32;
+        let width = (430.0 * scale) as i32;
+        let height = (132.0 * scale) as i32;
         let x = work.position.x + work.size.width as i32 - width - 20;
         let y = work.position.y + work.size.height as i32 - height - 20;
         let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
@@ -744,7 +799,12 @@ fn show_issue_toast(app: &tauri::AppHandle, issue: &DesktopIssue) {
     let generation = ISSUE_TOAST_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(8));
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_secs(8));
+            if !ISSUE_TOAST_BUSY.load(Ordering::SeqCst) {
+                break;
+            }
+        }
         let app_for_thread = app.clone();
         let _ = app.run_on_main_thread(move || {
             if ISSUE_TOAST_GENERATION.load(Ordering::SeqCst) == generation {
@@ -4769,12 +4829,20 @@ fn desktop_test_ai(app: tauri::AppHandle) -> Result<String, String> {
 }
 
 const MAX_PERSISTED_ISSUES: usize = 200;
+const ISSUE_REPORTS_FILE: &str = "lekhok-issue-reports.json";
 
 fn diagnostics_issues_path(app: &tauri::AppHandle) -> Option<PathBuf> {
     app.path()
         .app_data_dir()
         .ok()
         .map(|dir| dir.join("lekhok-diagnostics.jsonl"))
+}
+
+fn issue_reports_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|dir| dir.join(ISSUE_REPORTS_FILE))
 }
 
 /// Metadata-only issue ring persisted for later explicit issue reports. It
@@ -4795,7 +4863,7 @@ fn persist_desktop_issue(app: &tauri::AppHandle, issue: &DesktopIssue) {
         .filter(|line| !line.trim().is_empty())
         .map(str::to_string)
         .collect();
-    if let Ok(encoded) = serde_json::to_string(issue) {
+    if let Ok(encoded) = serde_json::to_string(&normalize_issue(issue.clone())) {
         lines.push(encoded);
     }
     if lines.len() > MAX_PERSISTED_ISSUES {
@@ -4819,19 +4887,105 @@ fn read_persisted_issues(app: &tauri::AppHandle) -> Vec<DesktopIssue> {
         .lines()
         .rev()
         .filter_map(|line| serde_json::from_str::<DesktopIssue>(line).ok())
+        .map(normalize_issue)
         .collect();
     issues.truncate(MAX_PERSISTED_ISSUES);
     issues
 }
 
-#[tauri::command]
-fn desktop_persisted_issues(app: tauri::AppHandle) -> Vec<DesktopIssue> {
-    read_persisted_issues(&app)
+fn merged_issues(app: &tauri::AppHandle) -> Vec<DesktopIssue> {
+    let mut by_id: BTreeMap<String, DesktopIssue> = BTreeMap::new();
+    for issue in read_persisted_issues(app) {
+        by_id.insert(issue.id.clone(), issue);
+    }
+    if let Ok(list) = ISSUES.lock() {
+        for issue in list.iter().cloned() {
+            let issue = normalize_issue(issue);
+            by_id.insert(issue.id.clone(), issue);
+        }
+    }
+    let mut issues: Vec<DesktopIssue> = by_id.into_values().collect();
+    issues.sort_by(|a, b| b.at_unix.cmp(&a.at_unix).then_with(|| b.id.cmp(&a.id)));
+    issues.truncate(MAX_PERSISTED_ISSUES);
+    issues
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct IssueReportRecord {
+    number: u64,
+    url: String,
+    sent_at_unix: u64,
+}
+
+fn read_issue_reports(app: &tauri::AppHandle) -> BTreeMap<String, IssueReportRecord> {
+    let Some(path) = issue_reports_path(app) else {
+        return BTreeMap::new();
+    };
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_issue_reports(
+    app: &tauri::AppHandle,
+    reports: &BTreeMap<String, IssueReportRecord>,
+) -> Result<(), String> {
+    let path = issue_reports_path(app).ok_or_else(|| "App data folder unavailable.".to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("Could not prepare issue report state: {error}"))?;
+    }
+    let text = serde_json::to_string_pretty(reports).map_err(|error| error.to_string())?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, text)
+        .map_err(|error| format!("Could not save issue report state: {error}"))?;
+    std::fs::rename(&temp, &path)
+        .map_err(|error| format!("Could not save issue report state: {error}"))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalIssueView {
+    id: String,
+    code: String,
+    severity: String,
+    message: String,
+    action: String,
+    app_id: String,
+    at_unix: u64,
+    sent: bool,
+    github_number: Option<u64>,
+    github_url: Option<String>,
+    sent_at_unix: Option<u64>,
+}
+
+impl LocalIssueView {
+    fn from_issue(issue: &DesktopIssue, record: Option<&IssueReportRecord>) -> Self {
+        Self {
+            id: issue.id.clone(),
+            code: issue.code.clone(),
+            severity: issue.severity.clone(),
+            message: issue.message.clone(),
+            action: issue.action.clone(),
+            app_id: issue.app_id.clone(),
+            at_unix: issue.at_unix,
+            sent: record.is_some(),
+            github_number: record.map(|record| record.number),
+            github_url: record.map(|record| record.url.clone()),
+            sent_at_unix: record.map(|record| record.sent_at_unix),
+        }
+    }
 }
 
 #[tauri::command]
-fn desktop_issues() -> Vec<DesktopIssue> {
-    ISSUES.lock().map(|list| list.clone()).unwrap_or_default()
+fn issues_local_list(app: tauri::AppHandle) -> Vec<LocalIssueView> {
+    let reports = read_issue_reports(&app);
+    merged_issues(&app)
+        .iter()
+        .map(|issue| LocalIssueView::from_issue(issue, reports.get(&issue.id)))
+        .collect()
 }
 
 #[tauri::command]
@@ -4845,46 +4999,64 @@ fn desktop_clear_issues(app: tauri::AppHandle) {
     if let Some(path) = diagnostics_issues_path(&app) {
         let _ = std::fs::remove_file(path);
     }
+    if let Some(path) = issue_reports_path(&app) {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 #[tauri::command]
 fn issue_toast_close(app: tauri::AppHandle) {
+    ISSUE_TOAST_BUSY.store(false, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window("issue-toast") {
         let _ = window.hide();
     }
 }
 
-fn collect_report_issues(app: &tauri::AppHandle) -> Vec<issue_report::ReportIssue> {
-    let mut combined: Vec<DesktopIssue> = Vec::new();
-    if let Ok(list) = ISSUES.lock() {
-        combined.extend(list.iter().cloned());
-    }
-    combined.extend(read_persisted_issues(app));
-    let mut seen = std::collections::BTreeSet::new();
-    let mut report = Vec::new();
-    for issue in combined {
-        let key = (
-            issue.at_unix,
-            issue.code.clone(),
-            issue.app_id.clone(),
-            issue.message.clone(),
-        );
-        if !seen.insert(key) {
-            continue;
-        }
-        report.push(issue_report::ReportIssue {
-            code: issue.code,
-            severity: issue.severity,
-            action: issue.action,
-            app_id: issue.app_id,
-            at_unix: issue.at_unix,
-            message: issue.message,
-        });
-    }
-    report
+#[tauri::command]
+fn issue_toast_busy(busy: bool) {
+    ISSUE_TOAST_BUSY.store(busy, Ordering::SeqCst);
 }
 
-fn build_issue_report(app: &tauri::AppHandle) -> issue_report::IssueReportPreview {
+#[tauri::command]
+fn github_token_status() -> issue_report::GitHubTokenStatus {
+    issue_report::token_status()
+}
+
+#[tauri::command]
+fn github_token_save(token: String) -> Result<issue_report::GitHubTokenStatus, String> {
+    issue_report::save_token(&token)?;
+    Ok(issue_report::token_status())
+}
+
+#[tauri::command]
+fn github_token_remove() -> Result<issue_report::GitHubTokenStatus, String> {
+    issue_report::clear_token()?;
+    Ok(issue_report::token_status())
+}
+
+#[tauri::command]
+async fn github_token_test() -> Result<issue_report::GitHubTestResult, String> {
+    tauri::async_runtime::spawn_blocking(issue_report::test_github_connection)
+        .await
+        .map_err(|error| format!("GitHub test task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn github_issues_list() -> Result<Vec<issue_report::GitHubIssueItem>, String> {
+    tauri::async_runtime::spawn_blocking(issue_report::list_github_issues)
+        .await
+        .map_err(|error| format!("GitHub issues task failed: {error}"))?
+}
+
+#[tauri::command]
+fn github_issue_open(number: u64) -> Result<(), String> {
+    if number == 0 {
+        return Err("Invalid GitHub issue number.".into());
+    }
+    backup::open_external_url(&issue_report::issue_url(number))
+}
+
+fn report_context(app: &tauri::AppHandle) -> issue_report::ReportContext {
     let settings = app
         .try_state::<DesktopState>()
         .and_then(|desktop| {
@@ -4895,7 +5067,7 @@ fn build_issue_report(app: &tauri::AppHandle) -> issue_report::IssueReportPrevie
                 .map(|settings| settings.clone())
         })
         .unwrap_or_default();
-    let context = issue_report::ReportContext {
+    issue_report::ReportContext {
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
@@ -4913,40 +5085,60 @@ fn build_issue_report(app: &tauri::AppHandle) -> issue_report::IssueReportPrevie
             use_proxy: settings.use_proxy,
             auto_update: settings.auto_update,
         },
-        issues: collect_report_issues(app),
-    };
-    issue_report::build_report(&context)
+    }
 }
 
-/// Build the metadata-only report preview locally. No network call and nothing
-/// is stored or opened until the writer confirms and presses Open GitHub issue.
-#[tauri::command]
-fn issue_report_preview(app: tauri::AppHandle) -> issue_report::IssueReportPreview {
-    build_issue_report(&app)
+fn report_issue_payload(issue: &DesktopIssue) -> issue_report::ReportIssue {
+    issue_report::ReportIssue {
+        id: issue.id.clone(),
+        code: issue.code.clone(),
+        severity: issue.severity.clone(),
+        action: issue.action.clone(),
+        app_id: issue.app_id.clone(),
+        at_unix: issue.at_unix,
+        message: issue.message.clone(),
+    }
 }
 
-/// Open the prefilled public GitHub issue composer only after an explicit
-/// confirmation and only when the report still matches the reviewed preview.
-/// Nothing is submitted by Lekhok; the writer must press Submit new issue.
+/// Directly create one metadata-only GitHub issue after an explicit Report /
+/// Report Now action. The sent status is stored only after GitHub returns the
+/// created issue number.
 #[tauri::command]
-fn issue_report_open(
+async fn issue_report_now(
     app: tauri::AppHandle,
-    fingerprint: String,
-    confirmed: bool,
-) -> Result<issue_report::IssueReportPreview, String> {
-    if !confirmed {
-        return Err("Review the metadata-only preview and confirm before opening GitHub.".into());
+    issue_id: String,
+) -> Result<LocalIssueView, String> {
+    let issue_id = issue_id.trim().to_string();
+    if issue_id.is_empty() {
+        return Err("Missing issue id.".into());
     }
-    let preview = build_issue_report(&app);
-    if preview.fingerprint != fingerprint.trim().to_ascii_lowercase() {
-        return Err(
-            "The report changed since the preview. Review the new preview before opening GitHub."
-                .into(),
-        );
+    let issue = merged_issues(&app)
+        .into_iter()
+        .find(|issue| issue.id == issue_id)
+        .ok_or_else(|| "That issue is no longer available. Refresh the list.".to_string())?;
+    let reports = read_issue_reports(&app);
+    if let Some(record) = reports.get(&issue.id) {
+        return Ok(LocalIssueView::from_issue(&issue, Some(record)));
     }
-    let url = issue_report::report_url(&preview);
-    backup::open_external_url(&url)?;
-    Ok(preview)
+    let token = issue_report::load_token().ok_or_else(|| {
+        "Connect a GitHub token in Settings -> Issues before reporting.".to_string()
+    })?;
+    let draft =
+        issue_report::build_issue_report(&report_context(&app), &report_issue_payload(&issue));
+    let posted = tauri::async_runtime::spawn_blocking(move || {
+        issue_report::create_github_issue(&token, &draft)
+    })
+    .await
+    .map_err(|error| format!("GitHub report task failed: {error}"))??;
+    let mut reports = read_issue_reports(&app);
+    let record = IssueReportRecord {
+        number: posted.number,
+        url: posted.url,
+        sent_at_unix: unix_now(),
+    };
+    reports.insert(issue.id.clone(), record.clone());
+    save_issue_reports(&app, &reports)?;
+    Ok(LocalIssueView::from_issue(&issue, Some(&record)))
 }
 
 #[tauri::command]
@@ -5978,12 +6170,17 @@ fn main() {
             updater::desktop_update_state,
             updater::desktop_update_now,
             updater::desktop_update_auto,
-            desktop_issues,
-            desktop_persisted_issues,
             desktop_clear_issues,
             issue_toast_close,
-            issue_report_preview,
-            issue_report_open,
+            issue_toast_busy,
+            issues_local_list,
+            issue_report_now,
+            github_token_status,
+            github_token_save,
+            github_token_remove,
+            github_token_test,
+            github_issues_list,
+            github_issue_open,
             desktop_startup_status,
             desktop_repair_startup,
             backup_status,
@@ -6401,5 +6598,39 @@ mod shortcut_tests {
         );
         assert!(developer_url("http://example.invalid").is_err());
         assert!(developer_url("").is_err());
+    }
+
+    #[test]
+    fn issue_ids_are_unique_and_legacy_records_get_stable_ids() {
+        let first = new_issue_id();
+        let second = new_issue_id();
+        assert_ne!(first, second);
+        assert!(first.starts_with("i-"));
+
+        let legacy = DesktopIssue {
+            id: String::new(),
+            code: "ai.failed".into(),
+            severity: "error".into(),
+            message: "metadata only".into(),
+            action: "ai".into(),
+            app_id: "chrome".into(),
+            at_unix: 1_700_000_000,
+        };
+        let normalized = normalize_issue(legacy.clone());
+        assert!(normalized.id.starts_with("legacy-"));
+        assert_eq!(normalized.id, normalize_issue(legacy.clone()).id);
+        let changed = DesktopIssue {
+            at_unix: 1_700_000_001,
+            ..legacy.clone()
+        };
+        assert_ne!(normalized.id, normalize_issue(changed).id);
+        assert_eq!(
+            normalize_issue(DesktopIssue {
+                id: " i-ok_1 ".into(),
+                ..legacy
+            })
+            .id,
+            "i-ok_1"
+        );
     }
 }
