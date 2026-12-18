@@ -183,32 +183,10 @@ fn register_meaning_shortcut(app: &tauri::AppHandle, value: &str) -> Result<Stri
     Ok(label)
 }
 
-fn meaning_app_allowed(app: &tauri::AppHandle, app_id: &str) -> bool {
-    if lekhok_core::privacy::PrivacyPolicy::default().app_blocked(Some(app_id)) {
-        return false;
-    }
-    let settings_ok = app
-        .try_state::<DesktopState>()
-        .and_then(|desktop| {
-            desktop
-                .settings
-                .lock()
-                .ok()
-                .map(|settings| app_enabled_in_settings(&settings, app_id))
-        })
-        .unwrap_or(false);
-    if !settings_ok {
-        return false;
-    }
-    app.try_state::<AppState>()
-        .and_then(|state| {
-            state
-                .engine
-                .lock()
-                .ok()
-                .map(|engine| !engine.is_app_disabled(app_id))
-        })
-        .unwrap_or(false)
+/// Explicit meaning lookup is available system-wide in every app; only the
+/// privacy block list, sensitive field kinds and site rules may refuse it.
+fn meaning_app_allowed(_app: &tauri::AppHandle, app_id: &str) -> bool {
+    !lekhok_core::privacy::PrivacyPolicy::default().app_blocked(Some(app_id))
 }
 
 const MEANING_POPUP_WIDTH: f64 = 380.0;
@@ -1228,6 +1206,369 @@ async fn dictionary_remove(app: tauri::AppHandle) -> Result<dictionary::Dictiona
     .map_err(|error| format!("Dictionary task failed: {error}"))?
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedDictionaryInfo {
+    installed: bool,
+    id: String,
+    version: String,
+    available_version: String,
+    license: String,
+    source: String,
+    attribution: String,
+    entry_count: usize,
+    valid_word_count: usize,
+    sha256: String,
+    path: String,
+    release_url: String,
+    bytes: u64,
+}
+
+fn shared_dictionary_info(state: &dictionary::DictionaryState) -> SharedDictionaryInfo {
+    let status = state.shared_status();
+    let entry = dictionary::shared_catalog_entry();
+    SharedDictionaryInfo {
+        installed: status.installed,
+        id: if status.id.is_empty() {
+            entry.id.to_string()
+        } else {
+            status.id
+        },
+        version: status.version,
+        available_version: entry.version.to_string(),
+        license: if status.license.is_empty() {
+            entry.license.to_string()
+        } else {
+            status.license
+        },
+        source: if status.source.is_empty() {
+            entry.source.to_string()
+        } else {
+            status.source
+        },
+        attribution: if status.attribution.is_empty() {
+            entry.attribution.to_string()
+        } else {
+            status.attribution
+        },
+        entry_count: status.entry_count,
+        valid_word_count: status.valid_word_count,
+        sha256: status.sha256,
+        path: status.path,
+        release_url: entry.release_url.to_string(),
+        bytes: entry.bytes,
+    }
+}
+
+#[tauri::command]
+fn shared_dictionary_status(state: State<'_, dictionary::DictionaryState>) -> SharedDictionaryInfo {
+    shared_dictionary_info(&state)
+}
+
+fn enable_shared_dictionary_meanings(app: &tauri::AppHandle) {
+    let Some(desktop) = app.try_state::<DesktopState>() else {
+        return;
+    };
+    let snapshot = {
+        let Ok(mut settings) = desktop.settings.lock() else {
+            return;
+        };
+        if settings.dictionary_meanings {
+            return;
+        }
+        settings.dictionary_meanings = true;
+        settings.clone()
+    };
+    let _ = save_desktop_settings(app, &snapshot);
+}
+
+#[tauri::command]
+async fn shared_dictionary_sync(app: tauri::AppHandle) -> Result<SharedDictionaryInfo, String> {
+    let app_for = app.clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let state = app_for.state::<dictionary::DictionaryState>();
+        state.shared_sync(&app_for)
+    })
+    .await
+    .map_err(|error| format!("Dictionary sync task failed: {error}"))?;
+    outcome?;
+    enable_shared_dictionary_meanings(&app);
+    let state = app.state::<dictionary::DictionaryState>();
+    Ok(shared_dictionary_info(&state))
+}
+
+#[tauri::command]
+fn shared_dictionary_open_release() -> Result<(), String> {
+    let url = dictionary::shared_catalog_entry().release_url;
+    #[cfg(windows)]
+    {
+        hidden_command(Path::new("cmd.exe"))
+            .args(["/C", "start", "", url])
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Could not open the shared dictionary release page: {error}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let program = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        Command::new(program)
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Could not open the shared dictionary release page: {error}"))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedDictionarySuggestion {
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    language: String,
+    #[serde(default)]
+    pos: String,
+    #[serde(default)]
+    meanings: Vec<String>,
+    #[serde(default)]
+    translations: Vec<String>,
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    attribution: String,
+    #[serde(default)]
+    license: String,
+    #[serde(default)]
+    created_unix: u64,
+}
+
+const SHARED_SUGGESTIONS_FILE: &str = "shared-dictionary-suggestions.json";
+
+fn shared_suggestions_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|dir| dir.join(SHARED_SUGGESTIONS_FILE))
+        .map_err(|error| format!("No app data folder: {error}"))
+}
+
+fn load_shared_suggestions(app: &tauri::AppHandle) -> Vec<SharedDictionarySuggestion> {
+    let Ok(path) = shared_suggestions_path(app) else {
+        return Vec::new();
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    serde_json::from_str::<Vec<SharedDictionarySuggestion>>(&text).unwrap_or_default()
+}
+
+fn save_shared_suggestions(
+    app: &tauri::AppHandle,
+    suggestions: &[SharedDictionarySuggestion],
+) -> Result<(), String> {
+    let path = shared_suggestions_path(app)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(suggestions).map_err(|error| error.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text).map_err(|error| error.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|error| {
+        let _ = std::fs::remove_file(&tmp);
+        error.to_string()
+    })
+}
+
+fn clean_suggestion_text(value: &str, max_chars: usize) -> String {
+    value
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(max_chars)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+fn clean_suggestion_list(
+    items: Vec<String>,
+    policy: &lekhok_core::privacy::PrivacyPolicy,
+) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for item in items {
+        let text = clean_suggestion_text(&item, 240);
+        if text.is_empty() {
+            continue;
+        }
+        if text.contains("://") || text.contains('@') || policy.contains_secret(&text) {
+            return Err("Suggestions cannot contain links, identifiers or secrets.".into());
+        }
+        if !out.contains(&text) {
+            out.push(text);
+        }
+        if out.len() >= 8 {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// Sanitize an explicit contribution payload: only the selected word/phrase,
+/// language/POS, meanings/translations and attribution/license metadata. It
+/// never carries field text, app/window names, tokens or secrets, and it is
+/// only stored in the local pending queue for later review/export.
+fn sanitize_shared_suggestion(
+    raw: SharedDictionarySuggestion,
+) -> Result<SharedDictionarySuggestion, String> {
+    let query = validate_meaning_query(&raw.query)?;
+    let policy = lekhok_core::privacy::PrivacyPolicy::default();
+    if policy.contains_secret(&query) {
+        return Err("That text looks sensitive and is never suggested.".into());
+    }
+    let language = {
+        let cleaned = clean_suggestion_text(&raw.language, 16).to_lowercase();
+        if cleaned.is_empty() {
+            if query
+                .chars()
+                .any(|ch| ('\u{0980}'..='\u{09FF}').contains(&ch))
+            {
+                "bn".to_string()
+            } else {
+                "en".to_string()
+            }
+        } else {
+            cleaned
+        }
+    };
+    let pos = clean_suggestion_text(&raw.pos, 40);
+    let meanings = clean_suggestion_list(raw.meanings, &policy)?;
+    let translations = clean_suggestion_list(raw.translations, &policy)?;
+    if meanings.is_empty() && translations.is_empty() {
+        return Err("Add at least one meaning or translation before suggesting.".into());
+    }
+    let source = {
+        let cleaned = clean_suggestion_text(&raw.source, 400);
+        if cleaned.is_empty() {
+            "Lekhok user suggestion (pending review)".to_string()
+        } else {
+            cleaned
+        }
+    };
+    let attribution = {
+        let cleaned = clean_suggestion_text(&raw.attribution, 400);
+        if cleaned.is_empty() {
+            "Lekhok contributor (pending review)".to_string()
+        } else {
+            cleaned
+        }
+    };
+    let license = {
+        let cleaned = clean_suggestion_text(&raw.license, 120);
+        if cleaned.is_empty() {
+            "CC0-1.0".to_string()
+        } else {
+            cleaned
+        }
+    };
+    if policy.contains_secret(&source)
+        || policy.contains_secret(&attribution)
+        || policy.contains_secret(&license)
+    {
+        return Err("Attribution fields cannot contain secrets.".into());
+    }
+    Ok(SharedDictionarySuggestion {
+        query,
+        language,
+        pos,
+        meanings,
+        translations,
+        source,
+        attribution,
+        license,
+        created_unix: unix_now(),
+    })
+}
+
+#[tauri::command]
+fn shared_dictionary_suggest(
+    app: tauri::AppHandle,
+    suggestion: SharedDictionarySuggestion,
+) -> Result<Vec<SharedDictionarySuggestion>, String> {
+    let clean = sanitize_shared_suggestion(suggestion)?;
+    let mut list = load_shared_suggestions(&app);
+    if let Some(existing) = list.iter_mut().find(|item| {
+        item.query.eq_ignore_ascii_case(&clean.query)
+            && item.language.eq_ignore_ascii_case(&clean.language)
+    }) {
+        for meaning in clean.meanings {
+            if !existing.meanings.contains(&meaning) {
+                existing.meanings.push(meaning);
+            }
+        }
+        for translation in clean.translations {
+            if !existing.translations.contains(&translation) {
+                existing.translations.push(translation);
+            }
+        }
+        existing.meanings.truncate(8);
+        existing.translations.truncate(8);
+        if existing.pos.is_empty() {
+            existing.pos = clean.pos;
+        }
+        existing.source = clean.source;
+        existing.attribution = clean.attribution;
+        existing.license = clean.license;
+        existing.created_unix = clean.created_unix;
+    } else {
+        list.push(clean);
+    }
+    if list.len() > 200 {
+        let drop = list.len() - 200;
+        list.drain(..drop);
+    }
+    save_shared_suggestions(&app, &list)?;
+    Ok(list)
+}
+
+#[tauri::command]
+fn shared_dictionary_suggestions(app: tauri::AppHandle) -> Vec<SharedDictionarySuggestion> {
+    load_shared_suggestions(&app)
+}
+
+#[tauri::command]
+fn shared_dictionary_suggestions_clear(app: tauri::AppHandle) -> Result<(), String> {
+    save_shared_suggestions(&app, &[])
+}
+
+#[tauri::command]
+fn shared_dictionary_suggestions_export(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(path) = window
+        .dialog()
+        .file()
+        .add_filter("Shared dictionary suggestions", &["json"])
+        .set_file_name("lekhok-shared-dictionary-suggestions.json")
+        .blocking_save_file()
+        .and_then(|path| path.into_path().ok())
+    else {
+        return Ok(None);
+    };
+    let list = load_shared_suggestions(&app);
+    let text = serde_json::to_string_pretty(&list).map_err(|error| error.to_string())?;
+    std::fs::write(&path, text).map_err(|error| error.to_string())?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 async fn compute_definition(
     app: &tauri::AppHandle,
     query: &str,
@@ -1271,7 +1612,8 @@ async fn compute_definition(
         });
     }
 
-    // Local dictionary pack first; never touches AI/network on a hit.
+    // Installed offline pack first, then the synced shared side dictionary
+    // cache; neither touches AI/network.
     let local = {
         let dictionary = app.state::<dictionary::DictionaryState>();
         dictionary.lookup(&query)
@@ -1279,6 +1621,20 @@ async fn compute_definition(
     if let Some((status, entries)) = local {
         return Ok(DefinitionResult {
             source: "local".into(),
+            query,
+            entries,
+            license: status.license,
+            attribution: status.attribution,
+            ..Default::default()
+        });
+    }
+    let shared = {
+        let dictionary = app.state::<dictionary::DictionaryState>();
+        dictionary.shared_lookup(&query)
+    };
+    if let Some((status, entries)) = shared {
+        return Ok(DefinitionResult {
+            source: "shared".into(),
             query,
             entries,
             license: status.license,
@@ -6108,6 +6464,13 @@ fn main() {
             dictionary_remove,
             dictionary_lookup,
             dictionary_ai_explain,
+            shared_dictionary_status,
+            shared_dictionary_sync,
+            shared_dictionary_open_release,
+            shared_dictionary_suggest,
+            shared_dictionary_suggestions,
+            shared_dictionary_suggestions_clear,
+            shared_dictionary_suggestions_export,
             meaning_popup_close,
             learned_data_snapshot,
             learned_word_update,
@@ -6598,6 +6961,62 @@ mod shortcut_tests {
         );
         assert!(developer_url("http://example.invalid").is_err());
         assert!(developer_url("").is_err());
+    }
+
+    #[test]
+    fn shared_dictionary_suggestions_are_sanitized_and_bounded() {
+        let base = || SharedDictionarySuggestion {
+            query: "hello".into(),
+            language: "en".into(),
+            pos: "intj".into(),
+            meanings: vec!["  আসসালামু   আলাইকুম ".into(), "আসসালামু আলাইকুম".into()],
+            translations: vec!["greeting".into()],
+            source: String::new(),
+            attribution: String::new(),
+            license: String::new(),
+            created_unix: 0,
+        };
+        let clean = sanitize_shared_suggestion(base()).expect("valid suggestion");
+        assert_eq!(clean.query, "hello");
+        assert_eq!(clean.language, "en");
+        assert_eq!(clean.pos, "intj");
+        assert_eq!(clean.meanings, vec!["আসসালামু আলাইকুম".to_string()]);
+        assert_eq!(clean.translations, vec!["greeting".to_string()]);
+        assert!(!clean.source.is_empty());
+        assert!(!clean.attribution.is_empty());
+        assert_eq!(clean.license, "CC0-1.0");
+        assert!(clean.created_unix > 0);
+
+        let empty = SharedDictionarySuggestion {
+            meanings: Vec::new(),
+            translations: Vec::new(),
+            ..base()
+        };
+        assert!(sanitize_shared_suggestion(empty).is_err());
+
+        let link = SharedDictionarySuggestion {
+            meanings: vec!["see https://example.com/x".into()],
+            ..base()
+        };
+        assert!(sanitize_shared_suggestion(link).is_err());
+
+        let email = SharedDictionarySuggestion {
+            translations: vec!["mail me@example.com".into()],
+            ..base()
+        };
+        assert!(sanitize_shared_suggestion(email).is_err());
+
+        let secret = SharedDictionarySuggestion {
+            query: "4111 1111 1111 1111".into(),
+            ..base()
+        };
+        assert!(sanitize_shared_suggestion(secret).is_err());
+
+        let url_query = SharedDictionarySuggestion {
+            query: "https://example.com".into(),
+            ..base()
+        };
+        assert!(sanitize_shared_suggestion(url_query).is_err());
     }
 
     #[test]

@@ -21,9 +21,11 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
 const PACK_FILE_NAME: &str = "dictionary-pack.lekhokdict";
+const SHARED_PACK_FILE_NAME: &str = "shared-dictionary.lekhokdict";
 const MAX_PACK_BYTES: u64 = 64 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
 const DOWNLOAD_EVENT: &str = "lekhok-dictionary-download";
+const SHARED_SYNC_EVENT: &str = "lekhok-shared-dictionary-sync";
 
 /// One downloadable open-license pack. URLs, byte size and SHA-256 are pinned
 /// here; a download is installed only after exact size and SHA-256 match.
@@ -65,6 +67,31 @@ pub const CATALOG: &[DictionaryCatalogPack] = &[DictionaryCatalogPack {
     bytes: 20_664_261,
     sha256: "e58f204c7510c8bc7019420fb998e32f898a814ad642f8f9b525765b32424cfe",
 }];
+
+/// Versioned shared side dictionary asset published in the public release
+/// repository. It is synced explicitly from Settings -> Offline Dictionary and
+/// verified by exact bytes and SHA-256 before entering the local cache.
+pub const SHARED_CATALOG: &[DictionaryCatalogPack] = &[DictionaryCatalogPack {
+    id: "lekhok-shared-side",
+    name: "Lekhok shared side dictionary",
+    version: "2026.12.18",
+    description:
+        "Open-license community-reviewed side dictionary for extra English and Bengali meanings, synced from the public release catalog.",
+    languages: "English <-> Bengali",
+    entry_count: 24,
+    valid_word_count: 24,
+    license: "CC-BY-SA-4.0 AND CC-BY-SA-3.0 AND CC-BY-4.0 AND CC0-1.0 AND Apache-2.0",
+    attribution: "Wiktionary contributors (CC BY-SA 4.0/3.0, GFDL); Wikidata contributors (CC0); Bengal Bird/bn-en-dictionary (CC BY-SA 3.0); AOSP LatinIME word list (Apache-2.0); tahmid02016/bangla-wordlist (public domain); Leipzig Corpora Collection (CC BY 4.0); bangla-english-banglish-pairs (CC BY 4.0)",
+    source: "https://kaikki.org/dictionary/Bengali/; https://kaikki.org/dictionary/English/; https://www.npmjs.com/package/bn-en-dictionary; https://github.com/open-dict-data/wikidict-en; https://github.com/wasi-master/wmkeyboard-data",
+    release_url: "https://github.com/rjruet/compilot-release/releases/tag/shared-dictionary-2026.12.18",
+    url: "https://github.com/rjruet/compilot-release/releases/download/shared-dictionary-2026.12.18/lekhok-shared-side-2026.12.18.lekhokdict",
+    bytes: 4_802,
+    sha256: "14ca7e8c827b42101b59abfbc5c3973e2813a14169b0a6aa4c2bc8a2628c7050",
+}];
+
+pub fn shared_catalog_entry() -> &'static DictionaryCatalogPack {
+    &SHARED_CATALOG[0]
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -142,6 +169,9 @@ struct DictionaryCache {
     status: DictionaryStatus,
     data: Option<Arc<DictionaryPackData>>,
     lexicon: Option<Arc<DictionaryLexicon>>,
+    shared_status: DictionaryStatus,
+    shared_data: Option<Arc<DictionaryPackData>>,
+    shared_lexicon: Option<Arc<DictionaryLexicon>>,
 }
 
 pub struct DictionaryState {
@@ -158,16 +188,30 @@ impl DictionaryState {
     }
 
     pub fn load_existing(&self, app: &tauri::AppHandle) {
-        let Some(path) = pack_path(app) else {
-            return;
-        };
-        if let Ok(bytes) = fs::read(&path) {
-            if let Ok((data, lexicon, status)) = parse_and_build(bytes, &path) {
-                if let Ok(mut cache) = self.cache.lock() {
-                    cache.status = status;
-                    cache.data = Some(Arc::new(data));
-                    cache.lexicon = Some(Arc::new(lexicon));
-                }
+        let primary = pack_path(app);
+        let shared = shared_pack_path(app);
+        let loaded_primary = primary
+            .as_deref()
+            .and_then(|path| fs::read(path).ok())
+            .and_then(|bytes| {
+                parse_and_build(bytes, primary.as_deref().unwrap_or(Path::new(""))).ok()
+            });
+        let loaded_shared = shared
+            .as_deref()
+            .and_then(|path| fs::read(path).ok())
+            .and_then(|bytes| {
+                parse_and_build(bytes, shared.as_deref().unwrap_or(Path::new(""))).ok()
+            });
+        if let Ok(mut cache) = self.cache.lock() {
+            if let Some((data, lexicon, status)) = loaded_primary {
+                cache.status = status;
+                cache.data = Some(Arc::new(data));
+                cache.lexicon = Some(Arc::new(lexicon));
+            }
+            if let Some((data, lexicon, status)) = loaded_shared {
+                cache.shared_status = status;
+                cache.shared_data = Some(Arc::new(data));
+                cache.shared_lexicon = Some(Arc::new(lexicon));
             }
         }
     }
@@ -279,12 +323,21 @@ impl DictionaryState {
         result
     }
 
-    fn download_verified(
+    fn fetch_verified(
         &self,
         app: &AppHandle,
         entry: &DictionaryCatalogPack,
         temp_path: &Path,
-    ) -> Result<DictionaryStatus, String> {
+        event_name: &str,
+    ) -> Result<(), String> {
+        if !entry.url.starts_with("https://")
+            || entry.bytes == 0
+            || entry.bytes > MAX_PACK_BYTES
+            || entry.sha256.len() != 64
+            || !entry.sha256.chars().all(|ch| ch.is_ascii_hexdigit())
+        {
+            return Err("That dictionary pack entry is not downloadable.".into());
+        }
         let agent = lekhok_core::ai::http_agent();
         let response = agent
             .get(entry.url)
@@ -331,7 +384,7 @@ impl DictionaryState {
                 .unwrap_or(true);
             if should_emit {
                 let _ = app.emit(
-                    DOWNLOAD_EVENT,
+                    event_name,
                     serde_json::json!({
                         "id": entry.id,
                         "phase": "downloading",
@@ -361,7 +414,7 @@ impl DictionaryState {
             return Err("The dictionary download failed SHA-256 verification.".into());
         }
         let _ = app.emit(
-            DOWNLOAD_EVENT,
+            event_name,
             serde_json::json!({
                 "id": entry.id,
                 "phase": "verified",
@@ -369,6 +422,16 @@ impl DictionaryState {
                 "total": entry.bytes,
             }),
         );
+        Ok(())
+    }
+
+    fn download_verified(
+        &self,
+        app: &AppHandle,
+        entry: &DictionaryCatalogPack,
+        temp_path: &Path,
+    ) -> Result<DictionaryStatus, String> {
+        self.fetch_verified(app, entry, temp_path, DOWNLOAD_EVENT)?;
         let status =
             self.install_from_path_checked(app, temp_path, Some((entry.id, entry.version)))?;
         let _ = app.emit(
@@ -379,6 +442,95 @@ impl DictionaryState {
             }),
         );
         Ok(status)
+    }
+
+    /// Explicit user-triggered sync of the shared side dictionary from the
+    /// public release catalog. Verifies exact bytes and SHA-256, then writes a
+    /// separate local cache file; never touches the primary offline pack and
+    /// never uploads anything.
+    pub fn shared_sync(&self, app: &AppHandle) -> Result<DictionaryStatus, String> {
+        if self.downloading.swap(true, Ordering::SeqCst) {
+            return Err("A dictionary pack download is already in progress.".into());
+        }
+        let result = self.shared_sync_inner(app);
+        self.downloading.store(false, Ordering::SeqCst);
+        result
+    }
+
+    fn shared_sync_inner(&self, app: &AppHandle) -> Result<DictionaryStatus, String> {
+        let entry = shared_catalog_entry();
+        let app_data = app
+            .path()
+            .app_data_dir()
+            .map_err(|error| format!("No app data folder: {error}"))?;
+        fs::create_dir_all(&app_data).map_err(|error| error.to_string())?;
+        let destination = app_data.join(SHARED_PACK_FILE_NAME);
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let temp_path = app_data.join(format!(
+            "shared-dictionary-{}-{nonce}.download.tmp",
+            std::process::id()
+        ));
+        let fetched = self.fetch_verified(app, entry, &temp_path, SHARED_SYNC_EVENT);
+        if let Err(error) = fetched {
+            let _ = fs::remove_file(&temp_path);
+            let _ = app.emit(
+                SHARED_SYNC_EVENT,
+                serde_json::json!({
+                    "id": entry.id,
+                    "phase": "error",
+                    "message": error,
+                }),
+            );
+            return Err(error);
+        }
+        let outcome = (|| -> Result<DictionaryStatus, String> {
+            let bytes = fs::read(&temp_path).map_err(|error| error.to_string())?;
+            let (data, lexicon, mut status) = parse_and_build(bytes.clone(), &destination)?;
+            if data.id != entry.id || data.version != entry.version {
+                return Err("The synced side dictionary does not match the catalog entry.".into());
+            }
+            let tmp = destination.with_extension("lekhokdict.tmp");
+            fs::write(&tmp, &bytes).map_err(|error| error.to_string())?;
+            fs::rename(&tmp, &destination).map_err(|error| {
+                let _ = fs::remove_file(&tmp);
+                error.to_string()
+            })?;
+            status.path = destination.to_string_lossy().into_owned();
+            if let Ok(mut cache) = self.cache.lock() {
+                cache.shared_status = status.clone();
+                cache.shared_data = Some(Arc::new(data));
+                cache.shared_lexicon = Some(Arc::new(lexicon));
+            }
+            Ok(status)
+        })();
+        let _ = fs::remove_file(&temp_path);
+        match outcome {
+            Ok(status) => {
+                let _ = app.emit(
+                    SHARED_SYNC_EVENT,
+                    serde_json::json!({
+                        "id": entry.id,
+                        "phase": "installed",
+                        "version": status.version,
+                    }),
+                );
+                Ok(status)
+            }
+            Err(error) => {
+                let _ = app.emit(
+                    SHARED_SYNC_EVENT,
+                    serde_json::json!({
+                        "id": entry.id,
+                        "phase": "error",
+                        "message": error,
+                    }),
+                );
+                Err(error)
+            }
+        }
     }
 
     pub fn reverify_existing(&self, app: &tauri::AppHandle) -> Result<DictionaryStatus, String> {
@@ -440,11 +592,37 @@ impl DictionaryState {
         Some((status, entries))
     }
 
+    pub fn shared_status(&self) -> DictionaryStatus {
+        self.cache
+            .lock()
+            .map(|cache| cache.shared_status.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn shared_lookup(&self, query: &str) -> Option<(DictionaryStatus, Vec<DictionaryEntry>)> {
+        let (lexicon, status) = {
+            let cache = self.cache.lock().ok()?;
+            (cache.shared_lexicon.clone()?, cache.shared_status.clone())
+        };
+        let entries = lexicon.lookup(query);
+        if entries.is_empty() {
+            return None;
+        }
+        Some((status, entries))
+    }
+
     pub fn typo_fixes(&self, text: &str) -> Vec<DictionaryTypoFix> {
         self.lexicon()
             .map(|lexicon| lexicon.typo_fixes(text))
             .unwrap_or_default()
     }
+}
+
+fn shared_pack_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|dir| dir.join(SHARED_PACK_FILE_NAME))
 }
 
 fn pack_path(app: &tauri::AppHandle) -> Option<PathBuf> {
@@ -555,6 +733,50 @@ mod tests {
             sample.sha256,
             "e58f204c7510c8bc7019420fb998e32f898a814ad642f8f9b525765b32424cfe"
         );
+    }
+
+    #[test]
+    fn shared_lookup_uses_separate_shared_cache_only() {
+        let state = DictionaryState::new();
+        assert!(state.shared_lookup("receive").is_none());
+        let (data, lexicon, status) =
+            parse_and_build(test_pack_json(), Path::new("shared.lekhokdict")).unwrap();
+        {
+            let mut cache = state.cache.lock().unwrap();
+            cache.shared_status = status;
+            cache.shared_data = Some(Arc::new(data));
+            cache.shared_lexicon = Some(Arc::new(lexicon));
+        }
+        let (found_status, entries) = state.shared_lookup("receive").expect("shared cache lookup");
+        assert_eq!(found_status.id, "test-open-dict");
+        assert_eq!(entries.len(), 1);
+        // The shared side cache is separate from the primary offline pack.
+        assert!(state.lookup("receive").is_none());
+        assert!(!state.shared_status().id.is_empty());
+    }
+
+    #[test]
+    fn shared_catalog_is_pinned_to_release_repo() {
+        assert_eq!(SHARED_CATALOG.len(), 1);
+        let entry = shared_catalog_entry();
+        assert_eq!(entry.id, "lekhok-shared-side");
+        assert_eq!(entry.version, "2026.12.18");
+        assert!(entry
+            .url
+            .starts_with("https://github.com/rjruet/compilot-release/releases/download/shared-dictionary-2026.12.18/"));
+        assert!(entry.release_url.starts_with(
+            "https://github.com/rjruet/compilot-release/releases/tag/shared-dictionary-2026.12.18"
+        ));
+        assert_eq!(entry.bytes, 4_802);
+        assert_eq!(
+            entry.sha256,
+            "14ca7e8c827b42101b59abfbc5c3973e2813a14169b0a6aa4c2bc8a2628c7050"
+        );
+        assert_eq!(entry.sha256.len(), 64);
+        assert!(entry.entry_count > 0 && entry.valid_word_count > 0);
+        assert!(!entry.license.is_empty());
+        assert!(!entry.attribution.is_empty());
+        assert!(!entry.source.is_empty());
     }
 
     #[test]

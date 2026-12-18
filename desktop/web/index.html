@@ -620,6 +620,36 @@
                 <p class="ai-note" id="dictionaryCatalogStatus" role="status" aria-live="polite">
                   Checking available dictionary packs…
                 </p>
+                <div class="local-runtime">
+                  <span><strong>Shared side dictionary</strong> · <span id="sharedDictionaryStatus">Not synced</span></span>
+                  <span class="muted">Versioned <code>.lekhokdict</code> asset from <code>rjruet/compilot-release</code> · SHA-256 verified</span>
+                </div>
+                <p class="ai-note" id="sharedDictionaryLicense">
+                  Sync the public shared side dictionary for extra meanings. It is cached locally only after exact size and SHA-256 verification; no field text is uploaded.
+                </p>
+                <div class="row">
+                  <button class="ghost" id="sharedDictionarySync" type="button">Sync shared dictionary</button>
+                  <button class="ghost" id="sharedDictionaryRelease" type="button">Release page</button>
+                </div>
+                <div class="download-progress" id="sharedDictionaryProgress" hidden>
+                  <div class="download-bar"><span id="sharedDictionaryProgressBar"></span></div>
+                  <span class="muted" id="sharedDictionaryProgressText">Starting…</span>
+                </div>
+                <p class="ai-note" id="sharedDictionaryHint" role="status" aria-live="polite">
+                  Lookup order: installed offline pack, then the synced shared side dictionary, then optional explicit AI fallback.
+                </p>
+                <div class="local-runtime">
+                  <span><strong>Shared dictionary suggestions</strong></span>
+                  <span class="muted" id="sharedSuggestionsCount">0 pending</span>
+                </div>
+                <p class="ai-note">
+                  New meanings enter only through the explicit <strong>Suggest to shared dictionary</strong> action and review before a later pack release. Exported suggestions contain only the selected word, meanings/translations and license metadata — never field text, app names or secrets.
+                </p>
+                <div class="local-model-list" id="sharedSuggestionsList"></div>
+                <div class="row">
+                  <button class="ghost" id="sharedSuggestionsExport" type="button" disabled>Export suggestions…</button>
+                  <button class="ghost" id="sharedSuggestionsClear" type="button" disabled>Clear suggestions</button>
+                </div>
                 <label class="toggle-row">
                   <input id="dictionaryMeanings" type="checkbox" />
                   <span>
@@ -1673,10 +1703,64 @@
       </header>
       <p class="meaning-status" id="meaningStatus" role="status" aria-live="polite"></p>
       <div class="meaning-body" id="meaningBody"></div>
+      <form class="meaning-suggest-form" id="meaningSuggestForm" hidden>
+        <div class="sheet-section-head">
+          <h3>Suggest to shared dictionary</h3>
+          <span class="muted">Saved locally for review · nothing is uploaded</span>
+        </div>
+        <label class="field">
+          <span>Word or phrase</span>
+          <input id="suggestWord" type="text" readonly spellcheck="false" />
+        </label>
+        <div class="row">
+          <label class="field">
+            <span>Language</span>
+            <select id="suggestLanguage">
+              <option value="en">English</option>
+              <option value="bn">Bengali</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Part of speech</span>
+            <input id="suggestPos" type="text" spellcheck="false" placeholder="noun, verb…" />
+          </label>
+        </div>
+        <label class="field wide">
+          <span>Meanings (one per line)</span>
+          <textarea id="suggestMeanings" rows="2" spellcheck="false"></textarea>
+        </label>
+        <label class="field wide">
+          <span>Translations (one per line)</span>
+          <textarea id="suggestTranslations" rows="2" spellcheck="false"></textarea>
+        </label>
+        <div class="row">
+          <label class="field">
+            <span>Source</span>
+            <input id="suggestSource" type="text" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span>License</span>
+            <input id="suggestLicense" type="text" spellcheck="false" />
+          </label>
+        </div>
+        <label class="field wide">
+          <span>Attribution</span>
+          <input id="suggestAttribution" type="text" spellcheck="false" />
+        </label>
+        <p class="ai-note">
+          Only this word, meaning/translation text and license metadata are saved — field text, app names and secrets are never included. Review/export pending suggestions in Settings → Offline Dictionary.
+        </p>
+        <div class="row">
+          <button class="ghost" id="meaningSuggestSave" type="button">Save suggestion</button>
+          <button class="ghost" id="meaningSuggestCancel" type="button">Cancel</button>
+        </div>
+        <p class="ai-note" id="meaningSuggestStatus" role="status" aria-live="polite"></p>
+      </form>
       <footer class="meaning-foot">
         <span class="muted" id="meaningAttribution"></span>
         <div class="row">
           <button class="ghost" id="meaningAiExplain" type="button" hidden>Ask AI for Bengali explanation</button>
+          <button class="ghost" id="meaningSuggest" type="button" hidden>Suggest to shared dictionary</button>
           <button class="ghost" id="meaningCopy" type="button">Copy</button>
         </div>
       </footer>

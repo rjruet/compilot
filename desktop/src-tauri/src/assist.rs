@@ -6880,26 +6880,80 @@ fn is_meaning_word_char(ch: char) -> bool {
         || ch == '\u{2019}'
 }
 
+fn caret_word_from_line(line: &str) -> String {
+    let line = line.trim_end();
+    let start = line
+        .char_indices()
+        .rev()
+        .take_while(|(_, ch)| is_meaning_word_char(*ch))
+        .last()
+        .map(|(index, _)| index);
+    match start {
+        Some(start) => line[start..].trim().to_string(),
+        None => String::new(),
+    }
+}
+
+/// Explicit-shortcut selection capture. Privacy metadata is checked before
+/// any text is read. Order: UIA selection, then a bounded clipboard copy with
+/// the previous clipboard restored, then the caret word as a last fallback.
+/// Never runs on the typing path or reads in the background.
 pub(crate) fn read_meaning_surface() -> Option<MeaningSurface> {
-    let field = read_selection_field().or_else(read_focused_field)?;
+    // Privacy gates first (metadata-only caret surface).
+    let metadata = read_caret_surface(false)?;
+    if metadata.field_kind.is_sensitive()
+        || PrivacyPolicy::default().app_blocked(Some(&metadata.app_id))
+    {
+        return None;
+    }
+    let anchor = Some((
+        metadata.caret.left,
+        metadata.caret.top,
+        metadata.caret.right,
+        metadata.caret.bottom,
+    ));
+
+    // 1. Native UIA selection.
+    if let Some(field) = read_selection_field() {
+        if field.field_kind.is_sensitive() {
+            return None;
+        }
+        if let Some(selection) = field
+            .selection
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+        {
+            return Some(MeaningSurface {
+                query: selection.to_string(),
+                field_kind: field.field_kind,
+                app_id: field.app_id,
+                anchor: field
+                    .caret
+                    .map(|rect| (rect.left, rect.top, rect.right, rect.bottom))
+                    .or(anchor),
+            });
+        }
+    }
+
+    // 2. Explicit-shortcut clipboard copy fallback, bounded and restored.
+    if let Some(copied) = clipboard_copy_selection_bounded() {
+        if !copied.trim().is_empty() {
+            return Some(MeaningSurface {
+                query: copied,
+                field_kind: metadata.field_kind,
+                app_id: metadata.app_id,
+                anchor,
+            });
+        }
+    }
+
+    // 3. Optional caret word from the focused field.
+    let field = read_focused_field()?;
     if field.field_kind.is_sensitive() {
         return None;
     }
-    let query = if let Some(selection) = field.selection.as_deref() {
-        selection.trim().to_string()
-    } else {
-        let line = field.line.trim_end();
-        let bytes = line
-            .char_indices()
-            .rev()
-            .take_while(|(_, ch)| is_meaning_word_char(*ch))
-            .last()
-            .map(|(index, _)| index);
-        match bytes {
-            Some(start) => line[start..].trim().to_string(),
-            None => String::new(),
-        }
-    };
+    let query = caret_word_from_line(&field.line);
     if query.is_empty() {
         return None;
     }
@@ -6909,8 +6963,88 @@ pub(crate) fn read_meaning_surface() -> Option<MeaningSurface> {
         app_id: field.app_id,
         anchor: field
             .caret
-            .map(|rect| (rect.left, rect.top, rect.right, rect.bottom)),
+            .map(|rect| (rect.left, rect.top, rect.right, rect.bottom))
+            .or(anchor),
     })
+}
+
+#[cfg(windows)]
+fn send_ctrl_c() -> Result<(), String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL,
+    };
+    const VK_C: u16 = 0x43;
+    let mut events: [INPUT; 4] = unsafe { std::mem::zeroed() };
+    for (index, (vk, up)) in [
+        (VK_CONTROL, false),
+        (VK_C, false),
+        (VK_C, true),
+        (VK_CONTROL, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        events[index].r#type = INPUT_KEYBOARD;
+        events[index].Anonymous.ki = KEYBDINPUT {
+            wVk: vk,
+            wScan: 0,
+            dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
+            time: 0,
+            dwExtraInfo: 0,
+        };
+    }
+    let sent = unsafe {
+        SendInput(
+            events.len() as u32,
+            events.as_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
+        )
+    } as usize;
+    if sent == 0 {
+        return Err("Windows refused the copy chord.".to_string());
+    }
+    Ok(())
+}
+
+/// Copy the current selection through the clipboard, wait a bounded time, keep
+/// at most MAX_LOOKUP_CHARS + 1 characters, then restore the previous clipboard
+/// formats exactly. Only runs after privacy metadata allowed the explicit
+/// meaning shortcut. Nothing is logged or persisted.
+#[cfg(windows)]
+fn clipboard_copy_selection_bounded() -> Option<String> {
+    let previous = unsafe { capture_clipboard() };
+    let _ = write_clipboard_text("");
+    let sent = send_ctrl_c().is_ok();
+    let mut copied = None;
+    if sent {
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_millis(35));
+            if let Some(text) = read_clipboard_text() {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    copied = Some(
+                        trimmed
+                            .chars()
+                            .take(lekhok_core::lexicon::MAX_LOOKUP_CHARS + 1)
+                            .collect(),
+                    );
+                    break;
+                }
+            }
+        }
+    }
+    match previous {
+        Some(snapshot) => unsafe { restore_clipboard(&snapshot) },
+        None => {
+            let _ = write_clipboard_text("");
+        }
+    }
+    copied
+}
+
+#[cfg(not(windows))]
+fn clipboard_copy_selection_bounded() -> Option<String> {
+    None
 }
 
 pub(crate) fn foreground_process_id() -> Option<u32> {
@@ -10982,6 +11116,15 @@ mod tests {
             1
         )
         .is_empty());
+    }
+
+    #[test]
+    fn caret_word_extraction_handles_bengali_and_punctuation() {
+        assert_eq!(super::caret_word_from_line("hello world"), "world");
+        assert_eq!(super::caret_word_from_line("hello   "), "hello");
+        assert_eq!(super::caret_word_from_line("আমি ভালো আছি"), "আছি");
+        assert_eq!(super::caret_word_from_line("word, "), "");
+        assert_eq!(super::caret_word_from_line("dont"), "dont");
     }
 
     #[test]

@@ -25,6 +25,49 @@ approved builds to `rjruet/compilot-release`. Hosted CI passes with the Node 24
 action majors (run 44924661810), including the NSIS installer and debug APK.
 See `docs/release-setup.md` for the secrets and signing setup.
 
+## 2026-12-18 - System-wide shared dictionary meanings and side-dictionary sync (Slice C)
+
+- **Selection capture:** `assist::read_meaning_surface` checks privacy
+  metadata first (`read_caret_surface(false)`), then uses the native UIA
+  selection, then an explicit-shortcut bounded clipboard copy fallback
+  (`Ctrl+C` via `SendInput`, clipboard formats snapshotted and restored
+  exactly, max 161 chars), then the caret word. No background reads, logs or
+  persistence; every path still runs field/site/secret gates. Explicit meaning
+  lookup no longer requires the app to be enabled/not-disabled in suggestion
+  settings; only the privacy block list, sensitive fields/sites and secrets
+  refuse it.
+- **Lookup order:** `compute_definition` checks the installed offline pack,
+  then the synced shared side dictionary cache, then optional AI fallback only
+  on an explicit shortcut with meanings/AI enabled, not incognito and not
+  sensitive. `DefinitionResult.source` now distinguishes `shared`; editor and
+  external meaning popups badge it **Shared dictionary** and show its license
+  and attribution.
+- **Shared side dictionary:** added pinned `SHARED_CATALOG` entry
+  `lekhok-shared-side` `2026.12.18` pointing to the public
+  `rjruet/compilot-release` release tag `shared-dictionary-2026.12.18`
+  (`lekhok-shared-side-2026.12.18.lekhokdict`, 4,802 bytes, 24 entries,
+  SHA-256 `14ca7e8c…7050`). The asset and `SHA256SUMS.txt` were published in
+  the public release repo. `DictionaryState` caches it separately
+  (`shared-dictionary.lekhokdict`), reuses the same HTTPS size/SHA-256
+  verification path (`shared_sync`), and exposes exact size/hash-verified lookup
+  without touching the primary pack. Settings → Offline Dictionary shows the
+  shared side dictionary, **Sync shared dictionary**, progress, release link
+  and a metadata-only status line.
+- **Suggest to shared dictionary:** both editor and external meaning popups
+  offer an explicit suggestion action; the editor opens a review/edit form
+  (word/phrase, language, POS, meanings, translations, source, license,
+  attribution) and the external popup shows a two-step review before saving.
+  Payloads are sanitized/bounded and rejected if they contain links, emails,
+  secrets or field text; nothing auto-uploads. Suggestions are stored only in
+  local `shared-dictionary-suggestions.json`, listed for review in Settings,
+  with explicit Export JSON and Clear actions for the next pack release.
+- **Tests:** desktop Rust **164 passed / 5 ignored** (+4: caret-word extraction,
+  shared-catalog pin, separate shared-cache lookup, contribution sanitization);
+  npm build + **80 tests** (+2 static selection-capture/shared-dictionary UI
+  tests); core unchanged **195 passed / 2 ignored**; fmt PASS. Live
+  installed-app selection/clipboard/sync UI checks and public artifact checks
+  remain pending; no workflow **Verified**.
+
 ## 2026-12-18 - Stable local-first ghost and anchored typo/grammar chips (Slice B)
 
 - **Frozen pending AI:** `assist.rs` no longer paints streamed partials,
