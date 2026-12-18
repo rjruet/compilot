@@ -4,6 +4,12 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - v0.1.23-preview release prep
+
+- [x] PR #89 merged (`0112b07`, opt-in metadata-only GitHub issue reporting); `node scripts/verify-version.mjs v0.1.23-preview` PASS (`version=0.1.23-preview`, `version_code=123`) across core/desktop/Android/tauri/package versions and lockfiles; Android native core rebuilt 3 ABIs + `android/core-artifacts.json` synced (core 0.1.23-preview) + core sync PASS; release notes `docs/release-notes/0.1.23-preview.md` written.
+- [x] Post-bump reruns: core **189 passed / 2 ignored**; desktop **140 passed / 5 ignored**; npm build + **62 tests**; Android **29 JVM tests** + debug APK **BUILD SUCCESSFUL**; version verifier + Android core sync PASS.
+- [ ] Tag `v0.1.23-preview`, release workflow publish, downloaded asset `SHA256SUMS.txt`/`--build-info` verification, live issue-report preview/consent/open/cancel UI check, and installed public-artifact/clean-profile checks pending; no workflow Verified.
+
 ## 2026-12-18 - Phase 3 opt-in metadata-only GitHub issue reporting
 
 - [x] `issue_report.rs`: fixed public destination `https://github.com/rjruet/compilot/issues/new`; local-only builder with app version, OS/architecture, build profile, six boolean feature flags and five newest deduplicated issue metadata entries; no HTTP client, token, logging, automatic build/send or telemetry; **6 unit tests** cover scrubbing (URLs/emails/paths/tokens/cards/control chars), bounds (5 entries, body/URL limits), environment/flags, fingerprint stability/change, URL encoding and UTC formatting.
