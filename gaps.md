@@ -1,7 +1,7 @@
 # Gap Analysis — Lekhok vs Lightkey & Typeahead
 
 **Original date:** 2026-11-21
-**Last revised:** 2026-12-18 (Slice B: stable local-first ghost + anchored typo/grammar chips; Slice A: Google AI Studio Gemini model discovery + reliable AI connectivity; prior v0.1.27-preview publication: GitHub issue management)
+**Last revised:** 2026-12-18 (Slice C: system-wide shared dictionary meanings; Slice B: stable local-first ghost + anchored typo/grammar chips; Slice A: Google AI Studio Gemini model discovery + reliable AI connectivity; prior v0.1.27-preview publication: GitHub issue management)
 **Project:** `compilot` — shipping as **Lekhok** (on-device Bengali + English predictive writer)
 **Compared with:** [Lightkey](https://www.lightkey.io/) (Windows predictive text) and [Typeahead](https://www.typeahead.ai/) (macOS local-LLM autocomplete)
 **Method:** Public product pages read on 2026-11-21, plus the repository's README, `docs/`, and source. Competitor entries are their published claims. "Lekhok today" is what the code actually does, not what the roadmap intends.
@@ -220,6 +220,28 @@ Android test pending; no workflow Verified. PR #71 subsequently merged to main
 Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
+
+**Revision 58 (2026-12-18, Slice C — system-wide shared dictionary meanings):**
+`assist::read_meaning_surface` now checks privacy metadata before reading any
+text, then tries UIA selection, an explicit-shortcut bounded clipboard copy
+fallback with exact clipboard snapshot restore, and the caret word. Explicit
+meaning lookup no longer requires per-app suggestion enablement; privacy block
+list, sensitive/site rules, secrets and incognito still refuse it. Lookup order
+is installed offline pack → synced shared side dictionary cache → optional AI
+fallback on the explicit shortcut when meanings/AI are enabled. Added pinned
+`SHARED_CATALOG` entry `lekhok-shared-side` `2026.12.18` pointing to public
+`rjruet/compilot-release` release `shared-dictionary-2026.12.18`
+(`lekhok-shared-side-2026.12.18.lekhokdict`, 4,802 bytes, 24 entries, SHA-256
+`14ca7e8c827b42101b59abfbc5c3973e2813a14169b0a6aa4c2bc8a2628c7050`), published
+with SHA256SUMS; separate verified local cache and cache-first lookup without
+touching the primary pack. Settings → Offline Dictionary shows shared side
+dictionary status/Sync and pending suggestions review/Export/Clear; editor and
+external meaning popups have explicit **Suggest to shared dictionary** review
+flows with sanitized/bounded local-only payloads excluding field text, links,
+emails and secrets; no auto upload. Evidence: desktop Rust **164 passed / 5
+ignored** (+4), npm build + **80 tests** (+2 static), core unchanged **195 / 2
+ignored**, fmt PASS. Live installed UI/clipboard/sync/export checks remain
+pending; no workflow Verified.
 
 **Revision 57 (2026-12-18, Slice B — stable local-first ghost + anchored chips):**
 The external inline ghost no longer repaints token-by-token: pending AI freezes

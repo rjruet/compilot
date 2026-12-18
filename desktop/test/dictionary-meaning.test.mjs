@@ -286,6 +286,107 @@ test("Keyboard shortcuts panel exposes configurable meaning shortcut and registr
   assert.match(index, /id="meaningAiExplain"/);
 });
 
+test("system-wide meaning capture uses privacy-gated UIA, clipboard restore and caret fallback", () => {
+  const assistRust = readFileSync(new URL("../src-tauri/src/assist.rs", import.meta.url), "utf8");
+  const start = assistRust.indexOf("pub(crate) fn read_meaning_surface()");
+  const end = assistRust.indexOf("fn send_ctrl_c()", start);
+  assert.ok(start >= 0 && end > start);
+  const surface = assistRust.slice(start, end);
+  // Privacy metadata gate first, then native UIA selection, bounded clipboard
+  // copy with restore, then the caret word fallback.
+  const metadata = surface.indexOf("read_caret_surface(false)?");
+  const uiaSelection = surface.indexOf("read_selection_field()");
+  const clipboard = surface.indexOf("clipboard_copy_selection_bounded()");
+  const caretWord = surface.indexOf("read_focused_field()");
+  assert.ok(metadata >= 0 && metadata < uiaSelection && uiaSelection < clipboard && clipboard < caretWord);
+  assert.match(assistRust, /fn send_ctrl_c\(\)/);
+  assert.match(assistRust, /capture_clipboard\(\)/);
+  assert.match(assistRust, /restore_clipboard\(&snapshot\)/);
+  assert.match(assistRust, /MAX_LOOKUP_CHARS \+ 1/);
+  assert.match(assistRust, /fn caret_word_from_line/);
+  assert.doesNotMatch(surface, /std::fs::write|log::|println!/);
+});
+
+test("shared side dictionary sync, catalog pins and suggestion review are wired", () => {
+  const meaningPopup = readFileSync(new URL("../web/meaning-popup.html", import.meta.url), "utf8");
+  for (const id of [
+    "sharedDictionaryStatus",
+    "sharedDictionaryLicense",
+    "sharedDictionarySync",
+    "sharedDictionaryRelease",
+    "sharedDictionaryProgress",
+    "sharedDictionaryHint",
+    "sharedSuggestionsCount",
+    "sharedSuggestionsList",
+    "sharedSuggestionsExport",
+    "sharedSuggestionsClear",
+    "meaningSuggest",
+    "meaningSuggestForm",
+    "suggestWord",
+    "suggestLanguage",
+    "suggestPos",
+    "suggestMeanings",
+    "suggestTranslations",
+    "suggestSource",
+    "suggestLicense",
+    "suggestAttribution",
+    "meaningSuggestSave",
+    "meaningSuggestCancel",
+    "meaningSuggestStatus",
+  ]) {
+    assert.match(index, new RegExp(`id="${id}"`));
+  }
+  assert.match(index, /Sync shared dictionary/);
+  assert.match(index, /Suggest to shared dictionary/);
+  assert.match(main, /interface SharedDictionaryInfoView/);
+  assert.match(main, /function syncSharedDictionary/);
+  assert.match(main, /"shared_dictionary_status"/);
+  assert.match(main, /"shared_dictionary_sync"/);
+  assert.match(main, /"shared_dictionary_open_release"/);
+  assert.match(main, /"shared_dictionary_suggest"/);
+  assert.match(main, /"shared_dictionary_suggestions"/);
+  assert.match(main, /"shared_dictionary_suggestions_clear"/);
+  assert.match(main, /"shared_dictionary_suggestions_export"/);
+  assert.match(main, /Shared dictionary/);
+  assert.match(main, /lekhok-shared-dictionary-sync/);
+  assert.match(rustMain, /struct SharedDictionaryInfo/);
+  assert.match(rustMain, /fn shared_dictionary_status/);
+  assert.match(rustMain, /async fn shared_dictionary_sync/);
+  assert.match(rustMain, /fn shared_dictionary_suggest/);
+  assert.match(rustMain, /fn sanitize_shared_suggestion/);
+  assert.match(rustMain, /shared_dictionary_suggestions_export/);
+  assert.match(rustMain, /source: "shared"\.into\(\)/);
+  assert.match(rustMain, /dictionary\.shared_lookup\(&query\)/);
+  assert.match(rustMain, /SHARED_SUGGESTIONS_FILE/);
+  assert.match(rustMain, /shared_suggestions_path/);
+  assert.match(rustMain, /fn meaning_app_allowed[\s\S]{0,200}app_blocked/);
+  assert.doesNotMatch(
+    rustMain.slice(
+      rustMain.indexOf("fn meaning_app_allowed"),
+      rustMain.indexOf("const MEANING_POPUP_WIDTH"),
+    ),
+    /app_enabled_in_settings|is_app_disabled/,
+  );
+  // Shared side dictionary is a pinned .lekhokdict asset in the public release repo.
+  assert.match(dictionary, /pub const SHARED_CATALOG/);
+  assert.match(dictionary, /lekhok-shared-side/);
+  assert.match(dictionary, /shared-dictionary-2026\.12\.18\/lekhok-shared-side-2026\.12\.18\.lekhokdict/);
+  assert.match(dictionary, /14ca7e8c827b42101b59abfbc5c3973e2813a14169b0a6aa4c2bc8a2628c7050/);
+  assert.match(dictionary, /4_802/);
+  assert.match(dictionary, /fn shared_sync_inner/);
+  assert.match(dictionary, /fn shared_lookup/);
+  assert.match(dictionary, /SHARED_PACK_FILE_NAME/);
+  // External popup shows the shared source and stages a reviewed suggestion.
+  assert.match(meaningPopup, /Shared dictionary/);
+  assert.match(meaningPopup, /id="suggestReview"/);
+  assert.match(meaningPopup, /dictionary_shared_suggest/);
+  assert.match(meaningPopup, /Nothing was uploaded/);
+  // No automatic upload or typing-path trigger for shared suggestions.
+  const inputStart = main.indexOf('editor.addEventListener("input"');
+  const inputHandler = main.slice(inputStart, main.indexOf('editor.addEventListener("scroll"', inputStart));
+  assert.doesNotMatch(inputHandler, /shared_dictionary_suggest|shared_dictionary_sync/);
+});
+
 test("dictionary typo fixes are accepted at typo priority and labeled", () => {
   assert.match(main, /fix\.source === "dictionary"/);
   assert.match(main, /if \(source === "dictionary"\) return "dictionary";/);

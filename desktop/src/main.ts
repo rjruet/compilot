@@ -404,6 +404,31 @@ const dictionaryDownloadProgress = element<HTMLDivElement>("dictionaryDownloadPr
 const dictionaryDownloadBar = element<HTMLSpanElement>("dictionaryDownloadBar");
 const dictionaryDownloadText = element<HTMLSpanElement>("dictionaryDownloadText");
 const dictionaryCatalogStatus = element<HTMLElement>("dictionaryCatalogStatus");
+const sharedDictionaryStatus = element<HTMLElement>("sharedDictionaryStatus");
+const sharedDictionaryLicense = element<HTMLElement>("sharedDictionaryLicense");
+const sharedDictionarySync = element<HTMLButtonElement>("sharedDictionarySync");
+const sharedDictionaryRelease = element<HTMLButtonElement>("sharedDictionaryRelease");
+const sharedDictionaryProgress = element<HTMLDivElement>("sharedDictionaryProgress");
+const sharedDictionaryProgressBar = element<HTMLSpanElement>("sharedDictionaryProgressBar");
+const sharedDictionaryProgressText = element<HTMLElement>("sharedDictionaryProgressText");
+const sharedDictionaryHint = element<HTMLElement>("sharedDictionaryHint");
+const sharedSuggestionsCount = element<HTMLElement>("sharedSuggestionsCount");
+const sharedSuggestionsList = element<HTMLDivElement>("sharedSuggestionsList");
+const sharedSuggestionsExport = element<HTMLButtonElement>("sharedSuggestionsExport");
+const sharedSuggestionsClear = element<HTMLButtonElement>("sharedSuggestionsClear");
+const meaningSuggest = element<HTMLButtonElement>("meaningSuggest");
+const meaningSuggestForm = element<HTMLFormElement>("meaningSuggestForm");
+const suggestWord = element<HTMLInputElement>("suggestWord");
+const suggestLanguage = element<HTMLSelectElement>("suggestLanguage");
+const suggestPos = element<HTMLInputElement>("suggestPos");
+const suggestMeanings = element<HTMLTextAreaElement>("suggestMeanings");
+const suggestTranslations = element<HTMLTextAreaElement>("suggestTranslations");
+const suggestSource = element<HTMLInputElement>("suggestSource");
+const suggestLicense = element<HTMLInputElement>("suggestLicense");
+const suggestAttribution = element<HTMLInputElement>("suggestAttribution");
+const meaningSuggestSave = element<HTMLButtonElement>("meaningSuggestSave");
+const meaningSuggestCancel = element<HTMLButtonElement>("meaningSuggestCancel");
+const meaningSuggestStatus = element<HTMLElement>("meaningSuggestStatus");
 const learnedDataSummary = element<HTMLElement>("learnedDataSummary");
 const learnedDataProfilePath = element<HTMLElement>("learnedDataProfilePath");
 const learnedDataSearch = element<HTMLInputElement>("learnedDataSearch");
@@ -2550,6 +2575,188 @@ async function removeDictionaryPack(): Promise<void> {
   }
 }
 
+interface SharedDictionaryInfoView {
+  installed: boolean;
+  id: string;
+  version: string;
+  availableVersion: string;
+  license: string;
+  source: string;
+  attribution: string;
+  entryCount: number;
+  validWordCount: number;
+  sha256: string;
+  path: string;
+  releaseUrl: string;
+  bytes: number;
+}
+
+interface SharedDictionarySyncEvent {
+  id: string;
+  phase: "downloading" | "verified" | "installed" | "error";
+  downloaded?: number;
+  total?: number;
+  version?: string;
+  message?: string;
+}
+
+interface SharedDictionarySuggestionView {
+  query: string;
+  language: string;
+  pos: string;
+  meanings: string[];
+  translations: string[];
+  source: string;
+  attribution: string;
+  license: string;
+  createdUnix: number;
+}
+
+let sharedDictionaryInfo: SharedDictionaryInfoView | null = null;
+let sharedDictionarySyncing = false;
+let sharedSuggestions: SharedDictionarySuggestionView[] = [];
+
+function renderSharedDictionary(info: SharedDictionaryInfoView): void {
+  sharedDictionaryInfo = info;
+  sharedDictionaryStatus.textContent = info.installed
+    ? `${info.id} ${info.version}`
+    : `Not synced (available ${info.availableVersion})`;
+  const details = info.installed
+    ? [
+        `${info.entryCount} entries`,
+        `${info.validWordCount} valid forms`,
+        info.license,
+        info.sha256 ? `SHA-256 ${info.sha256.slice(0, 16)}…` : "",
+      ]
+    : [`Available ${info.availableVersion}`, `${formatBytes(info.bytes)}`];
+  sharedDictionaryLicense.textContent = details.filter(Boolean).join(" · ");
+  sharedDictionarySync.disabled = sharedDictionarySyncing;
+  sharedDictionarySync.textContent = sharedDictionarySyncing
+    ? "Syncing…"
+    : info.installed
+      ? "Sync shared dictionary"
+      : "Sync shared dictionary";
+}
+
+async function loadSharedDictionaryStatus(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    renderSharedDictionary(
+      await invoke<SharedDictionaryInfoView>("shared_dictionary_status"),
+    );
+  } catch (error) {
+    sharedDictionaryHint.textContent = String(error);
+  }
+}
+
+async function syncSharedDictionary(): Promise<void> {
+  if (!window.__TAURI__ || sharedDictionarySyncing) return;
+  sharedDictionarySyncing = true;
+  sharedDictionaryProgress.hidden = false;
+  sharedDictionaryProgressBar.style.width = "0%";
+  sharedDictionaryProgressText.textContent = "Syncing shared dictionary…";
+  sharedDictionaryHint.textContent =
+    "Downloading and verifying the shared side dictionary; nothing is uploaded.";
+  if (sharedDictionaryInfo) renderSharedDictionary(sharedDictionaryInfo);
+  try {
+    const info = await invoke<SharedDictionaryInfoView>("shared_dictionary_sync");
+    sharedDictionarySyncing = false;
+    sharedDictionaryProgress.hidden = true;
+    renderSharedDictionary(info);
+    sharedDictionaryHint.textContent = `Synced ${info.id} ${info.version}. Lookups now check the installed pack, then this shared dictionary, then optional AI.`;
+    await loadDesktopSettings();
+    await loadSharedSuggestions();
+  } catch (error) {
+    sharedDictionarySyncing = false;
+    sharedDictionaryProgress.hidden = true;
+    sharedDictionaryHint.textContent = String(error);
+    if (sharedDictionaryInfo) renderSharedDictionary(sharedDictionaryInfo);
+  }
+}
+
+function renderSharedSuggestions(): void {
+  sharedSuggestionsList.replaceChildren();
+  const count = sharedSuggestions.length;
+  sharedSuggestionsCount.textContent = `${count} pending`;
+  sharedSuggestionsExport.disabled = count === 0;
+  sharedSuggestionsClear.disabled = count === 0;
+  for (const item of sharedSuggestions) {
+    const row = document.createElement("div");
+    row.className = "local-model";
+    const text = document.createElement("div");
+    text.className = "local-model-text";
+    const title = document.createElement("strong");
+    title.textContent = `${item.query} · ${item.language}${item.pos ? ` · ${item.pos}` : ""}`;
+    const meanings = document.createElement("small");
+    meanings.textContent = `Meanings: ${[...item.meanings, ...item.translations].join(" · ") || "(none)"}`;
+    const license = document.createElement("small");
+    license.textContent = [item.source, item.license, item.attribution]
+      .filter(Boolean)
+      .join(" · ");
+    text.append(title, meanings, license);
+    row.append(text);
+    sharedSuggestionsList.append(row);
+  }
+}
+
+async function loadSharedSuggestions(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    sharedSuggestions = await invoke<SharedDictionarySuggestionView[]>(
+      "shared_dictionary_suggestions",
+    );
+    renderSharedSuggestions();
+  } catch (error) {
+    sharedDictionaryHint.textContent = String(error);
+  }
+}
+
+async function exportSharedSuggestions(): Promise<void> {
+  if (!window.__TAURI__ || sharedSuggestions.length === 0) return;
+  try {
+    const path = await invoke<string | null>("shared_dictionary_suggestions_export");
+    if (path) {
+      sharedDictionaryHint.textContent = `Exported pending suggestions to ${path}. Nothing was uploaded.`;
+    }
+  } catch (error) {
+    sharedDictionaryHint.textContent = String(error);
+  }
+}
+
+async function clearSharedSuggestions(): Promise<void> {
+  if (!window.__TAURI__ || sharedSuggestions.length === 0) return;
+  if (!window.confirm(`Clear ${sharedSuggestions.length} pending shared-dictionary suggestion(s)?`)) {
+    return;
+  }
+  try {
+    await invoke("shared_dictionary_suggestions_clear");
+    sharedSuggestions = [];
+    renderSharedSuggestions();
+    sharedDictionaryHint.textContent = "Pending shared-dictionary suggestions cleared.";
+  } catch (error) {
+    sharedDictionaryHint.textContent = String(error);
+  }
+}
+
+function handleSharedDictionarySync(event: SharedDictionarySyncEvent): void {
+  if (event.phase === "downloading" || event.phase === "verified") {
+    const received = event.downloaded ?? 0;
+    const total = event.total ?? 0;
+    const percent = total > 0 ? Math.min(100, (received / total) * 100) : 0;
+    sharedDictionaryProgress.hidden = false;
+    sharedDictionaryProgressBar.style.width = `${percent.toFixed(1)}%`;
+    sharedDictionaryProgressText.textContent =
+      event.phase === "verified"
+        ? "SHA-256 verified. Caching…"
+        : `${formatBytes(received)} of ${formatBytes(total)}`;
+    return;
+  }
+  if (event.phase === "error") {
+    sharedDictionaryProgress.hidden = true;
+    sharedDictionaryHint.textContent = event.message ?? "Shared dictionary sync failed.";
+  }
+}
+
 type LearnedKind = "words" | "phrases" | "corrections";
 
 interface LearnedWordView {
@@ -3007,6 +3214,15 @@ let lastMeaningText = "";
 let meaningOpenedAt = 0;
 let meaningShortcutGuardUntil = 0;
 let meaningExplainQuery = "";
+let currentMeaningResult: DefinitionResultView | null = null;
+
+function hideMeaningSuggestForm(): void {
+  meaningSuggestForm.hidden = true;
+  meaningSuggestStatus.textContent = "";
+  meaningSuggestSave.disabled = false;
+  meaningSuggestSave.textContent = "Save suggestion";
+  if (currentMeaningResult) meaningSuggest.hidden = false;
+}
 
 function hideMeaningPopup(): void {
   meaningSeq += 1;
@@ -3016,7 +3232,10 @@ function hideMeaningPopup(): void {
   meaningAttribution.textContent = "";
   meaningSource.hidden = true;
   meaningAiExplain.hidden = true;
+  meaningSuggest.hidden = true;
+  meaningSuggestForm.hidden = true;
   meaningExplainQuery = "";
+  currentMeaningResult = null;
   lastMeaningText = "";
   meaningCopy.disabled = true;
 }
@@ -3043,16 +3262,24 @@ function currentMeaningQuery(): string {
 }
 
 function renderMeaningResult(result: DefinitionResultView, fallbackQuery: string): void {
+  currentMeaningResult = result;
   meaningWord.textContent = result.query || fallbackQuery || "Meaning";
   meaningBody.replaceChildren();
   lastMeaningText = "";
   meaningSource.hidden = true;
   meaningAttribution.textContent = "";
   meaningAiExplain.hidden = true;
-  if (result.source === "local") {
-    meaningSource.textContent = "Local dictionary";
+  meaningSuggest.hidden = true;
+  meaningSuggestForm.hidden = true;
+  meaningSuggestStatus.textContent = "";
+  if (result.source === "local" || result.source === "shared") {
+    meaningSource.textContent =
+      result.source === "shared" ? "Shared dictionary" : "Local dictionary";
     meaningSource.hidden = false;
-    meaningStatus.textContent = "";
+    meaningStatus.textContent =
+      result.source === "shared"
+        ? "Synced shared side dictionary · verified cache"
+        : "";
     meaningAttribution.textContent = [result.license, result.attribution]
       .filter(Boolean)
       .join(" · ");
@@ -3120,6 +3347,80 @@ function renderMeaningResult(result: DefinitionResultView, fallbackQuery: string
     meaningStatus.textContent = result.message || "No meaning found.";
   }
   meaningCopy.disabled = lastMeaningText.length === 0;
+  meaningSuggest.hidden = !(result.query || fallbackQuery || meaningWord.textContent || "").trim();
+}
+
+function suggestionLines(value: string): string[] {
+  return value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function openMeaningSuggestForm(): void {
+  const result = currentMeaningResult;
+  const query = (result?.query || meaningWord.textContent || "").trim();
+  if (!query) return;
+  const entries = result?.entries ?? [];
+  let meanings = entries.flatMap((entry) => entry.meanings ?? []);
+  let translations = entries.flatMap((entry) => entry.translations ?? []);
+  if (meanings.length === 0 && translations.length === 0 && result?.text?.trim()) {
+    meanings = [result.text.trim()];
+  }
+  const pos = entries.find((entry) => entry.pos)?.pos ?? "";
+  suggestWord.value = query;
+  suggestLanguage.value = /[\u0980-\u09FF]/.test(query) ? "bn" : "en";
+  suggestPos.value = pos;
+  suggestMeanings.value = [...new Set(meanings)].join("\n");
+  suggestTranslations.value = [...new Set(translations)].join("\n");
+  suggestSource.value =
+    result?.source === "ai"
+      ? "AI-assisted user suggestion (pending review)"
+      : "Lekhok user suggestion (pending review)";
+  suggestLicense.value = result?.license || "CC0-1.0";
+  suggestAttribution.value =
+    result?.attribution || "Lekhok contributor (pending review)";
+  meaningSuggestStatus.textContent =
+    "Review the contribution payload. Saving keeps it only in your local pending queue.";
+  meaningSuggestSave.disabled = false;
+  meaningSuggestSave.textContent = "Save suggestion";
+  meaningSuggestForm.hidden = false;
+  meaningSuggest.hidden = true;
+  suggestMeanings.focus();
+}
+
+async function saveMeaningSuggestion(): Promise<void> {
+  if (!window.__TAURI__) return;
+  const suggestion = {
+    query: suggestWord.value.trim(),
+    language: suggestLanguage.value,
+    pos: suggestPos.value.trim(),
+    meanings: suggestionLines(suggestMeanings.value),
+    translations: suggestionLines(suggestTranslations.value),
+    source: suggestSource.value.trim(),
+    attribution: suggestAttribution.value.trim(),
+    license: suggestLicense.value.trim(),
+  };
+  if (suggestion.meanings.length === 0 && suggestion.translations.length === 0) {
+    meaningSuggestStatus.textContent = "Add at least one meaning or translation.";
+    return;
+  }
+  meaningSuggestSave.disabled = true;
+  meaningSuggestSave.textContent = "Saving…";
+  try {
+    sharedSuggestions = await invoke<SharedDictionarySuggestionView[]>(
+      "shared_dictionary_suggest",
+      { suggestion },
+    );
+    renderSharedSuggestions();
+    meaningSuggestSave.textContent = "Saved";
+    meaningSuggestStatus.textContent =
+      "Saved locally in pending shared-dictionary suggestions for review. Nothing was uploaded.";
+  } catch (error) {
+    meaningSuggestSave.disabled = false;
+    meaningSuggestSave.textContent = "Save suggestion";
+    meaningSuggestStatus.textContent = String(error);
+  }
 }
 
 async function lookupMeaningFromEditor(): Promise<void> {
@@ -3130,10 +3431,13 @@ async function lookupMeaningFromEditor(): Promise<void> {
   const query = currentMeaningQuery();
   meaningPopup.hidden = false;
   meaningOpenedAt = performance.now();
+  currentMeaningResult = null;
   meaningWord.textContent = query || "Word meaning";
   meaningSource.hidden = true;
   meaningAttribution.textContent = "";
   meaningBody.replaceChildren();
+  meaningSuggest.hidden = true;
+  meaningSuggestForm.hidden = true;
   meaningCopy.disabled = true;
   lastMeaningText = "";
   if (!query) {
@@ -5237,6 +5541,32 @@ function wireEvents(): void {
   dictionaryRefresh.addEventListener("click", () => {
     void loadDictionaryStatus(true);
     void loadDictionaryCatalog();
+    void loadSharedDictionaryStatus();
+    void loadSharedSuggestions();
+  });
+  sharedDictionarySync.addEventListener("click", () => {
+    void syncSharedDictionary();
+  });
+  sharedDictionaryRelease.addEventListener("click", () => {
+    if (!window.__TAURI__) return;
+    void invoke("shared_dictionary_open_release").catch((error) => {
+      sharedDictionaryHint.textContent = String(error);
+    });
+  });
+  sharedSuggestionsExport.addEventListener("click", () => {
+    void exportSharedSuggestions();
+  });
+  sharedSuggestionsClear.addEventListener("click", () => {
+    void clearSharedSuggestions();
+  });
+  meaningSuggest.addEventListener("click", () => {
+    openMeaningSuggestForm();
+  });
+  meaningSuggestCancel.addEventListener("click", () => {
+    hideMeaningSuggestForm();
+  });
+  meaningSuggestSave.addEventListener("click", () => {
+    void saveMeaningSuggestion();
   });
   meaningClose.addEventListener("click", () => {
     hideMeaningPopup();
@@ -5295,6 +5625,14 @@ function wireEvents(): void {
   });
   void loadDictionaryStatus();
   void loadDictionaryCatalog();
+  void loadSharedDictionaryStatus();
+  void loadSharedSuggestions();
+  window.__TAURI__?.event?.listen<SharedDictionarySyncEvent>(
+    "lekhok-shared-dictionary-sync",
+    (event) => {
+      handleSharedDictionarySync(event.payload);
+    },
+  );
   void loadLearnedData();
   window.addEventListener("resize", () => renderInlineChips());
   window.__TAURI__?.event?.listen<{ mode?: string }>(

@@ -279,6 +279,19 @@
         overflow-wrap: anywhere;
         flex: 0 0 auto;
       }
+      #suggestReview {
+        padding: 8px 9px;
+        border: 1px solid var(--line-soft);
+        border-radius: 10px;
+        background: var(--surface);
+      }
+      #suggestPreview {
+        margin: 0 0 6px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
     </style>
   </head>
   <body>
@@ -292,8 +305,16 @@
       </div>
       <p id="status" role="status" aria-live="polite">Select a word and press the meaning shortcut.</p>
       <div id="body"></div>
+      <div id="suggestReview" hidden>
+        <p id="suggestPreview"></p>
+        <div class="actions">
+          <button id="suggestSave" class="ghost" type="button">Save suggestion</button>
+          <button id="suggestCancel" class="ghost" type="button">Cancel</button>
+        </div>
+      </div>
       <div class="actions">
         <button id="aiExplain" class="ghost" type="button" hidden>Ask AI for Bengali explanation</button>
+        <button id="suggest" class="ghost" type="button" hidden>Suggest to shared dictionary</button>
         <button id="openDict" class="ghost" type="button" hidden>Open Offline Dictionary</button>
         <button id="copy" class="ghost" type="button" hidden>Copy</button>
       </div>
@@ -310,6 +331,12 @@
       var copyButton = document.getElementById("copy");
       var aiButton = document.getElementById("aiExplain");
       var dictButton = document.getElementById("openDict");
+      var suggestButton = document.getElementById("suggest");
+      var suggestReview = document.getElementById("suggestReview");
+      var suggestPreview = document.getElementById("suggestPreview");
+      var suggestSave = document.getElementById("suggestSave");
+      var suggestCancel = document.getElementById("suggestCancel");
+      var pendingSuggestion = null;
       var themes = {
         dark: true,
         light: true,
@@ -339,6 +366,45 @@
         copyButton.hidden = true;
         aiButton.hidden = true;
         dictButton.hidden = true;
+        suggestButton.hidden = true;
+        suggestReview.hidden = true;
+        pendingSuggestion = null;
+      }
+
+      function buildSuggestion() {
+        var entries = Array.isArray(current.entries) ? current.entries : [];
+        var meanings = [];
+        var translations = [];
+        var pos = "";
+        entries.forEach(function (entry) {
+          (entry.meanings || []).forEach(function (line) {
+            var text = String(line || "").trim();
+            if (text && meanings.indexOf(text) === -1) meanings.push(text);
+          });
+          (entry.translations || []).forEach(function (line) {
+            var text = String(line || "").trim();
+            if (text && translations.indexOf(text) === -1) translations.push(text);
+          });
+          if (!pos && entry.pos) pos = String(entry.pos);
+        });
+        if (!meanings.length && !translations.length && current.text) {
+          var aiText = String(current.text).trim();
+          if (aiText) meanings.push(aiText);
+        }
+        var query = current.query || current.fallbackQuery || "";
+        return {
+          query: query,
+          language: /[\u0980-\u09FF]/.test(query) ? "bn" : "en",
+          pos: pos,
+          meanings: meanings,
+          translations: translations,
+          source:
+            current.source === "ai"
+              ? "AI-assisted user suggestion (pending review)"
+              : "Lekhok user suggestion (pending review)",
+          attribution: current.attribution || "Lekhok contributor (pending review)",
+          license: current.license || "CC0-1.0",
+        };
       }
 
       function render(result, askedAi) {
@@ -355,9 +421,13 @@
         status.textContent = "";
         var hasBengali = false;
         var entries = Array.isArray(current.entries) ? current.entries : [];
-        if (current.source === "local") {
-          badge.textContent = "Local dictionary";
+        if (current.source === "local" || current.source === "shared") {
+          badge.textContent =
+            current.source === "shared" ? "Shared dictionary" : "Local dictionary";
           badge.hidden = false;
+          if (current.source === "shared") {
+            status.textContent = "Synced shared side dictionary · verified cache";
+          }
           entries.forEach(function (entry) {
             var article = document.createElement("article");
             article.className = "entry";
@@ -437,6 +507,7 @@
         }
         copyButton.hidden = !lastCopy;
         copyButton.textContent = "Copy";
+        suggestButton.hidden = !(current.query || current.fallbackQuery);
       }
 
       function close() {
@@ -472,6 +543,46 @@
             .catch(function (error) {
               aiButton.disabled = false;
               aiButton.textContent = "Ask AI for Bengali explanation";
+              status.textContent = String(error);
+            });
+        });
+        suggestButton.addEventListener("click", function () {
+          if (!current) return;
+          pendingSuggestion = buildSuggestion();
+          var lines = pendingSuggestion.meanings.concat(pendingSuggestion.translations);
+          if (!lines.length) {
+            status.textContent = "There is no meaning to suggest yet.";
+            pendingSuggestion = null;
+            return;
+          }
+          suggestPreview.textContent =
+            "Review locally saved suggestion: " +
+            pendingSuggestion.query +
+            " — " +
+            lines.join(" · ") +
+            ". Nothing is uploaded.";
+          suggestReview.hidden = false;
+          suggestButton.hidden = true;
+        });
+        suggestCancel.addEventListener("click", function () {
+          pendingSuggestion = null;
+          suggestReview.hidden = true;
+          suggestButton.hidden = false;
+        });
+        suggestSave.addEventListener("click", function () {
+          if (!pendingSuggestion) return;
+          suggestSave.disabled = true;
+          bridge.core
+            .invoke("dictionary_shared_suggest", { suggestion: pendingSuggestion })
+            .then(function () {
+              suggestSave.disabled = false;
+              suggestReview.hidden = true;
+              pendingSuggestion = null;
+              status.textContent =
+                "Saved locally in pending shared-dictionary suggestions for review. Nothing was uploaded.";
+            })
+            .catch(function (error) {
+              suggestSave.disabled = false;
               status.textContent = String(error);
             });
         });

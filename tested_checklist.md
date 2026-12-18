@@ -4,6 +4,16 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-18 - System-wide shared dictionary meanings and side-dictionary sync (Slice C)
+
+- [x] `assist.rs` selection capture: metadata privacy gate first, then UIA selection, then explicit shortcut bounded clipboard copy with exact restore (`capture_clipboard`/`restore_clipboard`, `send_ctrl_c`), then caret word; no background reads/logging/persistence.
+- [x] Explicit meaning lookup no longer gated by suggestion app-enable/disable settings; privacy block list, sensitive field/site rules, secrets and incognito remain enforced.
+- [x] `main.rs`: lookup order installed offline pack → synced shared side dictionary cache → optional explicit AI fallback; `DefinitionResult.source` adds `shared`; editor/external popups badge **Shared dictionary**.
+- [x] `dictionary.rs`: separate shared cache file `shared-dictionary.lekhokdict`, pinned `SHARED_CATALOG` entry `lekhok-shared-side` `2026.12.18` from public `rjruet/compilot-release` release `shared-dictionary-2026.12.18` (`lekhok-shared-side-2026.12.18.lekhokdict`, 4,802 bytes, SHA-256 `14ca7e8c827b42101b59abfbc5c3973e2813a14169b0a6aa4c2bc8a2628c7050`), HTTPS exact-size/SHA-256 verified sync, separate lookup without touching primary pack.
+- [x] Settings → Offline Dictionary shared side dictionary status/Sync/progress/release link and pending suggestions review list/Export JSON/Clear; editor review form + external two-step review; explicit **Suggest to shared dictionary** only, sanitized/bounded local pending queue excluding field text/links/emails/secrets; no auto upload.
+- [x] Tests: desktop Rust **164 passed / 5 ignored** (+4), npm build + **80 tests** (+2 static), core unchanged **195 / 2 ignored**, fmt PASS.
+- [ ] Live installed-app selection/clipboard copy-restore checks, real shared-dictionary sync/overlap/multi-monitor UI checks, exported suggestion review, and installed public-artifact checks remain pending; no workflow **Verified**.
+
 ## 2026-12-18 - Stable local-first ghost and anchored typo/grammar chips (Slice B)
 
 - [x] `assist.rs`: pending AI no longer paints streamed partials/placeholders; current local ghost/chips stay frozen until a validated final answer. Removed `paint_partial`/`update_ai_draft`/`merge_ai_draft`/`should_paint_ai_partial`/`ai_draft`; final-only secondary slot.

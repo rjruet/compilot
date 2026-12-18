@@ -2751,6 +2751,36 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
   overflow-wrap: anywhere;
 }
 
+.meaning-suggest-form {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0 2px;
+  border-top: 1px solid var(--line-soft);
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.meaning-suggest-form[hidden] {
+  display: none;
+}
+
+.meaning-suggest-form .field {
+  min-width: 0;
+}
+
+.meaning-suggest-form input,
+.meaning-suggest-form select,
+.meaning-suggest-form textarea {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: 11px;
+}
+
+.meaning-suggest-form textarea {
+  resize: vertical;
+}
+
 .meaning-foot {
   display: flex;
   align-items: center;
