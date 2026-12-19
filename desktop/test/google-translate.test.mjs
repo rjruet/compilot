@@ -55,10 +55,13 @@ test("external meaning popup shows a loading frame before selection capture or n
   const closeStart = rustMain.indexOf("fn meaning_popup_close(");
   const closeEnd = rustMain.indexOf("fn trigger_external_meaning(", closeStart);
   const closeFn = rustMain.slice(closeStart, closeEnd);
-  assert.match(closeFn, /MEANING_POPUP_GENERATION\.fetch_add/);
-  assert.match(closeFn, /MEANING_LOOKUP_GENERATION\.fetch_add/);
-  assert.match(closeFn, /clear_meaning_payload\(\)/);
-  assert.match(closeFn, /window\.hide\(\)/);
+  assert.match(closeFn, /close_meaning_popup\(&app\)/);
+  assert.match(rustMain, /fn close_meaning_popup\(/);
+  assert.match(rustMain, /MEANING_POPUP_GENERATION\.fetch_add/);
+  assert.match(rustMain, /MEANING_LOOKUP_GENERATION\.fetch_add/);
+  assert.match(rustMain, /clear_meaning_payload\(\)/);
+  assert.match(rustMain, /fn hide_meaning_popup\(/);
+  assert.match(rustMain, /window\.hide\(\)/);
   assert.match(rustMain, /fn meaning_lookup_cancel\(\)/);
 });
 
