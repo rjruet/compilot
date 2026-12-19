@@ -1495,7 +1495,7 @@ function renderGitHubIssues(issues) {
     if (issues.length === 0) {
         const empty = document.createElement("p");
         empty.className = "muted";
-        empty.textContent = "No GitHub issues found.";
+        empty.textContent = "No open GitHub issues found.";
         githubIssuesList.append(empty);
         return;
     }
@@ -1507,8 +1507,8 @@ function renderGitHubIssues(issues) {
         const title = document.createElement("strong");
         title.textContent = `#${issue.number} · ${issue.title}`;
         const state = document.createElement("span");
-        state.className = `issue-status issue-state-${issue.state === "closed" ? "closed" : "open"}`;
-        state.textContent = issue.state === "closed" ? "Closed" : "Open";
+        state.className = "issue-status issue-state-open";
+        state.textContent = "Open";
         head.append(title, state);
         const meta = document.createElement("div");
         meta.className = "issue-meta";
@@ -1537,14 +1537,14 @@ async function loadGitHubIssues(announce = true) {
         return;
     githubIssuesRefresh.disabled = true;
     if (announce) {
-        setIssuesStatus(githubIssuesStatus, "Fetching GitHub issues…", "idle");
+        setIssuesStatus(githubIssuesStatus, "Fetching open GitHub issues…", "idle");
     }
     try {
         const issues = await invoke("github_issues_list");
         renderGitHubIssues(issues);
         setIssuesStatus(githubIssuesStatus, issues.length === 0
-            ? "No GitHub issues found."
-            : `Fetched ${issues.length} GitHub ${issues.length === 1 ? "issue" : "issues"}.`, "ok");
+            ? "No open GitHub issues found."
+            : `Fetched ${issues.length} open GitHub ${issues.length === 1 ? "issue" : "issues"}.`, "ok");
     }
     catch (error) {
         setIssuesStatus(githubIssuesStatus, String(error).slice(0, 280), "warn");

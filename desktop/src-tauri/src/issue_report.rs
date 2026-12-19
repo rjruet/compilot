@@ -620,18 +620,21 @@ fn parse_issue_list(status: u16, body: &str) -> Result<Vec<GitHubIssueItem>, Str
         .map_err(|_| "GitHub returned an invalid issue list.".to_string())?;
     Ok(raw
         .into_iter()
-        .filter(|issue| issue.pull_request.is_none())
+        .filter(|issue| issue.pull_request.is_none() && issue.state.eq_ignore_ascii_case("open"))
         .map(|issue| GitHubIssueItem {
             number: issue.number,
             title: issue.title.chars().take(180).collect(),
-            state: match issue.state.as_str() {
-                "closed" => "closed".into(),
-                _ => "open".into(),
-            },
+            state: "open".into(),
             url: issue_url(issue.number),
             updated_at: issue.updated_at.chars().take(40).collect(),
         })
         .collect())
+}
+
+fn github_issues_url() -> String {
+    format!(
+        "{GITHUB_API_BASE}/repos/{GITHUB_REPO}/issues?state=open&sort=updated&direction=desc&per_page=30"
+    )
 }
 
 fn parse_search_response(status: u16, body: &str) -> Result<Option<u64>, String> {
@@ -670,12 +673,11 @@ pub fn test_github_connection() -> Result<GitHubTestResult, String> {
     })
 }
 
-/// Fetch repository issues for the Issues menu; pull requests are excluded.
+/// Fetch open repository issues for the Issues menu; closed issues and pull
+/// requests are excluded.
 pub fn list_github_issues() -> Result<Vec<GitHubIssueItem>, String> {
     let token = load_token();
-    let url = format!(
-        "{GITHUB_API_BASE}/repos/{GITHUB_REPO}/issues?state=all&sort=updated&direction=desc&per_page=30"
-    );
+    let url = github_issues_url();
     let (status, body) = request_github("GET", &url, token.as_deref(), None)?;
     parse_issue_list(status, &body)
 }
@@ -916,18 +918,23 @@ mod tests {
         let listed = parse_issue_list(
             200,
             r#"[
-              {"number":2,"title":"Bug","state":"open","updated_at":"2026-12-18T00:00:00Z"},
-              {"number":1,"title":"PR","state":"closed","updated_at":"2026-12-17T00:00:00Z","pull_request":{}}
+              {"number":3,"title":"Open bug","state":"open","updated_at":"2026-12-18T00:00:00Z"},
+              {"number":2,"title":"Closed bug","state":"closed","updated_at":"2026-12-18T00:00:00Z"},
+              {"number":1,"title":"PR","state":"open","updated_at":"2026-12-17T00:00:00Z","pull_request":{}}
             ]"#,
         )
         .unwrap();
         assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].number, 2);
+        assert_eq!(listed[0].number, 3);
         assert_eq!(listed[0].state, "open");
         assert_eq!(
             listed[0].url,
-            "https://github.com/rjruet/compilot-release/issues/2"
+            "https://github.com/rjruet/compilot-release/issues/3"
         );
+        let url = github_issues_url();
+        assert!(url.contains("/repos/rjruet/compilot-release/issues?state=open&"));
+        assert!(url.contains("per_page=30"));
+        assert!(!url.contains("state=all"));
 
         let found = parse_search_response(
             200,
