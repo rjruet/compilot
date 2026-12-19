@@ -25,6 +25,22 @@ approved builds to `rjruet/compilot-release`. Hosted CI passes with the Node 24
 action majors (run 44924661810), including the NSIS installer and debug APK.
 See `docs/release-setup.md` for the secrets and signing setup.
 
+- **Preview release published (v0.1.31-preview, 2026-12-19T13:40:38Z):**
+  PR #118 merged as `ce8c064` and release prep PR #119 merged as `d35727c`;
+  tag `v0.1.31-preview` pushed; release run **50493619886** succeeded and
+  published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.31-preview as a
+  pre-release. Every downloaded asset matched `SHA256SUMS.txt`: installer
+  `0f1ca0ee…` 11,912,223 bytes; portable ZIP `8c516e17…` 6,257,349 bytes
+  (contains `lekhok-desktop.exe` 18,249,728 bytes); APK `3c7c1d83…` 20,118,449
+  bytes (contains `assets/local-models.json` and all three ABI core libraries);
+  standalone EXE `105efede…` 18,249,728 bytes. Standalone EXE `--build-info`
+  reports `version=0.1.31-preview` / `ghost_model=gpt-6-luna` /
+  `google_oauth_client=builtin` / `google_oauth_client_secret=embedded`;
+  Authenticode `NotSigned` (installer also `NotSigned`); signing notes
+  `Unsigned preview` / `Debug key (preview only)`. Both repositories remain
+  public with Issues enabled. Live named-app/installed clean-profile/five-device
+  Android instrumented checks remain pending; no workflow is **Verified**.
 - **Preview release published (v0.1.30-preview, 2026-12-19T10:42:40Z):**
   PR #116 merged as `60c8300`; tag `v0.1.30-preview` pushed; release run
   **50476926621** succeeded and published
@@ -84,7 +100,7 @@ See `docs/release-setup.md` for the secrets and signing setup.
 - **Release prep:** version bumped to `0.1.31-preview` (`version_code=131`) across `core/Cargo.toml`, `desktop/src-tauri/Cargo.toml`, `desktop/package.json`, `desktop/src-tauri/tauri.conf.json`, `android/app/build.gradle.kts` and all Cargo lockfiles; `node scripts/verify-version.mjs v0.1.31-preview` PASS. Android native core rebuilt for all three ABIs with `scripts/build-android-core.ps1 -SkipBindings`, `android/core-artifacts.json` updated (`core_version=0.1.31-preview`) and `node scripts/check-android-core-sync.mjs` PASS. Release notes added at `docs/release-notes/0.1.31-preview.md`.
 - **Live controlled-host verification (reviewed debug desktop, Windows 11 x64, WebView2):** editable and read-only selected text returned **Local dictionary** (`book`, Bengali meanings); temporarily moving the local pack and restoring it by SHA-256 verified **Shared dictionary** (`book`, verified cache); `flummoxed` (not in local pack) returned **Google Translate web dictionary** with English phonetic, Bengali translation and `verb` group; with Google temporarily disabled and the settings file restored afterward, `flummoxed` returned **AI · deepseek-v4.1-flash** dictionary explanation. Popup loading/result status rendered correctly and settings/dictionary pack were restored.
 - **Gate evidence:** core `--all-targets` **212 passed / 2 ignored**, `predict_bench` 640 calls / 210 non-empty / 0 blocked (p50 **0.1481 ms**, p95 **0.2010 ms**, mean **0.1333 ms**); mobile core `--no-default-features` **161 passed**; desktop Rust **199 passed / 5 ignored**; `npm run build` + **102 tests**; bench **10 + 1 tests**, `--check` PASS (175 samples p50 **0.004 ms** / p95 **0.009 ms** / p99 **0.032 ms**; typos/grammar 100%, LID 99.1%, next-word 0.0%), `langpacks` PASS (60/100%), `ablation` PASS (0.0); FFI **12 passed / 1 ignored + 2 conformance**; caret **23 passed / 2 ignored**; Windows IME **23 passed** + release DLL; Android **33 JVM tests passed** + debug APK **BUILD SUCCESSFUL** (JDK 21) + privacy guard PASS + core sync PASS; contrast **174 pairs, 0 below threshold, 12 manual review PASS**; fmt PASS; debug desktop exe rebuilt (`desktop/src-tauri/target/debug/lekhok-desktop.exe`, 28,867,072 bytes).
-- **Limits/pending:** named-app UI checks (Notepad, Notepad++, Chrome/PDF, Gmail), Settings Google Translate dictionary click-through, incognito/password/blocked-app live refusal, automatic ghost/icon unchanged on read-only surfaces, installed clean-profile artifact and five-device Android instrumented rerun remain pending; no workflow **Verified**. Stable release remains blocked by signing and unverified workflows. Tag/publication pending until release PR merge and workflow completion (updated after verification).
+- **Limits/pending:** named-app UI checks (Notepad, Notepad++, Chrome/PDF, Gmail), Settings Google Translate dictionary click-through, incognito/password/blocked-app live refusal, automatic ghost/icon unchanged on read-only surfaces, installed clean-profile artifact and five-device Android instrumented rerun remain pending; no workflow **Verified**. Stable release remains blocked by signing and unverified workflows. Tag `v0.1.31-preview` pushed on merge commit `d35727c`; release run **50493619886** published the pre-release (2026-12-19T13:40:38Z) and all downloaded assets matched `SHA256SUMS.txt` (see publication entry above).
 
 ## 2026-12-19 - Explicit meaning on read-only views + Google Translate web dictionary
 
