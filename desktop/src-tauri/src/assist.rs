@@ -7508,12 +7508,36 @@ fn send_ctrl_c() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn wait_for_shortcut_key_release() {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    let deadline = Instant::now() + Duration::from_millis(900);
+    loop {
+        let down = [0x10, 0x11, 0x12].into_iter().any(|vk| {
+            let state = unsafe { GetAsyncKeyState(vk) } as u16;
+            state & 0x8000 != 0
+        });
+        if !down || Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
 /// Copy the current selection through the clipboard, wait a bounded time, keep
 /// at most MAX_LOOKUP_CHARS + 1 characters, then restore the previous clipboard
 /// formats exactly. Only runs after privacy metadata allowed the explicit
 /// meaning shortcut. Nothing is logged or persisted.
 #[cfg(windows)]
 fn clipboard_copy_selection_bounded() -> Option<String> {
+    // The global shortcut fires on key-down while Ctrl/Shift are still held;
+    // sending Ctrl+C then would become Ctrl+Shift+C and copy nothing. Wait for
+    // the user's modifiers to release (bounded) before touching the clipboard.
+    wait_for_shortcut_key_release();
+    // Give the foreground app a brief moment after key-up before sending the
+    // copy chord; the global shortcut fires on key-down while modifiers are
+    // still physically held.
+    std::thread::sleep(Duration::from_millis(120));
     let previous = unsafe { capture_clipboard() };
     let _ = write_clipboard_text("");
     let sent = send_ctrl_c().is_ok();
@@ -11623,6 +11647,11 @@ mod tests {
         assert!(source.contains("if require_writable && !access.writable"));
         assert!(source.contains("let field = read_focused_field_inner(false, true)?;"));
         assert!(source.contains("let mut field = read_focused_field_inner(true, true)?;"));
+        assert!(source.contains("fn wait_for_shortcut_key_release()"));
+        assert!(source.contains("std::thread::sleep(Duration::from_millis(120));"));
+        assert!(source.contains(
+            "let previous = unsafe { capture_clipboard() };\n    let _ = write_clipboard_text(\"\");\n    let sent = send_ctrl_c().is_ok();"
+        ));
     }
 
     #[test]

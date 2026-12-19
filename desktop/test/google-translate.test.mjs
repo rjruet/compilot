@@ -126,6 +126,9 @@ test("external popup renders loading spinner and dictionary-style Google results
   assert.match(popup, /id="meaningLoading"/);
   assert.match(popup, /class="spinner"/);
   assert.match(popup, /function showLoading\(payload\)/);
+  assert.match(popup, /var statusLine = document\.getElementById\("status"\)/);
+  assert.match(popup, /statusLine\.textContent/);
+  assert.doesNotMatch(popup, /var status = document\.getElementById\("status"\)/);
   assert.match(popup, /data\.phase === "loading"/);
   assert.match(popup, /showLoading\(data\)/);
   assert.match(popup, /popupGeneration/);

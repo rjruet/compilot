@@ -415,7 +415,7 @@
       var root = document.documentElement;
       var word = document.getElementById("word");
       var badge = document.getElementById("badge");
-      var status = document.getElementById("status");
+      var statusLine = document.getElementById("status");
       var loading = document.getElementById("meaningLoading");
       var loadingText = document.getElementById("meaningLoadingText");
       var body = document.getElementById("body");
@@ -599,7 +599,7 @@
         hideActions();
         loading.hidden = false;
         loadingText.textContent = current.message || "Looking up…";
-        status.textContent = "";
+        statusLine.textContent = "";
       }
 
       function render(result, askedAi) {
@@ -614,7 +614,7 @@
         body.replaceChildren();
         foot.textContent = "";
         hideActions();
-        status.textContent = "";
+        statusLine.textContent = "";
         var hasBengali = false;
         var entries = Array.isArray(current.entries) ? current.entries : [];
         if (current.source === "local" || current.source === "shared") {
@@ -622,7 +622,7 @@
             current.source === "shared" ? "Shared dictionary" : "Local dictionary";
           badge.hidden = false;
           if (current.source === "shared") {
-            status.textContent = "Synced shared side dictionary · verified cache";
+            statusLine.textContent = "Synced shared side dictionary · verified cache";
           }
           entries.forEach(function (entry) {
             var article = document.createElement("article");
@@ -673,7 +673,7 @@
             body.append(article);
           });
           if (!entries.length) {
-            status.textContent = "No local dictionary entry was found.";
+            statusLine.textContent = "No local dictionary entry was found.";
           }
           var copyParts = [];
           entries.forEach(function (entry) {
@@ -688,7 +688,7 @@
         } else if (current.source === "ai") {
           badge.textContent = "AI · " + (current.model || "model");
           badge.hidden = false;
-          status.textContent = "Not in the local dictionary — answered by the configured AI model.";
+          statusLine.textContent = "Not in the local dictionary — answered by the configured AI model.";
           var text = document.createElement("p");
           text.className = "ai-text";
           text.textContent = current.text || "";
@@ -699,14 +699,14 @@
           badge.textContent =
             current.model || "Google Translate · web dictionary (experimental)";
           badge.hidden = false;
-          status.textContent =
+          statusLine.textContent =
             "Not in the local dictionary — translated with the experimental Google Translate web dictionary.";
           lastCopy = renderGoogleDictionary(current);
           foot.textContent =
             "Google Translate web dictionary · experimental · not stored or learned";
         } else {
-          status.textContent = current.message || "No meaning found.";
-          if (/dictionary|meanings|pack/i.test(status.textContent)) {
+          statusLine.textContent = current.message || "No meaning found.";
+          if (/dictionary|meanings|pack/i.test(statusLine.textContent)) {
             dictButton.hidden = false;
           }
         }
@@ -771,7 +771,7 @@
             .catch(function (error) {
               aiButton.disabled = false;
               aiButton.textContent = "Ask AI for Bengali explanation";
-              status.textContent = String(error);
+              statusLine.textContent = String(error);
             });
         });
         suggestButton.addEventListener("click", function () {
@@ -779,7 +779,7 @@
           pendingSuggestion = buildSuggestion();
           var lines = pendingSuggestion.meanings.concat(pendingSuggestion.translations);
           if (!lines.length) {
-            status.textContent = "There is no meaning to suggest yet.";
+            statusLine.textContent = "There is no meaning to suggest yet.";
             pendingSuggestion = null;
             return;
           }
@@ -806,12 +806,12 @@
               suggestSave.disabled = false;
               suggestReview.hidden = true;
               pendingSuggestion = null;
-              status.textContent =
+              statusLine.textContent =
                 "Saved locally in pending shared-dictionary suggestions for review. Nothing was uploaded.";
             })
             .catch(function (error) {
               suggestSave.disabled = false;
-              status.textContent = String(error);
+              statusLine.textContent = String(error);
             });
         });
         dictButton.addEventListener("click", function () {
