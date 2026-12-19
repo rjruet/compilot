@@ -1,6 +1,6 @@
 [package]
 name = "lekhok-core"
-version = "0.1.30-preview"
+version = "0.1.31-preview"
 edition = "2021"
 rust-version = "1.75"
 description = "Lekhok on-device predictive writing core"
