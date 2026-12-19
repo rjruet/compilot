@@ -922,6 +922,23 @@
                   </span>
                 </label>
                 <label class="toggle-row">
+                  <input id="learningAiSpelling" type="checkbox" />
+                  <span>
+                    <strong>Use AI to correct unknown learned words</strong>
+                    <small>
+                      Off by default. Learned text is normalized and checked against
+                      the local dictionary first; only words or short phrases still
+                      missing are sent for spelling correction before the corrected
+                      text is stored in your local profile. Uses the model source
+                      selected below: a local model pack stays on this PC, while a
+                      cloud endpoint receives those unknown words/phrases. Responses
+                      are validated as spelling-only changes; failures keep local
+                      text. Never runs in incognito or for password, secret or link
+                      fields.
+                    </small>
+                  </span>
+                </label>
+                <label class="toggle-row">
                   <input id="assistAi" type="checkbox" />
                   <span>
                     <strong>Use AI for continuations, grammar and typos</strong>

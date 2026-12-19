@@ -1058,10 +1058,9 @@ pub fn available_disk_bytes(_path: &Path) -> Result<u64, ModelPackError> {
 
 // --- Prompt parity with Android --------------------------------------------
 
-const LOCAL_SYSTEM_PROMPT: &str = "You are Lekhok, a bilingual Bengali and English \
-writing assistant. Always answer in the same language as the input. \
-If the input is Bengali, the answer must be Bengali. Return only the \
-rewritten text, with no explanation. \
+const LOCAL_SYSTEM_PROMPT: &str = "You are Lekhok, a private writing assistant \
+inside a keyboard. Always answer in the same language(s) as the input, including \
+mixed-language text. Return only the requested text, with no explanation. \
 Example: input: আমি আজ খুব খুশি। output: আমি আজ অত্যন্ত আনন্দিত।";
 
 pub fn local_instruction(action: AiAction, custom: Option<&str>) -> Result<String, ModelPackError> {
@@ -1078,6 +1077,9 @@ pub fn local_instruction(action: AiAction, custom: Option<&str>) -> Result<Strin
         }
         AiAction::TranslateEnglish => "Translate the following text into natural English.",
         AiAction::TranslateBengali => "Translate the following text into natural Bengali (বাংলা).",
+        AiAction::SpellCorrect => {
+            "Correct only misspelled words in the following text, in any language or mixed-language text. Preserve the language, meaning, word order, names, numbers, URLs and punctuation. Return only the corrected text."
+        }
         AiAction::Custom => custom.map(str::trim).filter(|value| !value.is_empty()).ok_or_else(|| {
             invalid("Write a custom instruction first.")
         })?,
@@ -1144,6 +1146,7 @@ fn required_capability(action: AiAction) -> &'static str {
         AiAction::Assist => "assist",
         AiAction::Continue => "assist",
         AiAction::TranslateEnglish | AiAction::TranslateBengali => "translate",
+        AiAction::SpellCorrect => "grammar",
         AiAction::Custom => "custom",
     }
 }

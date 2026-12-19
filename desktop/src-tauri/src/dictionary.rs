@@ -611,6 +611,20 @@ impl DictionaryState {
         Some((status, entries))
     }
 
+    /// Exact valid-word check across the installed pack and the synced shared
+    /// cache. Pure read-only; used by personal learning to skip spellchecking
+    /// and duplicate dictionary words.
+    pub fn is_valid_word(&self, word: &str) -> bool {
+        let (installed, shared) = match self.cache.lock() {
+            Ok(cache) => (cache.lexicon.clone(), cache.shared_lexicon.clone()),
+            Err(_) => return false,
+        };
+        [installed, shared]
+            .into_iter()
+            .flatten()
+            .any(|lexicon| lexicon.is_valid_word(word))
+    }
+
     pub fn typo_fixes(&self, text: &str) -> Vec<DictionaryTypoFix> {
         self.lexicon()
             .map(|lexicon| lexicon.typo_fixes(text))

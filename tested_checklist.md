@@ -4,6 +4,16 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-19 - Personal learning spelling correction slice
+
+- [x] Core `--all-targets`: **198 passed / 2 ignored** (new `observe_new_only` exact skip/dictionary skip test, `learn_corrected` correction-memory/forgotten test, `AiAction::SpellCorrect` language-neutral prompt test; existing tests retained). Mobile core `--no-default-features`: **159 passed**.
+- [x] Desktop Rust: **181 passed / 5 ignored** (new `learning.rs` local correction URL/email/digit protection, AI spelling validator rewrite/translation/protected-token rejection, Bengali typo acceptance, correction-pair/dictionary-known collection, settings backup/restore merge; `TEMP`/`TMP` set to `C:\Users\rj_ru\AppData\Local\Temp\opencode` for the pre-existing temp-lock artifact).
+- [x] Frontend: `npm run build` + **89 tests passed** (new static `desktop/test/learning-spelling.test.mjs`: explicit off-by-default toggle + HTML/TS/Rust wiring independent of Write-anywhere controls, local-first worker path, spell-only AI action, insert-only skip, AI-inserted/blur learning guards).
+- [x] Other local gate: `predict_bench` 640 calls p50 0.2333 / p95 0.4121 / mean 0.2343 ms; bench **10 + 1 tests** + `--check` PASS (175 samples p50 0.002 / p95 0.004 / p99 0.013 ms; typos/grammar 100%, LID 99.1%); langpacks PASS (20 packs/60 cases/100%); ablation PASS (0.0 delta); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed**; caret **23 passed / 2 ignored**; contrast **174 pairs, 0 below threshold, 12 manual review PASS**; `cargo fmt` PASS.
+- [x] Android: 3-ABI native core rebuilt with `scripts/build-android-core.ps1 -SkipBindings`; `android/core-artifacts.json` updated; `node scripts/check-android-core-sync.mjs` PASS; `gradlew :app:assembleDebug` (JDK 21) **BUILD SUCCESSFUL**.
+- [x] Desktop debug executable built: `desktop/src-tauri/target/debug/lekhok-desktop.exe`.
+- [ ] Live UI/real-model verification pending: toggle and save `Use AI to correct unknown learned words`, edited/blurred and external UIA commits, real local/cloud `SpellCorrect` call and validation fallback, Learned Data showing corrected new entries only, existing profile/backup restore. Five-device Android instrumented rerun and installed public-artifact checks also pending; **no workflow Verified**.
+
 ## 2026-12-19 - v0.1.29-preview publication
 
 - [x] Tag `v0.1.29-preview` pushed; public release run **50357504358** succeeded and published https://github.com/rjruet/compilot-release/releases/tag/v0.1.29-preview as a pre-release (2026-12-18T18:18:27Z) from commit `ef4fb8e`; every downloaded asset matched `SHA256SUMS.txt` (installer `da9b755b…` 11,931,901 bytes, portable ZIP `f7445a3b…` 6,296,971 bytes containing `lekhok-desktop.exe` 18,344,448 bytes, APK `7b31df8c…` 20,099,675 bytes, standalone EXE `f5c3a9a1…` 18,344,448 bytes); standalone EXE `--build-info` reports `0.1.29-preview`/`gpt-6-luna`/`google_oauth_client=builtin`/`google_oauth_client_secret=embedded`; Authenticode `NotSigned`; signing notes `Unsigned preview` / `Debug key (preview only)`; both repos remain public with Issues enabled.
