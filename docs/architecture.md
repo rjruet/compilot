@@ -413,6 +413,22 @@ remains available in Cloud AI settings; the separate Ollama model list was
 retired when the local lists were unified. The IME process still has no
 network client.
 
+Selecting or installing a pack also makes it the persisted AI source for the
+ghost, caret actions and dictionary AI fallback. `local_model_select` activates
+the pack; `desktop_set_local_ai_source` verifies that an active pack exists,
+saves only `assistAiSource: "local"` to `desktop-settings.json`, refreshes assist
+state and returns the saved settings without committing other unsaved Settings
+form fields. The panel shows the active pack name under **AI model source**,
+labels an active pack **Active · local AI source**, or offers **Use for AI**
+when an active pack is not currently selected; the editor's **Run with**
+selector follows the saved source on launch. The manifest `minRamMb` is checked
+against total system RAM at verification, install and extraction. The pre-load
+runtime guard separately requires available RAM for the model weights plus
+headroom of at least 512 MiB (or 25% of the weights for larger models, covering
+the 4K KV cache and buffers); transient free RAM below `minRamMb` no longer
+rejects a pack already verified for the PC. A true mid-stream memory-pressure
+pause remains open.
+
 The Windows x64 bundle under `desktop/src-tauri/resources/runtime/` contains
 llama.cpp `v1.0.0` / `b1b770d`. `scripts/build-windows-llama.ps1` rebuilds the
 bundle from a pinned checkout. The runtime loads the selected GGUF for an

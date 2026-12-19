@@ -117,3 +117,48 @@ test("Android unified Local AI list uses shared catalog and offline verified imp
   assert.match(androidMain, /Import model file/);
   assert.match(androidMain, /ACTION_VIEW/);
 });
+
+test("selecting or installing a local pack persists it as the AI source", () => {
+  const mainRust = fs.readFileSync(
+    path.join(desktop, "src-tauri", "src", "main.rs"),
+    "utf8",
+  );
+  assert.match(index, /id="assistAiSourceHint"/);
+  assert.match(main, /function renderLocalAiSourceHint/);
+  assert.match(main, /Active local pack: /);
+  assert.match(main, /appendActivePackStatus/);
+  assert.match(main, /Use for AI/);
+  assert.match(main, /function renderDesktopSettings[\s\S]*?aiSource\.value =\s*settings\.assistAiSource === "local" \? "lekhokmodel" : "configured"/);
+  assert.match(main, /invoke<DesktopSettings>\("desktop_set_local_ai_source"\)/);
+  assert.match(main, /assistAiSource\.value = saved\.assistAiSource/);
+  assert.match(main, /async function activateLocalAiSource/);
+  assert.match(main, /async function markLocalPackSelected/);
+  const selectBlock = main.slice(
+    main.indexOf("async function selectLocalPack"),
+    main.indexOf("async function removeLocalPack"),
+  );
+  assert.match(selectBlock, /await markLocalPackSelected\(/);
+  assert.match(main, /Model installed, verified and selected as the local AI source/);
+  assert.match(main, /Model verified, installed and selected as the local AI source/);
+  assert.match(mainRust, /fn select_local_ai_source/);
+  assert.match(mainRust, /fn desktop_set_local_ai_source/);
+  assert.match(mainRust, /desktop_set_local_ai_source,/);
+});
+
+test("local runtime RAM guard uses weights and headroom instead of transient free RAM vs minRamMb", () => {
+  const normalized = localModel.replace(/\r\n/g, "\n");
+  const runStart = normalized.indexOf("fn run_inner_streaming");
+  assert.ok(runStart > 0, "run_inner_streaming exists");
+  const runBlock = normalized.slice(
+    runStart,
+    normalized.indexOf("\n    }\n", runStart),
+  );
+  assert.doesNotMatch(normalized, /available\s*<\s*u64::from\([^)]*min_ram_mb/);
+  assert.match(
+    runBlock,
+    /ensure_available_ram\(\s*available_ram_mb\(\),\s*runtime_required_ram_mb\(pack\.manifest\.bytes\),\s*\)\?/,
+  );
+  assert.match(normalized, /const RUNTIME_RAM_HEADROOM_MIN_MB: u64 = 512/);
+  assert.match(normalized, /fn runtime_required_ram_mb/);
+  assert.match(normalized, /fn ensure_available_ram/);
+});

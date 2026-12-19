@@ -463,6 +463,7 @@ const quickBengaliLayout = element<HTMLSelectElement>("quickBengaliLayout");
 const assistEnabled = element<HTMLInputElement>("assistEnabled");
 const assistAi = element<HTMLInputElement>("assistAi");
 const assistAiSource = element<HTMLSelectElement>("assistAiSource");
+const assistAiSourceHint = element<HTMLElement>("assistAiSourceHint");
 const assistDelay = element<HTMLSelectElement>("assistDelay");
 const assistLength = element<HTMLSelectElement>("assistLength");
 const assistOpacity = element<HTMLInputElement>("assistOpacity");
@@ -898,6 +899,13 @@ function refreshAssistTuning(): void {
   forceKeyReset.disabled = !assistOn;
 }
 
+function renderAiSourceNote(): void {
+  aiNote.textContent =
+    aiSource.value === "lekhokmodel"
+      ? "Runs only with the active verified .lekhokmodel pack. No network request is made."
+      : "Runs on the selected text, or the whole playground when nothing is selected. Requests go only to the endpoint you configure — the typing model stays offline.";
+}
+
 const GHOST_COLOR_LABELS: Record<string, string> = {
   auto: "Auto",
   slate: "Slate",
@@ -1023,6 +1031,9 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   assistEnabled.checked = settings.assistEnabled;
   assistAi.checked = settings.assistAi;
   assistAiSource.value = settings.assistAiSource || "remote";
+  aiSource.value =
+    settings.assistAiSource === "local" ? "lekhokmodel" : "configured";
+  renderAiSourceNote();
   assistDelay.value = settings.assistDelay || "balanced";
   assistLength.value = settings.assistLength || "medium";
   const opacity = Math.round((settings.assistOpacity ?? 1) * 100);
@@ -7176,6 +7187,30 @@ function updateLocalRuntimeLine(): void {
   localPackUnload.disabled = !status.loaded;
 }
 
+function activeLocalPack(): InstalledModelPack | null {
+  return localModelStatus?.packs.find((pack) => pack.active) ?? null;
+}
+
+function activeLocalPackLabel(pack: InstalledModelPack): string {
+  const catalogModel = catalogModels.find(
+    (model) => model.id === pack.manifest.id,
+  );
+  return catalogModel
+    ? `${catalogModel.name} (${pack.manifest.id}:${pack.manifest.version})`
+    : `${pack.manifest.id}:${pack.manifest.version}`;
+}
+
+function renderLocalAiSourceHint(): void {
+  const pack = activeLocalPack();
+  if (!pack) {
+    assistAiSourceHint.textContent = localModelStatus
+      ? "No verified local model pack is active yet. Install or use one in Local AI Model."
+      : "Checking local model packs…";
+    return;
+  }
+  assistAiSourceHint.textContent = `Active local pack: ${activeLocalPackLabel(pack)}. Local model pack uses this model offline.`;
+}
+
 function actionButton(label: string, onClick: () => void, disabled = false): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
@@ -7186,8 +7221,29 @@ function actionButton(label: string, onClick: () => void, disabled = false): HTM
   return button;
 }
 
+function appendActivePackStatus(
+  actions: HTMLElement,
+  pack: InstalledModelPack,
+): void {
+  const selected = desktopSettings.assistAiSource === "local";
+  const badge = document.createElement("span");
+  badge.className = "muted";
+  badge.textContent = selected ? "Active · local AI source" : "Active";
+  actions.append(badge);
+  if (!selected) {
+    actions.append(
+      actionButton("Use for AI", () => {
+        void markLocalPackSelected(
+          `${pack.manifest.id} ${pack.manifest.version} is selected as the local AI source.`,
+        );
+      }),
+    );
+  }
+}
+
 function renderUnifiedLocalModels(): void {
   updateLocalRuntimeLine();
+  renderLocalAiSourceHint();
   localModelList.replaceChildren();
   const packs = localModelStatus?.packs ?? [];
   const catalogKeys = new Set<string>();
@@ -7210,10 +7266,7 @@ function renderUnifiedLocalModels(): void {
     const actions = document.createElement("div");
     actions.className = "pause-group";
     if (pack?.active) {
-      const badge = document.createElement("span");
-      badge.className = "muted";
-      badge.textContent = "Active";
-      actions.append(badge);
+      appendActivePackStatus(actions, pack);
       actions.append(
         actionButton("Remove", () => {
           void removeLocalPack(pack.manifest.id, pack.manifest.version);
@@ -7270,10 +7323,7 @@ function renderUnifiedLocalModels(): void {
     const actions = document.createElement("div");
     actions.className = "pause-group";
     if (pack.active) {
-      const badge = document.createElement("span");
-      badge.className = "muted";
-      badge.textContent = "Active";
-      actions.append(badge);
+      appendActivePackStatus(actions, pack);
     } else {
       actions.append(
         actionButton("Use", () => {
@@ -7390,9 +7440,15 @@ function handleCatalogDownload(event: CatalogDownloadEvent): void {
   if (event.phase === "installed") {
     catalogInstalling = "";
     catalogProgressWrap.hidden = true;
-    catalogStatus.textContent = "Model installed, verified and selected. It runs offline.";
-    void loadLocalPacks(false);
-    void loadCatalog(false);
+    catalogStatus.textContent =
+      "Model installed and verified. Selecting it as the local AI source…";
+    void (async () => {
+      await loadLocalPacks(false);
+      await markLocalPackSelected(
+        "Model installed, verified and selected as the local AI source. It runs offline.",
+      );
+      void loadCatalog(false);
+    })();
     return;
   }
   if (event.phase === "cancelled") {
@@ -7422,8 +7478,9 @@ async function installLocalPack(): Promise<void> {
     catalogStatus.textContent = "Verifying size, SHA-256, schema, RAM, languages and capabilities…";
     await invoke<ModelPackManifest>("local_model_install", { path });
     await loadLocalPacks(false);
-    catalogStatus.textContent =
-      "Model verified, installed and selected. Imported packs stay user-supplied and unsigned.";
+    await markLocalPackSelected(
+      "Model verified, installed and selected as the local AI source. Imported packs stay user-supplied and unsigned.",
+    );
   } catch (error) {
     await loadLocalPacks(false).catch(() => undefined);
     catalogStatus.textContent = String(error);
@@ -7432,12 +7489,35 @@ async function installLocalPack(): Promise<void> {
   }
 }
 
+async function activateLocalAiSource(): Promise<void> {
+  const saved = await invoke<DesktopSettings>("desktop_set_local_ai_source");
+  desktopSettings = {
+    ...desktopSettings,
+    assistAiSource: saved.assistAiSource,
+  };
+  assistAiSource.value = saved.assistAiSource;
+  aiSource.value = "lekhokmodel";
+  refreshAssistTuning();
+  renderAiSourceNote();
+  renderUnifiedLocalModels();
+}
+
+async function markLocalPackSelected(successMessage: string): Promise<void> {
+  try {
+    await activateLocalAiSource();
+    catalogStatus.textContent = successMessage;
+  } catch (error) {
+    catalogStatus.textContent = `Model pack is active, but could not select it as the AI source: ${String(error)}`;
+  }
+}
+
 async function selectLocalPack(id: string, version: string): Promise<void> {
   try {
     localModelStatus = await invoke<LocalModelStatus>("local_model_select", { id, version });
     renderUnifiedLocalModels();
-    catalogStatus.textContent = `${id} ${version} is now active.`;
-    aiSource.value = "lekhokmodel";
+    await markLocalPackSelected(
+      `${id} ${version} is now active and selected as the local AI source.`,
+    );
   } catch (error) {
     catalogStatus.textContent = String(error);
   }
@@ -7818,10 +7898,7 @@ function wireAiEvents(): void {
     });
   });
   aiSource.addEventListener("change", () => {
-    aiNote.textContent =
-      aiSource.value === "lekhokmodel"
-        ? "Runs only with the active verified .lekhokmodel pack. No network request is made."
-        : "Runs on the selected text, or the whole playground when nothing is selected. Requests go only to the endpoint you configure — the typing model stays offline.";
+    renderAiSourceNote();
   });
   localPackInstall.addEventListener("click", () => {
     void installLocalPack();

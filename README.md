@@ -286,8 +286,9 @@ flowchart LR
 1. Open **Settings → Local AI Model → Local AI models**. One unified list shows all shared-catalog models and imported `.lekhokmodel` packs together.
 2. Click **Install** beside any catalog model (Qwen3, Qwen2.5, Llama 3.2, Gemma 3 or SmolLM2) that fits this PC. Downloads use resumable HTTPS from one pinned source, show progress, can be cancelled, and verify exact size and SHA-256 before packing/installing.
 3. **Import pack…** accepts a verified `.lekhokmodel` ZIP or a catalog GGUF downloaded from the same pinned source; manual packs verify schema, size, SHA-256, RAM, languages, capabilities and prompt format; failures install nothing.
-4. Select the active model and optionally enable **Use GPU when available** (falls back to CPU if Vulkan/model load fails). Use **Unload now** and **Refresh** to manage the runtime. Models load lazily for explicit actions or the local ghost.
-5. Android uses the same shared catalog metadata and pinned source URLs: the browser downloads the file and the app imports it without any network permission; the app verifies exact size/SHA-256 against the shared catalog before use.
+4. Clicking **Install**, **Use**, or **Use for AI** selects the active pack as the **Local model pack** source for ghost/caret actions and persists `assistAiSource: "local"` without saving unrelated Settings edits. The active row shows **Active · local AI source**; if a pack is active but the source is still Cloud endpoint, click **Use for AI** or choose **Local model pack** under Lekhok AI settings and Save. The editor's **Run with** selector follows the saved source on launch.
+5. Optionally enable **Use GPU when available** (falls back to CPU if Vulkan/model load fails). Use **Unload now** and **Refresh** to manage the runtime. Models load lazily for explicit actions or the local ghost; the manifest `minRamMb` is checked against total system RAM, while the pre-load guard checks that available RAM covers the model weights plus context headroom.
+6. Android uses the same shared catalog metadata and pinned source URLs: the browser downloads the file and the app imports it without any network permission; the app verifies exact size/SHA-256 against the shared catalog before use.
 
 ```mermaid
 flowchart LR
@@ -834,7 +835,7 @@ repository:
   lanes: separate base URLs and models, one shared Console key, and the required
   session header. *Find models* lists the active endpoint's catalogue grouped
   into **Free**, **Paid** and unpriced models.
-- **Unified Local AI models, one shared source.** Settings → Local AI Model lists all catalog models and imported packs in one list, backed by the shared canonical catalog in `core/catalog/local-models.json` used by desktop, Android and future shells. The catalog includes Qwen3 0.6B/1.7B/4B, Qwen2.5 0.5B/1.5B, Llama 3.2 1B, Gemma 3 270M/1B and SmolLM2 360M, with pinned HTTPS source URL, exact bytes, SHA-256, license and prompt format. Desktop downloads directly with resumable transport, progress, cancel and a stall timeout (no overall download deadline); Android keeps no INTERNET permission and uses the same catalog URLs in the browser plus verified local import. The old separate Ollama model list is retired from Local AI (the Ollama localhost endpoint preset remains available), and every listed model runs offline on the bundled llama.cpp runtime with its own ChatML/Llama-3/Gemma-3 prompt template.
+- **Unified Local AI models, one shared source.** Settings → Local AI Model lists all catalog models and imported packs in one list, backed by the shared canonical catalog in `core/catalog/local-models.json` used by desktop, Android and future shells. The catalog includes Qwen3 0.6B/1.7B/4B, Qwen2.5 0.5B/1.5B, Llama 3.2 1B, Gemma 3 270M/1B and SmolLM2 360M, with pinned HTTPS source URL, exact bytes, SHA-256, license and prompt format. Desktop downloads directly with resumable transport, progress, cancel and a stall timeout (no overall download deadline); Android keeps no INTERNET permission and uses the same catalog URLs in the browser plus verified local import. The old separate Ollama model list is retired from Local AI (the Ollama localhost endpoint preset remains available), and every listed model runs offline on the bundled llama.cpp runtime with its own ChatML/Llama-3/Gemma-3 prompt template. Selecting/installing a pack also sets and persists the ghost/caret/dictionary AI source to **Local model pack**; the active row shows **Active · local AI source** or offers **Use for AI** when another source was chosen, and Lekhok AI settings shows the active pack name plus the saved source. The runtime checks `minRamMb` against total system RAM and guards each load with available RAM ≥ model weights + headroom (≥ 512 MiB, or 25% of weights for larger models), instead of rejecting on transient free RAM below the total-RAM threshold.
 - **Streams while it thinks.** The local model paints token pieces into the ghost
   as they decode, and typing cancels generation instead of waiting for an old
   answer. Partials use the same base/suffix/privacy gate as the final offer. The
@@ -885,7 +886,7 @@ repository:
 - **Ghost activity, not telemetry.** Settings shows this session’s ghosts shown,
   accepted, dismissed, acceptance rate, model outcomes, and first-token p50/p95
   for local calls. Counters stay in memory and never leave the PC.
-- **Verified local models and packs.** Import an Android-style `.lekhokmodel` ZIP or a catalog GGUF; Lekhok verifies its exact size, SHA-256, schema, RAM, languages, capabilities and prompt format, stores multiple models, and runs the selected GGUF through the bundled x64 llama.cpp runtime. Loading is lazy; an explicit AI action or the opt-in ghost (when **Local model pack** is chosen) can invoke it. Imported packs are user-supplied and unsigned; catalog downloads and imports are size/SHA-256 verified against the shared catalog but not publisher-signed.
+- **Verified local models and packs.** Import an Android-style `.lekhokmodel` ZIP or a catalog GGUF; Lekhok verifies its exact size, SHA-256, schema, RAM, languages, capabilities and prompt format, stores multiple models, and runs the selected GGUF through the bundled x64 llama.cpp runtime. Loading is lazy; an explicit AI action or the opt-in ghost (when **Local model pack** is chosen) can invoke it. Activating or installing a pack selects it as the saved local AI source; an already active pack that is not selected offers **Use for AI**. Imported packs are user-supplied and unsigned; catalog downloads and imports are size/SHA-256 verified against the shared catalog but not publisher-signed.
 - **Themes**: dark, light and colorful; the compact floating bar uses a neutral graphite strip.
 - No network access except an AI call you explicitly run and the update check:
   Lekhok reads only public release metadata from the `rjruet/compilot-release`
@@ -1036,7 +1037,9 @@ repository:
   Sending the focused text and read-only nearby context happens only for this
   explicit opt-in. Choose **Local model pack** to run a verified
   `.lekhokmodel` download entirely offline, or **Cloud endpoint** for the BYOK
-  configuration. Off by default.
+  configuration. Selecting or installing a local pack sets this source to
+  **Local model pack** automatically; an already active pack offers
+  **Use for AI** in Local AI Model. Off by default.
 - **Automatic AI grammar/typo (opt-in via AI).** When **Use AI for continuations,
   grammar and typos** is on, the focused line is sent after a longer idle pause
   for spelling, grammar and punctuation, but only when no local correction is
