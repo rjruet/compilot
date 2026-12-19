@@ -496,6 +496,135 @@ fn shown_has_ai_offer() -> bool {
     })
 }
 
+/// Automatic AI ghost/proofread is strictly a fallback: only after the local
+/// learned/dictionary pipeline has been evaluated for the quiet line and left
+/// no visible offer.
+fn should_request_auto_ai(local_quiet: bool, has_local_offer: bool) -> bool {
+    local_quiet && !has_local_offer
+}
+
+fn completion_char(ch: char) -> bool {
+    ch.is_alphabetic() || ('\u{0980}'..='\u{09FF}').contains(&ch)
+}
+
+/// Trailing word prefix for deterministic local dictionary completion.
+fn trailing_completion_prefix(line: &str) -> Option<(usize, &str)> {
+    let last = line.chars().last()?;
+    if !completion_char(last) {
+        return None;
+    }
+    let start = line
+        .char_indices()
+        .rev()
+        .take_while(|(_, ch)| completion_char(*ch))
+        .last()
+        .map(|(index, _)| index)?;
+    let prefix = &line[start..];
+    let chars = prefix.chars().count();
+    if !(2..=32).contains(&chars) {
+        return None;
+    }
+    let has_latin = prefix.chars().any(|ch| ch.is_ascii_alphabetic());
+    let has_bengali = prefix
+        .chars()
+        .any(|ch| ('\u{0980}'..='\u{09FF}').contains(&ch));
+    if has_latin == has_bengali {
+        return None;
+    }
+    Some((start, prefix))
+}
+
+fn match_completion_case(prefix: &str, candidate: &str) -> String {
+    let mut chars = candidate.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    if prefix.chars().next().is_some_and(char::is_uppercase) {
+        let mut out = first.to_uppercase().collect::<String>();
+        out.push_str(&chars.as_str().to_lowercase());
+        out
+    } else {
+        candidate.to_string()
+    }
+}
+
+fn dictionary_completion_offers(
+    app: &AppHandle,
+    line: &str,
+    suffix: &str,
+    exact: bool,
+    app_id: &str,
+    target: isize,
+    field_kind: FieldKind,
+) -> Vec<Offer> {
+    if !exact || !suffix.trim().is_empty() {
+        return Vec::new();
+    }
+    let privacy = PrivacyPolicy::default();
+    if privacy
+        .check(field_kind, Some(app_id), line, true)
+        .is_some()
+        || prose_has_sensitive_data(line)
+    {
+        return Vec::new();
+    }
+    let Some((start, prefix)) = trailing_completion_prefix(line) else {
+        return Vec::new();
+    };
+    let Some(dictionary) = app.try_state::<dictionary::DictionaryState>() else {
+        return Vec::new();
+    };
+    if dictionary.is_valid_word(prefix) {
+        return Vec::new();
+    }
+    let (candidates, origin) = {
+        let local = dictionary.complete_local(prefix, 3);
+        if local.is_empty() {
+            (
+                dictionary.complete_shared(prefix, 3),
+                OfferOrigin::DictionaryShared,
+            )
+        } else {
+            (local, OfferOrigin::DictionaryLocal)
+        }
+    };
+    let mut offers = Vec::new();
+    for candidate in candidates {
+        let replacement_word = match_completion_case(prefix, &candidate);
+        if replacement_word.is_empty() || replacement_word.eq_ignore_ascii_case(prefix) {
+            continue;
+        }
+        let mut replacement = line[..start].to_string();
+        replacement.push_str(&replacement_word);
+        if offers
+            .iter()
+            .any(|offer: &Offer| offer.replacement == replacement)
+        {
+            continue;
+        }
+        offers.push(Offer {
+            base: line.to_string(),
+            replacement,
+            suffix: String::new(),
+            allow_replace: exact,
+            app_id: app_id.to_string(),
+            target,
+            origin,
+        });
+        if offers.len() >= 3 {
+            break;
+        }
+    }
+    if !offers.is_empty() {
+        trace(format!(
+            "dictionary completion offers={} source={}",
+            offers.len(),
+            source_label(offers[0].origin)
+        ));
+    }
+    offers
+}
+
 /// A snapshot of the settings the ghost and its keyboard hook need. Read once
 /// per loop tick; no field is used outside this module's policy checks.
 #[derive(Clone)]
@@ -546,6 +675,8 @@ fn prefs(app: &AppHandle) -> AssistPrefs {
 enum OfferOrigin {
     Local,
     LocalFix,
+    DictionaryLocal,
+    DictionaryShared,
     Ai,
     AiFix,
     Phonetic,
@@ -556,6 +687,8 @@ fn source_label(origin: OfferOrigin) -> &'static str {
     match origin {
         OfferOrigin::Local => "local",
         OfferOrigin::LocalFix => "local-fix",
+        OfferOrigin::DictionaryLocal => "local-dictionary",
+        OfferOrigin::DictionaryShared => "shared-dictionary",
         OfferOrigin::Ai => "ai",
         OfferOrigin::AiFix => "ai-fix",
         OfferOrigin::Phonetic => "phonetic",
@@ -883,8 +1016,8 @@ fn trace(message: impl AsRef<str>) {
     }
 }
 
-pub(crate) fn trace_meaning(message: &str) {
-    trace(format!("meaning {message}"));
+pub(crate) fn trace_meaning(message: impl AsRef<str>) {
+    trace(format!("meaning {}", message.as_ref()));
 }
 
 fn state() -> &'static AssistState {
@@ -2477,7 +2610,8 @@ pub fn start(app: &AppHandle) {
                 .map(|offer| !offer_matches_line(&offer, &line, &suffix))
                 .unwrap_or(true);
             let ghost_idle = ghost_paint_idle(&prefs(&handle).delay);
-            if missing && last_change.elapsed() >= ghost_idle {
+            let local_quiet = last_change.elapsed() >= ghost_idle;
+            if missing && local_quiet {
                 if dismissed_for(&line) {
                     diag_update(|value| value.last_hide_reason = "dismissed".into());
                     continue;
@@ -2527,8 +2661,14 @@ pub fn start(app: &AppHandle) {
             // the immediate learned completion probe (AI is not called here).
             if !phonetic && !short_line {
                 let ai_idle = last_change.elapsed().min(last_window_change.elapsed());
-                maybe_ai(&handle, &field, ai_idle);
-                maybe_proofread(&handle, &field, ai_idle);
+                if should_request_auto_ai(local_quiet, current_offer().is_some()) {
+                    maybe_ai(&handle, &field, ai_idle);
+                    maybe_proofread(&handle, &field, ai_idle);
+                } else if current_offer().is_some() {
+                    // Local learned/dictionary suggestion won the snapshot;
+                    // wait for an explicit action or a local miss before AI.
+                    diag_update(|value| value.ai_state = "local-first".into());
+                }
             }
         }
     });
@@ -4130,7 +4270,9 @@ fn show_local(
     if !state().ai_busy.load(Ordering::SeqCst) {
         set_ghost_phase(GhostPhase::LocalResolving);
     }
-    let mut offers = build_local_offers(app, line, context, exact, app_id, target, field_kind);
+    let mut offers = build_local_offers(
+        app, line, suffix, context, exact, app_id, target, field_kind,
+    );
     // Corrections are first-class fix chips (`old → new`), not append ghosts.
     // Local learned offers paint immediately even when AI is enabled; an
     // asynchronous model pass is opt-in and may only add a final cycle alternate
@@ -4213,12 +4355,9 @@ pub fn force_suggest(app: &AppHandle) {
         &field.context,
         field.field_kind,
     ) {
-        // A local word or phrase paints instantly; when AI is explicitly on,
-        // it can run in the background only to append a cycle alternate. The
-        // local primary stays put; accepting it immediately still wins.
-        if ai_on {
-            maybe_ai_forced(app, &field);
-        }
+        // A local learned/dictionary suggestion paints instantly; only an
+        // explicit miss waits for AI auto-completion.
+        trace("force suggest used local suggestion without AI wait");
         return;
     }
     if ai_on {
@@ -4519,6 +4658,7 @@ fn finished_word_offer_with(scheme: &str, line: &str, exact: bool) -> Option<Off
 fn build_local_offers(
     app: &AppHandle,
     line: &str,
+    suffix: &str,
     context: &str,
     exact: bool,
     app_id: &str,
@@ -4596,6 +4736,7 @@ fn build_local_offers(
     }
     if offers.is_empty() {
         trace("local engine had no suggestion");
+        offers = dictionary_completion_offers(app, line, suffix, exact, app_id, target, field_kind);
     }
     if let Some(fix) = dictionary_typo_offer(app, line, exact, app_id, target) {
         if !offers
@@ -6913,7 +7054,8 @@ pub(crate) fn run_caret_ai(
     app: &AppHandle,
     request: &AiActionRequest,
 ) -> Result<String, ai::AiError> {
-    run_caret_ai_inner(app, request, true)
+    let local = assist_ai_source_is_local(app);
+    run_caret_ai_with_source(app, request, local, true)
 }
 
 /// Automatic grammar/proofread passes stay lower priority than explicit user
@@ -6922,16 +7064,28 @@ pub(crate) fn run_caret_ai_background(
     app: &AppHandle,
     request: &AiActionRequest,
 ) -> Result<String, ai::AiError> {
-    run_caret_ai_inner(app, request, false)
+    let local = assist_ai_source_is_local(app);
+    run_caret_ai_with_source(app, request, local, false)
 }
 
-fn run_caret_ai_inner(
+/// Independent meaning/translation AI fallback (separate from the ghost's
+/// `assistAiSource`): `local` uses the currently active verified pack, `cloud`
+/// uses the configured Cloud AI/BYOK endpoint. `off` is handled before calling
+/// this; unknown values fail closed without substituting the other source.
+pub(crate) fn run_meaning_ai(
     app: &AppHandle,
     request: &AiActionRequest,
-    explicit: bool,
+    source: &str,
 ) -> Result<String, ai::AiError> {
-    let local = app
-        .try_state::<DesktopState>()
+    match source {
+        "local" => run_caret_ai_with_source(app, request, true, true),
+        "cloud" => run_caret_ai_with_source(app, request, false, true),
+        _ => Err(ai::AiError::Disabled),
+    }
+}
+
+fn assist_ai_source_is_local(app: &AppHandle) -> bool {
+    app.try_state::<DesktopState>()
         .and_then(|desktop| {
             desktop
                 .settings
@@ -6939,13 +7093,26 @@ fn run_caret_ai_inner(
                 .ok()
                 .map(|settings| settings.assist_ai_source == "local")
         })
-        .unwrap_or(false);
+        .unwrap_or(false)
+}
+
+fn run_caret_ai_with_source(
+    app: &AppHandle,
+    request: &AiActionRequest,
+    local: bool,
+    explicit: bool,
+) -> Result<String, ai::AiError> {
     if local {
         let runtime = app
             .try_state::<std::sync::Arc<crate::local_model::LocalModelRuntime>>()
             .ok_or_else(|| {
                 ai::AiError::InvalidConfig("Local model runtime is unavailable.".into())
             })?;
+        if explicit && !runtime.has_active_pack() {
+            return Err(ai::AiError::InvalidConfig(
+                "No active verified local model pack is installed.".into(),
+            ));
+        }
         let result = if explicit {
             let _explicit = ExplicitAiGuard::begin();
             runtime.run_when_available(request, EXPLICIT_LOCAL_AI_WAIT)
@@ -7700,6 +7867,7 @@ fn caret_word_from_line(line: &str) -> String {
 #[derive(Debug, Clone)]
 struct MeaningMetadata {
     app_id: String,
+    pid: u32,
     field_kind: FieldKind,
     anchor: Option<(i32, i32, i32, i32)>,
 }
@@ -7777,6 +7945,7 @@ fn read_meaning_metadata() -> Option<MeaningMetadata> {
     });
     Some(MeaningMetadata {
         app_id,
+        pid,
         field_kind,
         anchor,
     })
@@ -7787,9 +7956,80 @@ fn read_meaning_metadata() -> Option<MeaningMetadata> {
     None
 }
 
+#[cfg(windows)]
+fn read_scintilla_selection_text(hwnd: windows::Win32::Foundation::HWND) -> Option<String> {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+
+    const SCI_GETCHARAT: u32 = 2007;
+    const SCI_GETSELECTIONSTART: u32 = 2143;
+    const SCI_GETSELECTIONEND: u32 = 2145;
+    const MAX_CHARS: usize = lekhok_core::lexicon::MAX_LOOKUP_CHARS;
+    unsafe {
+        let start = SendMessageW(
+            hwnd,
+            SCI_GETSELECTIONSTART,
+            Some(WPARAM(0)),
+            Some(LPARAM(0)),
+        )
+        .0 as isize;
+        let end =
+            SendMessageW(hwnd, SCI_GETSELECTIONEND, Some(WPARAM(0)), Some(LPARAM(0))).0 as isize;
+        if start < 0 || end <= start {
+            return None;
+        }
+        // Byte positions; bound reads conservatively for UTF-8 (max 4 bytes
+        // per character) and read one byte at a time across processes.
+        let max_end = start.saturating_add((MAX_CHARS * 4 + 4) as isize);
+        let end = end.min(max_end);
+        let mut bytes = Vec::with_capacity((end - start) as usize);
+        let mut at = start;
+        while at < end {
+            let byte = SendMessageW(
+                hwnd,
+                SCI_GETCHARAT,
+                Some(WPARAM(at as usize)),
+                Some(LPARAM(0)),
+            )
+            .0;
+            bytes.push(byte as u32 as u8);
+            at += 1;
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.chars().take(MAX_CHARS + 1).collect())
+        }
+    }
+}
+
+#[cfg(windows)]
+fn foreground_scintilla_selection(metadata: &MeaningMetadata) -> Option<String> {
+    if !(metadata.app_id.eq_ignore_ascii_case("notepad++")
+        || metadata.app_id.eq_ignore_ascii_case("scite"))
+        || metadata.field_kind.is_sensitive()
+        || PrivacyPolicy::default().app_blocked(Some(&metadata.app_id))
+        || foreground_process_id() != Some(metadata.pid)
+    {
+        return None;
+    }
+    let hwnd = foreground_hwnd()?;
+    let parent = windows::Win32::Foundation::HWND(hwnd as *mut core::ffi::c_void);
+    let child = find_scintilla_child_deep(parent)?;
+    read_scintilla_selection_text(child)
+}
+
+#[cfg(not(windows))]
+fn foreground_scintilla_selection(_metadata: &MeaningMetadata) -> Option<String> {
+    None
+}
+
 /// Explicit-shortcut selection capture. Privacy metadata is checked before
-/// any text is read. Order: UIA selection, then a bounded clipboard copy with
-/// the previous clipboard restored, then the caret word as a last fallback.
+/// any text is read. Order: direct Scintilla selection (Notepad++/SciTE), UIA
+/// selection, then a bounded clipboard copy with the previous clipboard
+/// restored, then the caret word as a last fallback.
 /// Read-only/static readable surfaces are allowed here because this path only
 /// runs on the explicit shortcut; automatic ghost/icon paths keep requiring
 /// positive writable evidence. Never runs on the typing path or in the
@@ -7804,34 +8044,50 @@ pub(crate) fn read_meaning_surface() -> Option<MeaningSurface> {
     }
     let anchor = metadata.anchor;
 
+    // 0. Scintilla editors (Notepad++/SciTE) expose their selection through
+    // their own messages, independent of clipboard/focus timing.
+    if let Some(selection) = foreground_scintilla_selection(&metadata) {
+        trace_meaning("capture=scintilla-selection");
+        return Some(MeaningSurface {
+            query: selection,
+            field_kind: metadata.field_kind,
+            app_id: metadata.app_id,
+            anchor,
+        });
+    }
+
     // 1. Native UIA selection (may be a read-only document/text view).
-    if let Some(field) = read_selection_field() {
-        if field.field_kind.is_sensitive()
-            || PrivacyPolicy::default().app_blocked(Some(&field.app_id))
-        {
-            return None;
+    if foreground_process_id() == Some(metadata.pid) {
+        if let Some(field) = read_selection_field() {
+            if field.field_kind.is_sensitive()
+                || PrivacyPolicy::default().app_blocked(Some(&field.app_id))
+            {
+                return None;
+            }
+            if let Some(selection) = field
+                .selection
+                .as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+            {
+                trace_meaning("capture=uia-selection");
+                return Some(MeaningSurface {
+                    query: selection.to_string(),
+                    field_kind: field.field_kind,
+                    app_id: field.app_id,
+                    anchor: field
+                        .caret
+                        .map(|rect| (rect.left, rect.top, rect.right, rect.bottom))
+                        .or(anchor),
+                });
+            }
         }
-        if let Some(selection) = field
-            .selection
-            .as_deref()
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-        {
-            trace_meaning("capture=uia-selection");
-            return Some(MeaningSurface {
-                query: selection.to_string(),
-                field_kind: field.field_kind,
-                app_id: field.app_id,
-                anchor: field
-                    .caret
-                    .map(|rect| (rect.left, rect.top, rect.right, rect.bottom))
-                    .or(anchor),
-            });
-        }
+    } else {
+        trace_meaning("capture=selection-wrong-foreground");
     }
 
     // 2. Explicit-shortcut clipboard copy fallback, bounded and restored.
-    if let Some(copied) = clipboard_copy_selection_bounded() {
+    if let Some(copied) = clipboard_copy_selection_bounded(metadata.pid) {
         if !copied.trim().is_empty() {
             trace_meaning("capture=clipboard");
             return Some(MeaningSurface {
@@ -7848,6 +8104,10 @@ pub(crate) fn read_meaning_surface() -> Option<MeaningSurface> {
 
     // 3. Optional caret word from the focused readable field (read-only views
     // allowed for this explicit action; automatic callers stay writable-only).
+    if foreground_process_id() != Some(metadata.pid) {
+        trace_meaning("capture=caret-word-wrong-foreground");
+        return None;
+    }
     let field = match read_focused_field_for_meaning() {
         Some(field) => field,
         None => {
@@ -7936,7 +8196,7 @@ fn wait_for_shortcut_key_release() {
 /// formats exactly. Only runs after privacy metadata allowed the explicit
 /// meaning shortcut. Nothing is logged or persisted.
 #[cfg(windows)]
-fn clipboard_copy_selection_bounded() -> Option<String> {
+fn clipboard_copy_selection_bounded(expected_pid: u32) -> Option<String> {
     // The global shortcut fires on key-down while Ctrl/Shift are still held;
     // sending Ctrl+C then would become Ctrl+Shift+C and copy nothing. Wait for
     // the user's modifiers to release (bounded) before touching the clipboard.
@@ -7945,8 +8205,19 @@ fn clipboard_copy_selection_bounded() -> Option<String> {
     // copy chord; the global shortcut fires on key-down while modifiers are
     // still physically held.
     std::thread::sleep(Duration::from_millis(120));
+    if foreground_process_id() != Some(expected_pid) {
+        trace_meaning("capture=clipboard-wrong-foreground");
+        return None;
+    }
     let previous = unsafe { capture_clipboard() };
     let _ = write_clipboard_text("");
+    if foreground_process_id() != Some(expected_pid) {
+        if let Some(snapshot) = previous {
+            unsafe { restore_clipboard(&snapshot) };
+        }
+        trace_meaning("capture=clipboard-wrong-foreground");
+        return None;
+    }
     let sent = send_ctrl_c().is_ok();
     let mut copied = None;
     if sent {
@@ -7978,7 +8249,7 @@ fn clipboard_copy_selection_bounded() -> Option<String> {
 }
 
 #[cfg(not(windows))]
-fn clipboard_copy_selection_bounded() -> Option<String> {
+fn clipboard_copy_selection_bounded(_expected_pid: u32) -> Option<String> {
     None
 }
 
@@ -11170,18 +11441,18 @@ mod tests {
         first_word_offer, font_px_from_points, ghost_char_limit, ghost_fingerprint,
         ghost_mode_label, ghost_paint_idle, ghost_text, is_learnable_text, language_from_name,
         last_finished_sentence, layout_chip_boxes, learning_candidate, learning_delta,
-        line_without_linebreaks, local_accept_learning_text, local_ai_delay, menu_action_can_apply,
-        menu_field_from_surface, menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension,
-        normalize_key_choice, normalize_theme, offer_matches_line, preceding_value_context,
-        prose_has_sensitive_data, read_only_should_hide, replacement_plan, resolve_writable,
-        resolve_writable_with_active_edit, same_offer_line, sanitize_font_family,
-        sanitize_font_weight, short_completion_probe, should_start_auto_local_ai,
-        should_stop_ai_fallback, shown_matches, style_for_app, tail_chars, AiOfferOutcome,
-        BusyCounter, CaretSurface, Dpi, ExplicitAiGuard, FocusedField, FontStyle, GhostMetrics,
-        GhostPhase, KeyBinding, Offer, OfferOrigin, PendingMenuAction, PendingMenuResult, Point,
-        WritableEvidence, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES,
-        DISMISS_KEY_CHOICES, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, RECT,
-        WORD_KEY_CHOICES,
+        line_without_linebreaks, local_accept_learning_text, local_ai_delay, match_completion_case,
+        menu_action_can_apply, menu_field_from_surface, menu_target_lost, merge_ai, merge_ai_offer,
+        merge_field_extension, normalize_key_choice, normalize_theme, offer_matches_line,
+        preceding_value_context, prose_has_sensitive_data, read_only_should_hide, replacement_plan,
+        resolve_writable, resolve_writable_with_active_edit, same_offer_line, sanitize_font_family,
+        sanitize_font_weight, short_completion_probe, should_request_auto_ai,
+        should_start_auto_local_ai, should_stop_ai_fallback, shown_matches, style_for_app,
+        tail_chars, trailing_completion_prefix, AiOfferOutcome, BusyCounter, CaretSurface, Dpi,
+        ExplicitAiGuard, FocusedField, FontStyle, GhostMetrics, GhostPhase, KeyBinding, Offer,
+        OfferOrigin, PendingMenuAction, PendingMenuResult, Point, WritableEvidence,
+        ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES,
+        MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, RECT, WORD_KEY_CHOICES,
     };
     use lekhok_core::ai;
     use lekhok_core::{FieldKind, Language};
@@ -12045,12 +12316,13 @@ mod tests {
             .find("read_selection_field()")
             .expect("UIA selection");
         let clipboard = surface
-            .find("clipboard_copy_selection_bounded()")
+            .find("clipboard_copy_selection_bounded(metadata.pid)")
             .expect("clipboard fallback");
         let caret = surface
             .find("read_focused_field_for_meaning()")
             .expect("caret fallback");
         assert!(metadata < selection && selection < clipboard && clipboard < caret);
+        assert!(surface.contains("foreground_scintilla_selection(&metadata)"));
         assert!(!surface.contains("read_caret_surface("));
         assert!(!surface.contains("read_focused_field()"));
         assert!(surface.contains("PrivacyPolicy::default().app_blocked"));
@@ -12062,9 +12334,10 @@ mod tests {
         assert!(source.contains("let mut field = read_focused_field_inner(true, true)?;"));
         assert!(source.contains("fn wait_for_shortcut_key_release()"));
         assert!(source.contains("std::thread::sleep(Duration::from_millis(120));"));
-        assert!(source.contains(
-            "let previous = unsafe { capture_clipboard() };\n    let _ = write_clipboard_text(\"\");\n    let sent = send_ctrl_c().is_ok();"
-        ));
+        assert!(source.contains("if foreground_process_id() != Some(expected_pid)"));
+        assert!(source.contains("let sent = send_ctrl_c().is_ok();"));
+        assert!(source.contains("fn foreground_scintilla_selection("));
+        assert!(source.contains("fn read_scintilla_selection_text("));
     }
 
     #[test]
@@ -13097,14 +13370,37 @@ mod tests {
     fn priority_and_rendering_wiring_stays_present() {
         let source = include_str!("assist.rs").replace("\r\n", "\n");
         assert!(source.contains("runtime.run_when_available(request, EXPLICIT_LOCAL_AI_WAIT)"));
-        assert!(source.contains("run_caret_ai_inner(app, request, true)"));
-        assert!(source.contains("run_caret_ai_inner(app, request, false)"));
+        assert!(source.contains("run_caret_ai_with_source(app, request, local, true)"));
+        assert!(source.contains("run_caret_ai_with_source(app, request, local, false)"));
+        assert!(source.contains("run_meaning_ai"));
         assert!(source.contains("run_caret_ai_background(&app, &request)"));
         assert!(source.contains("let _explicit = ExplicitAiGuard::begin();"));
         assert!(source.contains("offer_matches_line(&offer, &line, &suffix)"));
         assert!(source.contains("if same_visible {"));
         assert!(source.contains("read_only_should_hide("));
+        assert!(source.contains("should_request_auto_ai("));
+        assert!(source.contains("dictionary.complete_local(prefix, 3)"));
+        assert!(source.contains("dictionary.complete_shared(prefix, 3)"));
+        assert!(source.contains("OfferOrigin::DictionaryLocal => \"local-dictionary\""));
+        assert!(source.contains("OfferOrigin::DictionaryShared => \"shared-dictionary\""));
         let banned = ["offer.base.trim_end() !=", "line"].concat();
         assert!(!source.contains(&banned));
+    }
+
+    #[test]
+    fn local_dictionary_completion_helpers_are_conservative() {
+        assert_eq!(trailing_completion_prefix("please pro"), Some((7, "pro")));
+        assert_eq!(trailing_completion_prefix("hello "), None);
+        assert_eq!(trailing_completion_prefix("a"), None);
+        assert_eq!(trailing_completion_prefix("hello123"), None);
+        assert_eq!(trailing_completion_prefix("মি"), Some((0, "মি")));
+        assert_eq!(trailing_completion_prefix("আমি"), Some((0, "আমি")));
+        assert_eq!(trailing_completion_prefix("aমি"), None);
+        assert_eq!(trailing_completion_prefix("prompt."), None);
+        assert_eq!(match_completion_case("pro", "prompt"), "prompt");
+        assert_eq!(match_completion_case("Pro", "prompt"), "Prompt");
+        assert!(should_request_auto_ai(true, false));
+        assert!(!should_request_auto_ai(true, true));
+        assert!(!should_request_auto_ai(false, false));
     }
 }

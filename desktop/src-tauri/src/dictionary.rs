@@ -531,6 +531,26 @@ impl DictionaryState {
             .and_then(|cache| cache.lexicon.clone())
     }
 
+    /// Fast local dictionary prefix completions backed by the installed pack.
+    pub fn complete_local(&self, prefix: &str, limit: usize) -> Vec<String> {
+        self.lexicon()
+            .map(|lexicon| lexicon.complete_prefix(prefix, limit))
+            .unwrap_or_default()
+    }
+
+    /// Shared-side dictionary prefix completions, checked only after the
+    /// installed local pack yields no candidates.
+    pub fn complete_shared(&self, prefix: &str, limit: usize) -> Vec<String> {
+        let lexicon = self
+            .cache
+            .lock()
+            .ok()
+            .and_then(|cache| cache.shared_lexicon.clone());
+        lexicon
+            .map(|lexicon| lexicon.complete_prefix(prefix, limit))
+            .unwrap_or_default()
+    }
+
     pub fn lookup(&self, query: &str) -> Option<(DictionaryStatus, Vec<DictionaryEntry>)> {
         let lexicon = self.lexicon()?;
         let entries = lexicon.lookup(query);
@@ -558,6 +578,14 @@ impl DictionaryState {
             return None;
         }
         Some((status, entries))
+    }
+
+    #[cfg(test)]
+    fn complete_local_and_shared_for_test(&self, prefix: &str) -> (Vec<String>, Vec<String>) {
+        (
+            self.complete_local(prefix, 3),
+            self.complete_shared(prefix, 3),
+        )
     }
 
     /// Exact valid-word check across the installed pack and the synced shared
@@ -716,6 +744,26 @@ mod tests {
         // The shared side cache is separate from the primary offline pack.
         assert!(state.lookup("receive").is_none());
         assert!(!state.shared_status().id.is_empty());
+    }
+
+    #[test]
+    fn local_and_shared_prefix_completions_stay_separate() {
+        let state = DictionaryState::new();
+        assert!(state.complete_local("rec", 3).is_empty());
+        let (data, lexicon, status) =
+            parse_and_build(test_pack_json(), Path::new("local")).unwrap();
+        {
+            let mut cache = state.cache.lock().unwrap();
+            cache.status = status;
+            cache.data = Some(Arc::new(data));
+            cache.lexicon = Some(Arc::new(lexicon));
+        }
+        assert_eq!(state.complete_local("rec", 3), vec!["receive"]);
+        assert!(state.complete_shared("rec", 3).is_empty());
+        assert_eq!(
+            state.complete_local_and_shared_for_test("rec"),
+            (vec!["receive".to_string()], Vec::<String>::new())
+        );
     }
 
     #[test]

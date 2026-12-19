@@ -2310,6 +2310,29 @@ impl LocalModelRuntime {
             .unwrap_or(false)
     }
 
+    pub fn has_active_pack(&self) -> bool {
+        self.store
+            .active()
+            .map(|active| active.is_some())
+            .unwrap_or(false)
+    }
+
+    /// Public label for diagnostics and the meaning popup. Uses the shared
+    /// catalog name when known, otherwise the verified pack id. Never includes
+    /// paths or user text.
+    pub fn active_pack_label(&self) -> Option<String> {
+        let pack = self.store.active().ok().flatten()?;
+        let catalog_model = catalog()
+            .models
+            .iter()
+            .find(|model| model.id == pack.manifest.id);
+        Some(if let Some(model) = catalog_model {
+            model.name.clone()
+        } else {
+            format!("{} ({})", pack.manifest.id, pack.manifest.version)
+        })
+    }
+
     /// Keep the idle promise even when Settings is closed and no command is
     /// running. The monitor holds an Arc for the shell process lifetime.
     pub fn start_idle_monitor(self: &Arc<Self>) {

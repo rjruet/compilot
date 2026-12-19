@@ -654,6 +654,21 @@
                   <button class="ghost" id="sharedSuggestionsExport" type="button" disabled>Export suggestions…</button>
                   <button class="ghost" id="sharedSuggestionsClear" type="button" disabled>Clear suggestions</button>
                 </div>
+                <div class="shortcut-row">
+                  <div class="shortcut-label">
+                    <strong>Meaning &amp; translation AI</strong>
+                    <small id="meaningAiSourceHint" aria-live="polite">
+                      After local, shared and Google dictionaries miss, AI-assisted meaning uses this source. Independent of the ghost/autocomplete AI.
+                    </small>
+                  </div>
+                  <div class="shortcut-input">
+                    <select id="meaningAiSource" class="bar-select" aria-label="Meaning and translation AI source">
+                      <option value="off">Off</option>
+                      <option value="local">Local model pack</option>
+                      <option value="cloud">Cloud endpoint (BYOK)</option>
+                    </select>
+                  </div>
+                </div>
                 <label class="toggle-row">
                   <input id="dictionaryMeanings" type="checkbox" />
                   <span>

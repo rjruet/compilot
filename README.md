@@ -364,29 +364,32 @@ flowchart LR
 </details>
 
 <details>
-<summary><strong>UC-13 — Use local-first ghost with concurrent AI streaming in another app</strong></summary>
+<summary><strong>UC-13 — Use local-first ghost; AI waits for a local miss in another app</strong></summary>
 
-**Goal:** See learned local suggestions instantly while AI works in parallel.
+**Goal:** See learned and dictionary suggestions instantly and call automatic AI only when no local suggestion matches.
 
 1. Focus an eligible, non-sensitive field in another app and type.
 2. The UIA/Scintilla reader collects the line before the caret, suffix and nearby context.
 3. The local engine immediately paints a learned word/phrase completion as the primary ghost; fix chips are protected.
-4. If **Use AI for uncommon continuations** is on, AI shows `AI drafting…` in a visible secondary slot, then streams there. It never replaces the local primary.
-5. With no local suggestion, AI streams as the primary ghost; with AI off/unavailable, local stays only.
-6. The cycle key reaches the AI alternate when present; stale/cancelled AI results are dropped. Source badges show `Local`, `AI` and `AI fix`.
+4. If the learned engine has no offer, the trailing word prefix is completed from the installed local dictionary first, then the synced shared side dictionary (frequency-ranked local words, sorted shared words; badges **Local dictionary** / **Shared dictionary**).
+5. Automatic AI ghost/proofread wait for a quiet line with no local learned/dictionary suggestion. A local suggestion stays primary and suppresses automatic AI until a local miss or explicit action; on a local miss with AI enabled, AI streams into the primary ghost (a concurrent final result can use the secondary slot, never overwriting a local primary).
+6. The cycle key reaches an AI alternate when present; stale/cancelled AI results are dropped. Source badges show `Local`, `Local dictionary`, `Shared dictionary`, `AI` and `AI fix`.
 
 ```mermaid
 flowchart LR
   A["Type in eligible field"] --> B["Read focused line + suffix + context"]
   B --> C["Local engine predicts immediately"]
-  C --> D{"Local offer exists?"}
-  D -->|Yes| E["Paint local primary; keep fix chips protected"]
-  D -->|No| F["No local primary"]
-  E --> G{"AI continuation enabled?"}
-  F --> G
-  G -->|Yes| H["AI drafts in secondary slot, then streams"]
-  H --> I["Cycle key reaches AI alternate; local primary never overwritten"]
-  G -->|Off/unavailable| J["Local suggestion remains only"]
+  C --> D{"Learned/engine offer?"}
+  D -->|Yes| E["Paint local primary; skip automatic AI"]
+  D -->|No| F{"Local dictionary completion?"}
+  F -->|Yes| G["Paint Local dictionary primary; skip automatic AI"]
+  F -->|No| H{"Shared dictionary completion?"}
+  H -->|Yes| I["Paint Shared dictionary primary; skip automatic AI"]
+  H -->|No| J["Quiet line, no local offer: AI may run when enabled"]
+  J --> K["Stream primary AI; cycle key reaches alternate"]
+  E --> L["Cycle key reaches AI alternate only if present; local primary never overwritten"]
+  G --> L
+  I --> L
 ```
 
 </details>
@@ -664,8 +667,10 @@ repository:
   is focused and sleep longer when disabled. Write-anywhere local ghosts wait
   for a short quiet line before repainting (stale offers still hide at once and
   never apply), skip redundant `show` work for an identical visible offer, and
-  ignore whole-window context churn for local stability. Automatic local AI and
-  proofread wait for quiet-line and cold-load gates; explicit meaning,
+  ignore whole-window context churn for local stability. When learned data has
+  no completion, the installed local dictionary then the synced shared
+  dictionary complete the trailing word. Automatic AI and proofread wait for a
+  quiet line with no local suggestion plus cold-load gates; explicit meaning,
   translation and caret actions preempt background local work and wait for the
   runtime slot instead of failing with a busy error.
 - **Offline open dictionary and meaning shortcut.** Settings → **Offline
@@ -691,17 +696,27 @@ repository:
   when local entries have only English glosses, an explicit **Ask AI for
   Bengali explanation** button calls the configured model under the same gates.
   Lookup order is: installed offline pack → synced shared side dictionary
-  cache → optional Google Translate web dictionary (below) → the existing app AI
-  source used by ghost/assistant actions (local `.lekhokmodel` when
-  `assistAiSource` is local, otherwise the configured cloud model). Only on a
-  local miss, when a later stage is explicitly configured and the field is not
-  sensitive/blocked/incognito, it asks that stage for a concise meaning
-  (labeled with the source/model, memory-only, never learned). A Google
-  translation failure silently falls through to AI; the final error appears
-  only when every stage fails. The explicit lookup preempts background local
-  ghost/proofread work and waits boundedly for the local runtime slot instead
-  of failing busy, retries transient UIA metadata checks, extends the bounded
-  clipboard copy wait to about 720 ms, and closes after two consecutive
+  cache → optional Google Translate web dictionary (below) → an independent
+  **Meaning & translation AI** source chosen in Settings → Offline Dictionary
+  (`Off` default on fresh installs, `Local model pack` for the currently active
+  verified local pack, or `Cloud endpoint (BYOK)` for the configured Cloud
+  AI/BYOK endpoint). It is independent of the ghost/autocomplete AI source;
+  existing profiles without the field migrate once from legacy `assistAiSource`
+  (`local` → `Local model pack`, otherwise `Cloud endpoint`) and an explicit
+  stored choice wins; backups/merges carry it separately. Only on a local miss,
+  when the selected meaning AI stage is enabled and the field is not
+  sensitive/blocked/incognito, it asks that stage for a concise meaning (labeled
+  `AI · Local model pack · <pack>` or `AI · Cloud endpoint · <model>`,
+  memory-only, never learned); off returns an explicit message. A Google
+  translation failure silently falls through to meaning AI; the final error
+  appears only when every stage fails. The explicit lookup preempts background
+  local ghost/proofread work and waits boundedly for the local runtime slot
+  instead of failing busy, shows the popup without activation via Win32
+  `SW_SHOWNOACTIVATE`, reads Notepad++/SciTE selections directly through
+  Scintilla messages, guards UIA/clipboard/caret capture by the original
+  foreground PID before clearing the clipboard or sending Ctrl+C (restoring the
+  clipboard if focus moved), retries transient UIA metadata checks, extends the
+  bounded clipboard copy wait to about 720 ms, and closes after two consecutive
   foreground-loss polls (~400 ms). Capture method and fallback stage emit
   metadata-only trace codes (never the query text). Open Settings / close /
   typing / a new shortcut cancels stale lookups; the popup pulls the latest
@@ -752,9 +767,9 @@ repository:
   and Bengali otherwise. This unofficial endpoint has no SLA and may be
   rate-limited, blocked or changed by Google. Sensitive fields, blocked
   apps/sites, secrets and incognito never send; failures quietly fall through
-  to the configured AI source; results are never stored or learned. Legacy
-  Cloud Translation credentials/files are removed best-effort on startup and
-  the new setting starts off after upgrade.
+  to the selected **Meaning & translation AI** source; results are never stored
+  or learned. Legacy Cloud Translation credentials/files are removed
+  best-effort on startup and the new setting starts off after upgrade.
 - **Learned Data menu (Settings → Learned Data).** A separate sidebar panel
   shows the live profile's learned words, phrases and correction memory with
   profile path and file size, search, Words/Phrases/Corrections tabs, Edit
@@ -847,7 +862,7 @@ repository:
   lanes: separate base URLs and models, one shared Console key, and the required
   session header. *Find models* lists the active endpoint's catalogue grouped
   into **Free**, **Paid** and unpriced models.
-- **Unified Local AI models, one shared source.** Settings → Local AI Model lists all catalog models and imported packs in one list, backed by the shared canonical catalog in `core/catalog/local-models.json` used by desktop, Android and future shells. The catalog includes Qwen3 0.6B/1.7B/4B, Qwen2.5 0.5B/1.5B, Llama 3.2 1B, Gemma 3 270M/1B and SmolLM2 360M, with pinned HTTPS source URL, exact bytes, SHA-256, license and prompt format. Desktop downloads directly with resumable transport, progress, cancel and a stall timeout (no overall download deadline); Android keeps no INTERNET permission and uses the same catalog URLs in the browser plus verified local import. The old separate Ollama model list is retired from Local AI (the Ollama localhost endpoint preset remains available), and every listed model runs offline on the bundled llama.cpp runtime with its own ChatML/Llama-3/Gemma-3 prompt template. Selecting/installing a pack also sets and persists the ghost/caret/dictionary AI source to **Local model pack**; the active row shows **Active · local AI source** or offers **Use for AI** when another source was chosen, and Lekhok AI settings shows the active pack name plus the saved source. The runtime checks `minRamMb` against total system RAM and checks available RAM only when loading or switching a pack, requiring model weights + headroom (≥ 512 MiB, or 25% of weights for larger models); a resident pack skips the free-RAM check because it already owns that memory. Qwen3 ChatML prompts append `/no_think` in the user turn, and any `<think>...</think>` blocks (including unclosed reasoning) are stripped before text reaches the ghost, editor or accept path. Automatic local ghost requests quietly skip when the runtime is busy or the request was cancelled instead of showing a false runtime-repair error.
+- **Unified Local AI models, one shared source.** Settings → Local AI Model lists all catalog models and imported packs in one list, backed by the shared canonical catalog in `core/catalog/local-models.json` used by desktop, Android and future shells. The catalog includes Qwen3 0.6B/1.7B/4B, Qwen2.5 0.5B/1.5B, Llama 3.2 1B, Gemma 3 270M/1B and SmolLM2 360M, with pinned HTTPS source URL, exact bytes, SHA-256, license and prompt format. Desktop downloads directly with resumable transport, progress, cancel and a stall timeout (no overall download deadline); Android keeps no INTERNET permission and uses the same catalog URLs in the browser plus verified local import. The old separate Ollama model list is retired from Local AI (the Ollama localhost endpoint preset remains available), and every listed model runs offline on the bundled llama.cpp runtime with its own ChatML/Llama-3/Gemma-3 prompt template. Selecting/installing a pack also sets and persists the ghost/caret AI source to **Local model pack** (the separate **Meaning & translation AI** selector in Offline Dictionary uses whichever verified pack is active when set to Local model pack); the active row shows **Active · local AI source** or offers **Use for AI** when another source was chosen, and Lekhok AI settings shows the active pack name plus the saved source. The runtime checks `minRamMb` against total system RAM and checks available RAM only when loading or switching a pack, requiring model weights + headroom (≥ 512 MiB, or 25% of weights for larger models); a resident pack skips the free-RAM check because it already owns that memory. Qwen3 ChatML prompts append `/no_think` in the user turn, and any `<think>...</think>` blocks (including unclosed reasoning) are stripped before text reaches the ghost, editor or accept path. Automatic local ghost requests quietly skip when the runtime is busy or the request was cancelled instead of showing a false runtime-repair error.
 - **Streams while it thinks.** The local model paints token pieces into the ghost
   as they decode, and typing cancels generation instead of waiting for an old
   answer. Partials use the same base/suffix/privacy gate as the final offer. The
@@ -1038,21 +1053,27 @@ repository:
   stealing the caret or focus; while an AI response is in progress the icon
   animates its three busy dots. `Ctrl+Alt+A` remains the separate text-only
   AI Assist panel.
-- **Local-first suggestions with a visible AI parallel lane.** Learned words and
-  phrases from your local profile paint on the first observed line change and
+- **Local-first suggestions with automatic AI after a local miss.** Learned words
+  and phrases from your local profile paint on the first observed line change and
   stay the primary ghost (known word completion can start after two characters;
   two-character prefix buckets keep the lookup bounded as the profile grows).
-  When **Use AI for uncommon continuations** is on, AI runs after the chosen
-  delay and streams its full-sentence draft into a visible secondary slot
-  (`AI drafting…`, then the streamed text) while the local suggestion remains
-  primary; the cycle key switches to it. If no local suggestion exists, AI
-  fills the primary ghost. Source badges show `Local`, `AI` and `AI fix`.
-  Sending the focused text and read-only nearby context happens only for this
-  explicit opt-in. Choose **Local model pack** to run a verified
-  `.lekhokmodel` download entirely offline, or **Cloud endpoint** for the BYOK
-  configuration. Selecting or installing a local pack sets this source to
-  **Local model pack** automatically; an already active pack offers
-  **Use for AI** in Local AI Model. Off by default.
+  When the learned engine has no offer, the trailing word is completed from the
+  installed local dictionary pack first and then the synced shared side
+  dictionary (frequency-ranked single words for the local pack, sorted valid
+  words for frequency-less packs; script-matched, 2+ characters, bounded) with
+  **Local dictionary** / **Shared dictionary** source badges. Automatic AI ghost
+  and proofread wait for a quiet line with no local suggestion; a local offer
+  stays primary and suppresses automatic AI until a local miss or explicit
+  action. When **Use AI for uncommon continuations** is on and no local
+  suggestion matches, AI fills the primary ghost (a concurrent final result can
+  use the secondary slot, never overwriting a local primary). Source badges show
+  `Local`, `Local dictionary`, `Shared dictionary`, `AI` and `AI fix`. Sending
+  the focused text and read-only nearby context happens only for this explicit
+  opt-in. Choose **Local model pack** to run a verified `.lekhokmodel` download
+  entirely offline, or **Cloud endpoint** for the BYOK configuration. Selecting
+  or installing a local pack sets the ghost/caret source to **Local model pack**
+  automatically; an already active pack offers **Use for AI** in Local AI Model.
+  Off by default.
 - **Automatic AI grammar/typo (opt-in via AI).** When **Use AI for continuations,
   grammar and typos** is on, the focused line is sent after a longer idle pause
   for spelling, grammar and punctuation, but only when no local correction is
@@ -1206,39 +1227,41 @@ cargo run --release -- --check
 ```
 
 `core` covers the predictor (including learned prefix buckets), open dictionary
-lexicon lookup/typo guards, bilingual ranking, transliteration, the sign-first
-UniBijoy and historical UniBijoy Old composers, privacy gates, caret-scoped
-grammar edits, disabled-app blocking and the forgotten-word profile rule (195
-tests with the AI feature, plus two ignored live OpenCode catalogue tests; 157
-without default features). `desktop` covers the assist offer/apply plans, ghost
-key bindings and continuation clamping, ghost punctuation/space preview parity,
-local-first primary with visible secondary AI streaming, editor inline bracket
-correction chips, typo-first acceptance priority, typing responsiveness and
-idle scheduling, offline dictionary pack loading/lookup, online dictionary
-catalog download/verification, meaning shortcut local/shared/Google/AI fallback
-order, click-through dictionary-group and phonetic rendering, loading-frame
-cancellation and cached popup payload pull, read-only explicit meaning capture
-with automatic writable gating retained, Google Translate web dictionary
-mock-HTTP POST-body/client parsing with Bengali phonetic slot, legacy
-credential cleanup, automatic AI grammar/typo, metadata-only diagnostics, stable
-caret-popup keys and read-only selection surfaces, DPAPI profile-cipher
-migration, encrypted backup envelopes, conservative profile merge, OAuth/PKCE
-URL and loopback validation, built-in Google OAuth client resolution/override
-binding and build-info presence checks, backup settings whitelist/validation,
-Scintilla mid-line splitting, OpenCode lane migration and shared-key handling,
-verified model-pack storage and fail-closed runtime, host font sanitising, the
-prose PII guard, the caret-popup whole-field/selection contracts, the
-metadata-only issue scrubber, stable issue-ID migration, GitHub
-report/response/error parsing, deterministic multi-device clocks/tombstone
-merge, portable-data exclusions and shared folder/file verification (199 tests,
-plus five ignored local-model/live-release probes). Web/npm tests cover settings
-search/layout, inline chips, typing responsiveness, dictionary meaning, Google
-Translate web dictionary settings/loading/popup rendering, phase-2 backup/DPAPI contracts,
-phase-3 GitHub issue management (Fix/Report/Close popup, Report Now/Sent status,
-GitHub issues list, token handling, removed preview/consent flow), the phase-4
-Sync/Backup pages, the cleaned Sync Advanced controls with automatic built-in
-Google OAuth wiring and the open dictionary pack builder/normalizers (86
-tests). The
+lexicon lookup/prefix completion/typo guards, bilingual ranking, transliteration,
+the sign-first UniBijoy and historical UniBijoy Old composers, privacy gates,
+caret-scoped grammar edits, disabled-app blocking and the forgotten-word profile
+rule (213 tests with the AI feature plus two ignored live OpenCode catalogue
+tests; 162 without default features). `desktop` covers the assist offer/apply
+plans, ghost key bindings and continuation clamping, ghost punctuation/space
+preview parity, local-first dictionary completion with AI suppression, editor
+inline bracket correction chips, typo-first acceptance priority, typing
+responsiveness and idle scheduling, offline dictionary pack loading/lookup,
+online dictionary catalog download/verification, meaning shortcut
+local/shared/Google/independent-meaning-AI fallback order, non-activating popup
+show, direct Scintilla selection and foreground-PID-guarded capture,
+click-through dictionary-group and phonetic rendering, loading-frame cancellation
+and cached popup payload pull, read-only explicit meaning capture with automatic
+writable gating retained, Google Translate web dictionary mock-HTTP POST-body
+client parsing with Bengali phonetic slot, legacy credential cleanup, automatic
+AI grammar/typo, metadata-only diagnostics, stable caret-popup keys and
+read-only selection surfaces, DPAPI profile-cipher migration, encrypted backup
+envelopes, conservative profile merge, OAuth/PKCE URL and loopback validation,
+built-in Google OAuth client resolution/override binding and build-info presence
+checks, backup settings whitelist/validation, Scintilla mid-line splitting,
+OpenCode lane migration and shared-key handling, verified model-pack storage and
+fail-closed runtime, host font sanitising, the prose PII guard, the caret-popup
+whole-field/selection contracts, the metadata-only issue scrubber, stable
+issue-ID migration, GitHub report/response/error parsing, deterministic
+multi-device clocks/tombstone merge, portable-data exclusions and shared
+folder/file verification (215 tests, plus five ignored local-model/live-release
+probes). Web/npm tests cover settings search/layout, inline chips, typing
+responsiveness, dictionary meaning, independent meaning AI selector/capture,
+Google Translate web dictionary settings/loading/popup rendering, phase-2
+backup/DPAPI contracts, phase-3 GitHub issue management (Fix/Report/Close popup,
+Report Now/Sent status, GitHub issues list, token handling, removed
+preview/consent flow), the phase-4 Sync/Backup pages, the cleaned Sync Advanced
+controls with automatic built-in Google OAuth wiring and the open dictionary
+pack builder/normalizers (107 tests). The
 standalone caret-icon crate has 23 unit tests and a manually exercised Windows
 native-window contract.
 
@@ -1282,9 +1305,10 @@ These are product rules, not settings:
    first, then — only if enabled in Settings → Google Translate dictionary and
    not sensitive/blocked/incognito — sends the selected word/phrase in a POST
    body to Google's consumer web dictionary endpoint (`clients5.google.com`,
-   no API key; experimental and off by default), silently falling through on
-   failure to the configured AI source only when enabled; results are never
-   stored or learned.
+   no API key; experimental and off by default), and on a miss uses the separate
+   **Meaning & translation AI** selector (`Off` default on fresh installs,
+   `Local model pack` for the active local pack, or `Cloud endpoint (BYOK)`)
+   independent of the ghost AI source; results are never stored or learned.
 5. Android declares no `INTERNET` permission; the mobile keyboard cannot make
    network calls.
 

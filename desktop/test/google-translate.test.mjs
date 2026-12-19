@@ -38,7 +38,8 @@ test("external meaning popup shows a loading frame before selection capture or n
   assert.match(loadingFn, /meaning_loading_payload\(/);
   assert.match(loadingFn, /emit_meaning_payload\(/);
   assert.match(loadingFn, /place_meaning_popup\(/);
-  assert.match(loadingFn, /window\.show\(\)/);
+  assert.match(loadingFn, /show_meaning_popup\(&window\)/);
+  assert.match(rustMain, /SW_SHOWNOACTIVATE/);
   assert.doesNotMatch(loadingFn, /read_meaning_surface|compute_definition|spawn_blocking/);
   const emitStart = rustMain.indexOf("fn emit_meaning_payload(");
   const emitFn = rustMain.slice(
@@ -152,7 +153,7 @@ test("external popup renders loading spinner and dictionary-style Google results
   assert.match(popup, /prefers-reduced-motion: reduce/);
 });
 
-test("lookup order is local pack, shared cache, Google web dictionary, then existing AI source", () => {
+test("lookup order is local pack, shared cache, Google web dictionary, then independent meaning AI source", () => {
   const start = rustMain.indexOf("async fn compute_definition(");
   const end = rustMain.indexOf("fn meaning_lookup_cancel(", start);
   assert.ok(start >= 0 && end > start);
@@ -160,7 +161,7 @@ test("lookup order is local pack, shared cache, Google web dictionary, then exis
   const local = fn.indexOf("dictionary.lookup(&query)");
   const shared = fn.indexOf("dictionary.shared_lookup(&query)");
   const google = fn.indexOf("google_translate::translate_web");
-  const ai = fn.indexOf("assist::run_caret_ai(&app_for, &request)");
+  const ai = fn.indexOf("assist::run_meaning_ai(&app_for, &request, &source_for_call)");
   assert.ok(local >= 0 && local < shared && shared < google && google < ai);
   // Privacy / secret / app gates and incognito apply before any network stage.
   assert.match(fn, /PrivacyPolicy::default\(\)/);
@@ -180,13 +181,16 @@ test("lookup order is local pack, shared cache, Google web dictionary, then exis
   assert.match(fn, /phonetic: output\.phonetic/);
   assert.match(fn, /dictionary_groups: output\.groups/);
   assert.doesNotMatch(fn, /translate_from_app|google_translate_enabled|google_translate_edition/);
-  // AI stage uses the same existing source resolution as ghost/assistant.
+  // AI stage uses the independent meaning/translation setting, never the ghost source.
   assert.match(fn, /settings\.google_translate_web_enabled/);
-  assert.match(fn, /assist_ai_source == "local"/);
-  assert.match(fn, /load_ai_config\(app\)/);
-  assert.match(fn, /assist::run_caret_ai/);
+  assert.match(fn, /settings\.meaning_ai_source/);
+  assert.match(fn, /normalize_meaning_ai_source/);
+  assert.match(fn, /meaning_ai_model_label/);
+  assert.match(fn, /assist::run_meaning_ai/);
   assert.match(fn, /DICTIONARY_PROMPT/);
   assert.match(fn, /source: "ai"\.into\(\)/);
+  assert.doesNotMatch(fn, /assist_ai_source/);
+  assert.doesNotMatch(fn, /assist::run_caret_ai/);
 });
 
 test("Google Translate web dictionary settings UI is opt-in and removes Cloud setup", () => {

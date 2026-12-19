@@ -222,6 +222,9 @@ pub struct DictionaryLexicon {
     valid: HashSet<String>,
     frequency: HashMap<String, u32>,
     by_length_and_first: HashMap<(usize, char), Vec<String>>,
+    /// Deterministic prefix-completion order: frequency-ranked single words
+    /// when the pack declares frequencies, otherwise sorted valid words.
+    completion_words: Vec<String>,
     entry_count: usize,
 }
 
@@ -284,6 +287,22 @@ impl DictionaryLexicon {
                 frequency.insert(key, *rank);
             }
         }
+        let completion_words = if frequency.values().any(|rank| *rank > 0) {
+            let mut ranked: Vec<(&String, &u32)> = frequency
+                .iter()
+                .filter(|(word, rank)| **rank > 0 && !word.contains(char::is_whitespace))
+                .collect();
+            ranked.sort_by(|left, right| right.1.cmp(left.1).then_with(|| left.0.cmp(right.0)));
+            ranked.into_iter().map(|(word, _)| word.clone()).collect()
+        } else {
+            let mut words: Vec<String> = valid
+                .iter()
+                .filter(|word| !word.contains(char::is_whitespace))
+                .cloned()
+                .collect();
+            words.sort();
+            words
+        };
         if entry_count == 0 && valid.is_empty() {
             return Err("Dictionary pack has no usable entries.".into());
         }
@@ -292,6 +311,7 @@ impl DictionaryLexicon {
             valid,
             frequency,
             by_length_and_first,
+            completion_words,
             entry_count,
         })
     }
@@ -333,6 +353,41 @@ impl DictionaryLexicon {
                     }
                     out.push(entry.clone());
                 }
+            }
+        }
+        out
+    }
+
+    /// Deterministic bounded prefix completion for local-first ghost
+    /// suggestions. Returns frequency-ranked single words for packs with
+    /// frequency data, otherwise sorted valid words. Script-matched, deduped
+    /// by construction, and bounded by the caller's limit (max 8).
+    pub fn complete_prefix(&self, prefix: &str, limit: usize) -> Vec<String> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let key = normalize_text(prefix);
+        let chars = key.chars().count();
+        if !(2..=MAX_WORD_CHARS).contains(&chars) || key.contains(char::is_whitespace) {
+            return Vec::new();
+        }
+        let script = word_script(&key);
+        if !matches!(script, ScriptKind::Latin | ScriptKind::Bengali) {
+            return Vec::new();
+        }
+        let cap = limit.min(8);
+        let mut out = Vec::with_capacity(cap);
+        for word in &self.completion_words {
+            if !word.starts_with(&key)
+                || word == &key
+                || word.chars().count() > MAX_WORD_CHARS
+                || word_script(word) != script
+            {
+                continue;
+            }
+            out.push(word.clone());
+            if out.len() >= cap {
+                break;
             }
         }
         out
@@ -510,6 +565,44 @@ mod tests {
         assert!(lexicon.lookup("missing-word").is_empty());
         assert!(lexicon.lookup(&"x ".repeat(200)).is_empty());
         assert!(lexicon.is_valid_word("Hello"));
+    }
+
+    #[test]
+    fn dictionary_prefix_completion_is_ranked_and_bounded() {
+        let mut pack = sample_pack();
+        pack.valid_words.extend([
+            "review".into(),
+            "return".into(),
+            "recall".into(),
+            "receive".into(),
+        ]);
+        pack.frequency = vec![
+            ("receive".into(), 100),
+            ("return".into(), 90),
+            ("review".into(), 80),
+            ("recall".into(), 70),
+        ];
+        let lexicon = DictionaryLexicon::from_data(&pack).unwrap();
+        assert_eq!(
+            lexicon.complete_prefix("re", 3),
+            vec!["receive", "return", "review"]
+        );
+        assert_eq!(lexicon.complete_prefix("rec", 5), vec!["receive", "recall"]);
+        assert!(lexicon.complete_prefix("r", 5).is_empty());
+        assert!(lexicon.complete_prefix("receive", 5).is_empty());
+        assert!(lexicon.complete_prefix("zz", 5).is_empty());
+        // A frequency-less pack (shared sidebar) falls back to sorted words.
+        let mut shared = sample_pack();
+        shared.frequency.clear();
+        shared
+            .valid_words
+            .extend(["receive".into(), "review".into(), "recall".into()]);
+        let lexicon = DictionaryLexicon::from_data(&shared).unwrap();
+        assert_eq!(lexicon.complete_prefix("rec", 4), vec!["recall", "receive"]);
+        assert_eq!(
+            lexicon.complete_prefix("re", 4),
+            vec!["recall", "receive", "review"]
+        );
     }
 
     #[test]
