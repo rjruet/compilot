@@ -173,7 +173,10 @@ const backupLock = element("backupLock");
 const backupDriveStatus = element("backupDriveStatus");
 const driveDisconnect = element("driveDisconnect");
 const driveAutoSync = element("driveAutoSync");
+const driveSyncInterval = element("driveSyncInterval");
+const driveRememberPassphrase = element("driveRememberPassphrase");
 const backupSyncStatus = element("backupSyncStatus");
+const shortcutLiveState = element("shortcutLiveState");
 const syncNow = element("syncNow");
 const googleApiDisclosure = element("googleApiDisclosure");
 const syncConfirmSection = element("syncConfirmSection");
@@ -392,6 +395,8 @@ let desktopSettings = {
     autoUpdate: false,
     driveClientId: "",
     driveAutoSync: false,
+    driveSyncIntervalSecs: 300,
+    driveRememberPassphrase: false,
 };
 let recordingShortcut = false;
 let recordingLayoutShortcut = false;
@@ -462,6 +467,60 @@ function setMeaningShortcutField(value) {
     const next = value.trim() || DEFAULT_MEANING_SHORTCUT;
     meaningShortcut.value = next;
     meaningShortcut.dataset.value = next;
+}
+const DRIVE_SYNC_INTERVAL_CHOICES = [60, 300, 900, 1800];
+function normalizeDriveSyncInterval(value) {
+    return DRIVE_SYNC_INTERVAL_CHOICES.includes(value)
+        ? value
+        : 300;
+}
+function formatSyncInterval(seconds) {
+    switch (normalizeDriveSyncInterval(seconds)) {
+        case 60:
+            return "1 minute";
+        case 900:
+            return "15 minutes";
+        case 1800:
+            return "30 minutes";
+        default:
+            return "5 minutes";
+    }
+}
+const SHORTCUT_STATE_LABELS = [
+    ["language", "Change language"],
+    ["layout", "Bengali layout"],
+    ["meaning", "Meaning lookup"],
+    ["force", "Suggest now"],
+    ["toggle", "Floating bar"],
+    ["pause", "Pause/resume ghost"],
+    ["review", "Review line"],
+    ["assist", "AI Assist"],
+    ["caret", "Caret actions"],
+    ["grammar", "Grammar check"],
+    ["typo", "Typo check"],
+];
+/// Live registered accelerators, including fallback values when a saved
+/// shortcut could not be registered at startup or save time.
+async function refreshShortcutLiveState() {
+    if (!window.__TAURI__)
+        return;
+    try {
+        const raw = await invoke("desktop_shortcut_state");
+        const values = new Map();
+        for (const item of raw) {
+            const at = item.indexOf("=");
+            if (at > 0)
+                values.set(item.slice(0, at), item.slice(at + 1));
+        }
+        const parts = SHORTCUT_STATE_LABELS.map(([key, label]) => {
+            const value = values.get(key) ?? "none";
+            return `${label}: ${value === "none" ? "inactive" : value}`;
+        });
+        shortcutLiveState.textContent = `Active now — ${parts.join(" · ")}.`;
+    }
+    catch {
+        shortcutLiveState.textContent = "Active shortcut state is unavailable.";
+    }
 }
 /**
  * Write anywhere settings stay visible but inert until the ghost line is on,
@@ -764,6 +823,8 @@ function renderDesktopSettings(settings) {
     googleTranslateKey.value = "";
     updateGoogleTranslateFields();
     driveAutoSync.checked = Boolean(settings.driveAutoSync);
+    driveSyncInterval.value = String(normalizeDriveSyncInterval(Number(settings.driveSyncIntervalSecs)));
+    driveRememberPassphrase.checked = Boolean(settings.driveRememberPassphrase);
     barLanguage.value = barLanguageValue(settings);
     if (!recordingShortcut) {
         setShortcutField(settings.languageShortcut);
@@ -895,6 +956,8 @@ function collectDesktopSettings() {
         googleTranslateProjectId: googleTranslateProjectId.value.trim(),
         autoUpdate: Boolean(desktopSettings.autoUpdate),
         driveAutoSync: driveAutoSync.checked,
+        driveSyncIntervalSecs: normalizeDriveSyncInterval(Number(driveSyncInterval.value)),
+        driveRememberPassphrase: driveRememberPassphrase.checked,
     };
 }
 const APP_NAMES = {
@@ -1814,6 +1877,9 @@ function activateSettingsPanel(key, scrollTarget) {
     }
     if (panelKey === "sync" || panelKey === "backup") {
         void refreshBackupStatus();
+    }
+    if (panelKey === "shortcuts") {
+        void refreshShortcutLiveState();
     }
     if (panelKey === "issues") {
         void loadIssues();
@@ -3334,6 +3400,7 @@ async function saveDesktopSettings(announce = false) {
     else if (announce) {
         showSettingsStatus("Saved. Suggestions now follow this language.");
     }
+    void refreshShortcutLiveState();
     scheduleRefresh(true);
     return saved;
 }
@@ -3436,7 +3503,9 @@ function setBackupBusy(busy) {
     });
     if (!disabled && lastBackupStatus) {
         driveDisconnect.disabled = !lastBackupStatus.drive.connected;
-        backupLock.disabled = !lastBackupStatus.passphraseInMemory;
+        backupLock.disabled =
+            !lastBackupStatus.passphraseInMemory &&
+                !lastBackupStatus.passphraseRemembered;
     }
     updateSyncConfirmControls();
 }
@@ -3448,17 +3517,26 @@ function renderBackupStatus(status) {
     backupProfileStatus.dataset.tone = status.localProfileProtected
         ? "ok"
         : "warn";
-    const passphraseText = status.passphraseInMemory
-        ? "Passphrase kept in memory until quit."
-        : "Passphrase not stored; enter it for each backup, restore or sync.";
+    let passphraseText = "Passphrase not stored; enter it for each backup, restore or sync.";
+    let passphraseTone = "idle";
+    if (status.passphraseRemembered && status.passphraseInMemory) {
+        passphraseText =
+            "Passphrase remembered in Windows Credential Manager and kept in memory until quit.";
+        passphraseTone = "ok";
+    }
+    else if (status.passphraseRemembered) {
+        passphraseText = "Passphrase remembered in Windows Credential Manager.";
+        passphraseTone = "ok";
+    }
+    else if (status.passphraseInMemory) {
+        passphraseText =
+            "Passphrase kept in memory only; not remembered on this PC.";
+        passphraseTone = "ok";
+    }
     backupPassphraseStatus.textContent = passphraseText;
     manualPassphraseStatus.textContent = passphraseText;
-    backupPassphraseStatus.dataset.tone = status.passphraseInMemory
-        ? "ok"
-        : "idle";
-    manualPassphraseStatus.dataset.tone = status.passphraseInMemory
-        ? "ok"
-        : "idle";
+    backupPassphraseStatus.dataset.tone = passphraseTone;
+    manualPassphraseStatus.dataset.tone = passphraseTone;
     const drive = status.drive;
     const account = status.accountLabel ? ` · ${status.accountLabel}` : "";
     backupDriveStatus.textContent = `${drive.message}${account}`;
@@ -3468,24 +3546,51 @@ function renderBackupStatus(status) {
             : drive.connected
                 ? "warn"
                 : "idle";
-    syncFolderIdentity.textContent = `Shared folder: ${status.rootFolderName}/${status.sharedFileName}${status.folderConfirmed ? " — Confirmed" : " — Not confirmed"}${status.passphraseInMemory ? " · Passphrase in memory" : ""}`;
+    const passphraseState = status.passphraseRemembered
+        ? status.passphraseInMemory
+            ? " · Passphrase remembered + in memory"
+            : " · Passphrase remembered"
+        : status.passphraseInMemory
+            ? " · Passphrase in memory"
+            : "";
+    syncFolderIdentity.textContent = `Shared folder: ${status.rootFolderName}/${status.sharedFileName}${status.folderConfirmed ? " — Confirmed" : " — Not confirmed"}${passphraseState}`;
+    const intervalLabel = formatSyncInterval(status.autoSyncIntervalSecs);
     const bits = [`Last sync: ${formatBackupSyncTime(status.lastSyncUnix)}.`];
     if (status.lastSyncSummary)
         bits.push(status.lastSyncSummary);
     if (status.autoSync) {
-        bits.push(status.passphraseInMemory && status.folderConfirmed
-            ? "Auto-sync on."
-            : "Auto-sync on; waiting for passphrase and folder confirmation.");
+        if (status.autoSyncReady) {
+            const next = status.nextAutoSyncUnix
+                ? ` Next sync: ${formatBackupSyncTime(status.nextAutoSyncUnix)}.`
+                : " Startup catch-up is scheduled.";
+            bits.push(`Auto-sync on every ${intervalLabel}.${next}`);
+        }
+        else {
+            const waiting = [];
+            if (!status.drive.connected) {
+                waiting.push("Google Drive connection");
+            }
+            else if (status.needsReconnect) {
+                waiting.push("reconnecting Google Drive");
+            }
+            if (status.drive.connected && !status.folderConfirmed) {
+                waiting.push("shared folder confirmation");
+            }
+            if (!status.passphraseInMemory && !status.passphraseRemembered) {
+                waiting.push("sync passphrase or Remember sync passphrase on this PC");
+            }
+            bits.push(`Auto-sync on every ${intervalLabel}; waiting for ${waiting.length ? waiting.join(", ") : "ready state"}.`);
+        }
     }
     else {
-        bits.push("Auto-sync off.");
+        bits.push(`Auto-sync off (interval: every ${intervalLabel}).`);
     }
     if (status.lastError)
         bits.push(status.lastError);
     backupSyncStatus.textContent = bits.join(" ");
     backupSyncStatus.dataset.tone = status.lastError
         ? "warn"
-        : status.autoSync
+        : status.autoSync && status.autoSyncReady
             ? "ok"
             : "idle";
     backupManualStatus.textContent =
@@ -3521,7 +3626,11 @@ async function runBackupAction(task) {
     }
 }
 function hasUsablePassphrase() {
-    return currentBackupPassphrase().trim().length >= 8;
+    const typed = currentBackupPassphrase();
+    if (typed.length > 0)
+        return typed.trim().length >= 8;
+    return Boolean(lastBackupStatus?.passphraseRemembered ||
+        lastBackupStatus?.passphraseInMemory);
 }
 function promptForSyncPassphrase() {
     syncAdvanced.open = true;
@@ -3700,8 +3809,8 @@ function wireBackupEvents() {
             const status = await invoke("backup_lock");
             clearPassphraseInputs();
             renderBackupStatus(status);
-            setBackupStatusMessage("Passphrase cleared from memory.", "ok");
-            showSettingsStatus("Backup passphrase locked.");
+            setBackupStatusMessage("Passphrase cleared from memory and Windows Credential Manager.", "ok");
+            showSettingsStatus("Backup passphrase locked and remembered passphrase cleared.");
         });
     });
     driveDisconnect.addEventListener("click", () => {
@@ -3711,7 +3820,7 @@ function wireBackupEvents() {
             clearPassphraseInputs();
             renderBackupStatus(status);
             await refreshBackupStatus();
-            setBackupStatusMessage("Google Drive disconnected; stored token and client secret were removed.", "ok");
+            setBackupStatusMessage("Google Drive disconnected; stored token, remembered passphrase and client secret were removed.", "ok");
             showSettingsStatus("Google Drive disconnected.");
         });
     });
@@ -3723,8 +3832,38 @@ function wireBackupEvents() {
                 await saveDesktopSettings(false);
                 await refreshBackupStatus();
                 showSettingsStatus(driveAutoSync.checked
-                    ? "Auto-sync saved. It merges and uploads while connected, confirmed and unlocked."
+                    ? "Auto-sync saved. It merges and uploads while open or in the tray, connected, folder-confirmed and unlocked."
                     : "Auto-sync turned off.");
+            }
+            catch (error) {
+                showSettingsStatus(String(error).slice(0, 220), true);
+            }
+        })();
+    });
+    driveSyncInterval.addEventListener("change", () => {
+        void (async () => {
+            if (!window.__TAURI__)
+                return;
+            try {
+                const saved = await saveDesktopSettings(false);
+                await refreshBackupStatus();
+                showSettingsStatus(`Auto-sync interval saved: every ${formatSyncInterval(saved.driveSyncIntervalSecs)}.`);
+            }
+            catch (error) {
+                showSettingsStatus(String(error).slice(0, 220), true);
+            }
+        })();
+    });
+    driveRememberPassphrase.addEventListener("change", () => {
+        void (async () => {
+            if (!window.__TAURI__)
+                return;
+            try {
+                await saveDesktopSettings(false);
+                await refreshBackupStatus();
+                showSettingsStatus(driveRememberPassphrase.checked
+                    ? "Remember sync passphrase on this PC enabled. Run Sync to store the entered passphrase in Windows Credential Manager."
+                    : "Remember sync passphrase on this PC turned off; the saved passphrase was cleared from Windows Credential Manager.");
             }
             catch (error) {
                 showSettingsStatus(String(error).slice(0, 220), true);
@@ -3741,6 +3880,7 @@ function openSettings(focusAi = false) {
     void refreshBackupStatus();
     clearSettingsSearch(false);
     buildSettingsSearchIndex();
+    void refreshShortcutLiveState();
     void loadDictionaryStatus();
     void refreshGoogleTranslateStatus();
     void loadLearnedData();
@@ -6403,8 +6543,8 @@ function formatAiError(error) {
     if (/quota|billing|insufficient_quota|credit balance|resource_exhausted/i.test(message)) {
         return "Quota or billing limit reached — check your plan/billing or switch models.";
     }
-    if (/Authentication failed|HTTP 401|HTTP 403|API key not valid|invalid api key|API_KEY_INVALID/i.test(message)) {
-        return "API key rejected — update it in Settings → AI.";
+    if (/Authentication failed|HTTP 401|HTTP 403|API key not valid|invalid api key|API_KEY_INVALID|invalid credential/i.test(message)) {
+        return "API key rejected — update it in Settings → Cloud AI Model and BYOK.";
     }
     if (/HTTP 429|rate limit|too many requests/i.test(message)) {
         return "AI endpoint is rate limiting requests — wait a moment, then Retry.";
@@ -6757,6 +6897,7 @@ async function init() {
         return;
     }
     await loadDesktopSettings();
+    void refreshShortcutLiveState();
     await loadStartupStatus();
     await loadUpdateState();
     await loadBengaliLayout();

@@ -67,6 +67,9 @@ test("backup snapshot excludes secrets and machine-only settings", () => {
   for (const forbidden of [
     "drive_client_id",
     "drive_auto_sync",
+    "drive_sync_interval_secs",
+    "drive_remember_passphrase",
+    "passphrase",
     "use_proxy",
     "proxy_host",
     "proxy_port",
@@ -118,14 +121,21 @@ test("Drive commands and auto-sync are explicit, opt-in and off the typing path"
   );
   assert.match(autoSync, /settings\.drive_auto_sync/);
   assert.match(autoSync, /session_passphrase\(\)/);
+  assert.match(autoSync, /load_sync_passphrase\(\)/);
+  assert.match(autoSync, /drive_remember_passphrase/);
   assert.match(autoSync, /confirmed_folder_id/);
   assert.match(autoSync, /perform_sync/);
-  assert.match(autoSync, /Duration::from_secs\(60\)/);
+  assert.match(autoSync, /AUTO_SYNC_POLL_SECS/);
+  assert.match(autoSync, /Duration::from_secs\(AUTO_SYNC_POLL_SECS\)/);
+  assert.match(autoSync, /backup\.set_next_auto_sync\(Some\(now\)\)/);
+  assert.doesNotMatch(autoSync, /Duration::from_secs\(60\)/);
   assert.match(rustMain, /drive_auto_sync: false/);
   assert.match(
     rustMain,
-    /drive_client_id: String::new\(\),\s*drive_auto_sync: false/,
+    /drive_client_id: String::new\(\),\s*drive_auto_sync: false,\s*drive_sync_interval_secs: DEFAULT_DRIVE_SYNC_INTERVAL_SECS,\s*drive_remember_passphrase: false/,
   );
+  assert.match(rustMain, /fn auto_sync_retry_delay/);
+  assert.match(rustMain, /fn note_auto_sync_failure/);
   assert.doesNotMatch(assist, /drive_sync::|DriveClient|drive_backup|drive_restore/);
 });
 
@@ -145,6 +155,8 @@ test("Settings has a Backup & Sync panel with passphrase, DPAPI status, export/i
     "backupDriveStatus",
     "driveDisconnect",
     "driveAutoSync",
+    "driveSyncInterval",
+    "driveRememberPassphrase",
     "backupSyncStatus",
   ]) {
     assert.ok(index.includes(`id="${id}"`), `missing #${id}`);
@@ -171,6 +183,11 @@ test("Settings has a Backup & Sync panel with passphrase, DPAPI status, export/i
   assert.match(main, /lekhok-backup-status/);
   assert.match(main, /renderBackupStatus/);
   assert.match(main, /driveAutoSync\.checked/);
+  assert.match(main, /driveRememberPassphrase\.checked/);
+  assert.match(main, /driveSyncInterval\.value/);
+  assert.match(main, /formatSyncInterval/);
+  assert.match(main, /passphraseRemembered/);
+  assert.match(main, /nextAutoSyncUnix/);
   assert.match(main, /backupKeepPassphrase\.checked/);
   assert.match(main, /Local profile: protected with Windows DPAPI/);
   assert.match(styles, /\.backup-fields/);

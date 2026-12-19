@@ -105,6 +105,7 @@ test("existing controls stay in their mapped panels and ids remain unique", () =
       "wordKey",
       "dismissKey",
       "cycleKey",
+      "shortcutLiveState",
     ],
     "learned-data": [
       "learnedDataSection",
@@ -149,6 +150,8 @@ test("existing controls stay in their mapped panels and ids remain unique", () =
       "backupPassphraseStatus",
       "backupLock",
       "driveAutoSync",
+      "driveSyncInterval",
+      "driveRememberPassphrase",
       "driveDisconnect",
       "syncFolderIdentity",
     ],

@@ -245,7 +245,12 @@ the typing path:
   every device logged into that account reads, merges, updates and writes the
   same shared snapshot. Another Google account has its own separate Drive
   folder. The refresh token and optional user-supplied client secret live in
-  Windows Credential Manager; access tokens stay in memory. The folder is
+  Windows Credential Manager; access tokens stay in memory. The optional
+  **Remember sync passphrase on this PC** setting (off by default) stores the
+  sync passphrase only under the Drive service's `sync-passphrase` account; it
+  is never written to settings, backups, Drive snapshots, diagnostics or logs,
+  and is cleared by Lock passphrase, Disconnect Google Drive or turning the
+  toggle off. The folder is
   created with `appProperties` (`lekhokKind=root`) and verified before every
   sync; a duplicate/missing/changed folder or a changed Google account fails
   closed and requires explicit confirmation/repair. Each device confirms the
@@ -291,13 +296,22 @@ the typing path:
   results apply through the validated desktop settings path, DPAPI profile save
   and non-secret AI config update (API key and local AI enable/session state
   stay untouched).
-- **Legacy migration and auto-sync:** before re-consenting for `drive.file`, a
+- **Legacy migration and automatic sync:** before re-consenting for `drive.file`, a
   best-effort one-time read of the old hidden `appDataFolder/lekhok-profile.lekbackup`
   (existing `drive.appdata` grant) stores an encrypted pending backup that merges
-  locally on the first unlocked sync. `drive_auto_sync` remains off by default;
-  while enabled, connected, folder-confirmed and the passphrase is kept in
-  memory, a 60-second background cycle runs the same merge/upload flow. Disconnect
-  revokes the token and clears stored credentials and folder metadata.
+  locally on the first unlocked sync. `drive_auto_sync` and
+  `drive_remember_passphrase` stay off by default. `drive_sync_interval_secs`
+  accepts 60 / 300 / 900 / 1800 seconds (default 300; machine-local and excluded
+  from snapshots). An automatic scheduler polls every 5 seconds while Lekhok is
+  open or in the tray, runs a startup catch-up on the first ready poll, and when
+  enabled, connected, folder-confirmed and the passphrase is available from
+  session memory or Credential Manager, repeats the same merge/upload flow at the
+  selected interval. Manual Sync refreshes the schedule; transient failures
+  retry with bounded backoff (15 seconds doubling up to the interval) and reset
+  on success; auth/revocation sets `needs_reconnect` and pauses until the user
+  reconnects. It does not run while the app is fully closed (no service or
+  scheduled task). Disconnect revokes the token and clears stored credentials,
+  remembered passphrase and folder metadata.
 - **Manual Backup/Restore:** Settings -> **Backup** is a separate local
   passphrase-encrypted `.lekbackup` export/import path (Windows file dialogs)
   containing the same portable data plus legacy Phase 2 import compatibility and
@@ -314,9 +328,16 @@ management for collected local error metadata:
   back to report-time context). Issues are persisted in
   `lekhok-diagnostics.jsonl` (200-entry ring), merged with the in-memory list
   by ID, newest first; legacy entries without IDs receive deterministic
-  `legacy-<hash>` IDs. Report status lives separately in
+  `legacy-<hash>` IDs. Informational (`info`) and guidance (`details`) notices
+  are non-actionable: `report_issue` routes them to the transient toast instead
+  of the persisted ring, legacy persisted info/details rows are filtered out on
+  load, and `issue_report_now` refuses them. Report status lives separately in
   `lekhok-issue-reports.json` (`issueId` → GitHub number, URL, sent time) and is
-  removed by Clear.
+  removed by Clear. Expected cloud AI failures (auth/quota/rate-limit/budget
+  exhaustion) are classified before reporting and never enter the issue ring.
+  Updater failures report only unexpected checksum/helper/permission stages;
+  expected check/download/verify failures stay in status/diagnostics, and
+  `update.available` uses a non-reportable notice toast.
 - **Explicit actions only:** the Windows issue popup offers **Fix**,
   **Report** and **Close**. **Report** and Settings → Issues **Report Now**
   invoke `issue_report_now(issueId)`; the popup hides Report for non-issue
@@ -423,6 +444,9 @@ short PowerShell helper that waits for the process to exit, replaces the exe
 and restarts with `--updated`. Preview builds are unsigned and the signing note
 is shown in the status/UI; a stable install is never offered a preview build.
 The manual HTTP proxy setting is respected through the shared core agent.
+Update failures are stage-tagged and sanitized; only unexpected checksum, helper
+or permission stages remain reportable issues, while transient network/check/
+download failures stay in status and diagnostics.
 
 ## Shells
 
@@ -438,7 +462,15 @@ chord, and types accepted text with `SendInput`. `site_rules.rs` allows
 ordinary browser/Gmail writing fields under the universal writable scope while
 policy-sensitive field kinds stay blocked before a field is read. Apps
 are silent until enabled in Settings; discovery is local and stores only id and
-display name (cap 64). A
+display name (cap 64). Settings → **Keyboard shortcuts** is the single complete
+searchable reference: editable global shortcuts (language, Bengali layout,
+meaning lookup, Suggest now), ghost-line keys, fixed global shortcuts
+(`Ctrl+Alt+K` bar, `Ctrl+Alt+P` pause/resume, `Ctrl+Alt+F` review,
+`Ctrl+Alt+A` AI Assist, `Ctrl+Shift+Space` caret actions, `Ctrl+Shift+G`/`T`
+grammar/typos), caret action menu keys (`Alt+Down`/`F4`, arrows/Home/End,
+`1–8`, Enter, `Ctrl+C`, Esc), and editor/Settings/learned-data/color-picker/
+popup keys. A live "Active now" line comes from `desktop_shortcut_state`
+(including fixed labels and fallback values) and Help links to this panel. A
 separate native, non-activating caret icon (`desktop/caret-icon/`) uses only
 focused-surface metadata while deciding whether to appear; the metadata loop
 skips redundant Win32 moves for unchanged bounds and tolerates small pointer

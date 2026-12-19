@@ -2638,7 +2638,60 @@ mod tests {
         let error =
             execute(&auth_config, "test-key", &request(AiAction::Rewrite, "hi")).unwrap_err();
         assert!(error.is_auth(), "expected auth error, got {error}");
+        assert!(!error.is_reportable_issue());
         assert_eq!(auth_calls.load(AtomicOrdering::SeqCst), 1);
+    }
+
+    #[test]
+    fn invalid_api_key_400_is_auth_not_reportable_and_redacts_key() {
+        use std::io::Write;
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let key = "AIza-test-secret-key-0123456789";
+        let key_for_server = key.to_string();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            read_http_request(&mut stream);
+            let body = format!(
+                r#"{{"error":{{"code":400,"message":"API key not valid ({key_for_server}). Please pass a valid API key.","status":"INVALID_ARGUMENT"}}}}"#
+            );
+            let response = format!(
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+        });
+        let config = AiConfig {
+            enabled: true,
+            provider: AiProvider::Other,
+            format: ApiFormat::Google,
+            base_url: format!("http://127.0.0.1:{port}/v1beta"),
+            model: "gemini-2.5-flash".into(),
+            timeout_secs: 5,
+            ..AiConfig::default()
+        };
+        let error = execute(&config, key, &request(AiAction::Grammar, "helo")).unwrap_err();
+        assert!(error.is_auth(), "expected auth error, got {error}");
+        assert!(!error.is_reportable_issue());
+        let text = error.to_string();
+        assert!(!text.contains(key), "error leaked key: {text}");
+        assert!(text.contains("[redacted]"), "key was not redacted: {text}");
+    }
+
+    #[test]
+    fn google_max_tokens_thinking_response_is_expected_token_limit() {
+        let body = r#"{"candidates":[{"content":{"parts":[{"thought":true,"text":"reasoning"}]},"finishReason":"MAX_TOKENS"}]}"#;
+        let error = parse_response(ApiFormat::Google, body).unwrap_err();
+        assert!(matches!(
+            error,
+            AiError::EmptyResponse {
+                reason: EmptyReason::TokenLimit,
+                ..
+            }
+        ));
+        assert!(!error.is_reportable_issue());
     }
 
     #[test]

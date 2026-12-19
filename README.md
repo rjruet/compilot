@@ -425,8 +425,8 @@ flowchart LR
 
 1. While a ghost/fix is visible: **Tab** accepts, **→** takes one word, **Esc** dismisses, and the configured cycle key (default `Alt+→`) cycles local/AI alternatives.
 2. Use configured **Suggest now** (`Ctrl+Space`) to force a ghost; `Ctrl+Alt+F` reviews the focused line.
-3. Settings sidebar splits these controls: **Ghost appearance** (opacity, bold, color palette), **Keyboard shortcuts** (ghost keys, Suggest now), **Lekhok AI settings** (AI source, timing, length) and **Apps accession permission** (incognito, learning opt-in, window-context opt-in with exact context preview).
-4. Changing learning/context toggles applies on the next refresh; conflicting shortcut choices fall back safely.
+3. Settings sidebar splits these controls: **Ghost appearance** (opacity, bold, color palette), **Keyboard shortcuts** (complete reference for editable global shortcuts, ghost keys, fixed global keys, caret action menu keys, editor/panel keys, and live registered values), **Lekhok AI settings** (AI source, timing, length) and **Apps accession permission** (incognito, learning opt-in, window-context opt-in with exact context preview).
+4. Changing learning/context toggles applies on the next refresh; conflicting shortcut choices fall back safely. **Remember sync passphrase on this PC** is separately opt-in; **Auto-sync interval** offers 1, 5, 15 or 30 minutes (default 5).
 5. Every preview is built from the same base/replacement/suffix plan that accept uses; a stale line or suffix drops the offer.
 
 ```mermaid
@@ -756,9 +756,13 @@ repository:
   Google sign-in in a browser tab and sign in with your own Gmail/Google
   account: the built-in `lekhok-sync` desktop OAuth client is used
   automatically, so there are no OAuth client ID/secret fields to fill in
-  Settings. Advanced keeps only the passphrase, keep-in-memory toggle,
-  passphrase lock, DPAPI status, auto-sync toggle, shared folder status and
-  **Disconnect Google Drive** (needed before switching Google accounts).
+  Settings. Advanced keeps the passphrase, keep-in-memory toggle, **Remember
+  sync passphrase on this PC** (explicit opt-in, stored only in Windows
+  Credential Manager, never in settings, backups, Drive data or logs),
+  passphrase lock (clears memory and the remembered entry), DPAPI status,
+  automatic sync toggle, **Auto-sync interval** (1 / 5 / 15 / 30 minutes,
+  default 5), shared folder status and **Disconnect Google Drive** (also clears
+  the remembered passphrase; needed before switching Google accounts).
   Builds for a custom Google Cloud project can still override the client via
   `LEKHOK_GOOGLE_CLIENT_ID` / `LEKHOK_GOOGLE_CLIENT_SECRET`; backend setting
   keys and commands remain compatible. The built-in client identifies Lekhok,
@@ -772,16 +776,21 @@ repository:
   conflicts re-fetch/re-merge up to three times using Drive ETag preconditions.
   Portable data includes themes, shortcuts, assist, dictionary toggles, per-app
   permissions/styles, learned data, non-secret AI endpoint config and
-  dictionary metadata; API keys, OAuth tokens, proxy, startup/GPU machine
-  settings, logs, caches, pack/model binaries are never synced. Argon2id +
-  AES-256-GCM with a shared passphrase (min 8, never stored; optional
-  in-memory session/lock); if the passphrase is missing when confirming or
-  syncing, Advanced opens at the passphrase field. Clicking the top-level
-  **Sync** button performs connect, merge and upload; the redundant manual
-  Connect/Upload/Merge buttons were removed from Advanced. Current profile stays
-  DPAPI-encrypted locally. **Auto-sync** is separately opt-in and off by
-  default; when enabled, connected, folder-confirmed and unlocked it
-  merges/uploads about once a minute.
+  dictionary metadata; API keys, OAuth tokens, remembered or in-memory
+  passphrases, proxy, startup/GPU machine settings, sync interval/remember
+  preferences, logs, caches and pack/model binaries are never synced. Argon2id +
+  AES-256-GCM with a shared passphrase (min 8, never stored unless explicitly
+  remembered on this PC; optional in-memory session/lock); if the passphrase is
+  missing when confirming or syncing, Advanced opens at the passphrase field.
+  Clicking the top-level **Sync** button performs connect, merge and upload; the
+  redundant manual Connect/Upload/Merge buttons were removed from Advanced.
+  Current profile stays DPAPI-encrypted locally. **Automatic Google Drive sync**
+  is separately opt-in and off by default; while Lekhok is open or in the tray,
+  connected, folder-confirmed and the passphrase is available (in memory or
+  remembered on this PC), it merges/uploads every selected interval, catches up
+  shortly after launch, retries transient failures with bounded backoff, pauses
+  on auth/reconnect failures, and does not run while Lekhok is fully closed. No
+  Windows service or scheduled task is installed.
 - **Backup (Settings -> Backup).** Manual local encrypted `.lekbackup` backup
   (Data backup -> **Backup**) and restore (Data restore -> **Restore**) through
   Windows file dialogs with a storage-space warning and the same portable data
@@ -797,6 +806,16 @@ repository:
   only on explicit click in the system browser; unknown targets are rejected.
 - Settings: suggestion length (1–18 words), suggestions shown (1–3), timing,
   pause 30 min / 1 hour.
+- **Keyboard shortcuts panel (Settings → Keyboard shortcuts).** The single
+  complete, searchable reference lists editable global shortcuts (change
+  language, Bengali layout, meaning lookup, Suggest now with recording, Reset
+  and collision/fallback warnings), ghost-line keys, fixed global shortcuts
+  (`Ctrl+Alt+K` floating bar, `Ctrl+Alt+P` pause/resume, `Ctrl+Alt+F` review
+  line, `Ctrl+Alt+A` AI Assist, `Ctrl+Shift+Space` caret actions, `Ctrl+Shift+G`
+  grammar, `Ctrl+Shift+T` typos), caret action menu keys (`Alt+Down`/`F4`,
+  arrows/Home/End, `1–8`, Enter, `Ctrl+C`, Esc), and in-app editor/Settings/search/
+  popup keys. A live “Active now” line shows the registered values, including
+  safe fallbacks; Help links here instead of keeping a partial duplicate list.
 - Saving settings never fails because a global shortcut is taken: the other
   settings are still saved, and a warning names the shortcut that stayed active.
 - **AI actions** (rewrite, expand, shorten, grammar, translate EN↔BN, custom
