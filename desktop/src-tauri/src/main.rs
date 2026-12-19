@@ -7,6 +7,7 @@ mod dictionary;
 mod drive_sync;
 mod google_translate;
 mod issue_report;
+mod learning;
 mod local_model;
 mod site_rules;
 mod updater;
@@ -644,6 +645,10 @@ struct DesktopSettings {
     /// apps into the local profile. Off by default; never runs in incognito or
     /// sensitive fields, and never leaves this computer.
     assist_learning: bool,
+    /// Opt-in: send only words/phrases missing from the local dictionary to
+    /// the configured AI model for spelling correction before learning. Off by
+    /// default; local dictionary first, validated spelling-only output.
+    learning_ai_spelling: bool,
     /// Opt-in: send the visible text of the focused control as read-only context.
     /// Off by default; never read in incognito, sensitive fields or disabled apps.
     assist_window_context: bool,
@@ -729,6 +734,7 @@ impl Default for DesktopSettings {
             assist_delay: "balanced".into(),
             assist_incognito: false,
             assist_learning: false,
+            learning_ai_spelling: false,
             assist_window_context: false,
             gpu_offload: false,
             assist_styles: BTreeMap::new(),
@@ -2329,7 +2335,7 @@ fn accept(
 }
 
 #[tauri::command]
-fn observe(state: State<'_, AppState>, desktop: State<'_, DesktopState>, text: String) {
+fn observe(_state: State<'_, AppState>, desktop: State<'_, DesktopState>, text: String) {
     // The editor's learning path must apply the same secret/link/identifier
     // and incognito guards as the external assist path before persisting
     // anything to the profile.
@@ -2346,7 +2352,9 @@ fn observe(state: State<'_, AppState>, desktop: State<'_, DesktopState>, text: S
     {
         return;
     }
-    state.engine.lock().unwrap().observe(&text);
+    // Queue off the UI/keystroke path so local-first spelling correction and
+    // optional AI fallback never block typing or profile saves.
+    learning::submit(text);
 }
 
 #[tauri::command]
@@ -2990,6 +2998,7 @@ fn backup_settings_snapshot(settings: &DesktopSettings) -> serde_json::Value {
         "assistBold": settings.assist_bold,
         "assistIncognito": settings.assist_incognito,
         "assistLearning": settings.assist_learning,
+        "learningAiSpelling": settings.learning_ai_spelling,
         "assistWindowContext": settings.assist_window_context,
         "assistStyles": &settings.assist_styles,
         "floatingAiEnabled": settings.floating_ai_enabled,
@@ -3095,6 +3104,7 @@ fn merge_backup_settings(settings: &mut DesktopSettings, value: &serde_json::Val
     set_bool!(assist_bold, "assistBold");
     set_bool!(assist_incognito, "assistIncognito");
     set_bool!(assist_learning, "assistLearning");
+    set_bool!(learning_ai_spelling, "learningAiSpelling");
     set_bool!(assist_window_context, "assistWindowContext");
     set_bool!(floating_ai_enabled, "floatingAiEnabled");
     set_enum!(
@@ -6679,6 +6689,7 @@ fn main() {
             let dictionary_state = dictionary::DictionaryState::new();
             dictionary_state.load_existing(app.handle());
             app.manage(dictionary_state);
+            learning::start(app.handle().clone());
             build_tray(app.handle())?;
 
             // The ghost-suggestion overlay is created once and stays hidden.
@@ -7184,6 +7195,29 @@ mod shortcut_tests {
         assert_eq!(settings.meaning_shortcut, DEFAULT_MEANING_SHORTCUT);
         assert!(!settings.dictionary_meanings);
         assert!(!settings.dictionary_typos);
+        assert!(!settings.learning_ai_spelling);
+    }
+
+    #[test]
+    fn learning_spelling_setting_is_backed_up_and_restored_explicitly() {
+        let settings = DesktopSettings {
+            learning_ai_spelling: true,
+            ..DesktopSettings::default()
+        };
+        let snapshot = backup_settings_snapshot(&settings);
+        assert_eq!(snapshot["learningAiSpelling"], true);
+        let mut restored = DesktopSettings::default();
+        assert!(merge_backup_settings(
+            &mut restored,
+            &serde_json::json!({ "learningAiSpelling": true })
+        ));
+        assert!(restored.learning_ai_spelling);
+        let mut unchanged = DesktopSettings::default();
+        assert!(!merge_backup_settings(
+            &mut unchanged,
+            &serde_json::json!({ "learningAiSpelling": "yes" })
+        ));
+        assert!(!unchanged.learning_ai_spelling);
     }
 
     #[test]

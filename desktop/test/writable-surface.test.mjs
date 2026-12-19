@@ -9,7 +9,7 @@ const desktop = path.resolve(here, "..");
 const assist = fs.readFileSync(
   path.join(desktop, "src-tauri", "src", "assist.rs"),
   "utf8",
-);
+).replace(/\r\n/g, "\n");
 const testModule = assist.lastIndexOf("#[cfg(test)]\nmod tests");
 assert.ok(testModule >= 0, "test module marker exists");
 const production = assist.slice(0, testModule);

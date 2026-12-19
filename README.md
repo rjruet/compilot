@@ -155,11 +155,11 @@ flowchart LR
 
 **Goal:** Manage the local dictionary/profile that powers local suggestions.
 
-1. Type and finish lines in the editor. Committed local text is learned; AI-inserted text, sensitive fields and non-learnable content are excluded.
-2. **Learned here** shows repeated learned phrases; status shows learned word counts.
+1. Type in the editor (learning commits at word boundaries after a short idle pause, on Enter/Shift+Enter, and on blur) or enable external learning in Write anywhere. Before storing, words are checked against correction memory and the local dictionary; unresolved words/phrases can use the explicit **Use AI to correct unknown learned words** setting (off by default, validated spelling-only output). Corrected words, phrases and context n-grams are stored insert-only: an exact existing word, phrase or local-dictionary entry is skipped instead of duplicated or counted again. AI-inserted text, sensitive fields and non-learnable content are excluded.
+2. **Learned here** shows learned phrases; status shows learned word counts. The optional AI spelling toggle uses the selected local model pack or configured cloud endpoint and names that transfer in Settings.
 3. Enter a word in **Forget a word** and apply it to remove the word and its n-grams from the profile.
 4. **Clean learned words** backs up the old profile and resets learned personalization while keeping settings, apps and AI credentials.
-5. External-app learning follows the separate Write-anywhere opt-in in UC-15.
+5. External-app learning follows the separate Write-anywhere opt-in in UC-15; existing profile data and passphrase-encrypted backups keep the same format.
 
 ```mermaid
 flowchart LR
