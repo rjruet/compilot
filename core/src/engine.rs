@@ -766,6 +766,82 @@ impl Engine {
         let _ = self.save();
     }
 
+    /// Existing correction-memory entry for a typed word, if any.
+    pub fn correction_for(&self, word: &str) -> Option<String> {
+        self.predictor
+            .corrections()
+            .get(&word.trim().to_lowercase())
+            .cloned()
+    }
+
+    /// Whether the exact lowercase word is already in the learned profile.
+    pub fn is_learned_word(&self, word: &str) -> bool {
+        self.predictor
+            .counts()
+            .words
+            .contains_key(&word.trim().to_lowercase())
+    }
+
+    /// Whether an exact normalized multi-word phrase is already learned.
+    pub fn is_learned_phrase(&self, phrase: &str) -> bool {
+        let key = phrase
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        !key.is_empty() && self.predictor.counts().phrases.contains_key(&key)
+    }
+
+    /// Learn only new corrected units (insert-only exact-match skip). Optional
+    /// validated spelling pairs are remembered in the existing correction
+    /// memory; existing words, phrases and n-grams are never incremented.
+    pub fn learn_corrected(
+        &mut self,
+        text: &str,
+        skip_words: &HashSet<String>,
+        skip_phrases: &HashSet<String>,
+        corrections: &[(String, String)],
+    ) -> bool {
+        let mut corrections_changed = false;
+        for (typed, fixed) in corrections {
+            let typed_key = typed.trim().to_lowercase();
+            let fixed_trimmed = fixed.trim();
+            if typed_key.is_empty() || fixed_trimmed.is_empty() {
+                continue;
+            }
+            let before = self.predictor.corrections().get(&typed_key).cloned();
+            self.predictor.record_correction(typed, fixed_trimmed);
+            if self.predictor.corrections().get(&typed_key).cloned() != before {
+                corrections_changed = true;
+            }
+        }
+        let learned =
+            self.predictor
+                .observe_new_only(text, &self.forgotten, skip_words, skip_phrases);
+        if learned || corrections_changed {
+            self.stats.learned_words = self.predictor.counts().words.len() as u64;
+            let _ = self.save();
+        }
+        learned || corrections_changed
+    }
+
+    /// Insert-only learning without touching disk. Used by tests and shells
+    /// that batch profile writes.
+    pub fn learn_new_only_quiet(
+        &mut self,
+        text: &str,
+        skip_words: &HashSet<String>,
+        skip_phrases: &HashSet<String>,
+    ) -> bool {
+        let changed =
+            self.predictor
+                .observe_new_only(text, &self.forgotten, skip_words, skip_phrases);
+        if changed {
+            self.stats.learned_words = self.predictor.counts().words.len() as u64;
+        }
+        changed
+    }
+
     /// Learn without touching the disk. Shells that type at keystroke speed use
     /// this and call `save` on a timer or when input finishes, so a committed
     /// word never blocks the UI thread on profile I/O.
@@ -1115,6 +1191,7 @@ fn now_ms() -> u64 {
 mod tests {
     use super::*;
     use crate::model::FieldKind;
+    use std::collections::HashMap;
     use std::fs;
 
     fn request(text: &str) -> PredictRequest {
@@ -1883,14 +1960,92 @@ mod tests {
         // No continuation exists for this line, so the correction of the word
         // before the space has to be the suggestion.
         let prediction = engine.predict(&request("whate is you neme"));
-        assert!(
-            prediction
-                .suggestions
+        assert!(prediction
+            .suggestions
+            .iter()
+            .any(|suggestion| suggestion.kind == SuggestionKind::Correction
+                && suggestion.text == "name"));
+    }
+
+    #[test]
+    fn insert_only_learning_skips_exact_existing_and_dictionary_words() {
+        let mut engine = Engine::new();
+        let none = HashSet::new();
+        let no_phrases = HashSet::new();
+        assert!(engine.learn_new_only_quiet("wrold acme wrold", &none, &no_phrases));
+        let after_first = engine.to_profile();
+        let words: HashMap<String, u32> = after_first.words.iter().cloned().collect();
+        assert_eq!(words.get("wrold"), Some(&1));
+        assert_eq!(words.get("acme"), Some(&1));
+
+        // Repeating existing words/phrases never increments counts.
+        assert!(!engine.learn_new_only_quiet("wrold acme wrold", &none, &no_phrases));
+        let after_repeat = engine.to_profile();
+        assert_eq!(after_repeat.words, after_first.words);
+        assert_eq!(after_repeat.phrases, after_first.phrases);
+
+        // Exact local-dictionary words are skipped from unigram learning, but a
+        // brand-new phrase/context around them can still be stored once.
+        let mut skip = HashSet::new();
+        skip.insert("hello".to_string());
+        assert!(engine.learn_new_only_quiet("hello unique", &skip, &no_phrases));
+        let profile = engine.to_profile();
+        let words: HashMap<String, u32> = profile.words.iter().cloned().collect();
+        assert!(!words.contains_key("hello"));
+        assert_eq!(words.get("unique"), Some(&1));
+        assert!(profile
+            .phrases
+            .iter()
+            .any(|(phrase, _)| phrase == "hello unique"));
+        let mut skip_phrases = HashSet::new();
+        skip_phrases.insert("hello unique".to_string());
+        assert!(engine.learn_new_only_quiet("hello unique again", &skip, &skip_phrases));
+        let profile = engine.to_profile();
+        assert_eq!(
+            profile
+                .phrases
                 .iter()
-                .any(|suggestion| suggestion.kind == SuggestionKind::Correction
-                    && suggestion.text == "name"),
-            "got {:?}",
-            prediction.suggestions
+                .filter(|(phrase, _)| phrase == "hello unique")
+                .count(),
+            1
         );
+        assert!(profile
+            .phrases
+            .iter()
+            .any(|(phrase, _)| phrase == "hello unique again"));
+    }
+
+    #[test]
+    fn learn_corrected_caches_pairs_and_respects_forgotten() {
+        let mut engine = Engine::new();
+        engine.observe("teh");
+        engine.forget("teh");
+        let changed = engine.learn_corrected(
+            "The report is ready.",
+            &HashSet::new(),
+            &HashSet::new(),
+            &[
+                ("teh".to_string(), "The".to_string()),
+                ("recieve".to_string(), "receive".to_string()),
+            ],
+        );
+        assert!(changed);
+        assert_eq!(engine.correction_for("teh"), Some("The".to_string()));
+        assert_eq!(
+            engine.correction_for("recieve"),
+            Some("receive".to_string())
+        );
+        let profile = engine.to_profile();
+        let words: HashMap<String, u32> = profile.words.iter().cloned().collect();
+        assert_eq!(words.get("report"), Some(&1));
+        // Preserve the exact "forgotten stays forgotten" rule.
+        assert!(!words.contains_key("teh"));
+        // A second identical corrected commit adds nothing.
+        assert!(!engine.learn_corrected(
+            "The report is ready.",
+            &HashSet::new(),
+            &HashSet::new(),
+            &[]
+        ));
     }
 }

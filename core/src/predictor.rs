@@ -347,6 +347,76 @@ impl Predictor {
         self.prune();
     }
 
+    /// Learn only words, phrases and n-grams that are not already present.
+    /// Existing entries are never incremented or touched; `skip_words` lets a
+    /// shell exclude exact local-dictionary words while still learning new
+    /// phrases and context n-grams around them.
+    pub fn observe_new_only(
+        &mut self,
+        text: &str,
+        skip: &HashSet<String>,
+        skip_words: &HashSet<String>,
+        skip_phrases: &HashSet<String>,
+    ) -> bool {
+        let mut changed = false;
+        for sentence in tokenizer::sentences(text) {
+            let words = tokenizer::words(&sentence);
+            if words.is_empty() {
+                continue;
+            }
+            for word in &words {
+                if skip.contains(word) || skip_words.contains(word) {
+                    continue;
+                }
+                if self.counts.words.contains_key(word) {
+                    continue;
+                }
+                self.counts.words.insert(word.clone(), 1);
+                self.clock = self.clock.saturating_add(1);
+                self.recency.insert(word.clone(), self.clock);
+                self.index_word(word);
+                changed = true;
+            }
+            for pair in words.windows(2) {
+                if skip.contains(&pair[0]) || skip.contains(&pair[1]) {
+                    continue;
+                }
+                let key = (pair[0].clone(), pair[1].clone());
+                if !self.counts.bigrams.contains_key(&key) {
+                    self.counts.bigrams.insert(key, 1);
+                    changed = true;
+                }
+            }
+            for triple in words.windows(3) {
+                if skip.contains(&triple[0])
+                    || skip.contains(&triple[1])
+                    || skip.contains(&triple[2])
+                {
+                    continue;
+                }
+                let key = (triple[0].clone(), triple[1].clone(), triple[2].clone());
+                if !self.counts.trigrams.contains_key(&key) {
+                    self.counts.trigrams.insert(key, 1);
+                    changed = true;
+                }
+            }
+            if words.len() >= 2
+                && words.len() <= 24
+                && !words.iter().any(|word| skip.contains(word))
+            {
+                let phrase = words.join(" ");
+                if !skip_phrases.contains(&phrase) && !self.counts.phrases.contains_key(&phrase) {
+                    self.counts.phrases.insert(phrase, 1);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.prune();
+        }
+        changed
+    }
+
     /// Word completion for the word under the caret (plan §5: after 2 chars).
     pub fn complete(&self, prefix: &str, context: &[String], limit: usize) -> Vec<Candidate> {
         let prefix_lc = prefix.to_lowercase();

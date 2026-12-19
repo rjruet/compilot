@@ -82,6 +82,24 @@ asset is evaluated. The ablation report is `bench --bin ablation`.
 - `forget` removes a learned word and every pair/triple that contains it.
 - Android writes the same profile JSON through the Rust core; it no longer keeps a
   separate Kotlin count map.
+- Personal learning goes through `desktop/src-tauri/src/learning.rs` on a bounded
+  ordered background worker, off the keystroke path. Editor commits
+  (boundary pause, Enter/Shift+Enter, blur) and external UIA chunks are
+  normalized and checked against correction memory, local dictionary valid
+  words/phrases and builtin/dictionary typo fixes first. Only unresolved words
+  or short phrases may use the explicit `learningAiSpelling` setting
+  (off by default): the configured local model pack or cloud endpoint receives
+  a bounded text, returns spelling-only corrections which are validated for
+  word count, script, case, punctuation, protected tokens (URLs/emails/numbers)
+  and small edit distance; failures keep local text. Valid single-token fixes
+  are remembered in the existing correction map and the corrected text is
+  stored through `Engine::learn_corrected` / `Predictor::observe_new_only`,
+  which skips forgotten entries and exact existing words, phrases and n-grams
+  without incrementing counts. Dictionary-valid words/phrases are also skipped
+  from learning while context n-grams/new phrases can still be stored once.
+  The v3 profile schema, DPAPI at-rest protection, Learned Data controls and
+  passphrase-encrypted backup/Drive sync (`Argon2id + AES-256-GCM`) are
+  unchanged; AI-inserted editor text and accepted AI chips stay out of learning.
 
 ## Adaptive timing
 

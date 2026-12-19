@@ -1752,6 +1752,7 @@ pub fn start(app: &AppHandle) {
         let mut learn_last_line = String::new();
         let mut learn_target: isize = -1;
         let mut learn_app = String::new();
+        let mut learn_field_kind = FieldKind::default();
         let mut learn_changed_at = Instant::now();
         let mut learn_dirty = false;
         // Adaptive read cadence: keep the whole loop near TICK when UIA is
@@ -1930,12 +1931,33 @@ pub fn start(app: &AppHandle) {
             // short phrases on a pause or sentence punctuation, not only full
             // 4–60 word sentences at the end of a field.
             if field.target != learn_target || field.app_id != learn_app {
+                // Focus moved to another field/app: finalize any completed text
+                // after the last observed prefix, including a trailing word that
+                // had no space/punctuation boundary yet. The same privacy,
+                // sensitive-field, accepted-text and sensitive-content guards
+                // apply, and accepted/generated text stays out.
+                if !learn_app.is_empty()
+                    && learn_last_line.starts_with(&learn_prefix)
+                    && learn_last_line.len() > learn_prefix.len()
+                {
+                    let trailing = learn_last_line[learn_prefix.len()..].trim();
+                    if !trailing.is_empty() {
+                        let _ = learn_typed_chunk_for(
+                            &handle,
+                            trailing,
+                            &learn_app,
+                            learn_field_kind,
+                            &learn_last_line,
+                        );
+                    }
+                }
                 if learn_dirty {
                     flush_learned_profile(&handle);
                     learn_dirty = false;
                 }
                 learn_target = field.target;
                 learn_app = field.app_id.clone();
+                learn_field_kind = field.field_kind;
                 learn_prefix = line.clone();
                 learn_last_line = line.clone();
                 learn_changed_at = Instant::now();
@@ -4482,11 +4504,21 @@ fn learn_typed_chunk(
     field: &FocusedField,
     full_line: &str,
 ) -> bool {
+    learn_typed_chunk_for(app, candidate, &field.app_id, field.field_kind, full_line)
+}
+
+fn learn_typed_chunk_for(
+    app: &AppHandle,
+    candidate: &str,
+    app_id: &str,
+    field_kind: FieldKind,
+    full_line: &str,
+) -> bool {
     let assist = prefs(app);
-    if !assist.learning_on || assist.incognito || app_disabled(app, &field.app_id) {
+    if !assist.learning_on || assist.incognito || app_disabled(app, app_id) {
         return false;
     }
-    if accepted_chunk_skip(&field.app_id) || accepted_line_guard(&field.app_id, full_line) {
+    if accepted_chunk_skip(app_id) || accepted_line_guard(app_id, full_line) {
         return false;
     }
     let candidate = candidate.trim();
@@ -4503,22 +4535,18 @@ fn learn_typed_chunk(
         return false;
     }
     if PrivacyPolicy::default()
-        .check(field.field_kind, Some(&field.app_id), full_line, true)
+        .check(field_kind, Some(app_id), full_line, true)
         .is_some()
     {
         return false;
     }
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(mut engine) = state.engine.lock() {
-            // Update the in-memory index immediately; the assist loop flushes
-            // the profile after an idle beat (or on focus loss) instead of
-            // writing the JSON file on every typed word.
-            engine.observe_quiet(candidate);
-        }
-    }
+    // Queue through the single learning worker so local-first correction and
+    // optional AI spelling fallback run in commit order without blocking the
+    // assist loop. The worker saves the profile after applying the result.
+    crate::learning::submit(candidate.to_string());
     trace(format!(
         "learned typed chunk from {} ({} chars)",
-        field.app_id,
+        app_id,
         candidate.chars().count()
     ));
     true
@@ -9826,11 +9854,7 @@ fn record_local_accept(app: &AppHandle, offer: &Offer) {
     let Some(candidate) = local_accept_learning_text(offer) else {
         return;
     };
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(mut engine) = state.engine.lock() {
-            engine.observe(&candidate);
-        }
-    }
+    crate::learning::submit(candidate);
 }
 
 #[cfg(windows)]

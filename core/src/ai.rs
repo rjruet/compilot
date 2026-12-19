@@ -153,8 +153,9 @@ pub fn test_proxy(config: &ProxyConfig, url: &str) -> Result<ProxyTest, AiError>
 const SYSTEM_PROMPT: &str = "You are Lekhok, a writing assistant inside a keyboard. \
 Follow the instruction exactly. Return only the requested text: no preamble, no \
 explanation, no quotation marks and no markdown fences. Keep the language of the \
-original unless the instruction asks for a translation. Support English and Bengali, \
-including mixed-language text, without translating one into the other.";
+original unless the instruction asks for a translation. Support the input \
+language or languages, including mixed-language text, without translating one \
+language into another.";
 
 /// How requests and responses are encoded for the configured endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -183,6 +184,10 @@ pub enum AiAction {
     Continue,
     TranslateEnglish,
     TranslateBengali,
+    /// Correct spelling only, preserving language, names, punctuation and
+    /// wording. Used by the explicit background learning correction fallback,
+    /// never by the keystroke path.
+    SpellCorrect,
     Custom,
 }
 
@@ -197,6 +202,7 @@ impl AiAction {
             AiAction::Continue => "Continue",
             AiAction::TranslateEnglish => "Translate to English",
             AiAction::TranslateBengali => "Translate to Bengali",
+            AiAction::SpellCorrect => "Correct spelling",
             AiAction::Custom => "Custom",
         }
     }
@@ -793,6 +799,13 @@ Return no labels, quotation marks, or commentary."
         }
         AiAction::TranslateEnglish => "Translate the text into natural English.",
         AiAction::TranslateBengali => "Translate the text into natural Bengali (বাংলা).",
+        AiAction::SpellCorrect => {
+            "Correct only misspelled words in Text, in any language or mixed-language text. \
+Keep the exact language(s), meaning, word order, capitalization, punctuation, names, numbers, \
+URLs and tone. Do not translate, rewrite, expand, shorten, explain or add commentary. \
+If every word is already correctly spelled or is a valid name or brand, return Text unchanged. \
+Return only the corrected text with no labels, quotes or markdown."
+        }
         AiAction::Custom => {
             let custom = custom.unwrap_or("").trim();
             if custom.is_empty() {
@@ -2170,6 +2183,28 @@ mod tests {
         assert!(content.contains("complete corrected and continued Text"));
         assert!(content.contains("i went to the markt"));
         assert_eq!(AiAction::Assist.label(), "Assist typing");
+    }
+
+    #[test]
+    fn spell_correct_asks_for_spelling_only_and_stays_language_neutral() {
+        let config = cfg(ApiFormat::OpenAiCompatible, "http://localhost:11434/v1");
+        let prepared = prepare(
+            &config,
+            "",
+            &request(AiAction::SpellCorrect, "Je recois teh lettre"),
+        )
+        .expect("request");
+        let content = prepared.body["messages"][1]["content"]
+            .as_str()
+            .expect("prompt");
+        assert!(content.contains("Correct only misspelled words"));
+        assert!(content.contains("Do not translate, rewrite"));
+        assert!(content.contains("Return only the corrected text"));
+        let system = prepared.body["messages"][0]["content"]
+            .as_str()
+            .expect("system prompt");
+        assert!(system.contains("Support the input language or languages"));
+        assert_eq!(AiAction::SpellCorrect.label(), "Correct spelling");
     }
 
     #[test]

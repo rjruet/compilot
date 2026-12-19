@@ -28,6 +28,14 @@ pub fn words(text: &str) -> Vec<String> {
     text.unicode_words().map(|w| w.to_lowercase()).collect()
 }
 
+/// Byte spans of the same Unicode word units returned by [`words`]. Shells use
+/// these spans to apply spelling fixes while preserving punctuation and casing.
+pub fn word_spans(text: &str) -> Vec<(usize, usize)> {
+    text.unicode_word_indices()
+        .map(|(start, word)| (start, start + word.len()))
+        .collect()
+}
+
 pub fn last_words(text: &str, n: usize) -> Vec<String> {
     let mut words = words(text);
     let start = words.len().saturating_sub(n);

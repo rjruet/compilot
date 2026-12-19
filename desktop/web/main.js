@@ -190,6 +190,7 @@ const backupManualStatus = element("backupManualStatus");
 const assistBold = element("assistBold");
 const assistIncognito = element("assistIncognito");
 const assistLearning = element("assistLearning");
+const learningAiSpelling = element("learningAiSpelling");
 const assistWindowContext = element("assistWindowContext");
 const assistContextPreviewButton = element("assistContextPreviewButton");
 const assistContextPreview = element("assistContextPreview");
@@ -375,6 +376,7 @@ let desktopSettings = {
     assistBold: false,
     assistIncognito: false,
     assistLearning: false,
+    learningAiSpelling: false,
     assistWindowContext: false,
     gpuOffload: false,
     useProxy: false,
@@ -744,6 +746,7 @@ function renderDesktopSettings(settings) {
     assistBold.checked = Boolean(settings.assistBold);
     assistIncognito.checked = Boolean(settings.assistIncognito);
     assistLearning.checked = Boolean(settings.assistLearning);
+    learningAiSpelling.checked = Boolean(settings.learningAiSpelling);
     assistWindowContext.checked = Boolean(settings.assistWindowContext);
     gpuOffload.checked = Boolean(settings.gpuOffload);
     useProxy.checked = Boolean(settings.useProxy);
@@ -874,6 +877,7 @@ function collectDesktopSettings() {
         assistBold: assistBold.checked,
         assistIncognito: assistIncognito.checked,
         assistLearning: assistLearning.checked,
+        learningAiSpelling: learningAiSpelling.checked,
         assistWindowContext: assistWindowContext.checked,
         gpuOffload: gpuOffload.checked,
         useProxy: useProxy.checked,
@@ -4179,6 +4183,49 @@ function utf16IndexForCodePoint(value, target) {
     }
     return index;
 }
+function editorLearningLines() {
+    if (demoFieldKind !== "normal" && demoFieldKind !== "chat")
+        return [];
+    return editor.value
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 &&
+        line.length <= 2000 &&
+        !aiInsertedTexts.some((snippet) => line.includes(snippet)));
+}
+let editorLearnTimer = null;
+const EDITOR_LEARN_IDLE_MS = 700;
+function queueEditorLearning(lines) {
+    if (lines.length === 0)
+        return;
+    let pending = lines.length;
+    for (const line of lines) {
+        void invoke("observe", { text: line })
+            .then(() => {
+            pending -= 1;
+            if (pending === 0)
+                return updateStatus();
+        })
+            .catch(() => {
+            pending -= 1;
+        });
+    }
+}
+function scheduleEditorLearning() {
+    if (editorLearnTimer !== null) {
+        window.clearTimeout(editorLearnTimer);
+    }
+    editorLearnTimer = window.setTimeout(() => {
+        editorLearnTimer = null;
+        queueEditorLearning(editorLearningLines());
+    }, EDITOR_LEARN_IDLE_MS);
+}
+function cancelScheduledEditorLearning() {
+    if (editorLearnTimer !== null) {
+        window.clearTimeout(editorLearnTimer);
+        editorLearnTimer = null;
+    }
+}
 function acceptInlineCorrection(target) {
     const fix = target ?? nextInlineCorrection();
     if (!fix)
@@ -4198,12 +4245,15 @@ function acceptInlineCorrection(target) {
     editor.focus({ preventScroll: true });
     editor.setSelectionRange(caret, caret);
     // Only local/learned/grammar/typo accepts feed correction memory; model
-    // output is never learned.
+    // output is never learned and is tracked so a later line commit skips it.
     if (fix.source !== "ai") {
         void invoke("record_correction", {
             original: fix.original,
             replacement: fix.replacement,
         }).catch(() => undefined);
+    }
+    else {
+        rememberAiInserted(fix.replacement);
     }
     // Keep the remaining chips usable immediately for repeated Tab presses
     // instead of waiting for another idle check.
@@ -5024,6 +5074,12 @@ function wireEvents() {
             phoneticSession = null;
             bijoySession = null;
         }
+        // Commit completed words/phrases at natural boundaries and on blur/Enter.
+        // The background worker applies local-first spelling and insert-only
+        // exact-match skip, so repeated line snapshots never double-count.
+        if (inserting && /[\s.,!?;:।]/u.test(inserted)) {
+            scheduleEditorLearning();
+        }
         scheduleRefresh();
     });
     editor.addEventListener("scroll", () => {
@@ -5124,11 +5180,10 @@ function wireEvents() {
             const learnable = demoFieldKind === "normal" || demoFieldKind === "chat";
             // Never learn model output that was inserted into the editor.
             const containsAiText = aiInsertedTexts.some((snippet) => line.includes(snippet));
-            if (line.length > 0 && learnable && !containsAiText) {
+            if (line.length > 0 && line.length <= 2000 && learnable && !containsAiText) {
+                cancelScheduledEditorLearning();
                 window.setTimeout(() => {
-                    void invoke("observe", { text: line })
-                        .then(() => updateStatus())
-                        .catch(() => undefined);
+                    queueEditorLearning([line]);
                 }, 20);
             }
         }
@@ -5178,6 +5233,8 @@ function wireEvents() {
             scheduleRefresh();
     });
     editor.addEventListener("blur", () => {
+        cancelScheduledEditorLearning();
+        queueEditorLearning(editorLearningLines());
         if (inlineLocalTimer !== null) {
             window.clearTimeout(inlineLocalTimer);
             inlineLocalTimer = null;
@@ -5682,6 +5739,14 @@ function isLocalBase(baseUrl) {
 let aiConfig = defaultAiConfig();
 let lastAiOutput = "";
 let aiInsertedTexts = [];
+function rememberAiInserted(snippet) {
+    const trimmed = snippet.trim();
+    if (!trimmed)
+        return;
+    aiInsertedTexts.push(trimmed);
+    if (aiInsertedTexts.length > 20)
+        aiInsertedTexts.shift();
+}
 let lastAiRange = { start: 0, end: 0 };
 function defaultAiConfig() {
     return {
@@ -6600,9 +6665,7 @@ function replaceWithAiOutput() {
             editor.value.slice(end);
     const snippet = lastAiOutput.trim();
     if (snippet) {
-        aiInsertedTexts.push(snippet);
-        if (aiInsertedTexts.length > 20)
-            aiInsertedTexts.shift();
+        rememberAiInserted(snippet);
     }
     const caret = start + lastAiOutput.length;
     editor.setSelectionRange(caret, caret);
