@@ -176,16 +176,24 @@ never stored). The popup opens immediately with a loading frame/spinner before
 selection capture or any network stage: external capture runs in a background
 task (UIA/clipboard/caret) with a cursor anchor that re-anchors to the captured
 selection, and editor lookup shows an inline spinner before `dictionary_lookup`.
-Popup/lookup generations and `meaning_lookup_cancel` prevent stale captures or
-results from appearing after close, hide, typing, or a new shortcut. Lookup
-order is installed offline pack → synced shared side dictionary cache → optional
-Google Cloud Translation (Basic v2 API key in Credential Manager via
-`x-goog-api-key`, or Advanced v3 imported service-account JSON DPAPI-protected
-with fixed-URL RS256 token exchange cached in memory) → existing app AI source
-(local `.lekhokmodel` when `assistAiSource` is local, otherwise configured
-cloud AI). Google failures silently fall through to AI; only the explicit
-shortcut can invoke either, and sensitive/blocked/incognito fields never do.
-Google credential files are excluded from settings, backups and sync. Bengali-
+The latest loading/result payload is cached in Rust and pulled by the popup
+after its event listener attaches, so creation/reload races do not lose the
+first result. Popup/lookup generations and `meaning_lookup_cancel` prevent
+stale captures or results from appearing after close, hide, typing, or a new
+shortcut. Explicit meaning metadata/focused-field readers accept readable
+read-only views (selection, clipboard restore, caret word) while automatic
+ghost/icon/menu readers keep requiring positive writable evidence; password,
+sensitive-field, blocked-app/site, secret and incognito gates remain shared.
+Lookup order is installed offline pack → synced shared side dictionary cache →
+optional Google Translate web dictionary (consumer endpoint
+`clients5.google.com/translate_a/single` with `client=dict-chrome-ex`; query in
+a form-encoded POST body, experimental, no credentials, translation/phonetic/
+POS-grouped terms) → existing app AI source (local `.lekhokmodel` when
+`assistAiSource` is local, otherwise configured cloud AI). Google failures
+silently fall through to AI; only the explicit shortcut can invoke either, and
+sensitive/blocked/incognito fields never do. Legacy Cloud Translation
+credentials/files are removed best-effort at startup; the new web setting is
+off by default and excluded from any credential storage. Bengali-
 script lines render under **বাংলা অর্থ** before English gloss, and an explicit
 `dictionary_ai_explain` action handles entries without Bengali local
 definitions. Editor and external typo checks share

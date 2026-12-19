@@ -8,6 +8,7 @@ const styles = readFileSync(new URL("../web/styles.css", import.meta.url), "utf8
 const popup = readFileSync(new URL("../web/meaning-popup.html", import.meta.url), "utf8");
 const rustMain = readFileSync(new URL("../src-tauri/src/main.rs", import.meta.url), "utf8");
 const translate = readFileSync(new URL("../src-tauri/src/google_translate.rs", import.meta.url), "utf8");
+const cargo = readFileSync(new URL("../src-tauri/Cargo.toml", import.meta.url), "utf8");
 
 test("external meaning popup shows a loading frame before selection capture or network", () => {
   const triggerStart = rustMain.indexOf("fn trigger_external_meaning(");
@@ -35,18 +36,27 @@ test("external meaning popup shows a loading frame before selection capture or n
   const loadingEnd = rustMain.indexOf("fn update_meaning_loading(", loadingStart);
   const loadingFn = rustMain.slice(loadingStart, loadingEnd);
   assert.match(loadingFn, /meaning_loading_payload\(/);
-  assert.match(loadingFn, /"lekhok-meaning-show"/);
+  assert.match(loadingFn, /emit_meaning_payload\(/);
   assert.match(loadingFn, /place_meaning_popup\(/);
   assert.match(loadingFn, /window\.show\(\)/);
   assert.doesNotMatch(loadingFn, /read_meaning_surface|compute_definition|spawn_blocking/);
+  const emitStart = rustMain.indexOf("fn emit_meaning_payload(");
+  const emitFn = rustMain.slice(
+    emitStart,
+    rustMain.indexOf("fn show_meaning_loading(", emitStart),
+  );
+  assert.match(emitFn, /store_meaning_payload/);
+  assert.match(emitFn, /"lekhok-meaning-show"/);
+  assert.match(rustMain, /fn meaning_popup_state\(\) -> Option<serde_json::Value>/);
+  assert.match(rustMain, /"popupGeneration": generation/);
+  assert.match(rustMain, /fn meaning_foreground_lost\(/);
 
-  // Closing/cancelling hides immediately and invalidates both popup and lookup
-  // generations so a late capture or network stage can never resurface.
   const closeStart = rustMain.indexOf("fn meaning_popup_close(");
   const closeEnd = rustMain.indexOf("fn trigger_external_meaning(", closeStart);
   const closeFn = rustMain.slice(closeStart, closeEnd);
   assert.match(closeFn, /MEANING_POPUP_GENERATION\.fetch_add/);
   assert.match(closeFn, /MEANING_LOOKUP_GENERATION\.fetch_add/);
+  assert.match(closeFn, /clear_meaning_payload\(\)/);
   assert.match(closeFn, /window\.hide\(\)/);
   assert.match(rustMain, /fn meaning_lookup_cancel\(\)/);
 });
@@ -85,10 +95,23 @@ test("editor meaning popup shows a spinner before dictionary_lookup and cancels 
   assert.match(hideFn, /cancelMeaningLookup\(\)/);
   assert.match(hideFn, /meaningLoading\.hidden = true/);
 
+  // Structured Google dictionary rendering in the editor popup.
+  assert.match(main, /interface DefinitionGroupView/);
+  assert.match(main, /function renderGoogleDictionaryCard\(/);
   assert.match(main, /result\.source === "google_translate"/);
-  assert.match(main, /meaning-translate-text/);
-  assert.match(styles, /\.meaning-translate-text\s*\{/);
-  assert.match(main, /Google Cloud Translation/);
+  assert.match(main, /meaning-dict-card/);
+  assert.match(main, /meaning-dict-phonetic/);
+  assert.match(main, /meaning-dict-target/);
+  assert.match(main, /meaning-dict-translation/);
+  assert.match(main, /meaning-dict-groups/);
+  assert.match(main, /meaning-dict-group/);
+  assert.match(main, /meaning-dict-pos/);
+  assert.match(main, /meaning-dict-terms/);
+  assert.match(styles, /\.meaning-dict-card\s*\{/);
+  assert.match(styles, /\.meaning-dict-translation\s*\{/);
+  assert.match(styles, /\.meaning-dict-group\s*\{/);
+  assert.match(main, /Google Translate web dictionary · experimental · not stored or learned/);
+  assert.match(main, /Google Translate web dictionary-assisted user suggestion/);
   // Typing still cannot invoke lookup or translation on the input path.
   const inputStart = main.indexOf('editor.addEventListener("input"');
   const inputHandler = main.slice(
@@ -99,29 +122,41 @@ test("editor meaning popup shows a spinner before dictionary_lookup and cancels 
   assert.doesNotMatch(inputHandler, /dictionary_lookup|google_translate|meaning_lookup_cancel/);
 });
 
-test("external popup renders loading spinner and Google Cloud Translation results", () => {
+test("external popup renders loading spinner and dictionary-style Google results", () => {
   assert.match(popup, /id="meaningLoading"/);
   assert.match(popup, /class="spinner"/);
   assert.match(popup, /function showLoading\(payload\)/);
-  assert.match(popup, /payload\.phase === "loading"/);
-  assert.match(popup, /showLoading\(payload\)/);
+  assert.match(popup, /data\.phase === "loading"/);
+  assert.match(popup, /showLoading\(data\)/);
+  assert.match(popup, /popupGeneration/);
+  assert.match(popup, /invoke\("meaning_popup_state"\)/);
+  assert.match(popup, /function renderGoogleDictionary\(result\)/);
   assert.match(popup, /current\.source === "google_translate"/);
-  assert.match(popup, /badge\.textContent = current\.model \|\| "Google Cloud Translation"/);
+  assert.match(popup, /current\.model \|\| "Google Translate · web dictionary \(experimental\)"/);
+  assert.match(popup, /\.dict-card\s*\{/);
+  assert.match(popup, /\.dict-phonetic\s*\{/);
+  assert.match(popup, /\.dict-target\s*\{/);
+  assert.match(popup, /\.dict-translation\s*\{/);
+  assert.match(popup, /\.dict-group\s*\{/);
+  assert.match(popup, /dict-pos/);
+  assert.match(popup, /dict-terms/);
+  assert.match(popup, /Google Translate web dictionary · experimental · not stored or learned/);
+  assert.match(popup, /Google Translate web dictionary-assisted user suggestion/);
+  assert.match(popup, /current\.dictionaryGroups/);
   assert.match(popup, /loading\.hidden = false/);
   assert.match(popup, /loading\.hidden = true/);
   assert.match(popup, /@keyframes meaning-spin/);
   assert.match(popup, /prefers-reduced-motion: reduce/);
-  assert.match(popup, /Google Cloud Translation-assisted user suggestion/);
 });
 
-test("lookup order is local pack, shared cache, Google Translate, then existing AI source", () => {
+test("lookup order is local pack, shared cache, Google web dictionary, then existing AI source", () => {
   const start = rustMain.indexOf("async fn compute_definition(");
   const end = rustMain.indexOf("fn meaning_lookup_cancel(", start);
   assert.ok(start >= 0 && end > start);
   const fn = rustMain.slice(start, end);
   const local = fn.indexOf("dictionary.lookup(&query)");
   const shared = fn.indexOf("dictionary.shared_lookup(&query)");
-  const google = fn.indexOf("google_translate::translate_from_app");
+  const google = fn.indexOf("google_translate::translate_web");
   const ai = fn.indexOf("assist::run_caret_ai(&app_for, &request)");
   assert.ok(local >= 0 && local < shared && shared < google && google < ai);
   // Privacy / secret / app gates and incognito apply before any network stage.
@@ -130,18 +165,20 @@ test("lookup order is local pack, shared cache, Google Translate, then existing 
   assert.match(fn, /app_blocked\(Some\(owner_app_id\)\)/);
   const incognito = fn.indexOf("if incognito {");
   assert.ok(incognito >= 0 && incognito < google && incognito < ai);
-  // Local hits return before any network call, and cancellation is checked
-  // between each stage.
+  // Local hits return before any network call; cancellation is checked around stages.
   assert.match(fn, /source: "local"\.into\(\)/);
   assert.match(fn, /source: "shared"\.into\(\)/);
   assert.ok(fn.indexOf("meaning_lookup_stale(generation)") < google);
   assert.ok(fn.lastIndexOf("meaning_lookup_stale(generation)") > ai);
-  // A Google failure or empty response silently falls through to AI.
+  // A web dictionary failure silently falls through to AI.
   assert.match(fn, /if let Ok\(Ok\(output\)\) = translated/);
   assert.match(fn, /source: "google_translate"\.into\(\)/);
-  assert.match(fn, /model: output\.provider/);
-  assert.doesNotMatch(fn, /TranslateError/);
+  assert.match(fn, /model: google_translate::PROVIDER\.into\(\)/);
+  assert.match(fn, /phonetic: output\.phonetic/);
+  assert.match(fn, /dictionary_groups: output\.groups/);
+  assert.doesNotMatch(fn, /translate_from_app|google_translate_enabled|google_translate_edition/);
   // AI stage uses the same existing source resolution as ghost/assistant.
+  assert.match(fn, /settings\.google_translate_web_enabled/);
   assert.match(fn, /assist_ai_source == "local"/);
   assert.match(fn, /load_ai_config\(app\)/);
   assert.match(fn, /assist::run_caret_ai/);
@@ -149,112 +186,118 @@ test("lookup order is local pack, shared cache, Google Translate, then existing 
   assert.match(fn, /source: "ai"\.into\(\)/);
 });
 
-test("Google Cloud Translation settings UI is opt-in and wired to credential commands", () => {
+test("Google Translate web dictionary settings UI is opt-in and removes Cloud setup", () => {
   assert.match(index, /data-settings-target="google-translate"/);
   assert.match(index, /data-settings-panel="google-translate"/);
-  assert.match(index, /id="googleTranslateEnabled" type="checkbox" \/>/);
+  assert.match(index, /<span>Google Translate dictionary<\/span>/);
+  assert.match(index, /id="googleTranslateWebEnabled" type="checkbox" \/>/);
   for (const id of [
     "googleTranslateSection",
-    "googleTranslateEnabled",
-    "googleTranslateEdition",
-    "googleTranslateBasicFields",
-    "googleTranslateAdvancedFields",
-    "googleTranslateKey",
-    "googleTranslateSaveKey",
-    "googleTranslateRemoveKey",
-    "googleTranslateKeyState",
-    "googleTranslateProjectId",
-    "googleTranslateImport",
-    "googleTranslateRemoveServiceAccount",
-    "googleTranslateServiceAccountState",
-    "googleTranslateStatus",
+    "googleTranslateWebEnabled",
+    "googleTranslateWebStatus",
   ]) {
     assert.match(index, new RegExp(`id="${id}"`));
   }
-  assert.match(index, /<option value="basic">/);
-  assert.match(index, /<option value="advanced">/);
-  assert.match(index, /Windows Credential Manager/);
-  assert.match(index, /DPAPI/);
-  assert.match(index, /never included in backups or sync/);
-  assert.match(main, /googleTranslateEnabled: boolean;/);
-  assert.match(main, /googleTranslateEdition: "basic" \| "advanced";/);
-  assert.match(main, /googleTranslateProjectId: string;/);
-  assert.match(main, /googleTranslateEnabled: false,/);
-  assert.match(main, /googleTranslateEdition: "basic",/);
-  assert.match(main, /googleTranslateEnabled\.checked = Boolean\(settings\.googleTranslateEnabled\)/);
-  assert.match(main, /googleTranslateEnabled: googleTranslateEnabled\.checked/);
+  assert.match(index, /clients5\.google\.com/);
+  assert.match(index, /not Google Cloud Translation/);
+  assert.match(index, /POST body/);
+  assert.match(index, /experimental/i);
+  assert.match(index, /rate-limited, blocked or changed by Google/);
+  assert.match(main, /googleTranslateWebEnabled: boolean;/);
+  assert.match(main, /googleTranslateWebEnabled: false,/);
+  assert.match(main, /googleTranslateWebEnabled\.checked = Boolean\(settings\.googleTranslateWebEnabled\)/);
+  assert.match(main, /googleTranslateWebEnabled: googleTranslateWebEnabled\.checked/);
   assert.match(main, /"google-translate": "google-translate"/);
-  for (const cmd of [
+  assert.match(main, /function renderGoogleTranslateWebState\(/);
+  // Cloud settings/UI/commands are gone.
+  for (const forbidden of [
+    "googleTranslateEnabled",
+    "googleTranslateEdition",
+    "googleTranslateProjectId",
+    "googleTranslateKey",
+    "googleTranslateSaveKey",
+    "googleTranslateRemoveKey",
+    "googleTranslateImport",
+    "googleTranslateRemoveServiceAccount",
     "google_translate_status",
     "google_translate_save_key",
     "google_translate_remove_key",
     "google_translate_pick_service_account",
     "google_translate_import_service_account",
     "google_translate_remove_service_account",
+    "googleTranslateBasicFields",
+    "googleTranslateAdvancedFields",
   ]) {
-    assert.match(main, new RegExp(`"${cmd}"`));
-    assert.match(rustMain, new RegExp(`fn ${cmd}\\(`));
-    assert.match(rustMain, new RegExp(`${cmd},`));
+    assert.ok(!main.includes(forbidden), `main.ts still contains ${forbidden}`);
+    assert.ok(!index.includes(forbidden), `index.html still contains ${forbidden}`);
   }
-  // API keys never enter DesktopSettings or backup payloads.
-  assert.doesNotMatch(main, /googleTranslateApiKey/);
+  assert.ok(!rustMain.includes("Google Cloud Translation"));
+  assert.ok(!rustMain.includes("x-goog-api-key"));
+  assert.ok(!rustMain.includes("google_translate_save_key"));
+  assert.ok(!rustMain.includes("fn google_translate_status"));
   const snapshotStart = rustMain.indexOf("fn backup_settings_snapshot(");
   const snapshotEnd = rustMain.indexOf("fn merge_backup_settings(", snapshotStart);
   const snapshot = rustMain.slice(snapshotStart, snapshotEnd);
-  assert.match(snapshot, /"googleTranslateEnabled"/);
-  assert.match(snapshot, /"googleTranslateEdition"/);
-  assert.match(snapshot, /"googleTranslateProjectId"/);
-  assert.doesNotMatch(snapshot, /apiKey|api_key|privateKey|private_key|serviceAccount/i);
-  // Opening Settings and the panel both refresh credential presence.
-  assert.match(main, /void refreshGoogleTranslateStatus\(\);\s*void loadLearnedData\(\)/);
-  assert.match(main, /panelKey === "google-translate"[\s\S]{0,120}refreshGoogleTranslateStatus/);
+  assert.match(snapshot, /"googleTranslateWebEnabled"/);
+  assert.doesNotMatch(snapshot, /googleTranslateEnabled|googleTranslateEdition|googleTranslateProjectId|apiKey|privateKey|serviceAccount/i);
+  // Legacy stored credentials are cleaned up on startup.
+  assert.match(rustMain, /google_translate::cleanup_legacy_credentials\(app\.handle\(\)\)/);
 });
 
-test("Google Cloud Translation client keeps secrets in headers/DPAPI and never logs them", () => {
-  assert.match(translate, /const BASIC_URL: &str = "https:\/\/translation\.googleapis\.com\/language\/translate\/v2"/);
-  assert.match(translate, /const ADVANCED_BASE: &str = "https:\/\/translation\.googleapis\.com\/v3\/projects"/);
-  assert.match(translate, /const TOKEN_URL: &str = "https:\/\/oauth2\.googleapis\.com\/token"/);
-  assert.match(translate, /const TRANSLATE_KEY_SERVICE: &str = "app\.lekhok\.desktop\.translate"/);
-  assert.match(translate, /"x-goog-api-key"/);
-  assert.match(translate, /format!\("Bearer \{token\}"\)/);
-  assert.match(translate, /grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer/);
-  assert.match(translate, /"alg": "RS256"/);
-  assert.match(translate, /RsaPrivateKey::from_pkcs8_pem/);
-  assert.match(translate, /DpapiProfileCipher\.encrypt/);
-  assert.match(translate, /DpapiProfileCipher\.decrypt/);
-  assert.match(translate, /keyring::Entry::new\(TRANSLATE_KEY_SERVICE/);
-  assert.match(translate, /TOKEN_CACHE/);
-  assert.match(translate, /clear_cached_token\(\)/);
-  assert.match(translate, /valid_project_id/);
-  assert.match(translate, /is_ascii_alphanumeric\(\)/);
-  assert.match(translate, /fn target_language/);
-  assert.match(translate, /"en"/);
-  assert.match(translate, /"bn"/);
-  assert.match(translate, /fn parse_and_save_service_account/);
+test("Google Translate web client uses POST body, parses dictionary groups and removes Cloud code", () => {
+  assert.match(translate, /const WEB_URL: &str = "https:\/\/clients5\.google\.com\/translate_a\/single"/);
+  assert.match(translate, /client=dict-chrome-ex&sl=auto&tl=\{target\}&dt=t&dt=bd&dt=rm/);
+  assert.match(translate, /application\/x-www-form-urlencoded/);
+  assert.match(translate, /format!\("q=\{\}", encode_form_component\(query\)\)/);
+  assert.match(translate, /\.post\(url\)/);
+  assert.match(translate, /send_string\(&body\)/);
+  assert.match(translate, /fn encode_form_component/);
+  assert.match(translate, /const REQUEST_TIMEOUT: Duration = Duration::from_secs\(12\)/);
+  assert.match(translate, /const MAX_RESPONSE_BYTES: u64 = 512 \* 1024/);
+  assert.match(translate, /pub const PROVIDER: &str = "Google Translate · web dictionary \(experimental\)"/);
+  assert.match(translate, /pub struct WebDictionaryOutput/);
+  assert.match(translate, /groups: Vec<DefinitionGroupView>/);
+  assert.match(rustMain, /dictionary_groups: Vec<google_translate::DefinitionGroupView>/);
+  assert.match(translate, /pub fn translate_web\(query: &str\)/);
+  assert.match(translate, /kind\(\)|extend_unique_terms|MAX_NAMED_TERMS/);
+  assert.match(translate, /MAX_NAMED_TERMS: usize = 3/);
+  assert.match(translate, /MAX_GROUP_TERMS: usize = 4/);
+  assert.match(translate, /LEGACY_KEY_SERVICE/);
+  assert.match(translate, /cleanup_legacy_credentials/);
+  assert.match(translate, /delete_credential\(\)/);
+  assert.match(translate, /remove_legacy_credential_files/);
+  assert.match(translate, /google-translate-service-account\.bin/);
 
   const production = translate.slice(0, translate.indexOf("#[cfg(test)]"));
-  // Credentials go in headers and DPAPI-protected files, never query URLs,
-  // plaintext files, logs or stored token files.
-  assert.doesNotMatch(production, /\?key=/);
-  assert.doesNotMatch(production, /token_uri/);
+  // All Cloud Translation credential/JWT/client code is gone.
+  for (const forbidden of [
+    "translation.googleapis.com",
+    "oauth2.googleapis.com",
+    "x-goog-api-key",
+    "RsaPrivateKey",
+    "DpapiProfileCipher",
+    "save_api_key",
+    "ServiceAccountCredential",
+    "service_account_path",
+    "Edition::BasicV2",
+    "Edition::AdvancedV3",
+    "oauth",
+  ]) {
+    assert.ok(!production.includes(forbidden), `google_translate.rs still contains ${forbidden}`);
+  }
   assert.doesNotMatch(production, /println!|eprintln!|log::|dbg!/);
-  assert.doesNotMatch(production, /token.*std::fs::write|std::fs::write.*token/);
-  const saveStart = production.indexOf("fn save_service_account_credential(");
-  const saveEnd = production.indexOf("fn load_service_account_credential(", saveStart);
-  const saveFn = production.slice(saveStart, saveEnd);
-  assert.ok(saveFn.indexOf("encrypt(&plain)") >= 0);
-  assert.ok(saveFn.indexOf("fs::write") > saveFn.indexOf("encrypt(&plain)"));
-  // Fixed token URL rather than attacker-controlled token_uri from JSON.
-  assert.match(production, /translate_advanced_with_endpoints\([\s\S]*?TOKEN_URL/);
-  assert.match(production, /load_service_account_credential\(app\)/);
-  // Tests cover header-only key, v3 JWT token exchange, response parsing and
-  // sanitized auth errors.
+  // No Cloud dependencies remain in the desktop manifest.
+  assert.doesNotMatch(cargo, /^rsa\s*=/m);
+  assert.doesNotMatch(cargo, /^pkcs8\s*=/m);
+  assert.match(cargo, /^sha2 = "0\.10"$/m);
+
   const tests = translate.slice(translate.indexOf("#[cfg(test)]"));
-  assert.match(tests, /basic_translation_uses_header_key_and_parses_response/);
-  assert.match(tests, /basic_translation_maps_errors_without_leaking_key/);
-  assert.match(tests, /advanced_translation_mints_token_and_calls_v3/);
-  assert.match(tests, /service_account_jwt_is_rs256_with_expected_claims/);
-  assert.match(tests, /assert!\(!request\.contains\("\?key="\)\)/);
-  assert.match(tests, /secret-key-should-not-leak/);
-  assert.match(tests, /assert!\(!error\.to_string\(\)\.contains\("secret-key-should-not-leak"\)\)/);
+  assert.match(tests, /web_dictionary_posts_query_and_parses_dictionary_groups/);
+  assert.match(tests, /web_dictionary_targets_english_for_bengali_script/);
+  assert.match(tests, /web_dictionary_errors_are_generic_and_never_echo_the_query/);
+  assert.match(tests, /legacy_credential_files_are_removed/);
+  assert.match(tests, /assert!\(!head\.contains\("account"\)\)/);
+  assert.match(tests, /assert_eq!\(body\.trim\(\), "q=account"\)/);
+  assert.match(tests, /হিসাব/);
+  assert.match(tests, /মনে করা/);
 });

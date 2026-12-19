@@ -264,6 +264,68 @@
         overflow-wrap: anywhere;
         user-select: text;
       }
+      .dict-card {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .dict-meta {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .dict-source-lang {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .dict-phonetic {
+        color: var(--muted);
+        font-size: 11.5px;
+        line-height: 1.4;
+      }
+      .dict-target {
+        margin: 2px 0 0;
+        color: var(--accent-text);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .dict-translation {
+        margin: 0;
+        color: var(--text);
+        font-size: 20px;
+        font-weight: 700;
+        line-height: 1.25;
+        overflow-wrap: anywhere;
+        user-select: text;
+      }
+      .dict-groups {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        margin-top: 2px;
+      }
+      .dict-group {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 11.5px;
+        line-height: 1.5;
+      }
+      .dict-pos {
+        flex: 0 0 auto;
+        min-width: 42px;
+        color: var(--muted);
+        font-style: italic;
+      }
+      .dict-terms {
+        color: var(--text);
+        overflow-wrap: anywhere;
+        user-select: text;
+      }
       .actions {
         display: flex;
         flex-wrap: wrap;
@@ -383,6 +445,83 @@
         return bengaliRe.test(line || "");
       }
 
+      function languageLabel(code) {
+        var normalized = String(code || "").trim().toLowerCase();
+        if (normalized === "bn" || normalized.indexOf("bn-") === 0) return "Bengali";
+        if (normalized === "en" || normalized.indexOf("en-") === 0) return "English";
+        return normalized ? normalized.toUpperCase() : "";
+      }
+
+      function renderGoogleDictionary(result) {
+        var groups = Array.isArray(result.dictionaryGroups) ? result.dictionaryGroups : [];
+        var sourceWord = String(result.query || result.fallbackQuery || "").trim();
+        var card = document.createElement("section");
+        card.className = "dict-card";
+        card.setAttribute("aria-label", "Google Translate dictionary result");
+        var meta = document.createElement("div");
+        meta.className = "dict-meta";
+        var sourceLanguage = languageLabel(result.sourceLanguage || "");
+        if (sourceLanguage) {
+          var sourceLabel = document.createElement("span");
+          sourceLabel.className = "dict-source-lang";
+          sourceLabel.textContent = sourceLanguage;
+          meta.append(sourceLabel);
+        }
+        var phonetic = String(result.phonetic || "").trim();
+        if (phonetic) {
+          var pronunciation = document.createElement("span");
+          pronunciation.className = "dict-phonetic";
+          pronunciation.textContent = phonetic;
+          meta.append(pronunciation);
+        }
+        if (meta.childElementCount > 0) card.append(meta);
+        var targetLanguage = languageLabel(result.targetLanguage || "");
+        if (targetLanguage) {
+          var targetLabel = document.createElement("p");
+          targetLabel.className = "dict-target";
+          targetLabel.textContent = targetLanguage;
+          card.append(targetLabel);
+        }
+        var translation = document.createElement("p");
+        translation.className = "dict-translation";
+        translation.textContent = result.text || "";
+        card.append(translation);
+        var groupList = document.createElement("div");
+        groupList.className = "dict-groups";
+        groups.forEach(function (group) {
+          var terms = (Array.isArray(group.terms) ? group.terms : [])
+            .map(function (term) { return String(term || "").trim(); })
+            .filter(Boolean);
+          if (!terms.length) return;
+          var row = document.createElement("div");
+          row.className = "dict-group";
+          var pos = document.createElement("span");
+          pos.className = "dict-pos";
+          pos.textContent = group.pos || "meaning";
+          var termList = document.createElement("span");
+          termList.className = "dict-terms";
+          termList.textContent = terms.join(", ");
+          row.append(pos, termList);
+          groupList.append(row);
+        });
+        if (groupList.childElementCount > 0) card.append(groupList);
+        body.append(card);
+        var copyLines = [];
+        if (sourceWord) copyLines.push(sourceWord);
+        if (phonetic) copyLines.push(phonetic);
+        if (String(result.text || "").trim()) {
+          var text = String(result.text).trim();
+          copyLines.push(targetLanguage ? targetLanguage.toUpperCase() + ": " + text : text);
+        }
+        groups.forEach(function (group) {
+          var terms = (Array.isArray(group.terms) ? group.terms : [])
+            .map(function (term) { return String(term || "").trim(); })
+            .filter(Boolean);
+          if (terms.length) copyLines.push((group.pos || "meaning") + ": " + terms.join(", "));
+        });
+        return copyLines.join("\n");
+      }
+
       function uniqueLines(lines) {
         var out = [];
         (lines || []).forEach(function (line) {
@@ -418,8 +557,15 @@
           if (!pos && entry.pos) pos = String(entry.pos);
         });
         if (!meanings.length && !translations.length && current.text) {
-          var aiText = String(current.text).trim();
-          if (aiText) meanings.push(aiText);
+          var translatedText = String(current.text).trim();
+          if (translatedText) meanings.push(translatedText);
+          var groups = Array.isArray(current.dictionaryGroups) ? current.dictionaryGroups : [];
+          groups.forEach(function (group) {
+            (Array.isArray(group.terms) ? group.terms : []).forEach(function (term) {
+              var clean = String(term || "").trim();
+              if (clean && meanings.indexOf(clean) === -1) meanings.push(clean);
+            });
+          });
         }
         var query = current.query || current.fallbackQuery || "";
         return {
@@ -432,7 +578,7 @@
             current.source === "ai"
               ? "AI-assisted user suggestion (pending review)"
               : current.source === "google_translate"
-                ? "Google Cloud Translation-assisted user suggestion (pending review)"
+                ? "Google Translate web dictionary-assisted user suggestion (pending review)"
                 : "Lekhok user suggestion (pending review)",
           attribution: current.attribution || "Lekhok contributor (pending review)",
           license: current.license || "CC0-1.0",
@@ -550,15 +696,14 @@
           lastCopy = current.text || "";
           foot.textContent = "AI result · not stored or learned";
         } else if (current.source === "google_translate") {
-          badge.textContent = current.model || "Google Cloud Translation";
+          badge.textContent =
+            current.model || "Google Translate · web dictionary (experimental)";
           badge.hidden = false;
-          status.textContent = "Not in the local dictionary — translated with Google Cloud Translation.";
-          var translated = document.createElement("p");
-          translated.className = "ai-text";
-          translated.textContent = current.text || "";
-          body.append(translated);
-          lastCopy = current.text || "";
-          foot.textContent = "Google Cloud Translation · not stored or learned";
+          status.textContent =
+            "Not in the local dictionary — translated with the experimental Google Translate web dictionary.";
+          lastCopy = renderGoogleDictionary(current);
+          foot.textContent =
+            "Google Translate web dictionary · experimental · not stored or learned";
         } else {
           status.textContent = current.message || "No meaning found.";
           if (/dictionary|meanings|pack/i.test(status.textContent)) {
@@ -575,14 +720,32 @@
       }
 
       if (bridge) {
-        bridge.event.listen("lekhok-meaning-show", function (event) {
-          var payload = event.payload || {};
-          if (payload.phase === "loading") {
-            showLoading(payload);
+        var lastPopupGeneration = -1;
+        function applyMeaningPayload(payload) {
+          var data = payload || {};
+          var generation = Number(data.popupGeneration || 0);
+          if (generation && generation < lastPopupGeneration) return;
+          if (generation) lastPopupGeneration = generation;
+          if (data.phase === "loading") {
+            showLoading(data);
             return;
           }
-          render(payload, false);
-        });
+          render(data, false);
+        }
+        Promise.resolve(
+          bridge.event.listen("lekhok-meaning-show", function (event) {
+            applyMeaningPayload(event.payload || {});
+          })
+        )
+          .then(function () {
+            // The webview can be created or reloaded after a payload was
+            // emitted. Pull the cached frame after the listener is attached.
+            return bridge.core.invoke("meaning_popup_state");
+          })
+          .then(function (state) {
+            if (state && state.phase) applyMeaningPayload(state);
+          })
+          .catch(function () {});
         document.getElementById("close").addEventListener("click", close);
         copyButton.addEventListener("click", function () {
           if (!lastCopy) return;

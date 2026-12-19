@@ -7196,6 +7196,9 @@ fn read_selection_field() -> Option<FocusedField> {
         return None;
     }
     let app_id = process_name(pid).unwrap_or_else(|| format!("pid:{pid}"));
+    if PrivacyPolicy::default().app_blocked(Some(&app_id)) {
+        return None;
+    }
     let name = unsafe { element.CurrentName() }
         .map(|value| value.to_string())
         .unwrap_or_default();
@@ -7310,28 +7313,109 @@ fn caret_word_from_line(line: &str) -> String {
     }
 }
 
+/// Metadata-only privacy gate for explicit meaning lookup. Unlike the
+/// automatic caret/icon surface this accepts read-only and unproven-readable
+/// surfaces; it still rejects own windows, passwords, sensitive field roles
+/// and blocked site rules before any text is read.
+#[derive(Debug, Clone)]
+struct MeaningMetadata {
+    app_id: String,
+    field_kind: FieldKind,
+    anchor: Option<(i32, i32, i32, i32)>,
+}
+
+#[cfg(windows)]
+fn read_meaning_metadata() -> Option<MeaningMetadata> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, UIA_TextPatternId};
+    let automation = automation()?;
+    let foreground_root = || -> Option<windows::Win32::UI::Accessibility::IUIAutomationElement> {
+        let hwnd = foreground_hwnd()?;
+        unsafe { automation.ElementFromHandle(HWND(hwnd as *mut core::ffi::c_void)) }.ok()
+    };
+    let mut element = match unsafe { automation.GetFocusedElement() } {
+        Ok(element) => element,
+        Err(_) => foreground_root()?,
+    };
+    let mut pid = unsafe { element.CurrentProcessId().ok() }? as u32;
+    if pid == std::process::id() {
+        element = foreground_root()?;
+        pid = unsafe { element.CurrentProcessId().ok() }? as u32;
+        if pid == std::process::id() {
+            return None;
+        }
+    }
+    let app_id = process_name(pid).unwrap_or_else(|| format!("pid:{pid}"));
+    let name = unsafe { element.CurrentName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let automation_id = unsafe { element.CurrentAutomationId() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let class_name = unsafe { element.CurrentClassName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
+    if field_kind.is_sensitive() {
+        return None;
+    }
+    if unsafe { element.CurrentIsPassword().ok() }?.as_bool() {
+        return None;
+    }
+    let native_hwnd =
+        unsafe { element.CurrentNativeWindowHandle().ok() }.filter(|hwnd| !hwnd.0.is_null());
+    let target = native_hwnd
+        .map(|hwnd| hwnd.0 as isize)
+        .filter(|target| *target != 0)
+        .unwrap_or(pid as isize);
+    let title = window_title(target);
+    if crate::site_rules::classify(&app_id, &title, &name, field_kind).blocked {
+        return None;
+    }
+    let anchor = unsafe {
+        element
+            .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+            .ok()
+    }
+    .and_then(|pattern| selection_from_pattern(&pattern, false))
+    .map(|(_, rect)| (rect.left, rect.top, rect.right, rect.bottom))
+    .or_else(|| {
+        text_pattern_caret_rect(&element).map(|rect| (rect.left, rect.top, rect.right, rect.bottom))
+    });
+    Some(MeaningMetadata {
+        app_id,
+        field_kind,
+        anchor,
+    })
+}
+
+#[cfg(not(windows))]
+fn read_meaning_metadata() -> Option<MeaningMetadata> {
+    None
+}
+
 /// Explicit-shortcut selection capture. Privacy metadata is checked before
 /// any text is read. Order: UIA selection, then a bounded clipboard copy with
 /// the previous clipboard restored, then the caret word as a last fallback.
-/// Never runs on the typing path or reads in the background.
+/// Read-only/static readable surfaces are allowed here because this path only
+/// runs on the explicit shortcut; automatic ghost/icon paths keep requiring
+/// positive writable evidence. Never runs on the typing path or in the
+/// background.
 pub(crate) fn read_meaning_surface() -> Option<MeaningSurface> {
-    // Privacy gates first (metadata-only caret surface).
-    let metadata = read_caret_surface(false)?;
+    // Privacy gates first (metadata-only; accepts readable non-writable views).
+    let metadata = read_meaning_metadata()?;
     if metadata.field_kind.is_sensitive()
         || PrivacyPolicy::default().app_blocked(Some(&metadata.app_id))
     {
         return None;
     }
-    let anchor = Some((
-        metadata.caret.left,
-        metadata.caret.top,
-        metadata.caret.right,
-        metadata.caret.bottom,
-    ));
+    let anchor = metadata.anchor;
 
-    // 1. Native UIA selection.
+    // 1. Native UIA selection (may be a read-only document/text view).
     if let Some(field) = read_selection_field() {
-        if field.field_kind.is_sensitive() {
+        if field.field_kind.is_sensitive()
+            || PrivacyPolicy::default().app_blocked(Some(&field.app_id))
+        {
             return None;
         }
         if let Some(selection) = field
@@ -7364,9 +7448,11 @@ pub(crate) fn read_meaning_surface() -> Option<MeaningSurface> {
         }
     }
 
-    // 3. Optional caret word from the focused field.
-    let field = read_focused_field()?;
-    if field.field_kind.is_sensitive() {
+    // 3. Optional caret word from the focused readable field (read-only views
+    // allowed for this explicit action; automatic callers stay writable-only).
+    let field = read_focused_field_for_meaning()?;
+    if field.field_kind.is_sensitive() || PrivacyPolicy::default().app_blocked(Some(&field.app_id))
+    {
         return None;
     }
     let query = caret_word_from_line(&field.line);
@@ -8780,7 +8866,7 @@ fn focused_selection_text() -> Option<String> {
 
 #[cfg(windows)]
 fn read_focused_field() -> Option<FocusedField> {
-    let field = read_focused_field_inner(false)?;
+    let field = read_focused_field_inner(false, true)?;
     if !field.writable {
         note_read_issue("read-only-field");
         return None;
@@ -8788,11 +8874,44 @@ fn read_focused_field() -> Option<FocusedField> {
     Some(field)
 }
 
+/// Explicit meaning caret-word fallback. Readable read-only surfaces are
+/// allowed here; automatic ghost/icon/menu readers remain writable-only.
+#[cfg(windows)]
+fn read_focused_field_for_meaning() -> Option<FocusedField> {
+    if let Some(field) = read_focused_field_inner(false, false) {
+        return Some(field);
+    }
+    // Notepad++/SciTE may expose a Pane wrapper without the Scintilla child as
+    // the focused element. Resolve the editor child for the explicit shortcut.
+    let hwnd = foreground_hwnd()?;
+    let app_id = foreground_app_id()?;
+    if !(app_id.eq_ignore_ascii_case("notepad++") || app_id.eq_ignore_ascii_case("scite")) {
+        return None;
+    }
+    let parent = windows::Win32::Foundation::HWND(hwnd as *mut core::ffi::c_void);
+    let child = find_scintilla_child_deep(parent)?;
+    let field = read_scintilla_field(child, child.0 as isize, &app_id, false)?;
+    if field.field_kind.is_sensitive() || PrivacyPolicy::default().app_blocked(Some(&field.app_id))
+    {
+        return None;
+    }
+    let title = window_title(child.0 as isize);
+    if crate::site_rules::classify(&field.app_id, &title, "", field.field_kind).blocked {
+        return None;
+    }
+    Some(field)
+}
+
+#[cfg(not(windows))]
+fn read_focused_field_for_meaning() -> Option<FocusedField> {
+    None
+}
+
 /// Menu-only read that also captures the complete focused field text up to
 /// `MENU_FIELD_MAX_CHARS`. The background ghost loop never calls this.
 #[cfg(windows)]
 fn read_focused_field_whole() -> Option<FocusedField> {
-    let mut field = read_focused_field_inner(true)?;
+    let mut field = read_focused_field_inner(true, true)?;
     if !field.writable {
         note_read_issue("read-only-field");
         return None;
@@ -8822,7 +8941,7 @@ fn read_whole_text_from_pattern(
 }
 
 #[cfg(windows)]
-fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
+fn read_focused_field_inner(with_whole: bool, require_writable: bool) -> Option<FocusedField> {
     use windows::Win32::UI::Accessibility::{
         IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
     };
@@ -8905,7 +9024,7 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
     if let Some(field) =
         native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id, with_whole))
     {
-        if !field.writable {
+        if !field.writable && require_writable {
             note_read_issue("read-only-field");
             return None;
         }
@@ -8917,60 +9036,71 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
     let mut access_hwnd = native_hwnd;
     if !has_editable_pattern(&element) {
         if has_text_or_value_pattern(&element) {
-            note_read_issue("read-only-field");
-            return None;
-        }
-        match editable_descendant(&automation, &element)
-            .or_else(|| editable_descendant_raw(&automation, &element))
-        {
-            Some(child) => {
-                element = child;
-                access_hwnd = unsafe { element.CurrentNativeWindowHandle().ok() }
-                    .filter(|hwnd| !hwnd.0.is_null())
-                    .or(access_hwnd);
-                // The editable child carries the real label and role. Recheck
-                // password/search/site rules on it before reading any text.
-                let child_name = unsafe { element.CurrentName() }
-                    .map(|value| value.to_string())
-                    .unwrap_or_default();
-                let child_automation_id = unsafe { element.CurrentAutomationId() }
-                    .map(|value| value.to_string())
-                    .unwrap_or_default();
-                let child_class = unsafe { element.CurrentClassName() }
-                    .map(|value| value.to_string())
-                    .unwrap_or_default();
-                field_kind =
-                    classify_field_text(&app_id, &child_name, &child_automation_id, &child_class);
-                if field_kind.is_sensitive() {
-                    trace("sensitive editable descendant");
-                    note_read_issue("sensitive-descendant");
-                    return None;
-                }
-                if unsafe { element.CurrentIsPassword().ok()?.as_bool() } {
-                    trace("password editable descendant");
-                    note_read_issue("password-descendant");
-                    return None;
-                }
-                let site = crate::site_rules::classify(&app_id, &title, &child_name, field_kind);
-                if site.blocked {
-                    trace(format!("site rule blocked: {}", site.label));
-                    note_read_issue("site-blocked");
-                    return None;
-                }
-            }
-            None => {
-                let control = unsafe { element.CurrentControlType().ok() }
-                    .map(|value| value.0)
-                    .unwrap_or(0);
-                trace(format!("no editable pattern (control type {control})"));
-                note_read_issue("no-editable-pattern");
+            if require_writable {
+                note_read_issue("read-only-field");
                 return None;
+            }
+        } else {
+            if !require_writable {
+                return None;
+            }
+            match editable_descendant(&automation, &element)
+                .or_else(|| editable_descendant_raw(&automation, &element))
+            {
+                Some(child) => {
+                    element = child;
+                    access_hwnd = unsafe { element.CurrentNativeWindowHandle().ok() }
+                        .filter(|hwnd| !hwnd.0.is_null())
+                        .or(access_hwnd);
+                    // The editable child carries the real label and role. Recheck
+                    // password/search/site rules on it before reading any text.
+                    let child_name = unsafe { element.CurrentName() }
+                        .map(|value| value.to_string())
+                        .unwrap_or_default();
+                    let child_automation_id = unsafe { element.CurrentAutomationId() }
+                        .map(|value| value.to_string())
+                        .unwrap_or_default();
+                    let child_class = unsafe { element.CurrentClassName() }
+                        .map(|value| value.to_string())
+                        .unwrap_or_default();
+                    field_kind = classify_field_text(
+                        &app_id,
+                        &child_name,
+                        &child_automation_id,
+                        &child_class,
+                    );
+                    if field_kind.is_sensitive() {
+                        trace("sensitive editable descendant");
+                        note_read_issue("sensitive-descendant");
+                        return None;
+                    }
+                    if unsafe { element.CurrentIsPassword().ok()?.as_bool() } {
+                        trace("password editable descendant");
+                        note_read_issue("password-descendant");
+                        return None;
+                    }
+                    let site =
+                        crate::site_rules::classify(&app_id, &title, &child_name, field_kind);
+                    if site.blocked {
+                        trace(format!("site rule blocked: {}", site.label));
+                        note_read_issue("site-blocked");
+                        return None;
+                    }
+                }
+                None => {
+                    let control = unsafe { element.CurrentControlType().ok() }
+                        .map(|value| value.0)
+                        .unwrap_or(0);
+                    trace(format!("no editable pattern (control type {control})"));
+                    note_read_issue("no-editable-pattern");
+                    return None;
+                }
             }
         }
     }
 
     let access = probe_writable_element(&element, access_hwnd);
-    if !access.writable {
+    if require_writable && !access.writable {
         note_read_issue(access.reason);
         return None;
     }
@@ -9062,7 +9192,7 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
     } else if let Some(field) =
         native_hwnd.and_then(|hwnd| read_scintilla_field(hwnd, target, &app_id, with_whole))
     {
-        if !field.writable {
+        if !field.writable && require_writable {
             note_read_issue("read-only-field");
             return None;
         }
@@ -11458,6 +11588,41 @@ mod tests {
         let password_fallback = resolve_active(None, None, None, true, true);
         assert!(!password_fallback.writable);
         assert_eq!(password_fallback.reason, "password-field");
+    }
+
+    #[test]
+    fn explicit_meaning_capture_allows_readable_views_but_automatic_paths_require_writable() {
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        let start = source
+            .find("pub(crate) fn read_meaning_surface()")
+            .expect("meaning capture");
+        let end = source[start..]
+            .find("fn send_ctrl_c()")
+            .map(|offset| start + offset)
+            .expect("meaning capture end");
+        let surface = &source[start..end];
+        let metadata = surface
+            .find("read_meaning_metadata()")
+            .expect("metadata gate");
+        let selection = surface
+            .find("read_selection_field()")
+            .expect("UIA selection");
+        let clipboard = surface
+            .find("clipboard_copy_selection_bounded()")
+            .expect("clipboard fallback");
+        let caret = surface
+            .find("read_focused_field_for_meaning()")
+            .expect("caret fallback");
+        assert!(metadata < selection && selection < clipboard && clipboard < caret);
+        assert!(!surface.contains("read_caret_surface("));
+        assert!(!surface.contains("read_focused_field()"));
+        assert!(surface.contains("PrivacyPolicy::default().app_blocked"));
+        assert!(surface.contains("field_kind.is_sensitive()"));
+        // Automatic icon/ghost/menu readers keep their writable evidence.
+        assert!(source.contains("if !surface_writable {\n        return None;"));
+        assert!(source.contains("if require_writable && !access.writable"));
+        assert!(source.contains("let field = read_focused_field_inner(false, true)?;"));
+        assert!(source.contains("let mut field = read_focused_field_inner(true, true)?;"));
     }
 
     #[test]
