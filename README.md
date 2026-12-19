@@ -310,9 +310,9 @@ flowchart LR
 
 **Goal:** Run an AI action on the focused app's selected text or whole field without stealing focus.
 
-1. Focus an enabled editable field in another app (a non-editable surface requires a real selection and is Copy-only).
-2. Click the native **caret AI icon** or press `Ctrl+Shift+Space`.
-3. The non-activating themed popup opens pinned to the target and reads the selection or the whole focused field up to 8,000 characters. The popup always shows the current character count against the 8,000 limit and marks read-only surfaces.
+1. Focus an editable text field in another app for automatic ghost suggestions; the caret AI icon and automatic ghost only appear on positively writable surfaces. For a read-only view, select text and press `Ctrl+Shift+Space` (no icon/ghost appears there; with no selection a polite "select text" message is shown and no model call runs).
+2. In a writable field click the native **caret AI icon** or press `Ctrl+Shift+Space`.
+3. The non-activating themed popup opens pinned to the target. In writable fields it reads the current selection or the whole focused field up to 8,000 characters; in a read-only selection it is selection-only and marks the surface read-only. The popup always shows the current character count against the 8,000 limit.
 4. Choose one of eight actions: Neutral, Friendly, Professional, Concise, Extend, Rephrase, Summarize or Expand. There is no Proofread action; grammar and typo fixes are automatic inline bracket chips.
 5. Press **Run** (or Enter) to preview the result in the popup; nothing runs automatically on caret movement, popup open, selection change or typing, and the target text is untouched.
 6. **Apply** re-validates app, target and exact selection/field text, then replaces only that exact preview. **Copy** copies it. Stale or sensitive targets, over-limit fields and read-only surfaces (Apply disabled) are refused.
@@ -918,7 +918,10 @@ repository:
 
 - Opt-in in Settings → **Apps accession permission**. After you pause, Lekhok reads the text
   before and after the caret, plus up to 600 characters of nearby context where
-  Windows exposes it, through UI Automation. It draws a grey ghost continuation
+  Windows exposes it, through UI Automation. Automatic suggestions run only in
+  positively writable text controls; read-only documents, static page text and
+  unknown surfaces get no ghost, AI pass, proofread, learning or caret icon
+  (an explicit `Ctrl+Shift+Space` selection remains Copy-only). It draws a grey ghost continuation
   **at the caret**, in the size of the text you are typing. `Tab` accepts it as
   real keystrokes, `→` takes one word, `Alt+→` cycles the best three, and `Esc`
   dismisses it. There is no popup and no panel. If Windows cannot report the caret

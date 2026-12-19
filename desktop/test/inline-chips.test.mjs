@@ -67,6 +67,6 @@ test("caret popup keeps stable action keys and removes proofread mode", () => {
   assert.match(caret, /highlightMenuItem/);
   assert.match(caret, /caret_menu_list_open/);
   assert.match(caret, /charLimit/);
-  assert.match(caret, /payload\.writable !== false/);
+  assert.match(caret, /payload\.writable === true/);
   assert.match(caret, /read-only/);
 });

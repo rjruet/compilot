@@ -4,6 +4,14 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-19 - Writable-surface gating for automatic ghost and explicit selection popup
+
+- [x] `cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check` PASS.
+- [x] Desktop Rust **178 passed / 5 ignored** (`writable_evidence_is_conservative_and_readonly_wins`, `menu_field_from_surface_preserves_read_only_selection`, `pending_result_cannot_apply_after_writable_state_changes`; existing 175 passed/5 ignored retained).
+- [x] npm build + **89 tests passed** (updated `caret-menu.test.mjs` and `inline-chips.test.mjs`; new `writable-surface.test.mjs` static assertions for probe/gating/read-only popup default).
+- [x] Full local gate: core `--all-targets` **195 passed / 2 ignored**; mobile core `--no-default-features` **157 passed**; bench **10 + 1 tests** + `--check` PASS (175 samples p50 0.002 / p95 0.004 / p99 0.014 ms; typos/grammar 100%, LID 99.1%, next-word 0.0%); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed**; Android core sync PASS + debug APK **BUILD SUCCESSFUL** (JDK 21); contrast **174 pairs, 0 below threshold, 12 manual review PASS**; desktop debug exe built.
+- [ ] Live UI checks pending: Notepad writable ghost + selection/whole-field popup; Notepad read-only file no ghost/icon/AI/learning + selection-only Copy; Chrome read-only page selection and no-selection select-text notice; Chrome contenteditable writable ghost/Apply; Notepad++ writable/read-only Scintilla icon hidden; password/sensitive fields blocked; Learned Data unchanged by read-only text. No workflow **Verified**.
+
 ## 2026-12-19 - v0.1.29-preview publication
 
 - [x] Tag `v0.1.29-preview` pushed; public release run **50357504358** succeeded and published https://github.com/rjruet/compilot-release/releases/tag/v0.1.29-preview as a pre-release (2026-12-18T18:18:27Z) from commit `ef4fb8e`; every downloaded asset matched `SHA256SUMS.txt` (installer `da9b755b…` 11,931,901 bytes, portable ZIP `f7445a3b…` 6,296,971 bytes containing `lekhok-desktop.exe` 18,344,448 bytes, APK `7b31df8c…` 20,099,675 bytes, standalone EXE `f5c3a9a1…` 18,344,448 bytes); standalone EXE `--build-info` reports `0.1.29-preview`/`gpt-6-luna`/`google_oauth_client=builtin`/`google_oauth_client_secret=embedded`; Authenticode `NotSigned`; signing notes `Unsigned preview` / `Debug key (preview only)`; both repos remain public with Issues enabled.

@@ -411,7 +411,15 @@ field text again; a selection Apply replaces only the selected text. The menu
 window is `WS_EX_NOACTIVATE`, anchored below the caret, and does not take focus.
 While open it stays pinned to its target across transient UIA misses; only a
 foreground change, focus on a sensitive/blocked field, Esc/toggle or another key
-closes it. A temporary low-level hook, present only while the menu is visible,
+closes it. A writable verdict shared by the ghost loop, learning, force
+commands and caret icon uses positive UIA/ValuePattern/TextRange `IsReadOnly`
+evidence plus native Scintilla `SCI_GETREADONLY` and Edit/RichEdit
+`ES_READONLY` checks; unknown or static text is treated as not writable. Only a
+positively writable surface opens whole-field scope or allows Apply; a read-only
+selection opened with `Ctrl+Shift+Space` is selection-only (Apply disabled,
+Copy available), and a read-only surface with no selection shows a polite
+"select text" message without a model call. Pending Apply revalidates both
+field identity and writable state. A temporary low-level hook, present only while the menu is visible,
 maps Left/Right to cycling actions, Enter to run/apply, Ctrl+C to copy and Esc
 to close; the opening chord is ignored until its keys release so auto-repeat
 cannot close a freshly opened popup. The hook is suspended and the popup hidden

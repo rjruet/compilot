@@ -994,6 +994,7 @@
         var preferCopy = false;
         var showSeen = false;
         var scope = "field";
+        var surfaceWritable = false;
         var inputChars = 0;
         var charLimit = 8000;
         var runBlocked = false;
@@ -1307,8 +1308,13 @@
           inputChars = payload.fieldChars || payload.selectionChars || 0;
           charLimit = Number(payload.charLimit) || 8000;
           var tooLong = Boolean(payload.fieldTooLong) || inputChars > charLimit;
-          var writable = payload.writable !== false;
-          runBlocked = Boolean(tooLong) || (!fieldReady && scope !== "selection");
+          var writable = payload.writable === true;
+          surfaceWritable = writable;
+          var readOnlyNeedsSelection = !writable && scope !== "selection";
+          runBlocked =
+            Boolean(tooLong) ||
+            readOnlyNeedsSelection ||
+            (!fieldReady && scope !== "selection");
           var origin = payload.openSource === "mouse" ? "Mouse" : "Keyboard";
           var scopeLabel =
             scope === "selection"
@@ -1364,6 +1370,11 @@
                 ").",
               "error"
             );
+          } else if (readOnlyNeedsSelection) {
+            setStatus(
+              "This view is read-only. Select text to use actions, then copy the result.",
+              "error"
+            );
           } else if (runBlocked) {
             setStatus(
               "Could not read the entire field. Select text and try again.",
@@ -1375,7 +1386,12 @@
               ""
             );
           } else if (scope === "selection") {
-            setStatus("Ready — works on the selected text.", "");
+            setStatus(
+              writable
+                ? "Ready — works on the selected text."
+                : "Ready — read-only selection. Preview, then Copy (Apply is disabled).",
+              ""
+            );
           } else {
             setStatus("Ready — works on the entire field.", "");
           }
@@ -1411,7 +1427,9 @@
           setStatus(
             canApply
               ? "Review the result, then Apply or Copy."
-              : "This field only supports Copy.",
+              : surfaceWritable
+              ? "This field only supports Copy."
+              : "Read-only selection — Copy the result. Apply is disabled.",
             canApply ? "" : "error"
           );
           refreshButtons();
