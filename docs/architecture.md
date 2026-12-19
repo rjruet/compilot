@@ -309,8 +309,10 @@ the typing path:
 management for collected local error metadata:
 
 - **Issue collection:** each recorded error gets a stable `id` plus code,
-  severity, scrubbed message, action, app ID and timestamp. Issues are persisted
-  in `lekhok-diagnostics.jsonl` (200-entry ring), merged with the in-memory list
+  severity, scrubbed message, action, app ID, timestamp and event-time app
+  version/build (older persisted rows deserialize with empty fields and fall
+  back to report-time context). Issues are persisted in
+  `lekhok-diagnostics.jsonl` (200-entry ring), merged with the in-memory list
   by ID, newest first; legacy entries without IDs receive deterministic
   `legacy-<hash>` IDs. Report status lives separately in
   `lekhok-issue-reports.json` (`issueId` → GitHub number, URL, sent time) and is
@@ -333,8 +335,12 @@ management for collected local error metadata:
   `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` and
   a `Lekhok/<version>` User-Agent. The report contains app version,
   OS/architecture, build, six boolean flags and one scrubbed issue record.
-  Control characters are stripped; URLs, emails, paths, long tokens/keys and
-  13+ digit runs become `[redacted-*]` markers; sizes are bounded. A
+  Environment metadata uses the event-time app version/build. The internal
+  `code` and `action` fields are validated with a strict safe-identifier
+  allowlist (so `dictionary.external-selection` is preserved while token-like
+  prefixes/URLs/paths are rejected); the free-form message is scrubbed: control
+  characters are stripped; URLs, emails, paths, long tokens/keys and 13+ digit
+  runs become `[redacted-*]` markers; sizes are bounded. A
   `Lekhok-Issue-ID: <id>` marker supports a best-effort duplicate search before
   create. **Sent #number** is stored only after GitHub returns a created issue;
   failures remain retryable. HTTP 401/403/404/410/422/429 and transport errors
@@ -344,26 +350,50 @@ management for collected local error metadata:
   issues open their GitHub URL through the HTTPS-only external URL helper.
   Public reads use the saved token when present or anonymous access otherwise.
 
-## Verified Windows model packs
+## Local model packs and the shared catalog
 
-`desktop/src-tauri/src/local_model.rs` mirrors the Android `.lekhokmodel` flow:
-a ZIP with exactly `manifest.json` and `model.bin`, verified for schema, exact
-size, SHA-256, minimum RAM, languages and capabilities before installation.
-Multiple packs live in app data; one is active.
+`core/catalog/local-models.json` is the canonical local-model catalog shared
+by desktop, Android and future shells. It carries metadata and prompt
+templates only (never executable code or network behavior): model IDs, family,
+prompt format/stop tokens, exact HTTPS GGUF source URL, byte count, SHA-256,
+license/source, languages, capabilities and RAM tier. `core/src/local_catalog.rs`
+embeds it and provides prompt rendering/cleanup; Android packages the same file
+through Gradle assets and validates/imports against it.
+
+`desktop/src-tauri/src/local_model.rs` and Android both keep the `.lekhokmodel`
+flow: a ZIP with exactly `manifest.json` and `model.bin`, verified for schema,
+exact size, SHA-256, minimum RAM, languages, capabilities and optional
+`promptFormat` (defaulting to the catalog family/ChatML for older packs).
+Multiple models live in app data; one is active. Android additionally accepts
+a raw GGUF only when exact size+SHA-256 match a shared-catalog entry; it copies
+the file into app-private storage without adding any INTERNET permission or
+network client.
+
+The desktop Local AI panel shows one unified list of canonical catalog models
+plus imported packs. Installs use `core/src/download.rs`: a dedicated agent
+with connect/read/write idle timeouts and no overall deadline, resumable
+`Range` requests with validated `206 Content-Range`, safe restart on `200`,
+bounded retries, cancel, deterministic `.part` files, SHA-256 verification and
+friendly errors. The same transport serves dictionary packs and update
+downloads (`updater.rs`, `dictionary.rs`). Catalog entries declare ChatML,
+Llama 3 or Gemma 3 prompt templates and stops; desktop and Android render the
+same templates and clean their stop tokens. Downloads are integrity-checked
+and exact-size verified but not publisher-signed. The localhost Ollama preset
+remains available in Cloud AI settings; the separate Ollama model list was
+retired when the local lists were unified. The IME process still has no
+network client.
 
 The Windows x64 bundle under `desktop/src-tauri/resources/runtime/` contains
 llama.cpp `v1.0.0` / `b1b770d`. `scripts/build-windows-llama.ps1` rebuilds the
 bundle from a pinned checkout. The runtime loads the selected GGUF for an
 explicit action or the opt-in ghost when the local source is chosen, clears KV
-state between actions, and unloads after 120 seconds idle. A curated Qwen3/
-Qwen2.5 catalog streams a one-click download, verifies exact size and SHA-256,
-wraps it into the same pack format, and installs it through the existing
-verifier. Local ghost generation streams token
-pieces into the overlay, cancellation stops prefill/decode, and the runtime
-reuses the shared prompt token prefix in a 4K KV cache (falling back to a full
-clear when the pinned runtime lacks the sequence-remove symbol). Downloads are
-integrity-checked but not publisher-signed. Ollama remains a separate localhost
-option. The IME process still has no network client.
+state between actions, and unloads after 120 seconds idle. Local ghost
+generation streams token pieces into the overlay, cancellation stops
+prefill/decode, and the runtime reuses the shared prompt token prefix in a 4K
+KV cache (falling back to a full clear when the pinned runtime lacks the
+sequence-remove symbol). Cloud ghost requests use a strict 96-token/5-second
+policy with no empty-response escalation, circuit-break auth/quota/reasoning
+failures, and do not create reportable issues for expected provider errors.
 
 GPU offload is implemented: with the default-off toggle, the runtime prefers a
 bundled `llama.cpp-v1.0.0-b1b770d-vulkan` directory when it contains

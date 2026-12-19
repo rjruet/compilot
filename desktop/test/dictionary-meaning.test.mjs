@@ -119,9 +119,9 @@ test("Offline Dictionary shows an online downloadable catalog with verified inst
   assert.match(dictionary, /20_664_261/);
   assert.match(dictionary, /pub fn catalog_with_status/);
   assert.match(dictionary, /pub fn download_and_install/);
-  assert.match(dictionary, /DOWNLOAD_TIMEOUT/);
+  assert.match(dictionary, /lekhok_core::download::download_to_file/);
+  assert.match(dictionary, /expected_sha256/);
   assert.match(dictionary, /Could not download the dictionary pack/);
-  assert.match(dictionary, /failed SHA-256 verification/);
   assert.match(dictionary, /does not match the catalog entry/);
   assert.match(dictionary, /dictionary-pack-\{/);
   assert.match(rustMain, /fn dictionary_catalog\(/);

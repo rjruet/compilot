@@ -281,26 +281,27 @@ flowchart LR
 <details>
 <summary><strong>UC-10 — Install/select a local model pack and optionally enable GPU</strong></summary>
 
-**Goal:** Run AI fully on this PC with a verified pack or recommended Qwen model.
+**Goal:** Run AI fully on this PC with a verified pack or curated model from the shared local-model catalog.
 
-1. **Verified local pack:** click **Install pack…** and choose a `.lekhokmodel` ZIP.
-2. **Recommended on-device model:** open the catalog and install a RAM-compatible model.
-3. Catalog downloads stream progress and verify exact size and SHA-256 before install.
-4. Manual packs verify schema, size, SHA-256, RAM, languages and capabilities; failures install nothing.
-5. Select the active pack and optionally enable **Use GPU when available** (falls back to CPU if Vulkan/model load fails). Use **Load/Unload now** and **Refresh** to manage the runtime. Packs load lazily for explicit actions or the local ghost.
+1. Open **Settings → Local AI Model → Local AI models**. One unified list shows all shared-catalog models and imported `.lekhokmodel` packs together.
+2. Click **Install** beside any catalog model (Qwen3, Qwen2.5, Llama 3.2, Gemma 3 or SmolLM2) that fits this PC. Downloads use resumable HTTPS from one pinned source, show progress, can be cancelled, and verify exact size and SHA-256 before packing/installing.
+3. **Import pack…** accepts a verified `.lekhokmodel` ZIP or a catalog GGUF downloaded from the same pinned source; manual packs verify schema, size, SHA-256, RAM, languages, capabilities and prompt format; failures install nothing.
+4. Select the active model and optionally enable **Use GPU when available** (falls back to CPU if Vulkan/model load fails). Use **Unload now** and **Refresh** to manage the runtime. Models load lazily for explicit actions or the local ghost.
+5. Android uses the same shared catalog metadata and pinned source URLs: the browser downloads the file and the app imports it without any network permission; the app verifies exact size/SHA-256 against the shared catalog before use.
 
 ```mermaid
 flowchart LR
-  A["Choose install path"] --> B["Catalog download"]
-  A --> C["Pick .lekhokmodel ZIP"]
-  B --> D["Stream + verify size/SHA-256"]
-  C --> E["Verify schema/size/SHA/RAM/languages"]
-  D --> F{"Valid?"}
-  E --> F
-  F -->|No| G["Reject; no partial install"]
-  F -->|Yes| H["Store + select active pack"]
-  H --> I["Optional GPU toggle"]
-  I --> J["Lazy load on AI action / local ghost"]
+  A["Choose local model"] --> B["Direct catalog download"]
+  A --> C["Import .lekhokmodel or verified catalog GGUF"]
+  B --> D["Resumable HTTPS + progress/cancel"]
+  C --> E["Verify schema/size/SHA-256/RAM/languages"]
+  D --> F["Verify exact size + SHA-256 + prompt format"]
+  F --> G{"Valid?"}
+  E --> G
+  G -->|No| H["Reject; no partial install"]
+  G -->|Yes| I["Store + select active model"]
+  I --> J["Optional GPU toggle"]
+  J --> K["Lazy load on AI action / local ghost"]
 ```
 
 </details>
@@ -808,10 +809,7 @@ repository:
   lanes: separate base URLs and models, one shared Console key, and the required
   session header. *Find models* lists the active endpoint's catalogue grouped
   into **Free**, **Paid** and unpriced models.
-- **Recommended model, one click.** Settings → Local AI Model → Recommended on-device model lists
-  Qwen3 0.6B / 1.7B / 4B and Qwen2.5 1.5B; the recommended row is chosen from
-  this PC's RAM. The download is streamed with progress, checked for exact size
-  and SHA-256, and installed through the same verifier.
+- **Unified Local AI models, one shared source.** Settings → Local AI Model lists all catalog models and imported packs in one list, backed by the shared canonical catalog in `core/catalog/local-models.json` used by desktop, Android and future shells. The catalog includes Qwen3 0.6B/1.7B/4B, Qwen2.5 0.5B/1.5B, Llama 3.2 1B, Gemma 3 270M/1B and SmolLM2 360M, with pinned HTTPS source URL, exact bytes, SHA-256, license and prompt format. Desktop downloads directly with resumable transport, progress, cancel and a stall timeout (no overall download deadline); Android keeps no INTERNET permission and uses the same catalog URLs in the browser plus verified local import. The old separate Ollama model list is retired from Local AI (the Ollama localhost endpoint preset remains available), and every listed model runs offline on the bundled llama.cpp runtime with its own ChatML/Llama-3/Gemma-3 prompt template.
 - **Streams while it thinks.** The local model paints token pieces into the ghost
   as they decode, and typing cancels generation instead of waiting for an old
   answer. Partials use the same base/suffix/privacy gate as the final offer. The
@@ -862,13 +860,7 @@ repository:
 - **Ghost activity, not telemetry.** Settings shows this session’s ghosts shown,
   accepted, dismissed, acceptance rate, model outcomes, and first-token p50/p95
   for local calls. Counters stay in memory and never leave the PC.
-- **Verified local model packs.** Install an Android-style `.lekhokmodel` ZIP;
-  Lekhok verifies its exact size, SHA-256, schema, RAM, languages and
-  capabilities, stores multiple packs, and runs the selected GGUF through the
-  bundled x64 llama.cpp runtime. Loading is lazy; an explicit AI action or the
-  opt-in ghost (when **Local model pack** is chosen) can invoke it. Packs are
-  user-supplied and unsigned; catalog downloads are SHA-256 verified but not
-  publisher-signed.
+- **Verified local models and packs.** Import an Android-style `.lekhokmodel` ZIP or a catalog GGUF; Lekhok verifies its exact size, SHA-256, schema, RAM, languages, capabilities and prompt format, stores multiple models, and runs the selected GGUF through the bundled x64 llama.cpp runtime. Loading is lazy; an explicit AI action or the opt-in ghost (when **Local model pack** is chosen) can invoke it. Imported packs are user-supplied and unsigned; catalog downloads and imports are size/SHA-256 verified against the shared catalog but not publisher-signed.
 - **Themes**: dark, light and colorful; the compact floating bar uses a neutral graphite strip.
 - No network access except an AI call you explicitly run and the update check:
   Lekhok reads only public release metadata from the `rjruet/compilot-release`

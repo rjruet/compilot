@@ -13,5 +13,7 @@ Build prerequisites:
 
 Gate: Messages, Mail, Safari, Notes, WhatsApp; secure fields use the system
 keyboard; memory ceiling per device class; packet capture plus entitlement audit
-proves no network; App Store privacy manifest. Until then this is **scaffold
-only**.
+proves no network; App Store privacy manifest. Local models must use the shared
+`core/catalog/local-models.json` source and verified host-app/file import
+contract in `platforms/README.md`; keyboard extension downloads stay off. Until
+then this is **scaffold only**.

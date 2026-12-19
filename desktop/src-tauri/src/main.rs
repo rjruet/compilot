@@ -786,6 +786,10 @@ struct DesktopIssue {
     action: String,
     app_id: String,
     at_unix: u64,
+    #[serde(default)]
+    app_version: String,
+    #[serde(default)]
+    build: String,
 }
 
 static ISSUES: Mutex<Vec<DesktopIssue>> = Mutex::new(Vec::new());
@@ -873,6 +877,12 @@ pub(crate) fn report_issue(
         action: action.to_string(),
         app_id: app_id.to_string(),
         at_unix: unix_now(),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        build: if cfg!(debug_assertions) {
+            "debug".to_string()
+        } else {
+            "release".to_string()
+        },
     };
     if let Ok(mut list) = ISSUES.lock() {
         list.insert(0, issue.clone());
@@ -880,6 +890,36 @@ pub(crate) fn report_issue(
     }
     persist_desktop_issue(app, &issue);
     let app = app.clone();
+    let app_for_thread = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        show_issue_toast(&app_for_thread, &issue);
+    });
+}
+
+/// Show the transient update/info toast without adding a reportable entry to
+/// the local issue ring or the GitHub report list. Used for update notices.
+pub(crate) fn show_notice_toast(
+    app: &tauri::AppHandle,
+    code: &str,
+    severity: &str,
+    message: &str,
+    action: &str,
+) {
+    let issue = DesktopIssue {
+        id: String::new(),
+        code: code.to_string(),
+        severity: severity.to_string(),
+        message: message.chars().take(220).collect(),
+        action: action.to_string(),
+        app_id: String::new(),
+        at_unix: unix_now(),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        build: if cfg!(debug_assertions) {
+            "debug".to_string()
+        } else {
+            "release".to_string()
+        },
+    };
     let app_for_thread = app.clone();
     let _ = app.run_on_main_thread(move || {
         show_issue_toast(&app_for_thread, &issue);
@@ -2481,6 +2521,7 @@ fn ai_save_config(
     }
     let config = store.with_key_state(config);
     store.save_config(&config)?;
+    assist::clear_ai_ghost_blocks();
     Ok(config)
 }
 
@@ -2488,6 +2529,7 @@ fn ai_save_config(
 fn ai_clear_key(app: tauri::AppHandle) -> Result<AiConfig, String> {
     let store = ai_store(&app)?;
     store.clear_key()?;
+    assist::clear_ai_ghost_blocks();
     Ok(store.with_key_state(store.load()?))
 }
 
@@ -5535,12 +5577,13 @@ fn desktop_test_ai(app: tauri::AppHandle) -> Result<String, String> {
     };
     let result = ai::execute(&config, &key, &request).map_err(|error| {
         let message = format!("Cloud test failed: {error}");
-        report_issue(&app, "ai.request_failed", "error", &message, "ai", "");
+        if error.is_reportable_issue() {
+            report_issue(&app, "ai.request_failed", "error", &message, "ai", "");
+        }
         message
     })?;
     if result.text.trim().is_empty() {
         let message = format!("{} returned an empty assistant message.", result.model);
-        report_issue(&app, "ai.empty_response", "error", &message, "ai", "");
         return Err(message);
     }
     Ok(format!(
@@ -5820,6 +5863,8 @@ fn report_issue_payload(issue: &DesktopIssue) -> issue_report::ReportIssue {
         app_id: issue.app_id.clone(),
         at_unix: issue.at_unix,
         message: issue.message.clone(),
+        app_version: issue.app_version.clone(),
+        build: issue.build.clone(),
     }
 }
 
@@ -6067,24 +6112,30 @@ fn desktop_insert_text(text: String) -> Result<(), String> {
 #[tauri::command]
 fn model_catalog(state: State<'_, Arc<local_model::LocalModelRuntime>>) -> serde_json::Value {
     let total_ram = local_model::total_ram_mb().unwrap_or(0);
-    let recommended = local_model::recommended_catalog_model(total_ram).id;
+    let recommended = local_model::recommended_catalog_model(total_ram).id.clone();
     let packs = state
         .status()
         .map(|status| status.packs)
         .unwrap_or_default();
-    let models: Vec<serde_json::Value> = local_model::CATALOG
+    let models: Vec<serde_json::Value> = local_model::catalog()
+        .models
         .iter()
         .map(|entry| {
             let pack = packs.iter().find(|pack| pack.manifest.id == entry.id);
             serde_json::json!({
-                "id": entry.id,
-                "name": entry.name,
-                "license": entry.license,
-                "parameters": entry.parameters,
+                "id": &entry.id,
+                "name": &entry.name,
+                "family": &entry.family,
+                "promptFormat": &entry.prompt_format,
+                "license": &entry.license,
+                "licenseUrl": &entry.license_url,
+                "parameters": &entry.parameters,
+                "quantization": &entry.quantization,
                 "quantizedMb": entry.quantized_mb,
                 "minRamMb": entry.min_ram_mb,
-                "languages": entry.languages,
-                "notes": entry.notes,
+                "languages": &entry.languages,
+                "capabilities": &entry.capabilities,
+                "notes": &entry.notes,
                 "bytes": entry.bytes,
                 "recommended": entry.id == recommended,
                 "installed": pack.is_some(),
@@ -6110,6 +6161,16 @@ fn model_catalog_install(
     let app = app.clone();
     std::thread::spawn(move || {
         if let Err(error) = runtime.install_catalog(&app, &id) {
+            if matches!(error, local_model::ModelPackError::Cancelled) {
+                let _ = app.emit(
+                    "lekhok-model-download",
+                    serde_json::json!({
+                        "id": id,
+                        "phase": "cancelled",
+                    }),
+                );
+                return;
+            }
             let _ = app.emit(
                 "lekhok-model-download",
                 serde_json::json!({
@@ -6121,6 +6182,11 @@ fn model_catalog_install(
         }
     });
     Ok(())
+}
+
+#[tauri::command]
+fn model_catalog_cancel(state: State<'_, Arc<local_model::LocalModelRuntime>>) -> bool {
+    state.cancel_catalog_install()
 }
 
 #[tauri::command]
@@ -6875,6 +6941,7 @@ fn main() {
             local_model::local_model_run,
             model_catalog,
             model_catalog_install,
+            model_catalog_cancel,
             local_model_status,
             local_model_select,
             local_model_remove,
@@ -7508,6 +7575,8 @@ mod shortcut_tests {
             action: "ai".into(),
             app_id: "chrome".into(),
             at_unix: 1_700_000_000,
+            app_version: String::new(),
+            build: String::new(),
         };
         let normalized = normalize_issue(legacy.clone());
         assert!(normalized.id.starts_with("legacy-"));

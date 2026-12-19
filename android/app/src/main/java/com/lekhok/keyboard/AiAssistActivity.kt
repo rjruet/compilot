@@ -220,7 +220,13 @@ class AiAssistActivity : Activity() {
         }
 
         status.text = "Generating with ${pack.manifest.id}…"
+        val catalog = runCatching { ModelCatalog.load(this) }.getOrNull()
+        val promptFormat = ModelCatalog.formatFor(pack.manifest.id, pack.manifest.promptFormat)
         Thread {
+            if (catalog == null || promptFormat == null) {
+                finishGeneration("The shared local model catalog is unavailable.")
+                return@Thread
+            }
             val model = ModelPackStore.ensureModelFile(this, pack)
             if (model == null) {
                 finishGeneration("Could not extract the model from the pack.")
@@ -233,12 +239,16 @@ class AiAssistActivity : Activity() {
             }
             val started = System.currentTimeMillis()
             val raw = try {
-                LlamaBridge.generate(handle, PromptBuilder.prompt(action, text), 96)
+                LlamaBridge.generate(
+                    handle,
+                    PromptBuilder.prompt(action, text, catalog.systemPrompt, promptFormat),
+                    96,
+                )
             } finally {
                 LlamaBridge.free(handle)
             }
             val elapsed = System.currentTimeMillis() - started
-            val clean = PromptBuilder.clean(raw)
+            val clean = PromptBuilder.clean(raw, promptFormat)
             Log.i("LekhokLlama", "action=$action ms=$elapsed chars=${clean.length}")
             runOnUiThread {
                 generating.set(false)

@@ -537,6 +537,7 @@ pub enum AiError {
     InvalidConfig(String),
     Http(String),
     Auth(String),
+    QuotaExceeded(String),
     Request(String),
     Upstream(String),
     Parse(String),
@@ -578,6 +579,9 @@ impl fmt::Display for AiError {
                 )
             }
             AiError::Auth(message) => write!(f, "Authentication failed: {}", message),
+            AiError::QuotaExceeded(message) => {
+                write!(f, "Quota or billing limit reached: {}", message)
+            }
             AiError::Request(message) => {
                 write!(f, "The endpoint rejected the request: {}", message)
             }
@@ -607,6 +611,10 @@ impl AiError {
         matches!(self, AiError::Auth(_))
     }
 
+    pub fn is_quota(&self) -> bool {
+        matches!(self, AiError::QuotaExceeded(_))
+    }
+
     pub fn is_network(&self) -> bool {
         matches!(self, AiError::Http(_))
     }
@@ -614,10 +622,50 @@ impl AiError {
     pub fn is_request(&self) -> bool {
         matches!(self, AiError::Request(_))
     }
+
+    /// Expected provider/configuration outcomes stay in diagnostics and UI
+    /// status; only parse/protocol/upstream faults become reportable issues.
+    pub fn is_reportable_issue(&self) -> bool {
+        matches!(self, AiError::Parse(_) | AiError::Upstream(_))
+    }
 }
 
 fn transient_http_status(status: u16) -> bool {
     status == 408 || status == 429 || (500..=599).contains(&status)
+}
+
+fn quota_like_body(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    [
+        "quota",
+        "billing",
+        "insufficient_quota",
+        "credit balance",
+        "credits exhausted",
+        "usage limit",
+        "plan limit",
+        "payment required",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn auth_like_bad_request(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    [
+        "api_key_invalid",
+        "api key not valid",
+        "invalid api key",
+        "incorrect api key",
+        "invalid_api_key",
+        "invalid credential",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn retryable_http_status(status: u16, body: &str) -> bool {
+    transient_http_status(status) && !(status == 429 && quota_like_body(body))
 }
 
 fn auth_http_status(status: u16) -> bool {
@@ -642,10 +690,13 @@ fn retry_delay(attempt: u32, retry_after: Option<u64>) -> Duration {
 
 fn http_status_error(status: u16, key: &str, body: &str) -> AiError {
     let detail = sanitize(body.trim(), key);
-    if auth_http_status(status) {
+    if auth_http_status(status) || (status == 400 && auth_like_bad_request(body)) {
         return AiError::Auth(sanitize(&format!("HTTP {}: {}", status, detail), key));
     }
     let message = sanitize(&format!("HTTP {}: {}", status, detail), key);
+    if status == 429 && quota_like_body(body) {
+        return AiError::QuotaExceeded(message);
+    }
     if !(400..500).contains(&status) || transient_http_status(status) {
         return AiError::Upstream(message);
     }
@@ -963,6 +1014,13 @@ fn prepare_with_session_mode(
                 return Err(AiError::MissingKey);
             }
             let model = model.trim_start_matches("models/");
+            let mut generation = json!({
+                "maxOutputTokens": config.max_tokens,
+                "temperature": config.temperature
+            });
+            if google_thinking_can_disable(model) {
+                generation["thinkingConfig"] = json!({ "thinkingBudget": 0 });
+            }
             Ok(PreparedRequest {
                 url: join_url(base, &format!("models/{}:generateContent", model)),
                 // Header auth keeps the key out of URLs and error messages.
@@ -976,14 +1034,21 @@ fn prepare_with_session_mode(
                         "role": "user",
                         "parts": [{ "text": prompt }]
                     }],
-                    "generationConfig": {
-                        "maxOutputTokens": config.max_tokens,
-                        "temperature": config.temperature
-                    }
+                    "generationConfig": generation
                 }),
             })
         }
     }
+}
+
+/// Gemini 2.5 Flash and Flash-Lite accept thinkingBudget 0; Pro and unknown
+/// models may reject it, so only send the field for known families.
+fn google_thinking_can_disable(model: &str) -> bool {
+    let lower = model
+        .trim()
+        .trim_start_matches("models/")
+        .to_ascii_lowercase();
+    lower.starts_with("gemini-2.5-flash")
 }
 
 fn validate_session_id(session_id: &str) -> Result<(), AiError> {
@@ -1442,6 +1507,17 @@ pub fn execute(
     execute_with_session(config, key, request, &config.opencode_session_id)
 }
 
+/// Strict inline-ghost request policy: short budget and no empty-response
+/// budget escalation. The caller circuit-breaks a model that spends its budget
+/// on hidden reasoning instead of retrying the same short request repeatedly.
+pub fn execute_ghost(
+    config: &AiConfig,
+    key: &str,
+    request: &AiActionRequest,
+) -> Result<AiResult, AiError> {
+    execute_with_session_policy(config, key, request, &config.opencode_session_id, false)
+}
+
 pub fn execute_streaming(
     config: &AiConfig,
     key: &str,
@@ -1456,6 +1532,24 @@ pub fn execute_streaming(
         &config.opencode_session_id,
         on_piece,
         cancel,
+    )
+}
+
+pub fn execute_streaming_ghost(
+    config: &AiConfig,
+    key: &str,
+    request: &AiActionRequest,
+    on_piece: &mut dyn FnMut(&str),
+    cancel: &AtomicBool,
+) -> Result<AiResult, AiError> {
+    execute_streaming_with_session_policy(
+        config,
+        key,
+        request,
+        &config.opencode_session_id,
+        on_piece,
+        cancel,
+        false,
     )
 }
 
@@ -1490,13 +1584,23 @@ pub fn execute_with_session(
     request: &AiActionRequest,
     session_id: &str,
 ) -> Result<AiResult, AiError> {
+    execute_with_session_policy(config, key, request, session_id, true)
+}
+
+fn execute_with_session_policy(
+    config: &AiConfig,
+    key: &str,
+    request: &AiActionRequest,
+    session_id: &str,
+    allow_token_escalation: bool,
+) -> Result<AiResult, AiError> {
     if !config.enabled {
         return Err(AiError::Disabled);
     }
     let started = Instant::now();
     let mut attempt_config = config.clone();
     let mut transient_attempts = 0u32;
-    let mut empty_retried = false;
+    let mut empty_retries = 0u32;
     loop {
         let prepared = prepare_with_session(&attempt_config, key, request, session_id)?;
         let mut call = http_agent()
@@ -1516,7 +1620,7 @@ pub fn execute_with_session(
                     .into_string()
                     .map_err(|e| AiError::Http(sanitize(&e.to_string(), key)))?;
                 if !(200..300).contains(&status) {
-                    if transient_http_status(status) && transient_attempts < 2 {
+                    if retryable_http_status(status, &body) && transient_attempts < 2 {
                         std::thread::sleep(retry_delay(transient_attempts, retry_after));
                         transient_attempts += 1;
                         continue;
@@ -1528,7 +1632,7 @@ pub fn execute_with_session(
             Err(ureq::Error::Status(code, response)) => {
                 let retry_after = retry_after_secs(&response);
                 let body = response.into_string().unwrap_or_default();
-                if transient_http_status(code) && transient_attempts < 2 {
+                if retryable_http_status(code, &body) && transient_attempts < 2 {
                     std::thread::sleep(retry_delay(transient_attempts, retry_after));
                     transient_attempts += 1;
                     continue;
@@ -1558,14 +1662,18 @@ pub fn execute_with_session(
                 });
             }
             Err(error) => {
-                let can_retry =
-                    !empty_retried && error.retryable_empty() && attempt_config.max_tokens < 4_096;
+                let can_retry = allow_token_escalation
+                    && empty_retries < 2
+                    && error.retryable_empty()
+                    && attempt_config.max_tokens < 4_096;
                 if can_retry {
-                    empty_retried = true;
-                    attempt_config.max_tokens = attempt_config
-                        .max_tokens
-                        .saturating_mul(2)
-                        .clamp(256, 4_096);
+                    empty_retries += 1;
+                    let next = if attempt_config.max_tokens <= 256 {
+                        attempt_config.max_tokens.saturating_mul(4)
+                    } else {
+                        attempt_config.max_tokens.saturating_mul(2)
+                    };
+                    attempt_config.max_tokens = next.clamp(256, 4_096);
                     continue;
                 }
                 return Err(error);
@@ -1586,11 +1694,29 @@ pub fn execute_streaming_with_session(
     on_piece: &mut dyn FnMut(&str),
     cancel: &AtomicBool,
 ) -> Result<AiResult, AiError> {
+    execute_streaming_with_session_policy(config, key, request, session_id, on_piece, cancel, true)
+}
+
+fn execute_streaming_with_session_policy(
+    config: &AiConfig,
+    key: &str,
+    request: &AiActionRequest,
+    session_id: &str,
+    on_piece: &mut dyn FnMut(&str),
+    cancel: &AtomicBool,
+    allow_token_escalation: bool,
+) -> Result<AiResult, AiError> {
     if !config.enabled {
         return Err(AiError::Disabled);
     }
     if config.format != ApiFormat::OpenAiCompatible {
-        return execute_with_session(config, key, request, session_id);
+        return execute_with_session_policy(
+            config,
+            key,
+            request,
+            session_id,
+            allow_token_escalation,
+        );
     }
     let prepared = prepare_streaming_with_session(config, key, request, session_id)?;
     let started = Instant::now();
@@ -1612,7 +1738,7 @@ pub fn execute_streaming_with_session(
                     if !(200..300).contains(&status) {
                         let retry_after = retry_after_secs(&response);
                         let body = response.into_string().unwrap_or_default();
-                        if transient_http_status(status) && transient_attempts < 2 {
+                        if retryable_http_status(status, &body) && transient_attempts < 2 {
                             std::thread::sleep(retry_delay(transient_attempts, retry_after));
                             transient_attempts += 1;
                             continue;
@@ -1624,7 +1750,7 @@ pub fn execute_streaming_with_session(
                 Err(ureq::Error::Status(code, response)) => {
                     let retry_after = retry_after_secs(&response);
                     let body = response.into_string().unwrap_or_default();
-                    if transient_http_status(code) && transient_attempts < 2 {
+                    if retryable_http_status(code, &body) && transient_attempts < 2 {
                         std::thread::sleep(retry_delay(transient_attempts, retry_after));
                         transient_attempts += 1;
                         continue;
@@ -2613,6 +2739,151 @@ mod tests {
         let error = execute(&config, "test-key", &request(AiAction::Rewrite, "hi")).unwrap_err();
         assert!(error.is_request(), "expected request error, got {error}");
         assert_eq!(calls.load(AtomicOrdering::SeqCst), 1);
+    }
+
+    #[test]
+    fn quota_429_is_not_retried_and_is_classified_expected() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let calls = std::sync::Arc::new(AtomicUsize::new(0));
+        let calls_for_server = calls.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(1) {
+                let mut stream = stream.unwrap();
+                read_http_request(&mut stream);
+                calls_for_server.fetch_add(1, AtomicOrdering::SeqCst);
+                let body =
+                    r#"{"error":{"message":"You exceeded your current quota, check billing"}}"#;
+                let response = format!(
+                    "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        let config = AiConfig {
+            enabled: true,
+            provider: AiProvider::Other,
+            format: ApiFormat::OpenAiCompatible,
+            base_url: format!("http://127.0.0.1:{port}/v1"),
+            model: "test-model".into(),
+            ..AiConfig::default()
+        };
+        let error = execute(&config, "test-key", &request(AiAction::Rewrite, "hi")).unwrap_err();
+        assert!(error.is_quota(), "expected quota error, got {error}");
+        assert!(!error.is_auth());
+        assert!(!error.is_reportable_issue());
+        assert_eq!(calls.load(AtomicOrdering::SeqCst), 1);
+    }
+
+    #[test]
+    fn plain_429_rate_limit_is_retried_once() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let calls = std::sync::Arc::new(AtomicUsize::new(0));
+        let calls_for_server = calls.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(2) {
+                let mut stream = stream.unwrap();
+                read_http_request(&mut stream);
+                let attempt = calls_for_server.fetch_add(1, AtomicOrdering::SeqCst);
+                let (status, body) = if attempt == 0 {
+                    (
+                        "429 Too Many Requests",
+                        r#"{"error":{"message":"rate limit exceeded, retry soon"}}"#,
+                    )
+                } else {
+                    ("200 OK", r#"{"choices":[{"message":{"content":"ok"}}]}"#)
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nRetry-After: 1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        let config = AiConfig {
+            enabled: true,
+            provider: AiProvider::Other,
+            format: ApiFormat::OpenAiCompatible,
+            base_url: format!("http://127.0.0.1:{port}/v1"),
+            model: "test-model".into(),
+            ..AiConfig::default()
+        };
+        let result = execute(&config, "test-key", &request(AiAction::Rewrite, "hi")).unwrap();
+        assert_eq!(result.text, "ok");
+        assert_eq!(calls.load(AtomicOrdering::SeqCst), 2);
+    }
+
+    #[test]
+    fn ghost_does_not_retry_token_limit_with_a_larger_budget() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let calls = std::sync::Arc::new(AtomicUsize::new(0));
+        let calls_for_server = calls.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(1) {
+                let mut stream = stream.unwrap();
+                read_http_request(&mut stream);
+                calls_for_server.fetch_add(1, AtomicOrdering::SeqCst);
+                let body = r#"{"choices":[{"message":{"content":null,"reasoning_content":"thinking"},"finish_reason":"length"}]}"#;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        let config = AiConfig {
+            enabled: true,
+            provider: AiProvider::Other,
+            format: ApiFormat::OpenAiCompatible,
+            base_url: format!("http://127.0.0.1:{port}/v1"),
+            model: "reasoning-model".into(),
+            max_tokens: 96,
+            ..AiConfig::default()
+        };
+        let error =
+            execute_ghost(&config, "test-key", &request(AiAction::Continue, "hi")).unwrap_err();
+        assert!(matches!(
+            error,
+            AiError::EmptyResponse {
+                reason: EmptyReason::TokenLimit,
+                ..
+            }
+        ));
+        assert_eq!(calls.load(AtomicOrdering::SeqCst), 1);
+    }
+
+    #[test]
+    fn google_thinking_is_disabled_only_for_supported_flash_families() {
+        let mut config = cfg(
+            ApiFormat::Google,
+            "https://generativelanguage.googleapis.com/v1beta",
+        );
+        config.model = "gemini-2.5-flash".into();
+        let flash = prepare(&config, "key", &request(AiAction::Grammar, "helo")).unwrap();
+        assert_eq!(
+            flash.body["generationConfig"]["thinkingConfig"]["thinkingBudget"],
+            serde_json::json!(0)
+        );
+        config.model = "gemini-2.5-pro".into();
+        let pro = prepare(&config, "key", &request(AiAction::Grammar, "helo")).unwrap();
+        assert!(pro.body["generationConfig"].get("thinkingConfig").is_none());
+        assert!(google_thinking_can_disable("gemini-2.5-flash-lite"));
+        assert!(!google_thinking_can_disable("gemini-2.5-pro"));
     }
 
     #[test]

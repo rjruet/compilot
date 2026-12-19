@@ -19,7 +19,7 @@ object ModelPackArchive {
     const val MANIFEST_ENTRY = "manifest.json"
     const val MODEL_ENTRY = "model.bin"
     const val MAX_MANIFEST_BYTES = 64L * 1024L
-    const val MAX_MODEL_BYTES = 1_500_000_000L
+    const val MAX_MODEL_BYTES = 4_500_000_000L
 
     fun verify(archive: File, deviceRamMb: Int): ModelPackCheck {
         if (!archive.isFile) return ModelPackCheck.Invalid("model pack is missing")
@@ -94,6 +94,8 @@ object ModelPackArchive {
         val languages = stringList(json.optJSONArray("languages")) ?: return null
         if (languages.isEmpty()) return null
         val capabilities = stringList(json.optJSONArray("capabilities")) ?: return null
+        val requestedFormat = json.optString("promptFormat", "").trim().lowercase()
+        val promptFormat = ModelCatalog.resolvePromptFormat(id, requestedFormat) ?: return null
         return ModelPackManifest(
             id = id,
             version = version,
@@ -102,6 +104,7 @@ object ModelPackArchive {
             minRamMb = minRamMb,
             languages = languages,
             capabilities = capabilities,
+            promptFormat = promptFormat,
         )
     }
 

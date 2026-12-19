@@ -25,7 +25,7 @@ use lekhok_caret_icon::{
     Appearance, CaretIcon, CaretIconConfig, Dpi, IconEvent, IconPlacement, Point, Rect as IconRect,
     Rgb, VisibilityEligibility,
 };
-use lekhok_core::ai::{self, AiAction, AiActionRequest, AiProvider, OpenCodeLane};
+use lekhok_core::ai::{self, AiAction, AiActionRequest, AiConfig, AiProvider, OpenCodeLane};
 use lekhok_core::{FieldKind, Language, PredictRequest, PrivacyPolicy};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -115,6 +115,92 @@ const GHOST_TIMEOUT_SECS: u64 = 5;
 /// ghost budget on hidden reasoning and returned no content, so the ghost uses
 /// a fast model that reliably emits content first.
 const GHOST_GO_MODEL: &str = "gpt-6-luna";
+
+static AI_GHOST_BLOCKS: OnceLock<Mutex<BTreeMap<String, Instant>>> = OnceLock::new();
+
+fn ai_ghost_blocks() -> &'static Mutex<BTreeMap<String, Instant>> {
+    AI_GHOST_BLOCKS.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn ai_ghost_block_key(config: &AiConfig) -> String {
+    format!(
+        "{}|{}|{:?}|{:?}",
+        config.active_base_url(),
+        config.active_model(),
+        config.provider,
+        config.opencode_lane
+    )
+}
+
+fn ai_ghost_blocked(config: &AiConfig) -> bool {
+    let Ok(mut blocks) = ai_ghost_blocks().lock() else {
+        return false;
+    };
+    let now = Instant::now();
+    blocks.retain(|_, until| *until > now);
+    blocks
+        .get(&ai_ghost_block_key(config))
+        .is_some_and(|until| *until > now)
+}
+
+fn block_ai_ghost(config: &AiConfig, duration: Duration) {
+    if let Ok(mut blocks) = ai_ghost_blocks().lock() {
+        blocks.insert(ai_ghost_block_key(config), Instant::now() + duration);
+    }
+}
+
+pub(crate) fn clear_ai_ghost_blocks() {
+    if let Ok(mut blocks) = ai_ghost_blocks().lock() {
+        blocks.clear();
+    }
+}
+
+fn ai_ghost_failure_duration(error: &ai::AiError) -> Option<Duration> {
+    if error.is_auth() {
+        return Some(Duration::from_secs(24 * 60 * 60));
+    }
+    if error.is_quota() {
+        return Some(Duration::from_secs(30 * 60));
+    }
+    match error {
+        ai::AiError::EmptyResponse {
+            reason: ai::EmptyReason::TokenLimit,
+            ..
+        } => Some(Duration::from_secs(30 * 60)),
+        ai::AiError::EmptyResponse {
+            reason: ai::EmptyReason::Refusal,
+            ..
+        } => Some(Duration::from_secs(10 * 60)),
+        ai::AiError::Request(_) => Some(Duration::from_secs(15 * 60)),
+        ai::AiError::Disabled
+        | ai::AiError::MissingKey
+        | ai::AiError::MissingModel
+        | ai::AiError::InvalidConfig(_)
+        | ai::AiError::BudgetExceeded => Some(Duration::from_secs(60 * 60)),
+        _ => None,
+    }
+}
+
+fn should_stop_ai_fallback(error: &ai::AiError) -> bool {
+    error.is_auth()
+        || error.is_quota()
+        || matches!(
+            error,
+            ai::AiError::EmptyResponse {
+                reason: ai::EmptyReason::TokenLimit | ai::EmptyReason::Refusal,
+                ..
+            } | ai::AiError::Request(_)
+                | ai::AiError::Disabled
+                | ai::AiError::MissingKey
+                | ai::AiError::MissingModel
+                | ai::AiError::InvalidConfig(_)
+                | ai::AiError::BudgetExceeded
+                | ai::AiError::SensitiveContent
+                | ai::AiError::EmptyInput
+                | ai::AiError::InputTooLong
+                | ai::AiError::Cancelled
+        )
+}
 
 /// The model the inline ghost uses on the OpenCode Go lane. Exposed for the
 /// release build-info check; explicit AI actions keep the configured model.
@@ -6661,27 +6747,11 @@ fn run_ai(
             config.enabled,
             config.active_model()
         ));
-        crate::report_issue(
-            app,
-            "ai.config",
-            "error",
-            "Cloud AI is disabled or has no model. Check Settings → AI.",
-            "ai",
-            "",
-        );
         return None;
     }
     let key = read_ai_key().unwrap_or_default();
     if key.trim().is_empty() {
         trace("AI skipped: no key in Credential Manager");
-        crate::report_issue(
-            app,
-            "ai.no_key",
-            "error",
-            "No API key. Add one in Settings → AI.",
-            "ai",
-            "",
-        );
         return None;
     }
     let mut call_config = config.clone();
@@ -6690,6 +6760,10 @@ fn run_ai(
     if call_config.provider == AiProvider::OpenCode && call_config.opencode_lane == OpenCodeLane::Go
     {
         call_config.opencode_go_model = GHOST_GO_MODEL.to_string();
+    }
+    if ai_ghost_blocked(&call_config) {
+        trace("AI ghost paused after a provider/auth/quota or reasoning-budget failure");
+        return None;
     }
     trace(format!(
         "AI request model={:?} max_tokens={} timeout={}s base_chars={}",
@@ -6700,14 +6774,9 @@ fn run_ai(
     ));
     if let Err(error) = ai::prepare(&call_config, &key, &request) {
         trace(format!("AI prepare failed: {error}"));
-        crate::report_issue(
-            app,
-            "ai.config",
-            "error",
-            &format!("Cloud request could not be prepared: {error}"),
-            "ai",
-            "",
-        );
+        if let Some(duration) = ai_ghost_failure_duration(&error) {
+            block_ai_ghost(&call_config, duration);
+        }
         return None;
     }
     config.begin_request(unix_now()).ok()?;
@@ -6717,35 +6786,46 @@ fn run_ai(
             last_partial.borrow_mut().push_str(piece);
             on_piece(piece);
         };
-        ai::execute_streaming(&call_config, &key, &request, &mut stream, cancel)
+        ai::execute_streaming_ghost(&call_config, &key, &request, &mut stream, cancel)
     };
     let mut result = match stream_result {
         Ok(result) => result,
         Err(error) => {
             trace(format!("AI stream failed: {error}"));
+            if let Some(duration) = ai_ghost_failure_duration(&error) {
+                block_ai_ghost(&call_config, duration);
+            }
             // A stream that delivered a partial is still useful. Keep the
             // longest text we actually saw instead of hiding the ghost.
             let partial = last_partial.borrow().clone();
             if !partial.trim().is_empty() {
                 return merge_ai(base, &partial);
             }
+            if should_stop_ai_fallback(&error) {
+                return None;
+            }
             // The endpoint may not support SSE, or the fast ghost model may
             // be unavailable. Retry once without streaming using the
             // writer's configured model and the same short ghost budget.
             let mut fallback = call_config.clone();
             fallback.opencode_go_model = config.opencode_go_model.clone();
-            match ai::execute(&fallback, &key, &request) {
+            match ai::execute_ghost(&fallback, &key, &request) {
                 Ok(result) => result,
                 Err(error) => {
                     trace(format!("AI execute failed: {error}"));
-                    crate::report_issue(
-                        app,
-                        "ai.request_failed",
-                        "error",
-                        &format!("Cloud request failed: {error}"),
-                        "ai",
-                        "",
-                    );
+                    if let Some(duration) = ai_ghost_failure_duration(&error) {
+                        block_ai_ghost(&fallback, duration);
+                    }
+                    if error.is_reportable_issue() {
+                        crate::report_issue(
+                            app,
+                            "ai.request_failed",
+                            "error",
+                            &format!("Cloud request failed: {error}"),
+                            "ai",
+                            "",
+                        );
+                    }
                     return None;
                 }
             }
@@ -6761,18 +6841,23 @@ fn run_ai(
             trace("AI stream returned empty; retrying with the configured model");
             let mut fallback = call_config.clone();
             fallback.opencode_go_model = config.opencode_go_model.clone();
-            match ai::execute(&fallback, &key, &request) {
+            match ai::execute_ghost(&fallback, &key, &request) {
                 Ok(retry) => result = retry,
                 Err(error) => {
                     trace(format!("AI empty retry failed: {error}"));
-                    crate::report_issue(
-                        app,
-                        "ai.empty_response",
-                        "error",
-                        "Cloud returned no text. Check the key, quota, model access, or proxy.",
-                        "ai",
-                        "",
-                    );
+                    if let Some(duration) = ai_ghost_failure_duration(&error) {
+                        block_ai_ghost(&fallback, duration);
+                    }
+                    if error.is_reportable_issue() {
+                        crate::report_issue(
+                            app,
+                            "ai.empty_response",
+                            "error",
+                            "Cloud returned no text. Check the key, quota, model access, or proxy.",
+                            "ai",
+                            "",
+                        );
+                    }
                     return None;
                 }
             }
@@ -10519,24 +10604,26 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        accepted_chunk_skip, accepted_line_guard, accepted_line_matches, ai_reference,
-        assist_instruction, binding_id, bound_clipboard_text, bound_menu_text, caret_icon_anchor,
-        caret_instruction, caret_is_continuation, caret_stuck_before_insert, change_label,
-        changed_span_chars, clamp_continuation, classify_field_text, clipboard_fallback_allowed,
-        field_matches_pending, finished_word_offer_with, first_word_offer, font_px_from_points,
-        ghost_char_limit, ghost_fingerprint, ghost_mode_label, ghost_text, is_learnable_text,
-        language_from_name, last_finished_sentence, layout_chip_boxes, learning_candidate,
-        learning_delta, local_accept_learning_text, menu_action_can_apply, menu_field_from_surface,
+        accepted_chunk_skip, accepted_line_guard, accepted_line_matches, ai_ghost_failure_duration,
+        ai_reference, assist_instruction, binding_id, bound_clipboard_text, bound_menu_text,
+        caret_icon_anchor, caret_instruction, caret_is_continuation, caret_stuck_before_insert,
+        change_label, changed_span_chars, clamp_continuation, classify_field_text,
+        clipboard_fallback_allowed, field_matches_pending, finished_word_offer_with,
+        first_word_offer, font_px_from_points, ghost_char_limit, ghost_fingerprint,
+        ghost_mode_label, ghost_text, is_learnable_text, language_from_name,
+        last_finished_sentence, layout_chip_boxes, learning_candidate, learning_delta,
+        local_accept_learning_text, menu_action_can_apply, menu_field_from_surface,
         menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension, normalize_key_choice,
         normalize_theme, preceding_value_context, prose_has_sensitive_data, replacement_plan,
         resolve_writable, resolve_writable_with_active_edit, sanitize_font_family,
-        sanitize_font_weight, short_completion_probe, style_for_app, tail_chars, AiOfferOutcome,
-        BusyCounter, CaretSurface, Dpi, FocusedField, FontStyle, GhostMetrics, GhostPhase,
-        KeyBinding, Offer, OfferOrigin, PendingMenuAction, PendingMenuResult, Point,
-        WritableEvidence, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES,
-        DISMISS_KEY_CHOICES, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, RECT,
-        WORD_KEY_CHOICES,
+        sanitize_font_weight, short_completion_probe, should_stop_ai_fallback, style_for_app,
+        tail_chars, AiOfferOutcome, BusyCounter, CaretSurface, Dpi, FocusedField, FontStyle,
+        GhostMetrics, GhostPhase, KeyBinding, Offer, OfferOrigin, PendingMenuAction,
+        PendingMenuResult, Point, WritableEvidence, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS,
+        CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS,
+        MENU_RESULT_MAX_CHARS, RECT, WORD_KEY_CHOICES,
     };
+    use lekhok_core::ai;
     use lekhok_core::{FieldKind, Language};
     use std::collections::BTreeMap;
 
@@ -10729,6 +10816,38 @@ mod tests {
         let (delete, insert) = super::replacement_plan("i went", "I went");
         assert_eq!(delete, 6);
         assert_eq!(insert, "I went");
+    }
+
+    #[test]
+    fn ghost_provider_failures_block_and_do_not_repeat_fallbacks() {
+        let auth = ai::AiError::Auth("HTTP 401".into());
+        let quota = ai::AiError::QuotaExceeded("HTTP 429 quota".into());
+        let token_limit = ai::AiError::EmptyResponse {
+            reason: ai::EmptyReason::TokenLimit,
+            message: "budget".into(),
+        };
+        let network = ai::AiError::Http("connection reset".into());
+        assert!(ai_ghost_failure_duration(&auth).is_some());
+        assert!(ai_ghost_failure_duration(&quota).is_some());
+        assert!(ai_ghost_failure_duration(&token_limit).is_some());
+        assert!(ai_ghost_failure_duration(&network).is_none());
+        assert!(should_stop_ai_fallback(&auth));
+        assert!(should_stop_ai_fallback(&quota));
+        assert!(should_stop_ai_fallback(&token_limit));
+        assert!(!should_stop_ai_fallback(&network));
+        assert!(!auth.is_reportable_issue());
+        assert!(!quota.is_reportable_issue());
+        assert!(ai::AiError::Parse("bad json".into()).is_reportable_issue());
+    }
+
+    #[test]
+    fn missing_key_is_not_reportable() {
+        let state = ai::AiError::MissingKey;
+        assert!(!state.is_reportable_issue());
+        assert_eq!(
+            state.to_string(),
+            "No API key saved. Add one below, or set LEKHOK_AI_KEY in the environment."
+        );
     }
 
     #[test]

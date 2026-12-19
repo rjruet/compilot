@@ -3,8 +3,9 @@ package com.lekhok.keyboard
 /**
  * Prompt templates for the explicit AI actions.
  *
- * Qwen2.5 uses ChatML. The system prompt keeps answers in the input language
- * and forbids explanation; the caller strips any trailing control tokens.
+ * The system prompt, format templates and stop tokens come from the shared
+ * canonical catalog (`core/catalog/local-models.json`). Qwen/SmolLM use ChatML,
+ * Llama 3.2 uses its header format and Gemma 3 uses turn markers.
  */
 object PromptBuilder {
     private val instructions = mapOf(
@@ -16,26 +17,46 @@ object PromptBuilder {
         "friendly" to "Rewrite the following text in a friendly tone.",
     )
 
-    private const val SYSTEM = "You are Lekhok, a bilingual Bengali and English " +
-        "writing assistant. Always answer in the same language as the input. " +
-        "If the input is Bengali, the answer must be Bengali. Return only the " +
-        "rewritten text, with no explanation. " +
-        "Example: input: আমি আজ খুব খুশি। output: আমি আজ অত্যন্ত আনন্দিত।"
-
     fun instruction(action: String): String =
         instructions[action] ?: instructions.getValue("rewrite")
 
     fun prompt(action: String, text: String): String {
-        val instruction = instruction(action)
-        return "<|im_start|>system\n$SYSTEM<|im_end|>\n" +
-            "<|im_start|>user\n$instruction\n\n$text<|im_end|>\n" +
-            "<|im_start|>assistant\n"
+        val data = ModelCatalog.currentOrNull()
+        val format = data?.promptFormats?.get("chatml") ?: CatalogPromptFormat(
+            "<|im_start|>system\n{system}<|im_end|>\n<|im_start|>user\n{instruction}\n\n{text}<|im_end|>\n<|im_start|>assistant\n",
+            listOf("<|im_end|>", "<|endoftext|>"),
+        )
+        val system = data?.systemPrompt ?: "You are Lekhok, a private writing assistant inside a keyboard. Always answer in the same language(s) as the input. Return only the requested text, with no explanation."
+        return prompt(action, text, system, format)
     }
 
-    /** Remove the model's control tokens and surrounding whitespace. */
-    fun clean(output: String): String =
-        output
-            .substringBefore("<|im_end|>")
-            .substringBefore("<|endoftext|>")
-            .trim()
+    fun prompt(
+        action: String,
+        text: String,
+        systemPrompt: String,
+        format: CatalogPromptFormat,
+    ): String {
+        val instruction = instruction(action)
+        return format.template
+            .replace("{system}", systemPrompt)
+            .replace("{instruction}", instruction)
+            .replace("{text}", text)
+    }
+
+    /** Remove the active format's control/stop tokens and surrounding whitespace. */
+    fun clean(output: String, format: CatalogPromptFormat? = null): String {
+        var cleaned = output
+        val stops = buildList {
+            format?.stopTokens?.let { addAll(it) }
+            add("<|im_end|>")
+            add("<|endoftext|>")
+        }
+        for (stop in stops) {
+            val index = cleaned.indexOf(stop)
+            if (index >= 0) {
+                cleaned = cleaned.substring(0, index)
+            }
+        }
+        return cleaned.trim()
+    }
 }
