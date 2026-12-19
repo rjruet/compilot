@@ -11,12 +11,15 @@ pub mod adaptive;
 #[cfg(feature = "ai")]
 pub mod ai;
 pub mod digest;
+#[cfg(feature = "ai")]
+pub mod download;
 pub mod engine;
 pub mod grammar;
 pub mod langpack;
 pub mod language;
 pub mod layout;
 pub mod lexicon;
+pub mod local_catalog;
 pub mod metrics;
 pub mod model;
 pub mod model_manager;

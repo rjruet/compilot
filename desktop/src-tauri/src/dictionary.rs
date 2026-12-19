@@ -6,24 +6,21 @@
 //! in-memory index. No user text is stored or logged.
 
 use std::fs;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use lekhok_core::digest::sha256_hex;
 use lekhok_core::lexicon::{
     DictionaryEntry, DictionaryLexicon, DictionaryPackData, DictionaryTypoFix,
 };
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
 const PACK_FILE_NAME: &str = "dictionary-pack.lekhokdict";
 const SHARED_PACK_FILE_NAME: &str = "shared-dictionary.lekhokdict";
 const MAX_PACK_BYTES: u64 = 64 * 1024 * 1024;
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
 const DOWNLOAD_EVENT: &str = "lekhok-dictionary-download";
 const SHARED_SYNC_EVENT: &str = "lekhok-shared-dictionary-sync";
 
@@ -338,87 +335,39 @@ impl DictionaryState {
         {
             return Err("That dictionary pack entry is not downloadable.".into());
         }
-        let agent = lekhok_core::ai::http_agent();
-        let response = agent
-            .get(entry.url)
-            .timeout(DOWNLOAD_TIMEOUT)
-            .set(
-                "User-Agent",
-                &format!("Lekhok/{}", env!("CARGO_PKG_VERSION")),
-            )
-            .call()
+        let mut part_name = temp_path.as_os_str().to_os_string();
+        part_name.push(".part");
+        let part_path = PathBuf::from(part_name);
+        let user_agent = format!("Lekhok/{}", env!("CARGO_PKG_VERSION"));
+        let mut options = lekhok_core::download::DownloadOptions::new(
+            entry.url,
+            temp_path,
+            &part_path,
+            entry.bytes,
+        );
+        options.expected_bytes = Some(entry.bytes);
+        options.expected_sha256 = Some(entry.sha256);
+        options.user_agent = &user_agent;
+        options.max_attempts = 4;
+        let mut progress = |downloaded: u64, _total: u64| {
+            let _ = app.emit(
+                event_name,
+                serde_json::json!({
+                    "id": entry.id,
+                    "phase": "downloading",
+                    "downloaded": downloaded,
+                    "total": entry.bytes,
+                }),
+            );
+        };
+        lekhok_core::download::download_to_file(&options, &mut progress)
             .map_err(|error| format!("Could not download the dictionary pack: {error}"))?;
-        if let Some(length) = response
-            .header("Content-Length")
-            .and_then(|value| value.trim().parse::<u64>().ok())
-        {
-            if length > entry.bytes || length > MAX_PACK_BYTES {
-                return Err("The dictionary download is larger than expected.".into());
-            }
-        }
-        let mut reader = response.into_reader();
-        let mut file = fs::File::create(temp_path)
-            .map_err(|error| format!("Could not create the dictionary download: {error}"))?;
-        let mut hasher = Sha256::new();
-        let mut buffer = [0u8; 64 * 1024];
-        let mut downloaded = 0u64;
-        let mut last_emit: Option<Instant> = None;
-        loop {
-            let read = reader
-                .read(&mut buffer)
-                .map_err(|error| format!("Dictionary download failed: {error}"))?;
-            if read == 0 {
-                break;
-            }
-            downloaded = downloaded
-                .checked_add(read as u64)
-                .ok_or_else(|| "Dictionary download size overflow.".to_string())?;
-            if downloaded > entry.bytes || downloaded > MAX_PACK_BYTES {
-                return Err("The dictionary download exceeded the expected size.".into());
-            }
-            file.write_all(&buffer[..read])
-                .map_err(|error| format!("Could not write the dictionary download: {error}"))?;
-            hasher.update(&buffer[..read]);
-            let should_emit = last_emit
-                .map(|instant| instant.elapsed() >= Duration::from_millis(200))
-                .unwrap_or(true);
-            if should_emit {
-                let _ = app.emit(
-                    event_name,
-                    serde_json::json!({
-                        "id": entry.id,
-                        "phase": "downloading",
-                        "downloaded": downloaded,
-                        "total": entry.bytes,
-                    }),
-                );
-                last_emit = Some(Instant::now());
-            }
-        }
-        file.flush()
-            .map_err(|error| format!("Could not finish the dictionary download: {error}"))?;
-        let _ = file.sync_all();
-        drop(file);
-        if downloaded != entry.bytes {
-            return Err(format!(
-                "The dictionary download is {downloaded} bytes, expected {}.",
-                entry.bytes
-            ));
-        }
-        let actual: String = hasher
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        if !actual.eq_ignore_ascii_case(entry.sha256) {
-            return Err("The dictionary download failed SHA-256 verification.".into());
-        }
         let _ = app.emit(
             event_name,
             serde_json::json!({
                 "id": entry.id,
                 "phase": "verified",
-                "downloaded": downloaded,
+                "downloaded": entry.bytes,
                 "total": entry.bytes,
             }),
         );

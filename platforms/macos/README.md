@@ -16,4 +16,6 @@ Build prerequisites:
 
 Gate: XCTest UI matrix in Mail, Notes, Safari/Chrome, Slack, VS Code; permission
 denied path; notarization on a clean machine; identical predictions to Windows.
-Until then this is **scaffold only**.
+Local models must use the shared `core/catalog/local-models.json` source and
+verified import contract in `platforms/README.md`; the input method process
+stays network-free. Until then this is **scaffold only**.

@@ -6,6 +6,7 @@ import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipFile
@@ -43,13 +44,86 @@ object ModelPackStore {
                     copyLimited(source, target, IMPORT_LIMIT)
                 }
             }
-            installFromFile(context, temp, deviceRamMb)
+            val head = ByteArray(4)
+            FileInputStream(temp).use { stream ->
+                if (stream.read(head) != head.size) {
+                    return ModelPackCheck.Invalid("the selected file is incomplete")
+                }
+            }
+            when {
+                head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte() ->
+                    installFromFile(context, temp, deviceRamMb)
+                head[0] == 'G'.code.toByte() && head[1] == 'G'.code.toByte() &&
+                    head[2] == 'U'.code.toByte() && head[3] == 'F'.code.toByte() ->
+                    installCatalogGguf(context, temp, deviceRamMb)
+                else -> ModelPackCheck.Invalid(
+                    "choose a verified .lekhokmodel pack or a catalog GGUF downloaded from the same source",
+                )
+            }
         } catch (error: Exception) {
             ModelPackCheck.Invalid(
                 "import failed: ${error.message ?: error.javaClass.simpleName}",
             )
         } finally {
             temp.delete()
+        }
+    }
+
+    /**
+     * Import a raw GGUF downloaded outside the offline keyboard, only when its
+     * exact size and SHA-256 match an entry in the shared catalog. No network
+     * access happens here.
+     */
+    private fun installCatalogGguf(
+        context: Context,
+        source: File,
+        deviceRamMb: Int,
+    ): ModelPackCheck {
+        val catalog = ModelCatalog.load(context)
+        val bytes = source.length()
+        val digest = ModelPackVerifier.sha256(source)
+        val model = catalog.models.firstOrNull {
+            it.bytes == bytes && it.sha256.equals(digest, ignoreCase = true)
+        } ?: return ModelPackCheck.Invalid(
+            "the GGUF does not match a verified catalog model size and SHA-256",
+        )
+        if (deviceRamMb < model.minRamMb) {
+            return ModelPackCheck.Invalid(
+                "device has $deviceRamMb MB RAM; this model needs ${model.minRamMb} MB",
+            )
+        }
+        val manifest = ModelPackManifest(
+            id = model.id,
+            version = "1",
+            sha256 = model.sha256,
+            bytes = model.bytes,
+            minRamMb = model.minRamMb,
+            languages = model.languages,
+            capabilities = model.capabilities,
+            promptFormat = model.promptFormat,
+        )
+        val dir = File(context.filesDir, "model-packs").apply { mkdirs() }
+        val target = File(dir, "${safeName(model.id)}-1.gguf")
+        return try {
+            source.copyTo(target, overwrite = true)
+            val current = packs(context).toMutableList()
+            val installed = InstalledModelPack(
+                manifest = manifest,
+                archive = target,
+                installedAt = System.currentTimeMillis(),
+                archiveBytes = target.length(),
+            )
+            val index = current.indexOfFirst {
+                it.manifest.id == manifest.id && it.manifest.version == manifest.version
+            }
+            if (index >= 0) current[index] = installed else current += installed
+            persist(context, current, target.absolutePath)
+            ModelPackCheck.Valid(manifest)
+        } catch (error: Exception) {
+            target.delete()
+            ModelPackCheck.Invalid(
+                "could not store catalog model: ${error.message ?: error.javaClass.simpleName}",
+            )
         }
     }
 
@@ -148,6 +222,13 @@ object ModelPackStore {
      * the verified manifest.
      */
     fun ensureModelFile(context: Context, pack: InstalledModelPack): File? {
+        if (pack.archive.name.endsWith(".gguf")) {
+            return if (pack.archive.isFile && pack.archive.length() == pack.manifest.bytes) {
+                pack.archive
+            } else {
+                null
+            }
+        }
         val target = modelFileFor(context, pack)
         if (target.isFile && target.length() == pack.manifest.bytes) return target
         target.delete()
@@ -235,6 +316,11 @@ object ModelPackStore {
             minRamMb = json.getInt("minRamMb"),
             languages = json.getJSONArray("languages").toStringList(),
             capabilities = json.getJSONArray("capabilities").toStringList(),
+            promptFormat = run {
+                val id = json.getString("id")
+                val requested = json.optString("promptFormat", "")
+                ModelCatalog.resolvePromptFormat(id, requested) ?: "chatml"
+            },
         )
         return InstalledModelPack(
             manifest = manifest,
@@ -270,6 +356,7 @@ object ModelPackStore {
         put("minRamMb", pack.manifest.minRamMb)
         put("languages", JSONArray(pack.manifest.languages))
         put("capabilities", JSONArray(pack.manifest.capabilities))
+        put("promptFormat", pack.manifest.promptFormat)
         put("path", pack.archive.absolutePath)
         put("archiveBytes", pack.archiveBytes)
         put("installedAt", pack.installedAt)

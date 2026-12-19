@@ -33,6 +33,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Load the shared canonical catalog before any model UI or import.
+        ModelCatalog.load(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -136,7 +138,7 @@ class MainActivity : Activity() {
         )
 
         root.addView(
-            stepText("5. Model packs: install several, then choose the active one."),
+            stepText("5. Local AI models: one shared catalog for offline use and verified imports."),
         )
         modelPackStatus = TextView(this).apply {
             textSize = 12f
@@ -145,7 +147,7 @@ class MainActivity : Activity() {
         }
         root.addView(modelPackStatus, matchWidth())
         root.addView(
-            primaryButton("Install model pack") {
+            primaryButton("Import model file") {
                 pickModelPack()
             },
         )
@@ -160,20 +162,15 @@ class MainActivity : Activity() {
                 } else {
                     "The runtime is not built for this ABI yet."
                 }
-                text = "The pack is data only and is verified locally (size, SHA-256, " +
-                    "minimum RAM). $runtime The app has no INTERNET permission; build " +
-                    "a pack with scripts/build-model-pack.ps1 and import it."
+                text = "One shared catalog powers every platform. $runtime Tap Get " +
+                    "to download the same source file in your browser, then Import model " +
+                    "file; every copy is verified by exact size and SHA-256 before use. " +
+                    "The keyboard has no INTERNET permission and never downloads by itself."
                 textSize = 12f
                 setTextColor(Color.rgb(150, 156, 176))
                 setPadding(0, dp(4), 0, 0)
             },
         )
-        root.addView(
-            stepText("Open-source models for Bengali + English (import a pack built from the GGUF):"),
-        )
-        ModelCatalog.models.forEach { model ->
-            root.addView(catalogView(model))
-        }
 
         root.addView(
             TextView(this).apply {
@@ -352,50 +349,74 @@ class MainActivity : Activity() {
         if (!::modelPackStatus.isInitialized) return
         val installed = ModelPackStore.packs(this)
         val active = ModelPackStore.active(this)
-        if (installed.isEmpty()) {
-            modelPackStatus.text = "No model pack installed. AI actions stay disabled."
-            modelPackStatus.setTextColor(Color.rgb(150, 156, 176))
-            if (::modelPackList.isInitialized) {
-                modelPackList.removeAllViews()
-            }
-            return
-        }
+        val catalog = runCatching { ModelCatalog.load(this) }.getOrNull()
         val activeManifest = active?.manifest
         modelPackStatus.text = if (activeManifest == null) {
-            "No active model pack. Choose one below."
+            "No model installed yet. Open a source file or import a verified pack."
         } else {
             "Active: ${activeManifest.id} ${activeManifest.version} · " +
                 "${sizeText(activeManifest.bytes)} · " +
                 activeManifest.languages.joinToString("/")
         }
-        modelPackStatus.setTextColor(Color.rgb(61, 220, 151))
+        modelPackStatus.setTextColor(
+            if (activeManifest == null) Color.rgb(150, 156, 176) else Color.rgb(61, 220, 151),
+        )
         if (!::modelPackList.isInitialized) return
         modelPackList.removeAllViews()
-        for (pack in installed) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(4), 0, dp(4))
+        val shownIds = mutableSetOf<String>()
+        catalog?.models?.forEach { model ->
+            shownIds += model.id
+            val installedPack = installed.firstOrNull {
+                it.manifest.id == model.id && it.manifest.version == "1"
             }
-            val isActive = active?.archive?.absolutePath == pack.archive.absolutePath
-            row.addView(
-                TextView(this).apply {
-                    text = "${pack.manifest.id} ${pack.manifest.version}\n" +
-                        "${sizeText(pack.manifest.bytes)} · " +
-                        "${pack.manifest.languages.joinToString("/")} · " +
-                        pack.manifest.capabilities.joinToString(", ")
-                            .ifEmpty { "no actions declared" }
-                    textSize = 12f
-                    setTextColor(Color.rgb(223, 227, 255))
-                    layoutParams = LinearLayout.LayoutParams(
-                        0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        1f,
-                    )
-                },
+            modelPackList.addView(
+                modelRow(model, installedPack, active, deviceRamText = deviceRamMb()),
             )
-            if (isActive) {
-                row.addView(
+        }
+        for (pack in installed) {
+            if (pack.manifest.id in shownIds && pack.manifest.version == "1") continue
+            modelPackList.addView(packRow(pack, active))
+        }
+    }
+
+    private fun deviceRamMb(): Int = ModelPackStore.deviceRamMb(this)
+
+    private fun modelRow(
+        model: CatalogModel,
+        installedPack: InstalledModelPack?,
+        active: InstalledModelPack?,
+        deviceRamText: Int,
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(6), 0, dp(4))
+        }
+        val activePack = installedPack != null &&
+            active?.archive?.absolutePath == installedPack.archive.absolutePath
+        val languages = model.languages.joinToString(" / ") {
+            when (it) {
+                "en" -> "English"
+                "bn" -> "Bengali"
+                else -> it
+            }
+        }
+        row.addView(
+            TextView(this).apply {
+                text = "${model.name} · ${model.parameters} · ${model.license}\n" +
+                    "$languages · ~${model.quantizedMb} MB · min RAM ${model.minRamMb} MB" +
+                    (if (installedPack != null) " · Installed" else "") +
+                    "\n${model.notes}"
+                textSize = 12f
+                setTextColor(Color.rgb(190, 196, 216))
+            },
+        )
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        if (installedPack != null) {
+            if (activePack) {
+                actions.addView(
                     TextView(this).apply {
                         text = "Active"
                         textSize = 12f
@@ -404,22 +425,109 @@ class MainActivity : Activity() {
                     },
                 )
             } else {
-                row.addView(
+                actions.addView(
                     smallButton("Use") {
-                        ModelPackStore.select(this, pack)
+                        ModelPackStore.select(this, installedPack)
                         refreshModelPackStatus()
                     },
                 )
             }
-            row.addView(
+            actions.addView(
                 smallButton("Remove") {
-                    ModelPackStore.remove(this, pack)
+                    ModelPackStore.remove(this, installedPack)
                     refreshModelPackStatus()
-                    Toast.makeText(this, "Model pack removed.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Model removed.", Toast.LENGTH_SHORT).show()
                 },
             )
-            modelPackList.addView(row)
+        } else if (deviceRamText < model.minRamMb) {
+            actions.addView(
+                TextView(this).apply {
+                    text = "Needs ${model.minRamMb} MB RAM"
+                    textSize = 11f
+                    setTextColor(Color.rgb(150, 156, 176))
+                    setPadding(dp(4), 0, dp(4), 0)
+                },
+            )
+        } else {
+            actions.addView(
+                smallButton("Get") {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(model.url)))
+                        Toast.makeText(
+                            this,
+                            "Download finishes in your browser; then use Import model file. The keyboard stays offline.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    } catch (_: Exception) {
+                        Toast.makeText(
+                            this,
+                            "No browser is available. Download ${model.name} on another device and import the GGUF.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                },
+            )
+            actions.addView(
+                TextView(this).apply {
+                    text = "Then Import model file"
+                    textSize = 11f
+                    setTextColor(Color.rgb(150, 156, 176))
+                    setPadding(dp(6), 0, 0, 0)
+                },
+            )
         }
+        row.addView(actions)
+        return row
+    }
+
+    private fun packRow(pack: InstalledModelPack, active: InstalledModelPack?): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        val isActive = active?.archive?.absolutePath == pack.archive.absolutePath
+        row.addView(
+            TextView(this).apply {
+                text = "${pack.manifest.id} ${pack.manifest.version}\n" +
+                    "${sizeText(pack.manifest.bytes)} · " +
+                    "${pack.manifest.languages.joinToString("/")} · " +
+                    pack.manifest.capabilities.joinToString(", ")
+                        .ifEmpty { "no actions declared" }
+                textSize = 12f
+                setTextColor(Color.rgb(223, 227, 255))
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f,
+                )
+            },
+        )
+        if (isActive) {
+            row.addView(
+                TextView(this).apply {
+                    text = "Active"
+                    textSize = 12f
+                    setTextColor(Color.rgb(61, 220, 151))
+                    setPadding(dp(8), 0, dp(8), 0)
+                },
+            )
+        } else {
+            row.addView(
+                smallButton("Use") {
+                    ModelPackStore.select(this, pack)
+                    refreshModelPackStatus()
+                },
+            )
+        }
+        row.addView(
+            smallButton("Remove") {
+                ModelPackStore.remove(this, pack)
+                refreshModelPackStatus()
+                Toast.makeText(this, "Model removed.", Toast.LENGTH_SHORT).show()
+            },
+        )
+        return row
     }
 
     private fun sizeText(bytes: Long): String = when {
@@ -441,16 +549,6 @@ class MainActivity : Activity() {
                 dp(36),
             ).apply { marginStart = dp(4) }
             setOnClickListener { onClick() }
-        }
-
-    private fun catalogView(model: CatalogModel): TextView =
-        TextView(this).apply {
-            text = "${model.name} · ${model.parameters} · ${model.license}\n" +
-                "${model.languages.joinToString(" / ")} · ~${model.quantizedMb} MB · " +
-                "min RAM ${model.minRamMb} MB\n${model.notes}"
-            textSize = 12f
-            setTextColor(Color.rgb(190, 196, 216))
-            setPadding(0, dp(6), 0, dp(6))
         }
 
     private companion object {

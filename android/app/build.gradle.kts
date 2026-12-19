@@ -60,6 +60,12 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    sourceSets {
+        // Canonical cross-platform catalog lives in core/catalog.
+        getByName("main").assets.srcDir("../../core/catalog")
+        getByName("test").resources.srcDir("../../core/catalog")
+    }
 }
 
 // The only runtime dependency is JNA, required by the UniFFI Kotlin bindings.

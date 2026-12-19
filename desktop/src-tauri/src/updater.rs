@@ -9,7 +9,7 @@
 
 use std::cmp::Ordering;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
@@ -20,7 +20,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{report_issue, save_desktop_settings, DesktopState, QUITTING};
+use super::{report_issue, save_desktop_settings, show_notice_toast, DesktopState, QUITTING};
 
 const RELEASES_FEED: &str = "https://github.com/rjruet/compilot-release/releases.atom";
 const DOWNLOAD_PREFIX: &str = "https://github.com/rjruet/compilot-release/releases/download/";
@@ -296,60 +296,44 @@ fn update_dir(version: &str) -> Result<std::path::PathBuf, String> {
     Ok(std::env::temp_dir().join("lekhok-updates").join(safe))
 }
 
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file =
+        File::open(path).map_err(|error| format!("Could not read the update file: {error}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| format!("Could not verify the update file: {error}"))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
 fn download_to_file(
     url: &str,
     destination: &Path,
     max_bytes: u64,
     on_progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(u64, String), String> {
-    let response = lekhok_core::ai::http_agent()
-        .get(url)
-        .timeout(Duration::from_secs(180))
-        .set("User-Agent", &format!("Lekhok/{}", current_version()))
-        .call()
-        .map_err(|error| friendly_http(&error))?;
-    let expected_size = response
-        .header("Content-Length")
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(0);
-    if expected_size > max_bytes {
-        return Err("The update file is larger than the allowed limit.".to_string());
-    }
-    let mut reader = response.into_reader();
-    let mut file = File::create(destination)
-        .map_err(|error| format!("Could not create the update file: {error}"))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 32 * 1024];
-    let mut total = 0u64;
-    let mut last_report = 0u64;
-    loop {
-        let read = reader
-            .read(&mut buffer)
-            .map_err(|error| format!("Download failed: {error}"))?;
-        if read == 0 {
-            break;
-        }
-        total = total.saturating_add(read as u64);
-        if total > max_bytes {
-            return Err("The update file is larger than the allowed limit.".to_string());
-        }
-        file.write_all(&buffer[..read])
-            .map_err(|error| format!("Could not write the update file: {error}"))?;
-        hasher.update(&buffer[..read]);
-        if total.saturating_sub(last_report) >= 256 * 1024 || total == expected_size {
-            last_report = total;
-            on_progress(total, expected_size);
-        }
-    }
-    file.flush()
-        .map_err(|error| format!("Could not finish the update file: {error}"))?;
-    drop(file);
-    let digest: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    Ok((total, digest))
+    let part = destination.with_extension("part");
+    let user_agent = format!("Lekhok/{}", current_version());
+    let mut options =
+        lekhok_core::download::DownloadOptions::new(url, destination, &part, max_bytes);
+    options.user_agent = &user_agent;
+    options.max_attempts = 4;
+    options.read_timeout = Duration::from_secs(45);
+    let outcome = lekhok_core::download::download_to_file(&options, on_progress)
+        .map_err(|error| error.to_string())?;
+    let digest = sha256_file(destination)?;
+    Ok((outcome.bytes, digest))
 }
 
 fn ps_quote(value: &str) -> String {
@@ -462,7 +446,7 @@ fn notify_update_available(app: &AppHandle, release: &ReleaseInfo) {
         }
         *slot = Some(release.version.clone());
     }
-    report_issue(
+    show_notice_toast(
         app,
         "update.available",
         "info",
@@ -471,7 +455,6 @@ fn notify_update_available(app: &AppHandle, release: &ReleaseInfo) {
             release.version
         ),
         "updates",
-        "",
     );
 }
 
@@ -487,9 +470,49 @@ fn auto_update_enabled(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-fn run_update_inner(app: &AppHandle, manual: bool) -> Result<(), String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UpdateError {
+    stage: &'static str,
+    detail: String,
+}
+
+impl UpdateError {
+    fn new(stage: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            stage,
+            detail: detail.into(),
+        }
+    }
+
+    fn user_message(&self) -> String {
+        format!("Update failed during {}: {}", self.stage, self.detail)
+    }
+
+    fn issue_message(&self, automatic: bool) -> String {
+        if automatic {
+            format!(
+                "Automatic update failed during {}. Open Settings → Updates to try again.",
+                self.stage
+            )
+        } else {
+            format!(
+                "The update failed during {}. Open Settings → Updates and try Update now again.",
+                self.stage
+            )
+        }
+    }
+}
+
+impl std::fmt::Display for UpdateError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}", self.detail)
+    }
+}
+
+fn run_update_inner(app: &AppHandle, manual: bool) -> Result<(), UpdateError> {
     emit_status(app, "checking", "Checking for updates…", None, None);
-    let Some(release) = fetch_latest_release()? else {
+    let Some(release) = fetch_latest_release().map_err(|error| UpdateError::new("check", error))?
+    else {
         emit_status(
             app,
             "up-to-date",
@@ -522,9 +545,14 @@ fn run_update_inner(app: &AppHandle, manual: bool) -> Result<(), String> {
         "text/plain",
         MAX_TEXT_BYTES,
         Duration::from_secs(30),
-    )?;
-    let expected = checksum_for(&sums, UPDATE_ASSET)
-        .ok_or_else(|| "The release checksum file does not list lekhok-desktop.exe.".to_string())?;
+    )
+    .map_err(|error| UpdateError::new("verify", error))?;
+    let expected = checksum_for(&sums, UPDATE_ASSET).ok_or_else(|| {
+        UpdateError::new(
+            "checksum",
+            "The release checksum file does not list lekhok-desktop.exe.",
+        )
+    })?;
     let signing = fetch_text(
         &release.signing_url,
         "text/plain",
@@ -535,12 +563,17 @@ fn run_update_inner(app: &AppHandle, manual: bool) -> Result<(), String> {
     .map(|text| text.trim().to_string())
     .filter(|text| !text.is_empty())
     .unwrap_or_else(|| "signing note unavailable".to_string());
-    let dir = update_dir(&release.version)?;
+    let dir =
+        update_dir(&release.version).map_err(|error| UpdateError::new("permission", error))?;
     if dir.exists() {
         let _ = fs::remove_dir_all(&dir);
     }
-    fs::create_dir_all(&dir)
-        .map_err(|error| format!("Could not create the update folder: {error}"))?;
+    fs::create_dir_all(&dir).map_err(|error| {
+        UpdateError::new(
+            "permission",
+            format!("Could not create the update folder: {error}"),
+        )
+    })?;
     let exe_path = dir.join(UPDATE_ASSET);
     emit_status(
         app,
@@ -572,12 +605,15 @@ fn run_update_inner(app: &AppHandle, manual: bool) -> Result<(), String> {
             Ok(result) => result,
             Err(error) => {
                 let _ = fs::remove_dir_all(&dir);
-                return Err(error);
+                return Err(UpdateError::new("download", error));
             }
         };
     if bytes < 1024 {
         let _ = fs::remove_dir_all(&dir);
-        return Err("The downloaded update file is unexpectedly small.".to_string());
+        return Err(UpdateError::new(
+            "verify",
+            "The downloaded update file is unexpectedly small.",
+        ));
     }
     emit_status(
         app,
@@ -588,20 +624,25 @@ fn run_update_inner(app: &AppHandle, manual: bool) -> Result<(), String> {
     );
     if !actual.eq_ignore_ascii_case(&expected) {
         let _ = fs::remove_dir_all(&dir);
-        return Err(
-            "The downloaded update failed SHA-256 verification. Nothing was installed.".to_string(),
-        );
+        return Err(UpdateError::new(
+            "checksum",
+            "The downloaded update failed SHA-256 verification. Nothing was installed.",
+        ));
     }
-    let current_exe = std::env::current_exe()
-        .map_err(|error| format!("Could not locate the running app file: {error}"))?;
+    let current_exe = std::env::current_exe().map_err(|error| {
+        UpdateError::new(
+            "permission",
+            format!("Could not locate the running app file: {error}"),
+        )
+    })?;
     let script = dir.join("apply-update.ps1");
     if let Err(error) = write_update_script(&script, &current_exe, &exe_path, std::process::id()) {
         let _ = fs::remove_dir_all(&dir);
-        return Err(error);
+        return Err(UpdateError::new("helper", error));
     }
     if let Err(error) = spawn_update_helper(&script) {
         let _ = fs::remove_dir_all(&dir);
-        return Err(error);
+        return Err(UpdateError::new("helper", error));
     }
     emit_status(
         app,
@@ -642,29 +683,33 @@ fn spawn_update_task(app: AppHandle, manual: bool) -> Result<(), String> {
         UPDATE_BUSY.store(false, AtomicOrdering::SeqCst);
         if let Err(error) = result {
             if manual {
-                let message = format!("Update failed: {error}");
+                let message = error.user_message();
                 emit_status(&app_for_thread, "error", &message, None, None);
                 report_issue(
                     &app_for_thread,
                     "update.failed",
                     "warning",
-                    "The update failed. Check Network and try Update now again.",
+                    &error.issue_message(false),
                     "updates",
                     "",
                 );
             } else {
-                let message = if auto_update_enabled(&app_for_thread) {
-                    format!("Automatic update failed: {error}")
+                let auto = auto_update_enabled(&app_for_thread);
+                let message = if auto {
+                    format!("Automatic {}", error.user_message().to_lowercase())
                 } else {
-                    format!("Update check failed: {error}")
+                    format!(
+                        "Update check failed during {}: {}",
+                        error.stage, error.detail
+                    )
                 };
                 emit_status(&app_for_thread, "error", &message, None, None);
-                if auto_update_enabled(&app_for_thread) {
+                if auto {
                     report_issue(
                         &app_for_thread,
                         "update.failed",
                         "warning",
-                        "Automatic update failed. Open Settings → Updates to try again.",
+                        &error.issue_message(true),
                         "updates",
                         "",
                     );
@@ -861,6 +906,21 @@ href=\"https://github.com/rjruet/compilot-release/releases/tag/{tag}\"/>\
     fn update_helper_quotes_single_quotes_in_paths() {
         assert_eq!(ps_quote("C:\\A B\\x.exe"), "'C:\\A B\\x.exe'");
         assert_eq!(ps_quote("C:\\O'Brien\\x.exe"), "'C:\\O''Brien\\x.exe'");
+    }
+
+    #[test]
+    fn update_errors_report_stage_not_generic_network_blame() {
+        let error = UpdateError::new(
+            "download",
+            "The download timed out because the connection stalled.",
+        );
+        assert_eq!(error.stage, "download");
+        assert!(error.user_message().contains("failed during download"));
+        let issue = error.issue_message(false);
+        assert!(issue.contains("during download"));
+        assert!(!issue.contains("Check Network"));
+        let automatic = error.issue_message(true);
+        assert!(automatic.starts_with("Automatic update failed during download."));
     }
 
     #[test]

@@ -127,7 +127,7 @@ test("existing controls stay in their mapped panels and ids remain unique", () =
     ],
     startup: ["startWithWindows", "startMinimized", "settingsOpenBar", "startupStatus", "startupRepair"],
     "lekhok-ai": ["aiEnabled", "assistAi", "assistAiSource", "assistDelay", "assistLength"],
-    "local-ai": ["catalogSection", "localPackSection", "localModelSection", "gpuOffload"],
+    "local-ai": ["localModelSection", "localPackInstall", "localPackRefresh", "localModelList", "gpuOffload"],
     "cloud-ai": ["aiSettingsSection", "aiPreset", "aiBaseUrl", "aiModel", "aiKey", "aiSave", "aiTest", "aiRemoveKey"],
     network: ["networkSection", "useProxy", "proxyHost", "proxyPort", "proxyTest", "networkAiTest"],
     apps: ["assistSection", "assistEnabled", "assistIncognito", "assistLearning", "assistWindowContext", "floatingAiEnabled", "appsSection", "suggestAllApps", "appsList"],

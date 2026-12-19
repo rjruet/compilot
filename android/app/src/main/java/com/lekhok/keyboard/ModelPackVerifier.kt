@@ -19,6 +19,7 @@ data class ModelPackManifest(
     val minRamMb: Int,
     val languages: List<String>,
     val capabilities: List<String>,
+    val promptFormat: String = "chatml",
 ) {
     fun compatibleWith(deviceRamMb: Int): Boolean = deviceRamMb >= minRamMb
 }

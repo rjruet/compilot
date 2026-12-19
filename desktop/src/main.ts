@@ -255,6 +255,7 @@ interface ModelPackManifest {
   minRamMb: number;
   languages: string[];
   capabilities: string[];
+  promptFormat?: string;
 }
 
 interface InstalledModelPack {
@@ -285,33 +286,6 @@ interface LocalModelResult {
   text: string;
   model: string;
   latencyMs: number;
-}
-
-interface LocalModelInfo {
-  id: string;
-  name: string;
-  size: string;
-  note: string;
-  downloaded: boolean;
-}
-
-interface LocalRuntimeStatus {
-  installed: boolean;
-  running: boolean;
-  path: string | null;
-  version: string | null;
-  models: LocalModelInfo[];
-}
-
-interface ModelProgressEvent {
-  id: string;
-  line: string;
-}
-
-interface ModelCompleteEvent {
-  id: string;
-  success: boolean;
-  error?: string | null;
 }
 
 interface VoiceStateEvent {
@@ -550,21 +524,11 @@ const forceKey = element<HTMLInputElement>("forceKey");
 const forceKeyReset = element<HTMLButtonElement>("forceKeyReset");
 const forceKeyHint = element<HTMLElement>("forceKeyHint");
 const floatingAiEnabled = element<HTMLInputElement>("floatingAiEnabled");
-const localRuntimeState = element<HTMLElement>("localRuntimeState");
-const localCheck = element<HTMLButtonElement>("localCheck");
-const localGetRuntime = element<HTMLButtonElement>("localGetRuntime");
 const localModelList = element<HTMLDivElement>("localModelList");
-const localModelStatus = element<HTMLElement>("localModelStatus");
-const localProgressWrap = element<HTMLDivElement>("localProgressWrap");
-const localProgressBar = element<HTMLSpanElement>("localProgressBar");
-const localProgressText = element<HTMLSpanElement>("localProgressText");
 const localPackRuntimeState = element<HTMLElement>("localPackRuntimeState");
 const localPackInstall = element<HTMLButtonElement>("localPackInstall");
 const localPackRefresh = element<HTMLButtonElement>("localPackRefresh");
 const localPackUnload = element<HTMLButtonElement>("localPackUnload");
-const localPackList = element<HTMLDivElement>("localPackList");
-const localPackStatus = element<HTMLElement>("localPackStatus");
-const catalogList = element<HTMLDivElement>("catalogList");
 const catalogProgressWrap = element<HTMLDivElement>("catalogProgressWrap");
 const catalogProgressBar = element<HTMLSpanElement>("catalogProgressBar");
 const catalogProgressText = element<HTMLSpanElement>("catalogProgressText");
@@ -778,7 +742,6 @@ let recordingShortcut = false;
 let recordingLayoutShortcut = false;
 let recordingForceShortcut = false;
 let recordingMeaningShortcut = false;
-let downloadingModel = "";
 
 function radioValue(name: string): string | null {
   return (
@@ -6938,132 +6901,6 @@ async function loadAiConfig(): Promise<void> {
   }
 }
 
-// --- Verified local model packs (.lekhokmodel) -----------------------------
-
-function formatBytes(value: number): string {
-  if (value >= 1024 * 1024 * 1024) return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
-  if (value >= 1024) return `${(value / 1024).toFixed(1)} KB`;
-  return `${value} B`;
-}
-
-function renderLocalPacks(status: LocalModelStatus): void {
-  localPackRuntimeState.textContent = status.runtimeAvailable
-    ? `${status.runtimeVersion} — ${status.loaded ? `loaded ${status.loadedModel ?? ""}` : "not loaded"}${
-        status.gpuEnabled
-          ? status.gpuActive
-            ? " · Vulkan GPU"
-            : status.loaded
-              ? " · CPU fallback (GPU load failed)"
-              : status.gpuRuntimeAvailable
-                ? " · Vulkan GPU available"
-                : " · GPU requested, CPU fallback"
-          : " · CPU"
-      }`
-    : "Pinned llama.cpp runtime unavailable";
-  localPackRuntimeState.title = status.runtimeMessage;
-  localPackUnload.disabled = !status.loaded;
-  localPackList.replaceChildren();
-  if (status.packs.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "local-model";
-    empty.textContent = "No verified packs installed. Install a .lekhokmodel file to begin.";
-    localPackList.append(empty);
-  }
-  for (const pack of status.packs) {
-    const row = document.createElement("div");
-    row.className = "local-model";
-    const text = document.createElement("div");
-    text.className = "local-model-text";
-    const title = document.createElement("strong");
-    title.textContent = `${pack.manifest.id} ${pack.manifest.version}${pack.active ? " · active" : ""}`;
-    const note = document.createElement("small");
-    note.textContent = `${formatBytes(pack.manifest.bytes)} · min RAM ${pack.manifest.minRamMb} MB · ${pack.manifest.languages.join(", ") || "no languages"} · ${pack.manifest.capabilities.join(", ") || "no capabilities"} · SHA-256 verified at import · unsigned`;
-    text.append(title, note);
-    const actions = document.createElement("div");
-    actions.className = "pause-group";
-    const use = document.createElement("button");
-    use.type = "button";
-    use.className = "ghost";
-    use.textContent = pack.active ? "Active" : "Use";
-    use.disabled = pack.active;
-    use.addEventListener("click", () => {
-      void selectLocalPack(pack.manifest.id, pack.manifest.version);
-    });
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "ghost";
-    remove.textContent = "Remove";
-    remove.addEventListener("click", () => {
-      void removeLocalPack(pack.manifest.id, pack.manifest.version);
-    });
-    actions.append(use, remove);
-    row.append(text, actions);
-    localPackList.append(row);
-  }
-  if (!status.runtimeAvailable) {
-    localPackStatus.textContent = status.runtimeMessage;
-  } else if (status.packs.length === 0) {
-    localPackStatus.textContent = "Runtime ready. Install and select a verified pack, then choose “Verified local pack” above.";
-  } else {
-    localPackStatus.textContent = status.loaded
-      ? "Model loaded. It unloads automatically after two minutes idle."
-      : "Runtime ready. The selected pack loads only when you run an explicit action.";
-  }
-}
-
-async function loadLocalPacks(announce = false): Promise<void> {
-  if (!window.__TAURI__) return;
-  try {
-    const status = await invoke<LocalModelStatus>("local_model_status");
-    renderLocalPacks(status);
-    if (announce) localPackStatus.textContent = "Model-pack status refreshed.";
-  } catch (error) {
-    localPackRuntimeState.textContent = "Model-pack check failed";
-    localPackStatus.textContent = String(error);
-  }
-}
-
-async function installLocalPack(): Promise<void> {
-  localPackInstall.disabled = true;
-  localPackStatus.textContent = "Choose a .lekhokmodel file…";
-  try {
-    const path = await invoke<string | null>("local_model_pick");
-    if (!path) {
-      localPackStatus.textContent = "Install cancelled.";
-      return;
-    }
-    localPackStatus.textContent = "Verifying size, SHA-256, schema, RAM, languages and capabilities…";
-    await invoke<ModelPackManifest>("local_model_install", { path });
-    await loadLocalPacks(false);
-    localPackStatus.textContent = "Pack verified, installed and selected. It is user-supplied and unsigned.";
-  } catch (error) {
-    await loadLocalPacks(false).catch(() => undefined);
-    localPackStatus.textContent = String(error);
-  } finally {
-    localPackInstall.disabled = false;
-  }
-}
-
-async function selectLocalPack(id: string, version: string): Promise<void> {
-  try {
-    renderLocalPacks(await invoke<LocalModelStatus>("local_model_select", { id, version }));
-    localPackStatus.textContent = `${id} ${version} is now active.`;
-    aiSource.value = "lekhokmodel";
-  } catch (error) {
-    localPackStatus.textContent = String(error);
-  }
-}
-
-async function removeLocalPack(id: string, version: string): Promise<void> {
-  try {
-    renderLocalPacks(await invoke<LocalModelStatus>("local_model_remove", { id, version }));
-    localPackStatus.textContent = `${id} ${version} removed.`;
-  } catch (error) {
-    localPackStatus.textContent = String(error);
-  }
-}
-
 // --- Ghost activity (session metrics) --------------------------------------
 
 interface GhostAppMetrics {
@@ -7165,16 +7002,28 @@ async function loadAssistDiagnostics(announce = false): Promise<void> {
   }
 }
 
-// --- Curated model catalog -------------------------------------------------
+// --- Unified local AI models (shared catalog + verified packs) -------------
+
+function formatBytes(value: number): string {
+  if (value >= 1024 * 1024 * 1024) return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  if (value >= 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${value} B`;
+}
 
 interface CatalogModelView {
   id: string;
   name: string;
+  family: string;
+  promptFormat: string;
   license: string;
+  licenseUrl: string;
   parameters: string;
+  quantization: string;
   quantizedMb: number;
   minRamMb: number;
   languages: string[];
+  capabilities: string[];
   notes: string;
   bytes: number;
   recommended: boolean;
@@ -7191,68 +7040,186 @@ interface CatalogResponse {
 
 interface CatalogDownloadEvent {
   id: string;
-  phase: "downloading" | "verified" | "installed" | "error";
+  phase:
+    | "downloading"
+    | "verified"
+    | "packing"
+    | "installing"
+    | "installed"
+    | "cancelled"
+    | "error";
   downloaded?: number;
   total?: number;
   message?: string;
+  model?: string;
 }
 
 let catalogModels: CatalogModelView[] = [];
+let totalRamMb = 0;
 let catalogInstalling = "";
+let localModelStatus: LocalModelStatus | null = null;
 
-function renderCatalog(): void {
-  catalogList.replaceChildren();
+function languageLabels(codes: string[]): string {
+  return codes
+    .map((code) => ({ en: "English", bn: "Bengali" })[code] ?? code)
+    .join(" / ");
+}
+
+function updateLocalRuntimeLine(): void {
+  const status = localModelStatus;
+  if (!status) return;
+  localPackRuntimeState.textContent = status.runtimeAvailable
+    ? `${status.runtimeVersion} — ${status.loaded ? `loaded ${status.loadedModel ?? ""}` : "not loaded"}${
+        status.gpuEnabled
+          ? status.gpuActive
+            ? " · Vulkan GPU"
+            : status.loaded
+              ? " · CPU fallback (GPU load failed)"
+              : status.gpuRuntimeAvailable
+                ? " · Vulkan GPU available"
+                : " · GPU requested, CPU fallback"
+          : " · CPU"
+      }`
+    : "Pinned llama.cpp runtime unavailable";
+  localPackRuntimeState.title = status.runtimeMessage;
+  localPackUnload.disabled = !status.loaded;
+}
+
+function actionButton(label: string, onClick: () => void, disabled = false): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ghost";
+  button.textContent = label;
+  button.disabled = disabled;
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function renderUnifiedLocalModels(): void {
+  updateLocalRuntimeLine();
+  localModelList.replaceChildren();
+  const packs = localModelStatus?.packs ?? [];
+  const catalogKeys = new Set<string>();
+
   for (const model of catalogModels) {
+    catalogKeys.add(`${model.id}:1`);
+    const pack = packs.find(
+      (item) => item.manifest.id === model.id && item.manifest.version === "1",
+    );
     const row = document.createElement("div");
     row.className = "local-model";
     const text = document.createElement("div");
     text.className = "local-model-text";
     const title = document.createElement("strong");
-    title.textContent = model.recommended
-      ? `${model.name} · Recommended`
-      : model.name;
+    title.textContent = model.recommended ? `${model.name} · Recommended` : model.name;
     const note = document.createElement("small");
-    note.textContent = `${formatBytes(model.bytes)} · needs ${model.minRamMb} MB RAM · ${model.license} · ${model.notes}`;
+    note.textContent = `${formatBytes(model.bytes)} · needs ${model.minRamMb} MB RAM · ${model.license} · ${languageLabels(model.languages)} · ${model.quantization} · ${model.promptFormat} · ${model.notes}`;
     text.append(title, note);
 
     const actions = document.createElement("div");
     actions.className = "pause-group";
-    if (model.installed && model.active) {
+    if (pack?.active) {
       const badge = document.createElement("span");
       badge.className = "muted";
       badge.textContent = "Active";
       actions.append(badge);
-    } else if (model.installed) {
-      const use = document.createElement("button");
-      use.className = "ghost";
-      use.type = "button";
-      use.textContent = "Use";
-      use.addEventListener("click", () => {
-        void selectLocalPack(model.id, "1");
-        void loadCatalog();
-      });
-      actions.append(use);
+      actions.append(
+        actionButton("Remove", () => {
+          void removeLocalPack(pack.manifest.id, pack.manifest.version);
+        }),
+      );
+    } else if (pack) {
+      actions.append(
+        actionButton("Use", () => {
+          void selectLocalPack(pack.manifest.id, pack.manifest.version);
+        }),
+        actionButton("Remove", () => {
+          void removeLocalPack(pack.manifest.id, pack.manifest.version);
+        }),
+      );
+    } else if (catalogInstalling === model.id) {
+      actions.append(actionButton("Downloading…", () => {}, true));
+      actions.append(
+        actionButton("Cancel", () => {
+          void cancelCatalogModel();
+        }),
+      );
+    } else if (model.minRamMb > totalRamMb) {
+      const needs = document.createElement("span");
+      needs.className = "muted";
+      needs.textContent = `Needs ${model.minRamMb} MB RAM`;
+      actions.append(needs);
     } else {
-      const install = document.createElement("button");
-      install.className = "ghost";
-      install.type = "button";
-      install.textContent =
-        catalogInstalling === model.id ? "Downloading…" : "Install";
-      install.disabled =
-        catalogInstalling !== "" || model.minRamMb > totalRamMb;
-      install.addEventListener("click", () => {
-        void installCatalogModel(model.id);
-      });
-      actions.append(install);
+      actions.append(
+        actionButton(
+          "Install",
+          () => {
+            void installCatalogModel(model.id);
+          },
+          catalogInstalling !== "",
+        ),
+      );
     }
     row.append(text, actions);
-    catalogList.append(row);
+    localModelList.append(row);
+  }
+
+  for (const pack of packs) {
+    if (catalogKeys.has(`${pack.manifest.id}:${pack.manifest.version}`)) continue;
+    const row = document.createElement("div");
+    row.className = "local-model";
+    const text = document.createElement("div");
+    text.className = "local-model-text";
+    const title = document.createElement("strong");
+    title.textContent = `${pack.manifest.id} ${pack.manifest.version} · Imported pack`;
+    const note = document.createElement("small");
+    note.textContent = `${formatBytes(pack.manifest.bytes)} · min RAM ${pack.manifest.minRamMb} MB · ${languageLabels(pack.manifest.languages)} · ${pack.manifest.promptFormat ?? "chatml"} · user-supplied`;
+
+    text.append(title, note);
+    const actions = document.createElement("div");
+    actions.className = "pause-group";
+    if (pack.active) {
+      const badge = document.createElement("span");
+      badge.className = "muted";
+      badge.textContent = "Active";
+      actions.append(badge);
+    } else {
+      actions.append(
+        actionButton("Use", () => {
+          void selectLocalPack(pack.manifest.id, pack.manifest.version);
+        }),
+      );
+    }
+    actions.append(
+      actionButton("Remove", () => {
+        void removeLocalPack(pack.manifest.id, pack.manifest.version);
+      }),
+    );
+    row.append(text, actions);
+    localModelList.append(row);
+  }
+
+  if (catalogModels.length === 0 && packs.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "local-model";
+    empty.textContent = "No local models yet. Check your connection and press Refresh.";
+    localModelList.append(empty);
   }
 }
 
-let totalRamMb = 0;
+async function loadLocalPacks(announce = false): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    localModelStatus = await invoke<LocalModelStatus>("local_model_status");
+    renderUnifiedLocalModels();
+    if (announce) catalogStatus.textContent = "Local model status refreshed.";
+  } catch (error) {
+    localPackRuntimeState.textContent = "Local model check failed";
+    catalogStatus.textContent = String(error);
+  }
+}
 
-async function loadCatalog(): Promise<void> {
+async function loadCatalog(updateStatus = true): Promise<void> {
   if (!window.__TAURI__) {
     catalogStatus.textContent = "The model catalog needs the desktop app.";
     return;
@@ -7261,215 +7228,137 @@ async function loadCatalog(): Promise<void> {
     const data = await invoke<CatalogResponse>("model_catalog");
     totalRamMb = data.totalRamMb;
     catalogModels = data.models;
-    renderCatalog();
-    const recommended = data.models.find((model) => model.id === data.recommended);
-    catalogStatus.textContent = recommended
-      ? `${Math.round(data.totalRamMb / 1024)} GB RAM detected. Recommended: ${recommended.name}.`
-      : "No recommended model for this PC.";
+    renderUnifiedLocalModels();
+    if (updateStatus) {
+      const recommended = data.models.find((model) => model.id === data.recommended);
+      catalogStatus.textContent = recommended
+        ? `${Math.round(data.totalRamMb / 1024)} GB RAM detected. Recommended: ${recommended.name}.`
+        : "No recommended model for this PC.";
+    }
   } catch (error) {
     catalogStatus.textContent = String(error);
   }
 }
 
 async function installCatalogModel(id: string): Promise<void> {
+  if (!window.__TAURI__ || catalogInstalling !== "") return;
   catalogInstalling = id;
-  renderCatalog();
   catalogProgressWrap.hidden = false;
   catalogProgressBar.style.width = "0%";
   catalogProgressText.textContent = "Starting download…";
-  catalogStatus.textContent = "Downloading and verifying. Nothing is installed until SHA-256 matches.";
+  catalogStatus.textContent =
+    "Downloading and verifying. Nothing is installed until size and SHA-256 match.";
+  renderUnifiedLocalModels();
   try {
     await invoke("model_catalog_install", { id });
   } catch (error) {
     catalogInstalling = "";
     catalogProgressWrap.hidden = true;
     catalogStatus.textContent = String(error);
-    renderCatalog();
+    renderUnifiedLocalModels();
+  }
+}
+
+async function cancelCatalogModel(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    const wasBusy = await invoke<boolean>("model_catalog_cancel");
+    if (wasBusy) {
+      catalogProgressText.textContent = "Cancelling…";
+    } else {
+      catalogInstalling = "";
+      catalogProgressWrap.hidden = true;
+      renderUnifiedLocalModels();
+    }
+  } catch (error) {
+    catalogStatus.textContent = String(error);
   }
 }
 
 function handleCatalogDownload(event: CatalogDownloadEvent): void {
   if (event.id !== catalogInstalling) return;
-  if (event.phase === "downloading" || event.phase === "verified") {
-    const received = event.downloaded ?? 0;
-    const total = event.total ?? 0;
-    const percent = total > 0 ? Math.min(100, (received / total) * 100) : 0;
-    catalogProgressBar.style.width = `${percent.toFixed(1)}%`;
-    catalogProgressText.textContent =
-      event.phase === "verified"
-        ? "SHA-256 verified. Installing…"
-        : `${formatBytes(received)} of ${formatBytes(total)}`;
+  if (event.phase === "downloading" || event.phase === "verified" || event.phase === "packing" || event.phase === "installing") {
+    catalogProgressWrap.hidden = false;
+    if (event.phase === "downloading") {
+      const received = event.downloaded ?? 0;
+      const total = event.total ?? 0;
+      const percent = total > 0 ? Math.min(100, (received / total) * 100) : 0;
+      catalogProgressBar.style.width = `${percent.toFixed(1)}%`;
+      catalogProgressText.textContent = `${formatBytes(received)} of ${formatBytes(total)} · ${percent.toFixed(1)}%`;
+    } else {
+      catalogProgressBar.style.width = "100%";
+      catalogProgressText.textContent =
+        event.phase === "verified"
+          ? "SHA-256 verified. Packing…"
+          : event.phase === "packing"
+            ? "Packing the verified model…"
+            : "Installing into the local model store…";
+    }
     return;
   }
   if (event.phase === "installed") {
     catalogInstalling = "";
     catalogProgressWrap.hidden = true;
     catalogStatus.textContent = "Model installed, verified and selected. It runs offline.";
-    void loadCatalog();
     void loadLocalPacks(false);
+    void loadCatalog(false);
+    return;
+  }
+  if (event.phase === "cancelled") {
+    catalogInstalling = "";
+    catalogProgressWrap.hidden = true;
+    catalogStatus.textContent = "Download cancelled. Nothing was installed.";
+    renderUnifiedLocalModels();
     return;
   }
   if (event.phase === "error") {
     catalogInstalling = "";
     catalogProgressWrap.hidden = true;
     catalogStatus.textContent = event.message ?? "Model install failed.";
-    renderCatalog();
+    renderUnifiedLocalModels();
   }
 }
 
-// --- Free on-device models (Ollama runtime) -------------------------------
-
-let localRuntime: LocalRuntimeStatus | null = null;
-
-function renderLocalModels(status: LocalRuntimeStatus): void {
-  localRuntime = status;
-  localRuntimeState.textContent = status.installed
-    ? `${status.version || "Ollama"} · ${status.running ? "running" : "not running"}`
-    : "Ollama is not installed yet";
-  localGetRuntime.hidden = status.installed;
-  localModelList.replaceChildren();
-
-  for (const model of status.models) {
-    const row = document.createElement("div");
-    row.className = "local-model";
-
-    const text = document.createElement("div");
-    text.className = "local-model-text";
-    const title = document.createElement("strong");
-    title.textContent = `${model.name} · ${model.size}`;
-    const note = document.createElement("small");
-    note.textContent = model.note;
-    text.append(title, note);
-
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "ghost";
-    const inUse =
-      model.downloaded &&
-      aiConfig.model.trim() === model.id &&
-      detectPreset(aiConfig) === "ollama";
-
-    if (!status.installed) {
-      button.textContent = "Get Ollama";
-      button.addEventListener("click", () => {
-        void openRuntimeDownload();
-      });
-    } else if (downloadingModel === model.id) {
-      button.textContent = "Downloading…";
-      button.disabled = true;
-    } else if (model.downloaded) {
-      button.textContent = inUse ? "In use" : "Use";
-      button.disabled = inUse;
-      button.addEventListener("click", () => {
-        void useLocalModel(model);
-      });
-    } else {
-      button.textContent = "Download";
-      button.addEventListener("click", () => {
-        void downloadLocalModel(model);
-      });
+async function installLocalPack(): Promise<void> {
+  localPackInstall.disabled = true;
+  catalogStatus.textContent = "Choose a .lekhokmodel file or a verified catalog GGUF…";
+  try {
+    const path = await invoke<string | null>("local_model_pick");
+    if (!path) {
+      catalogStatus.textContent = "Install cancelled.";
+      return;
     }
-
-    row.append(text, button);
-    localModelList.append(row);
-  }
-}
-
-async function loadLocalModels(announce = false): Promise<void> {
-  if (!window.__TAURI__) return;
-  try {
-    const status = await invoke<LocalRuntimeStatus>("local_models_list");
-    renderLocalModels(status);
-    if (announce) {
-      localModelStatus.textContent = status.installed
-        ? status.running
-          ? "Ollama is installed and running."
-          : "Ollama is installed but not running yet. Press Download to start it."
-        : "Ollama is not installed. Use Get Ollama, then press Check again.";
-    }
+    catalogStatus.textContent = "Verifying size, SHA-256, schema, RAM, languages and capabilities…";
+    await invoke<ModelPackManifest>("local_model_install", { path });
+    await loadLocalPacks(false);
+    catalogStatus.textContent =
+      "Model verified, installed and selected. Imported packs stay user-supplied and unsigned.";
   } catch (error) {
-    localRuntimeState.textContent = "Ollama check failed";
-    localModelStatus.textContent = String(error);
+    await loadLocalPacks(false).catch(() => undefined);
+    catalogStatus.textContent = String(error);
+  } finally {
+    localPackInstall.disabled = false;
   }
 }
 
-async function openRuntimeDownload(): Promise<void> {
+async function selectLocalPack(id: string, version: string): Promise<void> {
   try {
-    await invoke("local_runtime_open_download");
-    localModelStatus.textContent =
-      "The download page is open. Install Ollama, then press Check again.";
+    localModelStatus = await invoke<LocalModelStatus>("local_model_select", { id, version });
+    renderUnifiedLocalModels();
+    catalogStatus.textContent = `${id} ${version} is now active.`;
+    aiSource.value = "lekhokmodel";
   } catch (error) {
-    localModelStatus.textContent = String(error);
+    catalogStatus.textContent = String(error);
   }
 }
 
-async function downloadLocalModel(model: LocalModelInfo): Promise<void> {
-  if (!localRuntime?.installed) {
-    await openRuntimeDownload();
-    return;
-  }
-  downloadingModel = model.id;
-  localProgressWrap.hidden = false;
-  localProgressBar.style.width = "0%";
-  localProgressBar.classList.add("indeterminate");
-  localProgressText.textContent = `Starting ${model.name}…`;
-  localModelStatus.textContent =
-    "Downloading. Keep this window open; you can keep writing while it runs.";
-  if (localRuntime) renderLocalModels(localRuntime);
+async function removeLocalPack(id: string, version: string): Promise<void> {
   try {
-    await invoke("local_model_pull", { model: model.id });
+    localModelStatus = await invoke<LocalModelStatus>("local_model_remove", { id, version });
+    renderUnifiedLocalModels();
+    catalogStatus.textContent = `${id} ${version} removed.`;
   } catch (error) {
-    downloadingModel = "";
-    localProgressWrap.hidden = true;
-    localModelStatus.textContent = String(error);
-    if (localRuntime) renderLocalModels(localRuntime);
-  }
-}
-
-async function useLocalModel(
-  model: LocalModelInfo,
-  afterDownload = false,
-): Promise<void> {
-  applyPreset("ollama");
-  aiModel.value = model.id;
-  aiEnabled.checked = true;
-  try {
-    await saveAiConfig(false);
-    localModelStatus.textContent = afterDownload
-      ? `${model.name} is downloaded and set as the on-device model. It now powers grammar, rewrite and completion — all on this computer.`
-      : `${model.name} is now the on-device model.`;
-    aiStatus.textContent = `${model.name} ready · on-device · no key`;
-    if (localRuntime) renderLocalModels(localRuntime);
-  } catch (error) {
-    localModelStatus.textContent = String(error);
-  }
-}
-
-function handleModelProgress(event: ModelProgressEvent): void {
-  if (downloadingModel && event.id !== downloadingModel) return;
-  localProgressWrap.hidden = false;
-  localProgressText.textContent = event.line;
-  const percent = event.line.match(/(\d{1,3})%/);
-  if (percent) {
-    localProgressBar.classList.remove("indeterminate");
-    localProgressBar.style.width = `${Math.min(100, Number(percent[1]))}%`;
-  } else {
-    localProgressBar.classList.add("indeterminate");
-  }
-}
-
-async function handleModelComplete(event: ModelCompleteEvent): Promise<void> {
-  if (event.id !== downloadingModel) return;
-  const model = localRuntime?.models.find((item) => item.id === event.id);
-  downloadingModel = "";
-  localProgressWrap.hidden = true;
-  if (event.success) {
-    await loadLocalModels(false);
-    if (model) await useLocalModel(model, true);
-  } else {
-    localModelStatus.textContent =
-      event.error || "The download did not finish. Try again.";
-    await loadLocalModels(false);
+    catalogStatus.textContent = String(error);
   }
 }
 
@@ -7612,11 +7501,14 @@ async function testAi(): Promise<void> {
 
 function formatAiError(error: unknown): string {
   const message = String(error).slice(0, 320);
-  if (/Authentication failed|HTTP 401|HTTP 403/i.test(message)) {
-    return message;
+  if (/quota|billing|insufficient_quota|credit balance|resource_exhausted/i.test(message)) {
+    return "Quota or billing limit reached — check your plan/billing or switch models.";
   }
-  if (/HTTP 429|rate limit/i.test(message)) {
-    return "AI endpoint is rate limited — retried automatically; press Retry in a moment.";
+  if (/Authentication failed|HTTP 401|HTTP 403|API key not valid|invalid api key|API_KEY_INVALID/i.test(message)) {
+    return "API key rejected — update it in Settings → AI.";
+  }
+  if (/HTTP 429|rate limit|too many requests/i.test(message)) {
+    return "AI endpoint is rate limiting requests — wait a moment, then Retry.";
   }
   if (/Network unavailable|timed out|timeout|connection|offline|transport|reset|DNS/i.test(message)) {
     return "AI endpoint connection was unstable — retried automatically; check the URL/proxy, then Retry.";
@@ -7850,7 +7742,7 @@ function wireAiEvents(): void {
     void invoke("local_model_unload")
       .then(() => loadLocalPacks(true))
       .catch((error) => {
-        localPackStatus.textContent = String(error);
+        catalogStatus.textContent = String(error);
       });
   });
   aiModelPick.addEventListener("change", () => {
@@ -7899,14 +7791,6 @@ function wireAiEvents(): void {
   aiCopy.addEventListener("click", () => {
     void copyAiOutput();
   });
-
-  localCheck.addEventListener("click", () => {
-    void loadLocalModels(true);
-  });
-
-  localGetRuntime.addEventListener("click", () => {
-    void openRuntimeDownload();
-  });
 }
 
 async function wireTauriEvents(): Promise<void> {
@@ -7921,12 +7805,6 @@ async function wireTauriEvents(): Promise<void> {
     });
     await event.listen<string>("lekhok-bengali-layout", (message) => {
       applyBengaliLayoutEvent(message.payload);
-    });
-    await event.listen<ModelProgressEvent>("lekhok-model-progress", (message) => {
-      handleModelProgress(message.payload);
-    });
-    await event.listen<ModelCompleteEvent>("lekhok-model-complete", (message) => {
-      void handleModelComplete(message.payload);
     });
     await event.listen<CatalogDownloadEvent>(
       "lekhok-model-download",
@@ -8022,7 +7900,6 @@ async function init(): Promise<void> {
   await loadLocalPacks(false);
   await loadCatalog();
   await loadGhostMetrics(false);
-  await loadLocalModels(false);
   await wireTauriEvents();
   editor.focus();
 }

@@ -69,6 +69,20 @@ class ModelPackArchiveTest {
     }
 
     @Test
+    fun acceptsAndValidatesPromptFormat() {
+        val explicit = ModelPackArchive.verify(pack(manifestPromptFormat = "gemma3"), 4096)
+        assertTrue(explicit is ModelPackCheck.Valid)
+        assertEquals("gemma3", (explicit as ModelPackCheck.Valid).manifest.promptFormat)
+
+        val invalid = ModelPackArchive.verify(pack(manifestPromptFormat = "bogus"), 4096)
+        assertTrue(invalid is ModelPackCheck.Invalid)
+
+        val legacy = ModelPackArchive.verify(pack(id = "gemma-3-270m-it"), 4096)
+        assertTrue(legacy is ModelPackCheck.Valid)
+        assertEquals("gemma3", (legacy as ModelPackCheck.Valid).manifest.promptFormat)
+    }
+
+    @Test
     fun rejectsMalformedManifest() {
         assertTrue(
             ModelPackArchive.verify(pack(manifestText = "{"), 4096) is ModelPackCheck.Invalid,
@@ -96,6 +110,7 @@ class ModelPackArchiveTest {
         includeModel: Boolean = true,
         extraEntry: String? = null,
         manifestText: String? = null,
+        manifestPromptFormat: String? = null,
     ): File {
         val file = Files.createTempFile("lekhok-pack", ".lekhokmodel").toFile()
         files += file
@@ -110,6 +125,7 @@ class ModelPackArchiveTest {
                     put("minRamMb", minRamMb)
                     put("languages", JSONArray(languages))
                     put("capabilities", JSONArray(capabilities))
+                    if (manifestPromptFormat != null) put("promptFormat", manifestPromptFormat)
                 }.toString()
                 zip.putNextEntry(ZipEntry(ModelPackArchive.MANIFEST_ENTRY))
                 zip.write(text.toByteArray(Charsets.UTF_8))

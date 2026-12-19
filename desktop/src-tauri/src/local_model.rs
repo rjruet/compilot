@@ -5,7 +5,7 @@
 //! runtime is pinned to v1.0.0 / b1b770d and loaded only for an explicit action.
 
 use std::ffi::{CStr, CString};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lekhok_core::ai::{AiAction, AiActionRequest};
+use lekhok_core::download::{download_to_file, DownloadError, DownloadOptions};
 use lekhok_core::privacy::PrivacyPolicy;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -40,93 +41,25 @@ pub const LLAMA_UPSTREAM_CPU_PREFIX: &str = "ggml-cpu-";
 pub const LLAMA_UPSTREAM_OMP: &str = "libomp.dll";
 pub const IDLE_UNLOAD: Duration = Duration::from_secs(120);
 
-/// One downloadable model in the curated catalog. The hashes and sizes come
-/// from the publisher's file metadata; a download is installed only after the
-/// exact size and SHA-256 match.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CatalogModel {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub license: &'static str,
-    pub parameters: &'static str,
-    pub quantized_mb: u64,
-    pub min_ram_mb: u64,
-    pub languages: &'static [&'static str],
-    pub notes: &'static str,
-    pub url: &'static str,
-    pub bytes: u64,
-    pub sha256: &'static str,
-}
-
-/// Curated Qwen family, chosen to cover the same 0.6B-4B range the competitors
-/// ship. Qwen is Apache-2.0 and supports English and Bengali; the 0.6B entry is
-/// a low-RAM floor, not a quality claim.
-pub const CATALOG: &[CatalogModel] = &[
-    CatalogModel {
-        id: "qwen3-0.6b-q8_0",
-        name: "Qwen3 0.6B (Q8_0)",
-        license: "Apache-2.0",
-        parameters: "0.6B",
-        quantized_mb: 610,
-        min_ram_mb: 2048,
-        languages: &["en", "bn"],
-        notes: "Lowest RAM. Fast, but sentence quality is limited.",
-        url: "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf",
-        bytes: 639_446_688,
-        sha256: "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
-    },
-    CatalogModel {
-        id: "qwen3-1.7b-q8_0",
-        name: "Qwen3 1.7B (Q8_0)",
-        license: "Apache-2.0",
-        parameters: "1.7B",
-        quantized_mb: 1750,
-        min_ram_mb: 4096,
-        languages: &["en", "bn"],
-        notes: "Balanced default for 8 GB+ machines.",
-        url: "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf",
-        bytes: 1_834_426_016,
-        sha256: "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
-    },
-    CatalogModel {
-        id: "qwen3-4b-q4_k_m",
-        name: "Qwen3 4B (Q4_K_M)",
-        license: "Apache-2.0",
-        parameters: "4B",
-        quantized_mb: 2382,
-        min_ram_mb: 8192,
-        languages: &["en", "bn"],
-        notes: "Best local quality. Recommended for 16 GB+.",
-        url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
-        bytes: 2_497_280_256,
-        sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
-    },
-    CatalogModel {
-        id: "qwen2.5-1.5b-instruct-q4_k_m",
-        name: "Qwen2.5 1.5B Instruct (Q4_K_M)",
-        license: "Apache-2.0",
-        parameters: "1.5B",
-        quantized_mb: 1066,
-        min_ram_mb: 4096,
-        languages: &["en", "bn"],
-        notes: "Measured Bengali fallback; less fluent than Qwen3 at the same size.",
-        url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        bytes: 1_117_320_736,
-        sha256: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
-    },
-];
+/// Re-export the canonical catalog shared with Android and future shells.
+pub use lekhok_core::local_catalog::{catalog, CatalogModel};
+use lekhok_core::local_catalog::{prompt_format_for, render_prompt};
 
 /// Pick the entry that fits the machine. The 4B needs 16 GB for a good
 /// experience even though it can start on 8 GB; the 1.7B is the 8-12 GB default.
 pub fn recommended_catalog_model(total_ram_mb: u64) -> &'static CatalogModel {
-    if total_ram_mb >= 16_000 {
-        &CATALOG[2]
+    let id = if total_ram_mb >= 16_000 {
+        "qwen3-4b-q4_k_m"
     } else if total_ram_mb >= 6_000 {
-        &CATALOG[1]
+        "qwen3-1.7b-q8_0"
     } else {
-        &CATALOG[0]
-    }
+        "qwen3-0.6b-q8_0"
+    };
+    let models = &catalog().models;
+    models
+        .iter()
+        .find(|model| model.id == id)
+        .unwrap_or(&models[0])
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +73,8 @@ pub struct ModelPackManifest {
     pub min_ram_mb: u32,
     pub languages: Vec<String>,
     pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub prompt_format: String,
 }
 
 impl ModelPackManifest {
@@ -179,6 +114,7 @@ pub enum ModelPackError {
     InputTooLong,
     SensitiveContent,
     Busy,
+    Cancelled,
 }
 
 impl std::fmt::Display for ModelPackError {
@@ -216,6 +152,7 @@ impl std::fmt::Display for ModelPackError {
                 "That text looks like a card number or secret token, so local inference is refused."
             ),
             Self::Busy => write!(formatter, "A local model action is already running."),
+            Self::Cancelled => write!(formatter, "Download cancelled."),
         }
     }
 }
@@ -241,6 +178,8 @@ struct ManifestWire {
     min_ram_mb: u32,
     languages: Vec<String>,
     capabilities: Vec<String>,
+    #[serde(rename = "promptFormat", default)]
+    prompt_format: String,
 }
 
 pub fn parse_manifest(bytes: &[u8]) -> Result<ModelPackManifest, ModelPackError> {
@@ -271,13 +210,23 @@ fn validate_manifest(wire: ManifestWire) -> Result<ModelPackManifest, ModelPackE
         ));
     }
     if wire.bytes == 0 || wire.bytes > MAX_MODEL_BYTES {
-        return Err(invalid("model.bin size is invalid or exceeds 1.5 GB"));
+        return Err(invalid(
+            "model.bin size is invalid or exceeds the allowed model size",
+        ));
     }
     if wire.min_ram_mb == 0 || wire.min_ram_mb > 1_000_000 {
         return Err(invalid("manifest minRamMb must be positive and plausible"));
     }
     validate_string_list(&wire.languages, "languages", true)?;
     validate_string_list(&wire.capabilities, "capabilities", false)?;
+    let requested_format = wire.prompt_format.trim().to_ascii_lowercase();
+    if !requested_format.is_empty() && !catalog().prompt_formats.contains_key(&requested_format) {
+        return Err(invalid(format!(
+            "manifest promptFormat \"{}\" is not supported",
+            wire.prompt_format
+        )));
+    }
+    let prompt_format = prompt_format_for(&wire.id, &requested_format);
     Ok(ModelPackManifest {
         schema: wire.schema,
         id: wire.id.trim().to_string(),
@@ -287,6 +236,7 @@ fn validate_manifest(wire: ManifestWire) -> Result<ModelPackManifest, ModelPackE
         min_ram_mb: wire.min_ram_mb,
         languages: wire.languages,
         capabilities: wire.capabilities,
+        prompt_format,
     })
 }
 
@@ -1058,11 +1008,6 @@ pub fn available_disk_bytes(_path: &Path) -> Result<u64, ModelPackError> {
 
 // --- Prompt parity with Android --------------------------------------------
 
-const LOCAL_SYSTEM_PROMPT: &str = "You are Lekhok, a private writing assistant \
-inside a keyboard. Always answer in the same language(s) as the input, including \
-mixed-language text. Return only the requested text, with no explanation. \
-Example: input: আমি আজ খুব খুশি। output: আমি আজ অত্যন্ত আনন্দিত।";
-
 pub fn local_instruction(action: AiAction, custom: Option<&str>) -> Result<String, ModelPackError> {
     let instruction = match action {
         AiAction::Rewrite => "Rewrite the following text clearly while preserving its meaning.",
@@ -1087,30 +1032,32 @@ pub fn local_instruction(action: AiAction, custom: Option<&str>) -> Result<Strin
     Ok(instruction.to_string())
 }
 
-pub fn local_prompt(
+pub fn local_prompt_for_format(
+    format_key: &str,
     action: AiAction,
     text: &str,
     custom: Option<&str>,
 ) -> Result<String, ModelPackError> {
     let instruction = local_instruction(action, custom)?;
-    Ok(format!(
-        "<|im_start|>system\n{LOCAL_SYSTEM_PROMPT}<|im_end|>\n<|im_start|>user\n{instruction}\n\n{text}<|im_end|>\n<|im_start|>assistant\n"
-    ))
+    let system = catalog().system_prompt.as_str();
+    render_prompt(format_key, system, &instruction, text).ok_or_else(|| {
+        invalid(format!(
+            "unsupported local prompt format \"{}\"",
+            format_key
+        ))
+    })
 }
 
-pub fn clean_local_output(output: &str) -> String {
-    let mut output = output
-        .split_once("<|im_end|>")
-        .map(|(head, _)| head)
-        .unwrap_or(output)
-        .trim()
-        .to_string();
-    output = output
-        .split_once("<|endoftext|>")
-        .map(|(head, _)| head)
-        .unwrap_or(&output)
-        .trim()
-        .to_string();
+pub fn local_prompt(
+    action: AiAction,
+    text: &str,
+    custom: Option<&str>,
+) -> Result<String, ModelPackError> {
+    local_prompt_for_format("chatml", action, text, custom)
+}
+
+pub fn clean_local_output_for(format_key: &str, output: &str) -> String {
+    let mut output = lekhok_core::local_catalog::clean_output(format_key, output);
     if output.starts_with("```") && output.ends_with("```") {
         if let Some(first_newline) = output.find('\n') {
             output = output[first_newline + 1..].trim_end().to_string();
@@ -1121,6 +1068,10 @@ pub fn clean_local_output(output: &str) -> String {
         }
     }
     output.chars().take(20_000).collect()
+}
+
+pub fn clean_local_output(output: &str) -> String {
+    clean_local_output_for("chatml", output)
 }
 
 fn required_language(action: AiAction, text: &str) -> &'static str {
@@ -1481,13 +1432,20 @@ impl LoadedModel {
     }
 
     fn generate(&mut self, prompt: &str, max_tokens: usize) -> Result<String, ModelPackError> {
-        self.generate_streaming(prompt, max_tokens, &mut |_| {}, &AtomicBool::new(false))
+        self.generate_streaming(
+            prompt,
+            max_tokens,
+            "chatml",
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
     }
 
     fn generate_streaming(
         &mut self,
         prompt: &str,
         max_tokens: usize,
+        format_key: &str,
         on_piece: &mut dyn FnMut(&str),
         cancel: &AtomicBool,
     ) -> Result<String, ModelPackError> {
@@ -1652,7 +1610,7 @@ impl LoadedModel {
         }
         unsafe { (self.api.sampler_free)(sampler) };
         let output = String::from_utf8_lossy(&output).to_string();
-        let output = clean_local_output(&output);
+        let output = clean_local_output_for(format_key, &output);
         if output.is_empty() {
             Err(ModelPackError::RuntimeUnavailable(
                 "the local model returned no text.".to_string(),
@@ -1845,80 +1803,68 @@ pub struct LocalModelRuntime {
     store: ModelPackStore,
     state: Mutex<RuntimeState>,
     busy: AtomicBool,
+    catalog_cancel: AtomicBool,
     gpu_enabled: AtomicBool,
+}
+
+fn catalog_part_name(entry: &CatalogModel) -> String {
+    let id: String = entry
+        .id
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_') {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .take(64)
+        .collect();
+    let hash_prefix: String = entry.sha256.chars().take(16).collect();
+    format!(".{id}-{hash_prefix}.part")
+}
+
+fn catalog_download_error(error: DownloadError) -> ModelPackError {
+    match error {
+        DownloadError::Cancelled => ModelPackError::Cancelled,
+        other => invalid(other.to_string()),
+    }
 }
 
 fn download_catalog_entry(
     app: &AppHandle,
     entry: &CatalogModel,
     target: &Path,
+    part_path: &Path,
+    cancel: &AtomicBool,
 ) -> Result<(), ModelPackError> {
-    let agent = lekhok_core::ai::http_agent();
-    let response = agent
-        .get(entry.url)
-        .timeout(Duration::from_secs(60))
-        .call()
-        .map_err(|error| invalid(format!("could not download {}: {error}", entry.name)))?;
-    let mut reader = response.into_reader();
-    let mut file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(target)
-        .map_err(|error| io_error("could not create the model download", error))?;
-    let mut hasher = Sha256::new();
-    let mut downloaded = 0u64;
-    let mut buffer = [0u8; 64 * 1024];
-    let mut last_emit = Instant::now();
-    loop {
-        let read = reader
-            .read(&mut buffer)
-            .map_err(|error| io_error("could not read the model download", error))?;
-        if read == 0 {
-            break;
-        }
-        downloaded = downloaded
-            .checked_add(read as u64)
-            .ok_or_else(|| invalid("model download size overflow"))?;
-        if downloaded > entry.bytes {
-            return Err(invalid("model download exceeded the expected size"));
-        }
-        file.write_all(&buffer[..read])
-            .map_err(|error| io_error("could not write the model download", error))?;
-        hasher.update(&buffer[..read]);
-        if last_emit.elapsed() >= Duration::from_millis(250) {
-            let _ = app.emit(
-                "lekhok-model-download",
-                serde_json::json!({
-                    "id": entry.id,
-                    "phase": "downloading",
-                    "downloaded": downloaded,
-                    "total": entry.bytes,
-                }),
-            );
-            last_emit = Instant::now();
-        }
-    }
-    file.sync_all()
-        .map_err(|error| io_error("could not flush the model download", error))?;
-    drop(file);
-    if downloaded != entry.bytes {
-        return Err(invalid(format!(
-            "model download is {downloaded} bytes, expected {}",
-            entry.bytes
-        )));
-    }
-    let digest = hasher.finalize();
-    let actual = hex_digest(digest.as_slice());
-    if !actual.eq_ignore_ascii_case(entry.sha256) {
-        return Err(invalid("model download failed SHA-256 verification"));
-    }
+    let version = env!("CARGO_PKG_VERSION");
+    let user_agent = format!("Lekhok/{version}");
+    let mut options = DownloadOptions::new(&entry.url, target, part_path, entry.bytes);
+    options.expected_bytes = Some(entry.bytes);
+    options.expected_sha256 = Some(entry.sha256.as_str());
+    options.user_agent = &user_agent;
+    options.cancel = Some(cancel);
+    options.max_attempts = 5;
+    options.read_timeout = Duration::from_secs(45);
+    let mut progress = |downloaded: u64, total: u64| {
+        let _ = app.emit(
+            "lekhok-model-download",
+            serde_json::json!({
+                "id": &entry.id,
+                "phase": "downloading",
+                "downloaded": downloaded,
+                "total": if total == 0 { entry.bytes } else { total },
+            }),
+        );
+    };
+    let outcome = download_to_file(&options, &mut progress).map_err(catalog_download_error)?;
     let _ = app.emit(
         "lekhok-model-download",
         serde_json::json!({
-            "id": entry.id,
+            "id": &entry.id,
             "phase": "verified",
-            "downloaded": downloaded,
+            "downloaded": outcome.bytes,
             "total": entry.bytes,
         }),
     );
@@ -1929,16 +1875,18 @@ fn write_catalog_pack(
     entry: &CatalogModel,
     model_path: &Path,
     pack_path: &Path,
+    cancel: Option<&AtomicBool>,
 ) -> Result<(), ModelPackError> {
     let manifest = serde_json::json!({
         "schema": 1u32,
-        "id": entry.id,
+        "id": &entry.id,
         "version": "1",
-        "sha256": entry.sha256,
+        "sha256": &entry.sha256,
         "bytes": entry.bytes,
         "minRamMb": entry.min_ram_mb,
-        "languages": entry.languages,
-        "capabilities": ["assist", "rewrite", "expand", "shorten", "grammar", "translate", "custom"],
+        "languages": &entry.languages,
+        "capabilities": &entry.capabilities,
+        "promptFormat": &entry.prompt_format,
     });
     let manifest_bytes = serde_json::to_vec(&manifest)
         .map_err(|_| invalid("could not serialize the catalog manifest"))?;
@@ -1956,8 +1904,20 @@ fn write_catalog_pack(
         .map_err(|error| invalid(format!("could not start the pack model: {error}")))?;
     let mut model = File::open(model_path)
         .map_err(|error| io_error("could not open the downloaded model", error))?;
-    std::io::copy(&mut model, &mut zip)
-        .map_err(|error| io_error("could not add the model to the pack", error))?;
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            return Err(ModelPackError::Cancelled);
+        }
+        let read = model
+            .read(&mut buffer)
+            .map_err(|error| io_error("could not read the downloaded model", error))?;
+        if read == 0 {
+            break;
+        }
+        zip.write_all(&buffer[..read])
+            .map_err(|error| io_error("could not add the model to the pack", error))?;
+    }
     zip.finish()
         .map_err(|error| invalid(format!("could not finish the pack: {error}")))?;
     Ok(())
@@ -1981,7 +1941,29 @@ impl LocalModelRuntime {
                 last_used: None,
             }),
             busy: AtomicBool::new(false),
+            catalog_cancel: AtomicBool::new(false),
             gpu_enabled: AtomicBool::new(false),
+        }
+    }
+
+    pub fn cancel_catalog_install(&self) -> bool {
+        let was_busy = self.busy.load(Ordering::SeqCst);
+        self.catalog_cancel.store(true, Ordering::SeqCst);
+        was_busy
+    }
+
+    fn cleanup_stale_catalog_temps(&self) {
+        let mut roots = vec![self.store.root.clone(), self.store.runtime_dir()];
+        for root in roots.drain(..) {
+            let Ok(entries) = fs::read_dir(&root) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with(".catalog-") || name.starts_with(".import-") {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
         }
     }
 
@@ -2048,7 +2030,9 @@ impl LocalModelRuntime {
         if self.busy.swap(true, Ordering::SeqCst) {
             return Err(ModelPackError::Busy);
         }
+        self.catalog_cancel.store(false, Ordering::SeqCst);
         let result = self.install_catalog_inner(app, id);
+        self.catalog_cancel.store(false, Ordering::SeqCst);
         self.busy.store(false, Ordering::SeqCst);
         result
     }
@@ -2058,7 +2042,8 @@ impl LocalModelRuntime {
         app: &AppHandle,
         id: &str,
     ) -> Result<ModelPackManifest, ModelPackError> {
-        let entry = CATALOG
+        let entry = catalog()
+            .models
             .iter()
             .find(|model| model.id == id)
             .ok_or_else(|| invalid("that model is not in the curated catalog"))?;
@@ -2089,30 +2074,63 @@ impl LocalModelRuntime {
             .map_err(|error| io_error("could not create model store", error))?;
         fs::create_dir_all(self.store.runtime_dir())
             .map_err(|error| io_error("could not create model cache", error))?;
+        self.cleanup_stale_catalog_temps();
+        if self.catalog_cancel.load(Ordering::SeqCst) {
+            return Err(ModelPackError::Cancelled);
+        }
         let nonce = format!("{}-{}", std::process::id(), unix_now_nanos());
         let download = self.store.root.join(format!(".catalog-{nonce}.gguf"));
         let pack = self
             .store
             .root
             .join(format!(".catalog-{nonce}.lekhokmodel"));
+        let part = self.store.root.join(catalog_part_name(entry));
 
-        if let Err(error) = download_catalog_entry(app, entry, &download) {
+        if let Err(error) =
+            download_catalog_entry(app, entry, &download, &part, &self.catalog_cancel)
+        {
             let _ = fs::remove_file(&download);
             return Err(error);
         }
-        let pack_result = write_catalog_pack(entry, &download, &pack);
+        if self.catalog_cancel.load(Ordering::SeqCst) {
+            let _ = fs::remove_file(&download);
+            return Err(ModelPackError::Cancelled);
+        }
+        let _ = app.emit(
+            "lekhok-model-download",
+            serde_json::json!({
+                "id": &entry.id,
+                "phase": "packing",
+                "downloaded": entry.bytes,
+                "total": entry.bytes,
+            }),
+        );
+        let pack_result = write_catalog_pack(entry, &download, &pack, Some(&self.catalog_cancel));
         let _ = fs::remove_file(&download);
         if let Err(error) = pack_result {
             let _ = fs::remove_file(&pack);
             return Err(error);
         }
+        if self.catalog_cancel.load(Ordering::SeqCst) {
+            let _ = fs::remove_file(&pack);
+            return Err(ModelPackError::Cancelled);
+        }
+        let _ = app.emit(
+            "lekhok-model-download",
+            serde_json::json!({
+                "id": &entry.id,
+                "phase": "installing",
+                "downloaded": entry.bytes,
+                "total": entry.bytes,
+            }),
+        );
         let result = self.store.install(&pack);
         let _ = fs::remove_file(&pack);
         if let Ok(manifest) = &result {
             let _ = app.emit(
                 "lekhok-model-download",
                 serde_json::json!({
-                    "id": entry.id,
+                    "id": &entry.id,
                     "phase": "installed",
                     "model": manifest.key(),
                 }),
@@ -2264,7 +2282,12 @@ impl LocalModelRuntime {
             });
         }
         let model_path = self.store.ensure_model_file(&pack)?;
-        let prompt = local_prompt(request.action, text, request.instruction.as_deref())?;
+        let prompt = local_prompt_for_format(
+            &pack.manifest.prompt_format,
+            request.action,
+            text,
+            request.instruction.as_deref(),
+        )?;
         let started = Instant::now();
         let mut state = self
             .state
@@ -2284,7 +2307,13 @@ impl LocalModelRuntime {
             .loaded
             .as_mut()
             .ok_or_else(|| ModelPackError::RuntimeUnavailable("local model is not loaded.".into()))?
-            .generate_streaming(&prompt, max_tokens, on_piece, cancel)?;
+            .generate_streaming(
+                &prompt,
+                max_tokens,
+                &pack.manifest.prompt_format,
+                on_piece,
+                cancel,
+            )?;
         state.last_used = Some(Instant::now());
         Ok(LocalModelResult {
             text: output,
@@ -2337,14 +2366,14 @@ mod tests {
     #[test]
     fn catalog_entries_are_well_formed_and_https() {
         let mut ids = std::collections::HashSet::new();
-        for entry in CATALOG {
-            assert!(ids.insert(entry.id), "duplicate id {}", entry.id);
+        for entry in &catalog().models {
+            assert!(ids.insert(entry.id.clone()), "duplicate id {}", entry.id);
             assert!(entry.url.starts_with("https://"));
             assert!(entry.bytes > 0);
             assert_eq!(entry.sha256.len(), 64);
             assert!(entry.sha256.chars().all(|ch| ch.is_ascii_hexdigit()));
             assert!(entry.min_ram_mb >= 1024);
-            assert!(entry.languages.contains(&"en"));
+            assert!(entry.languages.contains(&"en".to_string()));
             let exact = entry.bytes / (1024 * 1024);
             assert!(
                 entry.quantized_mb.abs_diff(exact) <= 2,
@@ -2490,19 +2519,32 @@ mod tests {
         let bytes = b"tiny model bytes".len() as u64;
         let digest = Sha256::digest(b"tiny model bytes");
         let entry = CatalogModel {
-            id: "test-catalog",
-            name: "Test",
-            license: "Apache-2.0",
-            parameters: "0",
+            id: "test-catalog".into(),
+            name: "Test".into(),
+            family: "qwen2.5".into(),
+            prompt_format: "chatml".into(),
+            license: "Apache-2.0".into(),
+            license_url: "https://www.apache.org/licenses/LICENSE-2.0".into(),
+            parameters: "0".into(),
+            quantization: "test".into(),
             quantized_mb: 0,
             min_ram_mb: 1024,
-            languages: &["en"],
-            notes: "test",
-            url: "https://example.invalid/test.gguf",
+            languages: vec!["en".into()],
+            capabilities: vec![
+                "assist".into(),
+                "rewrite".into(),
+                "expand".into(),
+                "shorten".into(),
+                "grammar".into(),
+                "translate".into(),
+                "custom".into(),
+            ],
+            notes: "test".into(),
+            url: "https://example.invalid/test.gguf".into(),
             bytes,
-            sha256: Box::leak(hex_digest(digest.as_slice()).into_boxed_str()),
+            sha256: hex_digest(digest.as_slice()),
         };
-        write_catalog_pack(&entry, &model, &pack).expect("pack");
+        write_catalog_pack(&entry, &model, &pack, None).expect("pack");
         let out = dir.join("out.gguf");
         let manifest = verify_archive(&pack, 8192, &out).expect("verify");
         assert_eq!(manifest.id, "test-catalog");
@@ -2773,6 +2815,52 @@ mod tests {
         assert!(prompt.ends_with("<|im_start|>assistant\n"));
         assert!(prompt.contains("Example: input: আমি আজ খুব খুশি। output: আমি আজ অত্যন্ত আনন্দিত।"));
         assert_eq!(clean_local_output("  নতুন লেখা\n<|im_end|>"), "নতুন লেখা");
+    }
+
+    #[test]
+    fn prompt_formats_cover_qwen_llama_and_gemma() {
+        let qwen = local_prompt_for_format("chatml", AiAction::Rewrite, "hello", None).unwrap();
+        assert!(qwen.contains("<|im_start|>assistant"));
+        let llama = local_prompt_for_format("llama3", AiAction::Rewrite, "hello", None).unwrap();
+        assert!(llama.contains("<|start_header_id|>assistant<|end_header_id|>"));
+        assert_eq!(
+            clean_local_output_for("llama3", "answer<|eot_id|>trailing"),
+            "answer"
+        );
+        let gemma = local_prompt_for_format("gemma3", AiAction::Rewrite, "hello", None).unwrap();
+        assert!(gemma.contains("<start_of_turn>model"));
+        assert_eq!(
+            clean_local_output_for("gemma3", "answer<end_of_turn>trailing"),
+            "answer"
+        );
+        assert!(local_prompt_for_format("unknown", AiAction::Rewrite, "hello", None).is_err());
+    }
+
+    #[test]
+    fn manifest_prompt_format_is_optional_and_validated() {
+        let model = b"model";
+        let digest = hex_digest(&Sha256::digest(model));
+        let with_format = format!(
+            r#"{{"schema":1,"id":"qwen-test","version":"1.0.0","sha256":"{digest}","bytes":{},"minRamMb":512,"languages":["en"],"capabilities":["rewrite"],"promptFormat":"gemma3"}}"#,
+            model.len()
+        );
+        let manifest = parse_manifest(with_format.as_bytes()).unwrap();
+        assert_eq!(manifest.prompt_format, "gemma3");
+
+        let legacy = format!(
+            r#"{{"schema":1,"id":"legacy-llama3.2-1b","version":"1.0.0","sha256":"{digest}","bytes":{},"minRamMb":512,"languages":["en"],"capabilities":["rewrite"]}}"#,
+            model.len()
+        );
+        assert_eq!(
+            parse_manifest(legacy.as_bytes()).unwrap().prompt_format,
+            "llama3"
+        );
+
+        let invalid = format!(
+            r#"{{"schema":1,"id":"qwen-test","version":"1.0.0","sha256":"{digest}","bytes":{},"minRamMb":512,"languages":["en"],"capabilities":["rewrite"],"promptFormat":"bogus"}}"#,
+            model.len()
+        );
+        assert!(parse_manifest(invalid.as_bytes()).is_err());
     }
 
     #[test]

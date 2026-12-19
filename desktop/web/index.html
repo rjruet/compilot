@@ -1009,16 +1009,26 @@
             </section>
 
             <section class="settings-panel" data-settings-panel="local-ai" role="region" aria-label="Local AI Model" hidden>
-              <section class="sheet-section" id="catalogSection">
+              <section class="sheet-section" id="localModelSection">
                 <div class="sheet-section-head">
-                  <h3>Recommended on-device model</h3>
-                  <span class="muted">One click · SHA-256 verified · runs on this PC</span>
+                  <h3>Local AI models</h3>
+                  <span class="muted">One shared catalog · direct downloads · SHA-256 verified · runs on this PC</span>
                 </div>
                 <p class="ai-note">
-                  The same Qwen-family models the competitors ship. The recommended
-                  row fits this PC's RAM. Nothing is downloaded until you click Install.
+                  Recommended, free on-device and imported models share one list and
+                  one verified download source. The recommended model fits this PC's
+                  RAM. Nothing is downloaded or installed until you choose it, and the
+                  model runs offline on the bundled llama.cpp runtime.
                 </p>
-                <div class="local-model-list" id="catalogList"></div>
+                <div class="local-runtime">
+                  <span id="localPackRuntimeState">Checking pinned llama.cpp runtime…</span>
+                  <div class="pause-group">
+                    <button class="ghost" id="localPackInstall" type="button">Import pack…</button>
+                    <button class="ghost" id="localPackRefresh" type="button">Refresh</button>
+                    <button class="ghost" id="localPackUnload" type="button">Unload now</button>
+                  </div>
+                </div>
+                <div class="local-model-list" id="localModelList"></div>
                 <div class="download-progress" id="catalogProgressWrap" hidden>
                   <div class="download-bar"><span id="catalogProgressBar"></span></div>
                   <span class="muted" id="catalogProgressText">Starting…</span>
@@ -1037,52 +1047,6 @@
                     </small>
                   </span>
                 </label>
-              </section>
-
-              <section class="sheet-section" id="localPackSection">
-                <div class="sheet-section-head">
-                  <h3>Verified local model packs</h3>
-                  <span class="muted">`.lekhokmodel` · SHA-256 verified · user-supplied and unsigned</span>
-                </div>
-                <p class="ai-note">
-                  Install one or more Android-compatible model packs. The ZIP must contain exactly
-                  <code>manifest.json</code> and <code>model.bin</code>. Ollama below remains a separate option.
-                </p>
-                <div class="local-runtime">
-                  <span id="localPackRuntimeState">Checking pinned llama.cpp runtime…</span>
-                  <div class="pause-group">
-                    <button class="ghost" id="localPackInstall" type="button">Install pack…</button>
-                    <button class="ghost" id="localPackRefresh" type="button">Refresh</button>
-                    <button class="ghost" id="localPackUnload" type="button">Unload now</button>
-                  </div>
-                </div>
-                <div class="local-model-list" id="localPackList"></div>
-                <p class="ai-note" id="localPackStatus" role="status" aria-live="polite">
-                  No model is loaded until you run an explicit action.
-                </p>
-              </section>
-
-              <section class="sheet-section" id="localModelSection">
-                <div class="sheet-section-head">
-                  <h3>Free on-device model</h3>
-                  <span class="muted">Download once; it runs on your CPU. No key, no cloud.</span>
-                </div>
-                <div class="local-runtime">
-                  <span id="localRuntimeState">Checking for Ollama…</span>
-                  <div class="pause-group">
-                    <button class="ghost" id="localCheck" type="button">Check again</button>
-                    <button class="ghost" id="localGetRuntime" type="button">Get Ollama</button>
-                  </div>
-                </div>
-                <div class="local-model-list" id="localModelList"></div>
-                <div class="download-progress" id="localProgressWrap" hidden>
-                  <div class="download-bar"><span id="localProgressBar"></span></div>
-                  <span class="muted" id="localProgressText">Starting…</span>
-                </div>
-                <p class="ai-note" id="localModelStatus">
-                  Ollama is the free runtime that serves these models on localhost.
-                  Lekhok downloads only the model you pick; nothing is uploaded.
-                </p>
               </section>
             </section>
 

@@ -34,6 +34,10 @@ pub struct ReportIssue {
     pub app_id: String,
     pub at_unix: u64,
     pub message: String,
+    #[serde(default)]
+    pub app_version: String,
+    #[serde(default)]
+    pub build: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -175,17 +179,47 @@ pub fn dedupe_search_query(issue_id: &str) -> String {
     format!("repo:{GITHUB_REPO} in:body \"{}\"", issue_marker(issue_id))
 }
 
+/// Internal issue codes and actions are app-generated identifiers, not free
+/// text. Validate them with a strict allowlist so the generic long-token
+/// scrubber does not turn valid codes like `dictionary.external-selection`
+/// into `[redacted-token]`, while URLs, paths and token-looking prefixes are
+/// still rejected.
+fn safe_identifier(input: &str, max_len: usize) -> String {
+    let trimmed = input.trim();
+    let cleaned: String = trimmed
+        .chars()
+        .take(max_len)
+        .take_while(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+        .collect();
+    if cleaned.is_empty() || cleaned.len() != trimmed.chars().count().min(max_len) {
+        return String::new();
+    }
+    let first = cleaned.as_bytes().first().copied().unwrap_or_default();
+    if !first.is_ascii_alphanumeric() {
+        return String::new();
+    }
+    let lowered = cleaned.to_ascii_lowercase();
+    if lowered.starts_with("sk-")
+        || lowered.starts_with("aiza")
+        || lowered.starts_with("ghp_")
+        || lowered.starts_with("github_pat_")
+    {
+        return String::new();
+    }
+    cleaned
+}
+
 /// Build the metadata-only GitHub issue for one collected issue.
 pub fn build_issue_report(context: &ReportContext, issue: &ReportIssue) -> ReportDraft {
     let issue_id = safe_issue_id(&issue.id);
-    let code = scrub_metadata_text(&issue.code, 64);
+    let code = safe_identifier(&issue.code, 64);
     let code = if code.is_empty() {
         "unknown".to_string()
     } else {
         code
     };
     let severity = normalize_severity(&issue.severity);
-    let action = scrub_metadata_text(&issue.action, 40);
+    let action = safe_identifier(&issue.action, 40);
     let action = if action.is_empty() {
         "-".to_string()
     } else {
@@ -205,7 +239,17 @@ pub fn build_issue_report(context: &ReportContext, issue: &ReportIssue) -> Repor
     } else {
         "Desktop"
     };
-    let version = truncate_utf8_bytes(context.app_version.trim(), 48);
+    let version_text = if issue.app_version.trim().is_empty() {
+        context.app_version.trim()
+    } else {
+        issue.app_version.trim()
+    };
+    let version = truncate_utf8_bytes(version_text, 48);
+    let build_text = if issue.build.trim().is_empty() {
+        context.build.trim()
+    } else {
+        issue.build.trim()
+    };
     let title = truncate_utf8_bytes(
         &format!("[{platform}] Lekhok {version} issue: {code}"),
         MAX_TITLE_BYTES,
@@ -229,10 +273,7 @@ pub fn build_issue_report(context: &ReportContext, issue: &ReportIssue) -> Repor
         message
     ));
     body.push_str("### Environment\n");
-    body.push_str(&format!(
-        "- App version: {}\n",
-        truncate_utf8_bytes(&context.app_version, 48)
-    ));
+    body.push_str(&format!("- App version: {}\n", version));
     body.push_str(&format!(
         "- OS: {} ({})\n",
         truncate_utf8_bytes(&context.os, 24),
@@ -240,7 +281,7 @@ pub fn build_issue_report(context: &ReportContext, issue: &ReportIssue) -> Repor
     ));
     body.push_str(&format!(
         "- Build: {}\n",
-        truncate_utf8_bytes(&context.build, 24)
+        truncate_utf8_bytes(build_text, 24)
     ));
     body.push_str(&format!(
         "- Generated: {}\n\n",
@@ -699,7 +740,58 @@ mod tests {
             app_id: "chrome".into(),
             at_unix: 1_700_000_000,
             message: message.into(),
+            app_version: String::new(),
+            build: String::new(),
         }
+    }
+
+    #[test]
+    fn issue_code_allowlist_preserves_valid_codes_and_rejects_tokens() {
+        let issue = ReportIssue {
+            code: "dictionary.external-selection".into(),
+            action: "dictionary".into(),
+            ..sample_issue("ordinary failure")
+        };
+        let draft = build_issue_report(&sample_context(), &issue);
+        assert!(draft.title.contains("dictionary.external-selection"));
+        assert!(draft.body.contains("Code: `dictionary.external-selection`"));
+        assert!(draft.body.contains("Action: `dictionary`"));
+        assert!(!draft.body.contains("[redacted-token]"));
+
+        for bad in [
+            "sk-abcdefghijklmnopqrstuvwxyz0123456789",
+            "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+            "https://example.test/code",
+            "path/to/file",
+        ] {
+            let issue = ReportIssue {
+                code: bad.into(),
+                action: bad.into(),
+                ..sample_issue("ordinary failure")
+            };
+            let draft = build_issue_report(&sample_context(), &issue);
+            assert!(draft.body.contains("Code: `unknown`"), "{bad}");
+            assert!(draft.body.contains("Action: `-`"), "{bad}");
+        }
+
+        let message = "token dictionary.external-selection abcdefghijklmnopqrstuvwxyz0123456789";
+        let draft = build_issue_report(&sample_context(), &sample_issue(message));
+        assert!(draft.body.contains("[redacted-token]"));
+        assert!(!draft.body.contains("abcdefghijklmnopqrstuvwxyz0123456789"));
+    }
+
+    #[test]
+    fn issue_report_prefers_event_time_version_and_build() {
+        let issue = ReportIssue {
+            app_version: "0.1.27-preview".into(),
+            build: "debug".into(),
+            ..sample_issue("queued failure")
+        };
+        let draft = build_issue_report(&sample_context(), &issue);
+        assert!(draft.title.contains("0.1.27-preview"));
+        assert!(!draft.title.contains("0.1.29"));
+        assert!(draft.body.contains("App version: 0.1.27-preview"));
+        assert!(draft.body.contains("Build: debug"));
     }
 
     #[test]
