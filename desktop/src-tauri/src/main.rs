@@ -50,6 +50,9 @@ static MEANING_LOOKUP_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// Latest popup frame (loading/result/error). The popup page can pull this on
 /// load so the first shortcut after launch/reload never loses the payload.
 static MEANING_POPUP_PAYLOAD: Mutex<Option<serde_json::Value>> = Mutex::new(None);
+/// A popup hides on the foreground move only after two consecutive watcher
+/// polls (~400 ms); a single transient UIA focus handoff must not close it.
+const MEANING_FOREGROUND_LOST_POLLS: u32 = 2;
 
 fn store_meaning_payload(payload: &serde_json::Value) {
     if let Ok(mut slot) = MEANING_POPUP_PAYLOAD.lock() {
@@ -340,9 +343,14 @@ fn meaning_foreground_lost(foreground: Option<u32>, owner_pid: Option<u32>) -> b
     )
 }
 
+fn meaning_foreground_lost_confirmed(consecutive_lost_polls: u32) -> bool {
+    consecutive_lost_polls >= MEANING_FOREGROUND_LOST_POLLS
+}
+
 fn start_meaning_watcher(app: &tauri::AppHandle, generation: u64, owner_pid: Option<u32>) {
     let watcher_app = app.clone();
     std::thread::spawn(move || {
+        let mut lost_polls = 0u32;
         for _ in 0..300 {
             std::thread::sleep(Duration::from_millis(200));
             if MEANING_POPUP_GENERATION.load(Ordering::SeqCst) != generation {
@@ -356,6 +364,10 @@ fn start_meaning_watcher(app: &tauri::AppHandle, generation: u64, owner_pid: Opt
                 break;
             }
             if meaning_foreground_lost(assist::foreground_process_id(), owner_pid) {
+                lost_polls = lost_polls.saturating_add(1);
+                if !meaning_foreground_lost_confirmed(lost_polls) {
+                    continue;
+                }
                 // Invalidate immediately on the watcher thread so an in-flight
                 // capture or network stage can never emit a stale result while
                 // the hide callback waits for the main thread.
@@ -369,6 +381,8 @@ fn start_meaning_watcher(app: &tauri::AppHandle, generation: u64, owner_pid: Opt
                     }
                 });
                 break;
+            } else {
+                lost_polls = 0;
             }
         }
     });
@@ -1908,6 +1922,7 @@ async fn compute_definition(
         )
     };
     if !meanings_enabled && !google_enabled {
+        assist::trace_meaning("stage=disabled");
         return Ok(DefinitionResult {
             source: "none".into(),
             query,
@@ -1918,6 +1933,7 @@ async fn compute_definition(
         });
     }
     if meaning_lookup_stale(generation) {
+        assist::trace_meaning("stage=cancelled");
         return Ok(cancelled_definition(query));
     }
 
@@ -1928,6 +1944,7 @@ async fn compute_definition(
         dictionary.lookup(&query)
     };
     if let Some((status, entries)) = local {
+        assist::trace_meaning("stage=local");
         return Ok(DefinitionResult {
             source: "local".into(),
             query,
@@ -1942,6 +1959,7 @@ async fn compute_definition(
         dictionary.shared_lookup(&query)
     };
     if let Some((status, entries)) = shared {
+        assist::trace_meaning("stage=shared");
         return Ok(DefinitionResult {
             source: "shared".into(),
             query,
@@ -1953,6 +1971,7 @@ async fn compute_definition(
     }
 
     if incognito {
+        assist::trace_meaning("stage=incognito");
         return Ok(DefinitionResult {
             source: "none".into(),
             query,
@@ -1968,6 +1987,7 @@ async fn compute_definition(
     // to step 3.
     if google_enabled {
         if meaning_lookup_stale(generation) {
+            assist::trace_meaning("stage=cancelled");
             return Ok(cancelled_definition(query));
         }
         let query_for_translate = query.clone();
@@ -1976,10 +1996,12 @@ async fn compute_definition(
         })
         .await;
         if meaning_lookup_stale(generation) {
+            assist::trace_meaning("stage=cancelled");
             return Ok(cancelled_definition(query));
         }
         if let Ok(Ok(output)) = translated {
             if !output.translation.trim().is_empty() {
+                assist::trace_meaning("stage=google-ok");
                 return Ok(DefinitionResult {
                     source: "google_translate".into(),
                     query,
@@ -1993,8 +2015,10 @@ async fn compute_definition(
                 });
             }
         }
+        assist::trace_meaning("stage=google-failed");
     }
     if meaning_lookup_stale(generation) {
+        assist::trace_meaning("stage=cancelled");
         return Ok(cancelled_definition(query));
     }
 
@@ -2005,6 +2029,7 @@ async fn compute_definition(
             .try_state::<Arc<local_model::LocalModelRuntime>>()
             .is_some();
         if !runtime_ready {
+            assist::trace_meaning("stage=ai-runtime-unavailable");
             return Ok(DefinitionResult {
                 source: "none".into(),
                 query,
@@ -2017,6 +2042,7 @@ async fn compute_definition(
     } else {
         let config = load_ai_config(app);
         if !config.enabled || config.active_model().trim().is_empty() {
+            assist::trace_meaning("stage=ai-not-configured");
             return Ok(DefinitionResult {
                 source: "none".into(),
                 query,
@@ -2028,8 +2054,10 @@ async fn compute_definition(
     };
 
     if meaning_lookup_stale(generation) {
+        assist::trace_meaning("stage=cancelled");
         return Ok(cancelled_definition(query));
     }
+    assist::trace_meaning("stage=ai-request");
     let request = AiActionRequest {
         action: AiAction::Custom,
         text: query.clone(),
@@ -2042,28 +2070,38 @@ async fn compute_definition(
             .await
             .map_err(|error| format!("AI task failed: {error}"))?;
     if meaning_lookup_stale(generation) {
+        assist::trace_meaning("stage=cancelled");
         return Ok(cancelled_definition(query));
     }
     match result {
-        Ok(text) if !text.trim().is_empty() => Ok(DefinitionResult {
-            source: "ai".into(),
-            query,
-            text: text.trim().to_string(),
-            model: model_label,
-            ..Default::default()
-        }),
-        Ok(_) => Ok(DefinitionResult {
-            source: "none".into(),
-            query,
-            message: "The AI model returned no definition.".into(),
-            ..Default::default()
-        }),
-        Err(error) => Ok(DefinitionResult {
-            source: "none".into(),
-            query,
-            message: format!("Not in the local dictionary, and AI lookup failed: {error}"),
-            ..Default::default()
-        }),
+        Ok(text) if !text.trim().is_empty() => {
+            assist::trace_meaning("stage=ai-ok");
+            Ok(DefinitionResult {
+                source: "ai".into(),
+                query,
+                text: text.trim().to_string(),
+                model: model_label,
+                ..Default::default()
+            })
+        }
+        Ok(_) => {
+            assist::trace_meaning("stage=ai-empty");
+            Ok(DefinitionResult {
+                source: "none".into(),
+                query,
+                message: "The AI model returned no definition.".into(),
+                ..Default::default()
+            })
+        }
+        Err(error) => {
+            assist::trace_meaning("stage=ai-failed");
+            Ok(DefinitionResult {
+                source: "none".into(),
+                query,
+                message: format!("Not in the local dictionary, and AI lookup failed: {error}"),
+                ..Default::default()
+            })
+        }
     }
 }
 
@@ -7618,6 +7656,12 @@ mod shortcut_tests {
         assert!(!meaning_foreground_lost(Some(42), Some(42)));
         assert!(!meaning_foreground_lost(Some(std::process::id()), Some(42)));
         assert!(meaning_foreground_lost(Some(7), Some(42)));
+        // A single transient focus handoff does not close the popup; two
+        // consecutive watcher polls confirm a real foreground move.
+        assert!(!meaning_foreground_lost_confirmed(0));
+        assert!(!meaning_foreground_lost_confirmed(1));
+        assert!(meaning_foreground_lost_confirmed(2));
+        assert!(meaning_foreground_lost_confirmed(3));
     }
 
     #[test]

@@ -54,6 +54,25 @@ const FOCUS_CONTEXT_CHARS: i32 = 8000;
 /// call, while `pause` still protects a slow or metered endpoint.
 const AI_IDLE: Duration = Duration::from_millis(120);
 const AI_MIN_INTERVAL: Duration = Duration::from_millis(150);
+/// Automatic local generation is heavier than the cloud path. The background
+/// ghost/proofread pass waits for a real pause before waking the model, and
+/// needs a longer pause before starting a cold model load. Explicit actions
+/// (Suggest now, caret menu, meaning lookup, translation) bypass these gates.
+const LOCAL_AI_IDLE_INSTANT: Duration = Duration::from_millis(350);
+const LOCAL_AI_IDLE_BALANCED: Duration = Duration::from_millis(600);
+const LOCAL_AI_IDLE_PAUSE: Duration = Duration::from_millis(1_500);
+const LOCAL_AI_COLD_IDLE: Duration = Duration::from_millis(1_600);
+const EXPLICIT_LOCAL_AI_WAIT: Duration = Duration::from_secs(20);
+/// Local Tier 0 ghost paint waits for a quiet line so keystrokes do not flash
+/// a stale suggestion hide/show cycle. Stale offers are still hidden at once
+/// and can never be accepted.
+const LOCAL_GHOST_PAINT_INSTANT: Duration = Duration::from_millis(40);
+const LOCAL_GHOST_PAINT_BALANCED: Duration = Duration::from_millis(140);
+const LOCAL_GHOST_PAINT_PAUSE: Duration = Duration::from_millis(300);
+/// A confirmed read-only UIA classification must stay stable for this long
+/// before the caret icon is hidden; transient Electron wrapper focus changes
+/// must not toggle visibility.
+const READ_ONLY_CONFIRM: Duration = Duration::from_millis(300);
 /// A short pause at a completed word boundary commits a learning chunk, so
 /// short phrases are learned without waiting for a full sentence.
 const LEARN_IDLE: Duration = Duration::from_millis(700);
@@ -380,6 +399,101 @@ fn ai_min_interval(name: &str) -> Duration {
         "pause" => Duration::from_millis(1_600),
         _ => AI_MIN_INTERVAL,
     }
+}
+
+fn local_ai_delay(name: &str) -> Duration {
+    match name {
+        "instant" => LOCAL_AI_IDLE_INSTANT,
+        "pause" => LOCAL_AI_IDLE_PAUSE,
+        _ => LOCAL_AI_IDLE_BALANCED,
+    }
+}
+
+fn ghost_paint_idle(name: &str) -> Duration {
+    match name {
+        "instant" => LOCAL_GHOST_PAINT_INSTANT,
+        "pause" => LOCAL_GHOST_PAINT_PAUSE,
+        _ => LOCAL_GHOST_PAINT_BALANCED,
+    }
+}
+
+/// Automatic local requests wait for the configured pause; a cold model load
+/// requires a longer pause so a short typing gap cannot wake a 4B model and
+/// block explicit actions or slow keystrokes.
+fn should_start_auto_local_ai(idle: Duration, delay: &str, loaded: bool) -> bool {
+    idle >= local_ai_delay(delay) && (loaded || idle >= LOCAL_AI_COLD_IDLE)
+}
+
+/// Timestamp-based hysteresis for a confirmed read-only UIA classification.
+fn read_only_should_hide(
+    since: &mut Option<Instant>,
+    now: Instant,
+    confirmed: bool,
+    hold: Duration,
+) -> bool {
+    if !confirmed {
+        *since = None;
+        return false;
+    }
+    let started = since.get_or_insert(now);
+    now.saturating_duration_since(*started) >= hold
+}
+
+fn line_without_linebreaks(value: &str) -> &str {
+    value.trim_end_matches(['\r', '\n'])
+}
+
+/// Exact offer identity with line breaks normalized but trailing spaces kept:
+/// spaces are meaningful to the predictor and a trailing-space line must not
+/// be treated as a new or missing snapshot on every poll.
+fn offer_matches_line(offer: &Offer, line: &str, suffix: &str) -> bool {
+    line_without_linebreaks(&offer.base) == line && line_without_linebreaks(&offer.suffix) == suffix
+}
+
+fn same_offer_line(left: &str, right: &str) -> bool {
+    line_without_linebreaks(left) == line_without_linebreaks(right)
+}
+
+fn offer_same_identity(left: &Offer, right: &Offer) -> bool {
+    left.base == right.base
+        && left.replacement == right.replacement
+        && left.suffix == right.suffix
+        && left.allow_replace == right.allow_replace
+        && left.app_id == right.app_id
+        && left.target == right.target
+        && left.origin == right.origin
+}
+
+fn shown_matches(left: &Shown, right: &Shown) -> bool {
+    left.index == right.index
+        && left.caret.left == right.caret.left
+        && left.caret.top == right.caret.top
+        && left.caret.right == right.caret.right
+        && left.caret.bottom == right.caret.bottom
+        && left.font_px.to_bits() == right.font_px.to_bits()
+        && left.font_style == right.font_style
+        && left.dark == right.dark
+        && left.offers.len() == right.offers.len()
+        && left
+            .offers
+            .iter()
+            .zip(right.offers.iter())
+            .all(|(a, b)| offer_same_identity(a, b))
+        && left.chips.len() == right.chips.len()
+        && left.chips.iter().zip(right.chips.iter()).all(|(a, b)| {
+            a.offer_index == b.offer_index && a.label == b.label && a.source == b.source
+        })
+}
+
+fn shown_has_ai_offer() -> bool {
+    state().shown.lock().ok().is_some_and(|slot| {
+        slot.as_ref().is_some_and(|shown| {
+            shown
+                .offers
+                .iter()
+                .any(|offer| matches!(offer.origin, OfferOrigin::Ai | OfferOrigin::AiFix))
+        })
+    })
 }
 
 /// A snapshot of the settings the ghost and its keyboard hook need. Read once
@@ -767,6 +881,10 @@ fn trace(message: impl AsRef<str>) {
     {
         let _ = writeln!(file, "[assist] {}", message.as_ref());
     }
+}
+
+pub(crate) fn trace_meaning(message: &str) {
+    trace(format!("meaning {message}"));
 }
 
 fn state() -> &'static AssistState {
@@ -1377,9 +1495,10 @@ fn floating_ai_enabled(app: &AppHandle) -> bool {
 }
 
 fn hide_caret_icon() {
-    if ICON_VISIBLE.swap(false, Ordering::SeqCst) {
-        ICON_TRANSITIONS.fetch_add(1, Ordering::SeqCst);
+    if !ICON_VISIBLE.swap(false, Ordering::SeqCst) {
+        return;
     }
+    ICON_TRANSITIONS.fetch_add(1, Ordering::SeqCst);
     if let Some(slot) = CARET_ICON.get() {
         if let Ok(icon) = slot.lock() {
             if let Some(icon) = icon.as_ref() {
@@ -1432,6 +1551,28 @@ impl Drop for AiBusyGuard {
         if AI_BUSY_COUNT.release() {
             set_caret_busy(false);
         }
+    }
+}
+
+/// Explicit user-initiated local AI actions preempt speculative background
+/// ghost/proofread work and stop new automatic requests while they wait for
+/// the single local runtime slot.
+static EXPLICIT_AI_ACTIVE: AtomicUsize = AtomicUsize::new(0);
+
+struct ExplicitAiGuard;
+
+impl ExplicitAiGuard {
+    fn begin() -> Self {
+        EXPLICIT_AI_ACTIVE.fetch_add(1, Ordering::SeqCst);
+        state().ai_cancel.store(true, Ordering::SeqCst);
+        state().proofread_cancel.store(true, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for ExplicitAiGuard {
+    fn drop(&mut self) {
+        EXPLICIT_AI_ACTIVE.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -1732,7 +1873,18 @@ fn focused_read_only_surface(app: &AppHandle) -> bool {
                 .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                 .is_ok()
     };
-    has_pattern && !probe_writable_element(&element, hwnd).writable
+    if !has_pattern {
+        return false;
+    }
+    let access = probe_writable_element(&element, hwnd);
+    if access.writable {
+        return false;
+    }
+    // Only an explicit read-only signal is a confirmed read-only surface.
+    // `writable-unknown` is a transient/uncertain UIA state on Electron and
+    // Chromium wrappers and is handled by the caller's grace window instead of
+    // toggling the icon/ghost off on a single poll.
+    access.reason == "read-only-field"
 }
 
 #[cfg(not(windows))]
@@ -1951,6 +2103,7 @@ pub fn start(app: &AppHandle) {
         let mut last_context = String::new();
         let mut last_window = String::new();
         let mut last_change = Instant::now();
+        let mut last_window_change = Instant::now();
         let mut stable: u32 = 0;
         let mut learn_prefix = String::new();
         let mut learn_last_line = String::new();
@@ -2032,19 +2185,22 @@ pub fn start(app: &AppHandle) {
                 TICK.saturating_sub(busy).max(Duration::from_millis(12))
             };
             let Some(field) = field_result else {
-                // A single transient UIA miss in the same non-sensitive app
-                // must not make a stable ghost vanish or cancel the in-flight
-                // model request. A confirmed foreground change or sensitive
-                // field still hides immediately.
+                // A transient UIA miss for the same non-sensitive foreground
+                // app must not hide a stable ghost or cancel an in-flight model
+                // request. Do not extend `last_valid_read` on misses: a truly
+                // read-only or unsupported surface still hides once the grace
+                // window from the last successful read expires. Confirmed
+                // sensitive/refused focus hides immediately.
                 let foreground = foreground_pid();
+                let pending_work = current_offer().is_some()
+                    || state().ai_busy.load(Ordering::SeqCst)
+                    || state().proofread_busy.load(Ordering::SeqCst);
                 let within_grace = !own_window
-                    && current_offer().is_some()
+                    && pending_work
                     && last_valid_pid.is_some()
                     && foreground == last_valid_pid
-                    && last_valid_read.elapsed() < GHOST_SURFACE_GRACE
-                    && !focused_read_only_surface(&handle);
+                    && last_valid_read.elapsed() < GHOST_SURFACE_GRACE;
                 if within_grace && !focused_field_refused() {
-                    last_valid_read = Instant::now();
                     diag_update(|value| {
                         value.last_hide_reason = "transient-uia-miss".into();
                     });
@@ -2252,17 +2408,19 @@ pub fn start(app: &AppHandle) {
                 last_line = line;
                 last_suffix = suffix;
                 last_context = field.context.clone();
+                last_window = field.window_context.clone();
                 last_change = Instant::now();
+                last_window_change = Instant::now();
                 stable = 0;
                 diag_update(|value| value.last_hide_reason = "short-line".into());
                 continue;
             }
-            if field.target != last_target
+            let edit_changed = field.target != last_target
                 || line != last_line
                 || suffix != last_suffix
-                || field.context != last_context
-                || field.window_context != last_window
-            {
+                || field.context != last_context;
+            let window_changed = field.window_context != last_window;
+            if edit_changed || window_changed {
                 trace(format!(
                     "field target={} chars={} after={} ctx={} caret={} exact={} app={}",
                     field.target,
@@ -2273,32 +2431,53 @@ pub fn start(app: &AppHandle) {
                     field.exact,
                     field.app_id
                 ));
-                last_target = field.target;
-                last_line = line.clone();
-                last_suffix = suffix.clone();
-                last_context = field.context.clone();
-                last_window = field.window_context.clone();
-                last_change = Instant::now();
-                stable = 0;
-                state().ai_cancel.store(true, Ordering::SeqCst);
-                state().proofread_cancel.store(true, Ordering::SeqCst);
-                clear_dismissed();
-                let stale = current_offer()
-                    .map(|offer| offer.base.trim_end() != line || offer.suffix != suffix)
-                    .unwrap_or(false);
-                if stale {
-                    hide(&handle);
+                if edit_changed {
+                    last_target = field.target;
+                    last_line = line.clone();
+                    last_suffix = suffix.clone();
+                    last_context = field.context.clone();
+                    last_change = Instant::now();
+                    stable = 0;
+                    state().ai_cancel.store(true, Ordering::SeqCst);
+                    state().proofread_cancel.store(true, Ordering::SeqCst);
+                    clear_dismissed();
+                    let stale = current_offer()
+                        .map(|offer| !offer_matches_line(&offer, &line, &suffix))
+                        .unwrap_or(false);
+                    if stale {
+                        hide(&handle);
+                    }
                 }
-                diag_update(|value| value.last_hide_reason = "line-changed".into());
+                if window_changed {
+                    last_window = field.window_context.clone();
+                    last_window_change = Instant::now();
+                    // Whole-window context is reference text for AI only. A
+                    // window repaint must not cancel a stable local ghost or
+                    // clear a user dismissal; drop any AI offer because its
+                    // reference context changed.
+                    state().ai_cancel.store(true, Ordering::SeqCst);
+                    state().proofread_cancel.store(true, Ordering::SeqCst);
+                    if shown_has_ai_offer() {
+                        hide(&handle);
+                    }
+                }
+                diag_update(|value| {
+                    value.last_hide_reason = if edit_changed {
+                        "line-changed".into()
+                    } else {
+                        "window-context-changed".into()
+                    };
+                });
             }
             stable = stable.saturating_add(1);
             if stable < STABLE_TICKS {
                 continue;
             }
             let missing = current_offer()
-                .map(|offer| offer.base.trim_end() != line || offer.suffix != suffix)
+                .map(|offer| !offer_matches_line(&offer, &line, &suffix))
                 .unwrap_or(true);
-            if missing {
+            let ghost_idle = ghost_paint_idle(&prefs(&handle).delay);
+            if missing && last_change.elapsed() >= ghost_idle {
                 if dismissed_for(&line) {
                     diag_update(|value| value.last_hide_reason = "dismissed".into());
                     continue;
@@ -2331,6 +2510,10 @@ pub fn start(app: &AppHandle) {
                         });
                     }
                 }
+            } else if missing {
+                diag_update(|value| {
+                    value.last_hide_reason = "typing-quiet-wait".into();
+                });
             }
             // The hook is removed on every hide. If an offer is visible but
             // the handle was lost to an unwinding hook thread, reinstall it
@@ -2343,8 +2526,9 @@ pub fn start(app: &AppHandle) {
             // one thing phonetic mode must never show. Short lines keep only
             // the immediate learned completion probe (AI is not called here).
             if !phonetic && !short_line {
-                maybe_ai(&handle, &field, last_change.elapsed());
-                maybe_proofread(&handle, &field, last_change.elapsed());
+                let ai_idle = last_change.elapsed().min(last_window_change.elapsed());
+                maybe_ai(&handle, &field, ai_idle);
+                maybe_proofread(&handle, &field, ai_idle);
             }
         }
     });
@@ -2459,6 +2643,7 @@ pub fn start_caret_icon(app: &AppHandle) {
         let mut last_placement: Option<IconPlacement> = None;
         let mut last_none_pid: Option<u32> = None;
         let mut last_none_at = Instant::now() - SURFACE_BACKOFF;
+        let mut read_only_since: Option<Instant> = None;
         loop {
             // 60 ms keeps the icon on the caret between keystrokes without
             // pinning a CPU core; the UIA read itself is the expensive part.
@@ -2474,6 +2659,7 @@ pub fn start_caret_icon(app: &AppHandle) {
                 if let Ok(mut slot) = LAST_SURFACE.lock() {
                     *slot = None;
                 }
+                read_only_since = None;
                 std::thread::sleep(Duration::from_millis(190));
                 continue;
             }
@@ -2485,11 +2671,13 @@ pub fn start_caret_icon(app: &AppHandle) {
                 last_surface = None;
                 last_placement = None;
                 icon_visible = false;
+                read_only_since = None;
                 std::thread::sleep(Duration::from_millis(80));
                 continue;
             }
             let surface = match read_caret_surface(false) {
                 Some(surface) => {
+                    read_only_since = None;
                     last_surface = Some(surface.clone());
                     last_seen = Instant::now();
                     last_none_pid = None;
@@ -2530,17 +2718,36 @@ pub fn start_caret_icon(app: &AppHandle) {
                             close_caret_menu(&handle);
                         }
                     }
-                    if focused_read_only_surface(&handle) {
-                        trace("caret icon hidden: focused surface is read-only");
-                        hide_caret_icon();
-                        note_icon_state(false, "read-only-surface");
-                        last_surface = None;
-                        last_placement = None;
-                        icon_visible = false;
-                        if let Ok(mut slot) = LAST_SURFACE.lock() {
-                            *slot = None;
+                    let confirmed_read_only = focused_read_only_surface(&handle);
+                    if confirmed_read_only {
+                        let same_app = last_surface.as_ref().is_some_and(|surface| {
+                            foreground_app_id()
+                                .is_some_and(|app| app.eq_ignore_ascii_case(&surface.app_id))
+                        });
+                        let hide_now = !same_app
+                            || read_only_should_hide(
+                                &mut read_only_since,
+                                Instant::now(),
+                                true,
+                                READ_ONLY_CONFIRM,
+                            );
+                        if hide_now {
+                            if ICON_VISIBLE.load(Ordering::SeqCst) {
+                                trace("caret icon hidden: focused surface is read-only");
+                            }
+                            hide_caret_icon();
+                            note_icon_state(false, "read-only-surface");
+                            last_surface = None;
+                            last_placement = None;
+                            icon_visible = false;
+                            read_only_since = None;
+                            if let Ok(mut slot) = LAST_SURFACE.lock() {
+                                *slot = None;
+                            }
+                            continue;
                         }
-                        continue;
+                    } else {
+                        read_only_since = None;
                     }
                     match last_surface.clone() {
                         Some(cached) if last_seen.elapsed() < SURFACE_GRACE => cached,
@@ -2559,12 +2766,15 @@ pub fn start_caret_icon(app: &AppHandle) {
                             }
                             last_none_pid = fg;
                             last_none_at = Instant::now();
-                            trace("caret icon has no eligible focused surface");
+                            if ICON_VISIBLE.load(Ordering::SeqCst) {
+                                trace("caret icon has no eligible focused surface");
+                            }
                             hide_caret_icon();
                             note_icon_state(false, "no-eligible-surface");
                             last_surface = None;
                             last_placement = None;
                             icon_visible = false;
+                            read_only_since = None;
                             continue;
                         }
                     }
@@ -3533,6 +3743,20 @@ fn show_offers(
     let Some(payload) = build_payload(app, &shown, &assist) else {
         return false;
     };
+    let window_visible = app
+        .get_webview_window("assist")
+        .and_then(|window| window.is_visible().ok())
+        .unwrap_or(false);
+    let same_visible = window_visible
+        && state()
+            .shown
+            .lock()
+            .ok()
+            .and_then(|slot| {
+                slot.as_ref()
+                    .map(|previous| shown_matches(previous, &shown))
+            })
+            .unwrap_or(false);
     set_ghost_phase(
         if matches!(
             shown.offers[shown.index].origin,
@@ -3585,6 +3809,12 @@ fn show_offers(
     if let Ok(mut slot) = state().shown.lock() {
         *slot = Some(shown);
     }
+    if same_visible {
+        // Same visible payload and geometry: keep the existing window, hook
+        // and webview state instead of re-showing/repositioning on every poll.
+        install_hook(app.clone());
+        return true;
+    }
     if let Some(window) = app.get_webview_window("assist") {
         place_window(&window, caret, &payload);
         let _ = window.emit("lekhok-assist-show", payload);
@@ -3603,7 +3833,10 @@ fn show_offers(
 
 fn visible_offer_matches(base: &str, suffix: &str) -> bool {
     current_offer()
-        .map(|offer| offer.base.trim_end() == base.trim_end() && offer.suffix == suffix)
+        .map(|offer| {
+            same_offer_line(&offer.base, base)
+                && line_without_linebreaks(&offer.suffix) == line_without_linebreaks(suffix)
+        })
         .unwrap_or(false)
 }
 
@@ -3625,7 +3858,8 @@ fn merge_ai_offer(offers: &mut Vec<Offer>, current_index: usize, offer: &Offer) 
         return AiOfferOutcome::Empty;
     }
     if offers.iter().any(|existing| {
-        existing.base.trim_end() != offer.base.trim_end() || existing.suffix != offer.suffix
+        !same_offer_line(&existing.base, &offer.base)
+            || !same_offer_line(&existing.suffix, &offer.suffix)
     }) {
         return AiOfferOutcome::Stale;
     }
@@ -3755,10 +3989,11 @@ fn show_ai_fixes(
         };
         if let Some(shown) = slot.as_mut() {
             if fixes.iter().any(|offer| {
-                offer.base.trim_end() != fixes[0].base.trim_end() || offer.suffix != fixes[0].suffix
+                !same_offer_line(&offer.base, &fixes[0].base)
+                    || !same_offer_line(&offer.suffix, &fixes[0].suffix)
             }) || shown.offers.iter().any(|existing| {
-                existing.base.trim_end() != fixes[0].base.trim_end()
-                    || existing.suffix != fixes[0].suffix
+                !same_offer_line(&existing.base, &fixes[0].base)
+                    || !same_offer_line(&existing.suffix, &fixes[0].suffix)
             }) {
                 return false;
             }
@@ -5019,6 +5254,10 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             assist.ai_on, assist.ai_source, assist.incognito
         ));
     }
+    if EXPLICIT_AI_ACTIVE.load(Ordering::SeqCst) > 0 {
+        diag_update(|value| value.ai_state = "explicit-active".into());
+        return;
+    }
     // Incognito withdraws every model call, including a local pack. The ghost
     // itself still works from Tier 0; the ghost path never learns either way.
     if !assist.ai_on || assist.incognito {
@@ -5031,11 +5270,31 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         });
         return;
     }
-    if !force && idle < ai_delay(&assist.delay) {
-        diag_update(|value| value.ai_state = "waiting".into());
-        return;
-    }
     let local = assist.ai_source == "local";
+    if !force {
+        let loaded = if local {
+            app.try_state::<std::sync::Arc<crate::local_model::LocalModelRuntime>>()
+                .map(|runtime| runtime.is_loaded())
+                .unwrap_or(false)
+        } else {
+            true
+        };
+        let required = if local {
+            local_ai_delay(&assist.delay)
+        } else {
+            ai_delay(&assist.delay)
+        };
+        if idle < required || (local && !loaded && idle < LOCAL_AI_COLD_IDLE) {
+            diag_update(|value| {
+                value.ai_state = if local && !loaded && idle >= required {
+                    "waiting-local-cold".into()
+                } else {
+                    "waiting".into()
+                };
+            });
+            return;
+        }
+    }
     if !local {
         let config = crate::load_ai_config(app);
         if !config.enabled || config.active_model().trim().is_empty() {
@@ -5158,13 +5417,15 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     if let Ok(mut metrics) = state().metrics.lock() {
         metrics.model_started = metrics.model_started.saturating_add(1);
     }
-    let busy = AiBusyGuard::begin();
     std::thread::spawn(move || {
-        let _busy = busy;
         let started = Instant::now();
         let mut first_token_ms: Option<u64> = None;
+        // Only animate the busy dots once a real token arrives. Requests that
+        // cancel during debounce/cold load never flash the icon.
+        let busy = std::cell::RefCell::new(None::<AiBusyGuard>);
         let mut stream = |_partial: &str| {
             if first_token_ms.is_none() {
+                *busy.borrow_mut() = Some(AiBusyGuard::begin());
                 first_token_ms = Some(started.elapsed().as_millis() as u64);
                 let token_ms = first_token_ms.unwrap_or(0);
                 // First-token time is diagnostics only. The visible ghost is
@@ -5182,6 +5443,8 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             &mut stream,
             &state().ai_cancel,
         );
+        drop(stream);
+        drop(busy.into_inner());
         trace(format!(
             "AI done ok={} first_token={:?} total={}ms",
             result.is_some(),
@@ -5235,7 +5498,9 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             trace("AI result kept across a repaint");
         }
         if let Some(current) = current_offer() {
-            if current.base.trim_end() != base.trim_end() || current.suffix != suffix {
+            if !same_offer_line(&current.base, &base)
+                || line_without_linebreaks(&current.suffix) != line_without_linebreaks(&suffix)
+            {
                 diag_update(|value| value.ai_state = "stale".into());
                 restore_local();
                 return;
@@ -5254,8 +5519,8 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         };
         if fresh.app_id != app_id
             || fresh.target != target
-            || fresh.line.trim_end() != base.trim_end()
-            || fresh.suffix != suffix
+            || !same_offer_line(&fresh.line, &base)
+            || line_without_linebreaks(&fresh.suffix) != line_without_linebreaks(&suffix)
             || fresh.window_context != window_context
         {
             diag_update(|value| value.ai_state = "stale".into());
@@ -5418,8 +5683,29 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
     if !assist.ai_on || assist.incognito {
         return;
     }
+    if EXPLICIT_AI_ACTIVE.load(Ordering::SeqCst) > 0 {
+        diag_update(|value| value.proofread_state = "explicit-active".into());
+        return;
+    }
     if idle < PROOFREAD_IDLE || !field.exact {
         return;
+    }
+    let local = assist.ai_source == "local";
+    if local {
+        let loaded = app
+            .try_state::<std::sync::Arc<crate::local_model::LocalModelRuntime>>()
+            .map(|runtime| runtime.is_loaded())
+            .unwrap_or(false);
+        if !should_start_auto_local_ai(idle, &assist.delay, loaded) {
+            diag_update(|value| {
+                value.proofread_state = if loaded {
+                    "waiting-stable".into()
+                } else {
+                    "waiting-cold".into()
+                }
+            });
+            return;
+        }
     }
     if current_offer().is_some_and(|offer| ghost_text(&offer).1) {
         return;
@@ -5453,7 +5739,6 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
         // continuation and proofreading simultaneously.
         return;
     }
-    let local = assist.ai_source == "local";
     if !local {
         let config = crate::load_ai_config(app);
         if !config.enabled || config.active_model().trim().is_empty() {
@@ -5514,7 +5799,7 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
             context: (!prompt_reference.trim().is_empty()).then_some(prompt_reference),
             instruction: None,
         };
-        let result = run_caret_ai(&app, &request).ok();
+        let result = run_caret_ai_background(&app, &request).ok();
         state().proofread_busy.store(false, Ordering::SeqCst);
         if state().proofread_cancel.load(Ordering::SeqCst) {
             diag_update(|value| value.proofread_state = "cancelled".into());
@@ -5531,7 +5816,9 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
             return;
         }
         if let Some(current) = current_offer() {
-            if current.base.trim_end() != base.trim_end() || current.suffix != suffix {
+            if !same_offer_line(&current.base, &base)
+                || line_without_linebreaks(&current.suffix) != line_without_linebreaks(&suffix)
+            {
                 diag_update(|value| value.proofread_state = "stale".into());
                 return;
             }
@@ -5542,8 +5829,8 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
         };
         if fresh.app_id != app_id
             || fresh.target != target
-            || fresh.line.trim_end() != base.trim_end()
-            || fresh.suffix != suffix
+            || !same_offer_line(&fresh.line, &base)
+            || line_without_linebreaks(&fresh.suffix) != line_without_linebreaks(&suffix)
             || fresh.window_context != window_context
         {
             diag_update(|value| value.proofread_state = "stale".into());
@@ -6626,6 +6913,23 @@ pub(crate) fn run_caret_ai(
     app: &AppHandle,
     request: &AiActionRequest,
 ) -> Result<String, ai::AiError> {
+    run_caret_ai_inner(app, request, true)
+}
+
+/// Automatic grammar/proofread passes stay lower priority than explicit user
+/// actions and never wait behind them.
+pub(crate) fn run_caret_ai_background(
+    app: &AppHandle,
+    request: &AiActionRequest,
+) -> Result<String, ai::AiError> {
+    run_caret_ai_inner(app, request, false)
+}
+
+fn run_caret_ai_inner(
+    app: &AppHandle,
+    request: &AiActionRequest,
+    explicit: bool,
+) -> Result<String, ai::AiError> {
     let local = app
         .try_state::<DesktopState>()
         .and_then(|desktop| {
@@ -6642,9 +6946,18 @@ pub(crate) fn run_caret_ai(
             .ok_or_else(|| {
                 ai::AiError::InvalidConfig("Local model runtime is unavailable.".into())
             })?;
-        let result = runtime
-            .run(request)
-            .map_err(|error| ai::AiError::Upstream(format!("Local model: {error}")))?;
+        let result = if explicit {
+            let _explicit = ExplicitAiGuard::begin();
+            runtime.run_when_available(request, EXPLICIT_LOCAL_AI_WAIT)
+        } else {
+            if EXPLICIT_AI_ACTIVE.load(Ordering::SeqCst) > 0 {
+                return Err(ai::AiError::Upstream(
+                    "Local model is serving an explicit user action.".into(),
+                ));
+            }
+            runtime.run(request)
+        }
+        .map_err(|error| ai::AiError::Upstream(format!("Local model: {error}")))?;
         let text = crate::local_model::clean_local_output(&result.text);
         if text.trim().is_empty() {
             return Err(ai::AiError::EmptyResponse {
@@ -7426,7 +7739,20 @@ fn read_meaning_metadata() -> Option<MeaningMetadata> {
     if field_kind.is_sensitive() {
         return None;
     }
-    if unsafe { element.CurrentIsPassword().ok() }?.as_bool() {
+    // Optional UIA property reads can fail transiently while an Electron app
+    // updates its accessibility tree. Retry briefly; fail closed if unknown.
+    let mut is_password = None;
+    for attempt in 0..3 {
+        match unsafe { element.CurrentIsPassword() } {
+            Ok(value) => {
+                is_password = Some(value.as_bool());
+                break;
+            }
+            Err(_) if attempt < 2 => std::thread::sleep(Duration::from_millis(10)),
+            Err(_) => return None,
+        }
+    }
+    if is_password.unwrap_or(true) {
         return None;
     }
     let native_hwnd =
@@ -7491,6 +7817,7 @@ pub(crate) fn read_meaning_surface() -> Option<MeaningSurface> {
             .map(str::trim)
             .filter(|text| !text.is_empty())
         {
+            trace_meaning("capture=uia-selection");
             return Some(MeaningSurface {
                 query: selection.to_string(),
                 field_kind: field.field_kind,
@@ -7506,6 +7833,7 @@ pub(crate) fn read_meaning_surface() -> Option<MeaningSurface> {
     // 2. Explicit-shortcut clipboard copy fallback, bounded and restored.
     if let Some(copied) = clipboard_copy_selection_bounded() {
         if !copied.trim().is_empty() {
+            trace_meaning("capture=clipboard");
             return Some(MeaningSurface {
                 query: copied,
                 field_kind: metadata.field_kind,
@@ -7513,19 +7841,31 @@ pub(crate) fn read_meaning_surface() -> Option<MeaningSurface> {
                 anchor,
             });
         }
+        trace_meaning("capture=clipboard-empty");
+    } else {
+        trace_meaning("capture=clipboard-failed");
     }
 
     // 3. Optional caret word from the focused readable field (read-only views
     // allowed for this explicit action; automatic callers stay writable-only).
-    let field = read_focused_field_for_meaning()?;
+    let field = match read_focused_field_for_meaning() {
+        Some(field) => field,
+        None => {
+            trace_meaning("capture=none");
+            return None;
+        }
+    };
     if field.field_kind.is_sensitive() || PrivacyPolicy::default().app_blocked(Some(&field.app_id))
     {
+        trace_meaning("capture=blocked");
         return None;
     }
     let query = caret_word_from_line(&field.line);
     if query.is_empty() {
+        trace_meaning("capture=caret-word-empty");
         return None;
     }
+    trace_meaning("capture=caret-word");
     Some(MeaningSurface {
         query,
         field_kind: field.field_kind,
@@ -7610,8 +7950,10 @@ fn clipboard_copy_selection_bounded() -> Option<String> {
     let sent = send_ctrl_c().is_ok();
     let mut copied = None;
     if sent {
-        for _ in 0..8 {
-            std::thread::sleep(Duration::from_millis(35));
+        // Electron/Chromium hosts can take a little longer than 280 ms to
+        // service the synthetic copy; poll for up to ~720 ms before restoring.
+        for _ in 0..24 {
+            std::thread::sleep(Duration::from_millis(30));
             if let Some(text) = read_clipboard_text() {
                 let trimmed = text.trim();
                 if !trimmed.is_empty() {
@@ -10515,10 +10857,10 @@ fn apply_offer(app: &AppHandle, offer: &Offer) -> bool {
     if offer.target != 0 && field.target != offer.target {
         return false; // focus moved to another field
     }
-    if field.line.trim_end() != offer.base.trim_end() {
+    if !same_offer_line(&field.line, &offer.base) {
         return false; // the user typed more; a stale suggestion must not delete it
     }
-    if field.suffix.trim_end_matches(['\r', '\n']) != offer.suffix {
+    if line_without_linebreaks(&field.suffix) != line_without_linebreaks(&offer.suffix) {
         return false; // the text after the caret moved; keep what the writer has
     }
     if !offer.allow_replace && !offer.replacement.starts_with(&offer.base) {
@@ -10599,7 +10941,7 @@ fn caret_stuck_before_insert(field: &FocusedField, base: &str, inserted: &str) -
     if !field.exact || inserted.trim().is_empty() {
         return false;
     }
-    if field.line.trim_end() != base.trim_end() {
+    if !same_offer_line(&field.line, base) {
         return false;
     }
     let suffix = field.suffix.trim_end_matches(['\r', '\n']);
@@ -10826,22 +11168,26 @@ mod tests {
         change_label, changed_span_chars, clamp_continuation, classify_field_text,
         clipboard_fallback_allowed, field_matches_pending, finished_word_offer_with,
         first_word_offer, font_px_from_points, ghost_char_limit, ghost_fingerprint,
-        ghost_mode_label, ghost_text, is_learnable_text, language_from_name,
+        ghost_mode_label, ghost_paint_idle, ghost_text, is_learnable_text, language_from_name,
         last_finished_sentence, layout_chip_boxes, learning_candidate, learning_delta,
-        local_accept_learning_text, menu_action_can_apply, menu_field_from_surface,
-        menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension, normalize_key_choice,
-        normalize_theme, preceding_value_context, prose_has_sensitive_data, replacement_plan,
-        resolve_writable, resolve_writable_with_active_edit, sanitize_font_family,
-        sanitize_font_weight, short_completion_probe, should_stop_ai_fallback, style_for_app,
-        tail_chars, AiOfferOutcome, BusyCounter, CaretSurface, Dpi, FocusedField, FontStyle,
-        GhostMetrics, GhostPhase, KeyBinding, Offer, OfferOrigin, PendingMenuAction,
-        PendingMenuResult, Point, WritableEvidence, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS,
-        CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS,
-        MENU_RESULT_MAX_CHARS, RECT, WORD_KEY_CHOICES,
+        line_without_linebreaks, local_accept_learning_text, local_ai_delay, menu_action_can_apply,
+        menu_field_from_surface, menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension,
+        normalize_key_choice, normalize_theme, offer_matches_line, preceding_value_context,
+        prose_has_sensitive_data, read_only_should_hide, replacement_plan, resolve_writable,
+        resolve_writable_with_active_edit, same_offer_line, sanitize_font_family,
+        sanitize_font_weight, short_completion_probe, should_start_auto_local_ai,
+        should_stop_ai_fallback, shown_matches, style_for_app, tail_chars, AiOfferOutcome,
+        BusyCounter, CaretSurface, Dpi, ExplicitAiGuard, FocusedField, FontStyle, GhostMetrics,
+        GhostPhase, KeyBinding, Offer, OfferOrigin, PendingMenuAction, PendingMenuResult, Point,
+        WritableEvidence, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES,
+        DISMISS_KEY_CHOICES, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, RECT,
+        WORD_KEY_CHOICES,
     };
     use lekhok_core::ai;
     use lekhok_core::{FieldKind, Language};
     use std::collections::BTreeMap;
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
 
     fn offer(base: &str, replacement: &str) -> Offer {
         Offer {
@@ -12629,5 +12975,136 @@ mod tests {
             FieldKind::Chat,
         );
         assert!(!decision.blocked);
+    }
+
+    #[test]
+    fn offer_identity_keeps_trailing_spaces_and_normalizes_linebreaks() {
+        let trained = offer("hello ", "hello there ");
+        assert!(offer_matches_line(&trained, "hello ", ""));
+        // A line ending in a space must not look stale/missing every poll.
+        assert!(!offer_matches_line(&trained, "hello", ""));
+        assert!(!offer_matches_line(&trained, "hello ", "x"));
+        let mut crlf = offer("hello \r\n", "hello there ");
+        crlf.suffix = "after\r\n".into();
+        assert!(offer_matches_line(&crlf, "hello ", "after"));
+        assert!(same_offer_line("hello ", "hello "));
+        assert!(!same_offer_line("hello ", "hello"));
+        assert_eq!(line_without_linebreaks("hello \r\n"), "hello ");
+    }
+
+    #[test]
+    fn local_ai_and_ghost_gates_wait_for_quiet_and_cold_loads() {
+        assert_eq!(local_ai_delay("instant"), Duration::from_millis(350));
+        assert_eq!(local_ai_delay("balanced"), Duration::from_millis(600));
+        assert_eq!(local_ai_delay("pause"), Duration::from_millis(1500));
+        assert_eq!(ghost_paint_idle("instant"), Duration::from_millis(40));
+        assert_eq!(ghost_paint_idle("balanced"), Duration::from_millis(140));
+        assert_eq!(ghost_paint_idle("pause"), Duration::from_millis(300));
+        assert!(!should_start_auto_local_ai(
+            Duration::from_millis(100),
+            "balanced",
+            true
+        ));
+        assert!(should_start_auto_local_ai(
+            Duration::from_millis(700),
+            "balanced",
+            true
+        ));
+        // Cold local pack: a short pause must not start a long model load.
+        assert!(!should_start_auto_local_ai(
+            Duration::from_millis(700),
+            "balanced",
+            false
+        ));
+        assert!(should_start_auto_local_ai(
+            Duration::from_millis(1700),
+            "balanced",
+            false
+        ));
+    }
+
+    #[test]
+    fn read_only_icon_hide_requires_confirmation_and_resets_on_surface() {
+        let started = Instant::now();
+        let hold = Duration::from_millis(300);
+        let mut since = None;
+        assert!(!read_only_should_hide(&mut since, started, true, hold));
+        assert!(since.is_some());
+        assert!(!read_only_should_hide(
+            &mut since,
+            started + Duration::from_millis(100),
+            true,
+            hold
+        ));
+        // A valid writable read in between resets the confirmation window.
+        assert!(!read_only_should_hide(
+            &mut since,
+            started + Duration::from_millis(150),
+            false,
+            hold
+        ));
+        assert!(since.is_none());
+        assert!(!read_only_should_hide(
+            &mut since,
+            started + Duration::from_millis(200),
+            true,
+            hold
+        ));
+        assert!(read_only_should_hide(
+            &mut since,
+            started + Duration::from_millis(500),
+            true,
+            hold
+        ));
+    }
+
+    #[test]
+    fn shown_matches_is_stable_and_rejects_changed_offer_or_caret() {
+        let local = offer("hello ", "hello there ");
+        let shown = super::Shown {
+            offers: vec![local],
+            index: 0,
+            caret: RECT {
+                left: 10,
+                top: 20,
+                right: 11,
+                bottom: 38,
+            },
+            font_px: 15.0,
+            font_style: FontStyle::default(),
+            dark: false,
+            chips: Vec::new(),
+        };
+        let mut same = shown.clone();
+        assert!(shown_matches(&shown, &same));
+        same.offers[0].replacement = "hello world ".into();
+        assert!(!shown_matches(&shown, &same));
+        let mut moved = shown.clone();
+        moved.caret.left += 4;
+        assert!(!shown_matches(&shown, &moved));
+    }
+
+    #[test]
+    fn explicit_ai_guard_blocks_automatic_work_and_releases() {
+        let before = super::EXPLICIT_AI_ACTIVE.load(Ordering::SeqCst);
+        let guard = ExplicitAiGuard::begin();
+        assert_eq!(super::EXPLICIT_AI_ACTIVE.load(Ordering::SeqCst), before + 1);
+        drop(guard);
+        assert_eq!(super::EXPLICIT_AI_ACTIVE.load(Ordering::SeqCst), before);
+    }
+
+    #[test]
+    fn priority_and_rendering_wiring_stays_present() {
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        assert!(source.contains("runtime.run_when_available(request, EXPLICIT_LOCAL_AI_WAIT)"));
+        assert!(source.contains("run_caret_ai_inner(app, request, true)"));
+        assert!(source.contains("run_caret_ai_inner(app, request, false)"));
+        assert!(source.contains("run_caret_ai_background(&app, &request)"));
+        assert!(source.contains("let _explicit = ExplicitAiGuard::begin();"));
+        assert!(source.contains("offer_matches_line(&offer, &line, &suffix)"));
+        assert!(source.contains("if same_visible {"));
+        assert!(source.contains("read_only_should_hide("));
+        let banned = ["offer.base.trim_end() !=", "line"].concat();
+        assert!(!source.contains(&banned));
     }
 }

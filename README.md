@@ -661,7 +661,13 @@ repository:
   first, then grammar/punctuation, then AI, then ghost suggestion; `Tab`
   accepts pending corrections one-by-one with remaining chips shifting in place.
   Background assist/caret-icon loops skip UIA reads while Lekhok's own window
-  is focused and sleep longer when disabled.
+  is focused and sleep longer when disabled. Write-anywhere local ghosts wait
+  for a short quiet line before repainting (stale offers still hide at once and
+  never apply), skip redundant `show` work for an identical visible offer, and
+  ignore whole-window context churn for local stability. Automatic local AI and
+  proofread wait for quiet-line and cold-load gates; explicit meaning,
+  translation and caret actions preempt background local work and wait for the
+  runtime slot instead of failing with a busy error.
 - **Offline open dictionary and meaning shortcut.** Settings → **Offline
   Dictionary** installs and verifies openly licensed `.lekhokdict` packs
   (Wiktionary/Kaikki CC BY-SA or CC0/CC BY 4.0 open data; license, source and
@@ -692,9 +698,15 @@ repository:
   sensitive/blocked/incognito, it asks that stage for a concise meaning
   (labeled with the source/model, memory-only, never learned). A Google
   translation failure silently falls through to AI; the final error appears
-  only when every stage fails. Open Settings / close / typing / a new shortcut
-  cancels stale lookups; the popup pulls the latest cached loading/result frame
-  on creation so a first shortcut after launch/reload never loses the result.
+  only when every stage fails. The explicit lookup preempts background local
+  ghost/proofread work and waits boundedly for the local runtime slot instead
+  of failing busy, retries transient UIA metadata checks, extends the bounded
+  clipboard copy wait to about 720 ms, and closes after two consecutive
+  foreground-loss polls (~400 ms). Capture method and fallback stage emit
+  metadata-only trace codes (never the query text). Open Settings / close /
+  typing / a new shortcut cancels stale lookups; the popup pulls the latest
+  cached loading/result frame on creation so a first shortcut after
+  launch/reload never loses the result.
   Maintainers can build deterministic packs with
   `scripts/build-dictionary-pack.mjs` from normalized entries, valid words and
   frequency data.
@@ -880,8 +892,9 @@ repository:
   Apply re-checks the app, foreground target, and full field text or selection
   and refuses a stale target instead of pasting into changed text; sensitive
   or blocked fields close the popup and are never changed. The caret icon
-  animates three busy dots while any AI request runs (automatic ghosts, forced
-  suggestions and popup Run). An empty field can use the clipboard as the
+  animates three busy dots once an AI request starts producing tokens
+  (automatic ghosts no longer flash busy dots for cancelled or cold-load
+  requests; explicit actions keep the busy state immediately). An empty field can use the clipboard as the
   source through an explicit checkbox (bounded and filtered, never stored).
 - **Ghost activity, not telemetry.** Settings shows this session’s ghosts shown,
   accepted, dismissed, acceptance rate, model outcomes, and first-token p50/p95

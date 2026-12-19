@@ -181,9 +181,15 @@ after its event listener attaches, so creation/reload races do not lose the
 first result. Popup/lookup generations and `meaning_lookup_cancel` prevent
 stale captures or results from appearing after close, hide, typing, or a new
 shortcut. Explicit meaning metadata/focused-field readers accept readable
-read-only views (selection, clipboard restore, caret word) while automatic
-ghost/icon/menu readers keep requiring positive writable evidence; password,
-sensitive-field, blocked-app/site, secret and incognito gates remain shared.
+read-only views (selection, bounded clipboard restore polling ~720 ms, caret
+word) while automatic ghost/icon/menu readers keep requiring positive writable
+evidence; password, sensitive-field, blocked-app/site, secret and incognito
+gates remain shared. Metadata password checks retry briefly and fail closed if
+still unknown; the popup watcher hides after two consecutive foreground-loss
+polls (~400 ms); capture method and fallback stage emit metadata-only trace
+codes, never query text. Explicit meaning/explain/menu actions preempt
+background local ghost and proofread work and wait up to 20 s for the single
+local runtime slot.
 Lookup order is installed offline pack → synced shared side dictionary cache →
 optional Google Translate web dictionary (consumer endpoint
 `clients5.google.com/translate_a/single` with `client=dict-chrome-ex`; query in
@@ -433,7 +439,17 @@ ghost, editor or accept path receives text. Automatic local ghost calls treat
 `Busy` (another explicit/local call loading or generating) and cancellation as
 quiet skips rather than runtime failures; insufficient-RAM and unsupported
 cases use throttled, non-reportable notices, while genuine runtime failures
-keep the reportable local error. A true mid-stream memory-pressure pause
+keep the reportable local error. Automatic local ghost/proofread requests wait
+for a quiet line (350/600/1500 ms by delay) and cannot start a cold model load
+before 1,600 ms idle; cancellation is checked before and after load. Explicit
+user actions preempt background work and wait boundedly for the runtime slot.
+The ghost loop uses exact CRLF-normalized offer identity preserving trailing
+spaces, waits for a quiet line before local repaint while hiding stale offers
+immediately, skips redundant repaint/show work for an identical visible offer,
+and treats whole-window context churn as AI-reference-only. Transient UIA
+misses keep pending ghost/AI/proofread grace without extending it
+indefinitely; confirmed read-only icon detection uses a 300 ms hysteresis and
+explicit read-only evidence only. A true mid-stream memory-pressure pause
 remains open.
 
 The Windows x64 bundle under `desktop/src-tauri/resources/runtime/` contains
@@ -556,9 +572,10 @@ cannot close a freshly opened popup. The hook is suspended and the popup hidden
 before Apply injects text. Apply validates again after hiding the popup and
 fails closed if the field cannot be verified. A whole-field acceptance keeps
 the app out of incremental learning for the 30 s guard window. The native icon
-runs its busy-dot animation on a 90 ms timer whenever any AI request is active
-(reference-counted across overlapping automatic and popup requests) and stops
-the timer when hidden or idle. After a line-end accept, the native shell
+runs its busy-dot animation on a 90 ms timer only after an AI request produces
+its first token (reference-counted across overlapping requests, so cancelled
+or cold-load automatic requests do not flash) and stops the timer when hidden
+or idle. After a line-end accept, the native shell
 verifies through UIA that the target caret advanced with the inserted text and
 sends End once only when it positively sees the text sitting after an unmoved
 caret; it never changes text. An empty field can use the clipboard as the
