@@ -18,7 +18,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lekhok_core::ai::{self, AiAction, AiActionRequest, AiConfig, AiError, AiResult};
@@ -53,6 +53,15 @@ static MEANING_POPUP_PAYLOAD: Mutex<Option<serde_json::Value>> = Mutex::new(None
 /// A popup hides on the foreground move only after two consecutive watcher
 /// polls (~400 ms); a single transient UIA focus handoff must not close it.
 const MEANING_FOREGROUND_LOST_POLLS: u32 = 2;
+/// True while the non-activating meaning popup is on screen. The temporary
+/// Escape hook uses this to swallow only the dismissal key and uninstall on hide.
+static MEANING_POPUP_OPEN: AtomicBool = AtomicBool::new(false);
+static MEANING_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+#[cfg(windows)]
+static MEANING_ESC_HOOK: AtomicIsize = AtomicIsize::new(0);
+#[cfg(windows)]
+static MEANING_ESC_HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+static MEANING_ESC_HOOK_STARTING: AtomicBool = AtomicBool::new(false);
 
 fn store_meaning_payload(payload: &serde_json::Value) {
     if let Ok(mut slot) = MEANING_POPUP_PAYLOAD.lock() {
@@ -358,9 +367,11 @@ fn start_meaning_watcher(app: &tauri::AppHandle, generation: u64, owner_pid: Opt
             }
             let visible = watcher_app
                 .get_webview_window("meaning-popup")
-                .map(|window| window.is_visible().unwrap_or(false))
+                .map(|window| meaning_popup_is_visible(&window))
                 .unwrap_or(false);
             if !visible {
+                MEANING_POPUP_OPEN.store(false, Ordering::SeqCst);
+                uninstall_meaning_escape_hook();
                 break;
             }
             if meaning_foreground_lost(assist::foreground_process_id(), owner_pid) {
@@ -376,9 +387,7 @@ fn start_meaning_watcher(app: &tauri::AppHandle, generation: u64, owner_pid: Opt
                 clear_meaning_payload();
                 let app_for_main = watcher_app.clone();
                 let _ = watcher_app.run_on_main_thread(move || {
-                    if let Some(window) = app_for_main.get_webview_window("meaning-popup") {
-                        let _ = window.hide();
-                    }
+                    hide_and_disarm_meaning_popup(&app_for_main);
                 });
                 break;
             } else {
@@ -409,23 +418,174 @@ fn emit_meaning_payload(window: &tauri::WebviewWindow, payload: serde_json::Valu
     let _ = window.emit("lekhok-meaning-show", payload);
 }
 
+fn meaning_popup_is_visible(window: &tauri::WebviewWindow) -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+        if let Ok(hwnd) = window.hwnd() {
+            return unsafe { IsWindowVisible(hwnd).as_bool() };
+        }
+    }
+    window.is_visible().unwrap_or(false)
+}
+
+/// Hide the popup with raw Win32 ShowWindow. The popup is shown with raw
+/// `SW_SHOWNOACTIVATE` rather than Tauri's activating `show()`, so Tauri/Tao's
+/// cached visibility can remain false and `window.hide()` may skip ShowWindow.
+fn hide_meaning_popup(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+        if let Ok(hwnd) = window.hwnd() {
+            let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+            return;
+        }
+    }
+    let _ = window.hide();
+}
+
+#[cfg(windows)]
+fn install_meaning_escape_hook(app: tauri::AppHandle) {
+    if MEANING_ESC_HOOK.load(Ordering::SeqCst) != 0 {
+        return;
+    }
+    if MEANING_ESC_HOOK_STARTING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let _ = MEANING_APP.set(app);
+    std::thread::spawn(|| {
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage, MSG, WH_KEYBOARD_LL,
+        };
+        unsafe {
+            let hook = match SetWindowsHookExW(WH_KEYBOARD_LL, Some(meaning_escape_hook), None, 0) {
+                Ok(hook) => hook,
+                Err(_) => {
+                    MEANING_ESC_HOOK_STARTING.store(false, Ordering::SeqCst);
+                    return;
+                }
+            };
+            let thread_id = GetCurrentThreadId();
+            MEANING_ESC_HOOK.store(hook.0 as isize, Ordering::SeqCst);
+            MEANING_ESC_HOOK_THREAD.store(thread_id, Ordering::SeqCst);
+            MEANING_ESC_HOOK_STARTING.store(false, Ordering::SeqCst);
+            if !MEANING_POPUP_OPEN.load(Ordering::SeqCst) {
+                uninstall_meaning_escape_hook();
+            }
+            let mut message = MSG::default();
+            while GetMessageW(&mut message, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            let _ = windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook);
+            let _ = MEANING_ESC_HOOK.compare_exchange(
+                hook.0 as isize,
+                0,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            );
+            let _ = MEANING_ESC_HOOK_THREAD.compare_exchange(
+                thread_id,
+                0,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            );
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn install_meaning_escape_hook(_app: tauri::AppHandle) {}
+
+#[cfg(windows)]
+fn uninstall_meaning_escape_hook() {
+    use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+    let hook = MEANING_ESC_HOOK.swap(0, Ordering::SeqCst);
+    let thread = MEANING_ESC_HOOK_THREAD.swap(0, Ordering::SeqCst);
+    if hook != 0 && thread != 0 {
+        unsafe {
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn uninstall_meaning_escape_hook() {}
+
+#[cfg(windows)]
+unsafe extern "system" fn meaning_escape_hook(
+    code: i32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN,
+    };
+    if code < 0 {
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+    let event = wparam.0 as u32;
+    if event != WM_KEYDOWN && event != WM_SYSKEYDOWN {
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+    let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+    if info.vkCode != 0x1B {
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+    // Do not swallow modified Esc chords such as Ctrl+Shift+Esc.
+    let modified = [0x10u8, 0x11, 0x12]
+        .into_iter()
+        .any(|vk| (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0);
+    if modified || !MEANING_POPUP_OPEN.swap(false, Ordering::SeqCst) {
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+    if let Some(app) = MEANING_APP.get().cloned() {
+        let app_for_close = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            close_meaning_popup(&app_for_close);
+        });
+    }
+    windows::Win32::Foundation::LRESULT(1)
+}
+
+fn hide_and_disarm_meaning_popup(app: &tauri::AppHandle) {
+    MEANING_POPUP_OPEN.store(false, Ordering::SeqCst);
+    uninstall_meaning_escape_hook();
+    if let Some(window) = app.get_webview_window("meaning-popup") {
+        hide_meaning_popup(&window);
+    }
+}
+
+fn close_meaning_popup(app: &tauri::AppHandle) {
+    MEANING_POPUP_GENERATION.fetch_add(1, Ordering::SeqCst);
+    MEANING_LOOKUP_GENERATION.fetch_add(1, Ordering::SeqCst);
+    clear_meaning_payload();
+    hide_and_disarm_meaning_popup(app);
+}
+
 /// Show the meaning popup without activating it or taking foreground away
 /// from the app the writer is selecting text in. Tauri's `show()` uses normal
 /// activation even with WS_EX_NOACTIVATE; Win32 SW_SHOWNOACTIVATE keeps focus
 /// on the source field so clipboard capture and synthetic Ctrl+C stay reliable.
 fn show_meaning_popup(window: &tauri::WebviewWindow) {
-    if window.is_visible().unwrap_or(false) {
+    if meaning_popup_is_visible(window) {
         return;
     }
+    MEANING_POPUP_OPEN.store(true, Ordering::SeqCst);
     #[cfg(windows)]
     {
         use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
         if let Ok(hwnd) = window.hwnd() {
             let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+            install_meaning_escape_hook(window.app_handle().clone());
             return;
         }
     }
     let _ = window.show();
+    install_meaning_escape_hook(window.app_handle().clone());
 }
 
 /// Emit a loading frame and show the popup without reading the selection or
@@ -509,12 +669,7 @@ fn show_meaning_error(app: &tauri::AppHandle, generation: u64, query: &str, mess
 
 #[tauri::command]
 fn meaning_popup_close(app: tauri::AppHandle) {
-    MEANING_POPUP_GENERATION.fetch_add(1, Ordering::SeqCst);
-    MEANING_LOOKUP_GENERATION.fetch_add(1, Ordering::SeqCst);
-    clear_meaning_payload();
-    if let Some(window) = app.get_webview_window("meaning-popup") {
-        let _ = window.hide();
-    }
+    close_meaning_popup(&app);
 }
 
 fn trigger_external_meaning(app: &tauri::AppHandle) {
@@ -7872,14 +8027,28 @@ mod shortcut_tests {
         let source = include_str!("main.rs").replace("\r\n", "\n");
         assert!(source.contains("fn show_meaning_popup(window: &tauri::WebviewWindow)"));
         assert!(source.contains("ShowWindow(hwnd, SW_SHOWNOACTIVATE)"));
+        assert!(source.contains("ShowWindow(hwnd, SW_HIDE)"));
+        assert!(source.contains("fn meaning_popup_is_visible("));
+        assert!(source.contains("fn hide_meaning_popup("));
+        assert!(source.contains("fn hide_and_disarm_meaning_popup("));
+        assert!(source.contains("fn close_meaning_popup("));
         assert!(source.contains("show_meaning_popup(&window);"));
+        assert!(source.contains("fn install_meaning_escape_hook("));
+        assert!(source.contains("fn uninstall_meaning_escape_hook("));
+        assert!(source.contains("fn meaning_escape_hook("));
+        assert!(source.contains("KBDLLHOOKSTRUCT"));
+        assert!(source.contains("0x1B"));
+        assert!(source.contains("MEANING_POPUP_OPEN.swap(false"));
+        assert!(source.contains("close_meaning_popup(&app_for_close)"));
+        assert!(source.contains("hide_and_disarm_meaning_popup(&app_for_main)"));
+        assert!(source.contains("install_meaning_escape_hook(window.app_handle().clone())"));
         let helper = source
             .split("fn show_meaning_popup(window: &tauri::WebviewWindow)")
             .nth(1)
             .and_then(|rest| rest.split("fn show_meaning_loading(").next())
             .expect("meaning popup helper");
         assert!(helper.contains("SW_SHOWNOACTIVATE"));
-        assert!(helper.contains("if window.is_visible().unwrap_or(false)"));
+        assert!(helper.contains("if meaning_popup_is_visible(window)"));
         let displayed = source
             .split("fn show_meaning_loading(")
             .nth(1)

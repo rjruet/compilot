@@ -326,7 +326,25 @@ test("meaning popup shows non-activating and meaning AI source is independent", 
   );
   assert.match(rustMain, /fn show_meaning_popup\(window: &tauri::WebviewWindow\)/);
   assert.match(helper, /SW_SHOWNOACTIVATE/);
-  assert.match(helper, /if window\.is_visible\(\)\.unwrap_or\(false\)/);
+  assert.match(helper, /if meaning_popup_is_visible\(window\)/);
+  assert.match(rustMain, /fn meaning_popup_is_visible\(/);
+  assert.match(rustMain, /fn hide_meaning_popup\(/);
+  assert.match(rustMain, /ShowWindow\(hwnd, SW_HIDE\)/);
+  assert.match(rustMain, /fn hide_and_disarm_meaning_popup\(/);
+  assert.match(rustMain, /fn close_meaning_popup\(/);
+  assert.match(rustMain, /fn meaning_escape_hook\(/);
+  assert.match(rustMain, /fn install_meaning_escape_hook\(/);
+  assert.match(rustMain, /fn uninstall_meaning_escape_hook\(/);
+  assert.match(rustMain, /KBDLLHOOKSTRUCT/);
+  assert.match(rustMain, /0x1B/);
+  assert.match(rustMain, /MEANING_POPUP_OPEN\.swap\(false/);
+  assert.match(rustMain, /hide_and_disarm_meaning_popup\(&app_for_main\)/);
+  assert.match(rustMain, /close_meaning_popup\(&app_for_close\)/);
+  assert.match(rustMain, /install_meaning_escape_hook\(window\.app_handle\(\)\.clone\(\)\)/);
+  const meaningPopup = readFileSync(new URL("../web/meaning-popup.html", import.meta.url), "utf8");
+  assert.match(meaningPopup, /id="close"/);
+  assert.match(meaningPopup, /addEventListener\("click", close\)/);
+  assert.match(meaningPopup, /keydown[\s\S]*?event\.key === "Escape"[\s\S]*?close\(\)/);
   const displayed = rustMain.slice(
     rustMain.indexOf("fn show_meaning_loading("),
     rustMain.indexOf("fn show_meaning_error("),
