@@ -272,6 +272,46 @@ fn safe_component(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
 }
 
+/// Fixed minimum headroom above model weights for the 4K context and compute
+/// buffers. This is a pre-load memory-pressure guard; the manifest's
+/// `minRamMb` is the total-system-RAM compatibility threshold.
+const RUNTIME_RAM_HEADROOM_MIN_MB: u64 = 512;
+
+/// RAM needed to load and run a pack without thrashing: its weights rounded up
+/// to MiB plus at least 512 MiB of headroom (or a quarter of the weights for
+/// larger models, covering their 4K KV cache and buffers).
+fn runtime_required_ram_mb(model_bytes: u64) -> u64 {
+    let weights_mb = model_bytes.saturating_add(1024 * 1024 - 1) / (1024 * 1024);
+    let headroom_mb = (weights_mb.saturating_add(3) / 4).max(RUNTIME_RAM_HEADROOM_MIN_MB);
+    weights_mb.saturating_add(headroom_mb)
+}
+
+fn ensure_total_ram(total_ram_mb: Option<u64>, min_ram_mb: u32) -> Result<(), ModelPackError> {
+    let total = total_ram_mb
+        .ok_or_else(|| invalid("could not determine total system RAM on this platform"))?;
+    if total < u64::from(min_ram_mb) {
+        return Err(ModelPackError::InsufficientRam {
+            required_mb: min_ram_mb,
+            available_mb: total,
+        });
+    }
+    Ok(())
+}
+
+fn ensure_available_ram(
+    available_ram_mb: Option<u64>,
+    required_ram_mb: u64,
+) -> Result<(), ModelPackError> {
+    let available = available_ram_mb.ok_or_else(|| invalid("could not determine available RAM"))?;
+    if available < required_ram_mb {
+        return Err(ModelPackError::InsufficientRam {
+            required_mb: required_ram_mb.min(u32::MAX as u64) as u32,
+            available_mb: available,
+        });
+    }
+    Ok(())
+}
+
 /// Verify the complete archive while streaming `model.bin` to `model_out`.
 /// Nothing is installed or loaded until every check succeeds.
 pub fn verify_archive(
@@ -354,12 +394,7 @@ pub fn verify_archive(
             manifest.bytes
         )));
     }
-    if total_ram_mb < u64::from(manifest.min_ram_mb) {
-        return Err(ModelPackError::InsufficientRam {
-            required_mb: manifest.min_ram_mb,
-            available_mb: total_ram_mb,
-        });
-    }
+    ensure_total_ram(Some(total_ram_mb), manifest.min_ram_mb)?;
 
     if let Some(parent) = model_out.parent() {
         fs::create_dir_all(parent)
@@ -714,14 +749,9 @@ impl ModelPackStore {
         total_ram_mb: Option<u64>,
         available_disk_bytes: u64,
     ) -> Result<PathBuf, ModelPackError> {
-        let ram = total_ram_mb
+        let total_ram = total_ram_mb
             .ok_or_else(|| invalid("could not determine total system RAM on this platform"))?;
-        if ram < u64::from(pack.manifest.min_ram_mb) {
-            return Err(ModelPackError::InsufficientRam {
-                required_mb: pack.manifest.min_ram_mb,
-                available_mb: ram,
-            });
-        }
+        ensure_total_ram(Some(total_ram), pack.manifest.min_ram_mb)?;
         let required = pack
             .manifest
             .bytes
@@ -746,7 +776,7 @@ impl ModelPackStore {
             std::process::id(),
             unix_now_nanos()
         ));
-        let result = verify_archive(&pack.archive_path, ram, &temp);
+        let result = verify_archive(&pack.archive_path, total_ram, &temp);
         if let Err(error) = result {
             let _ = fs::remove_file(&temp);
             return Err(error);
@@ -2047,14 +2077,7 @@ impl LocalModelRuntime {
             .iter()
             .find(|model| model.id == id)
             .ok_or_else(|| invalid("that model is not in the curated catalog"))?;
-        let total_ram = total_ram_mb()
-            .ok_or_else(|| invalid("could not determine total system RAM on this platform"))?;
-        if total_ram < entry.min_ram_mb {
-            return Err(ModelPackError::InsufficientRam {
-                required_mb: entry.min_ram_mb.min(u32::MAX as u64) as u32,
-                available_mb: total_ram,
-            });
-        }
+        ensure_total_ram(total_ram_mb(), entry.min_ram_mb.min(u32::MAX as u64) as u32)?;
         // Peak disk: the downloaded GGUF, the generated pack, and the store's
         // private copy/extraction. The download and pack are removed as soon as
         // each stage finishes.
@@ -2273,14 +2296,10 @@ impl LocalModelRuntime {
                 &directory,
             )));
         }
-        let available =
-            available_ram_mb().ok_or_else(|| invalid("could not determine available RAM"))?;
-        if available < u64::from(pack.manifest.min_ram_mb) {
-            return Err(ModelPackError::InsufficientRam {
-                required_mb: pack.manifest.min_ram_mb,
-                available_mb: available,
-            });
-        }
+        ensure_available_ram(
+            available_ram_mb(),
+            runtime_required_ram_mb(pack.manifest.bytes),
+        )?;
         let model_path = self.store.ensure_model_file(&pack)?;
         let prompt = local_prompt_for_format(
             &pack.manifest.prompt_format,
@@ -2389,6 +2408,40 @@ mod tests {
         assert_eq!(recommended_catalog_model(8192).id, "qwen3-1.7b-q8_0");
         assert_eq!(recommended_catalog_model(16384).id, "qwen3-4b-q4_k_m");
         assert_eq!(recommended_catalog_model(32768).id, "qwen3-4b-q4_k_m");
+    }
+
+    #[test]
+    fn runtime_ram_guard_uses_weights_and_headroom_for_available_memory() {
+        // Qwen3 4B Q4_K_M is 2,497,280,256 bytes (2,382 MiB): a 16 GB PC
+        // qualifies on total RAM even with only ~3.7 GB free. The pre-load
+        // guard needs the weights plus a 25% buffer (596 MiB), not the
+        // manifest's 8 GB total-system-RAM threshold.
+        assert_eq!(runtime_required_ram_mb(2_497_280_256), 2_978);
+        assert_eq!(runtime_required_ram_mb(1024 * 1024), 513);
+        assert!(ensure_total_ram(Some(16_225), 8192).is_ok());
+        assert!(ensure_available_ram(Some(3_724), 2_978).is_ok());
+        assert!(matches!(
+            ensure_available_ram(Some(2_977), 2_978),
+            Err(ModelPackError::InsufficientRam {
+                required_mb: 2978,
+                available_mb: 2977,
+            })
+        ));
+        assert!(matches!(
+            ensure_total_ram(Some(8_191), 8192),
+            Err(ModelPackError::InsufficientRam {
+                required_mb: 8192,
+                available_mb: 8191,
+            })
+        ));
+        assert!(matches!(
+            ensure_total_ram(None, 8192),
+            Err(ModelPackError::Invalid(_))
+        ));
+        assert!(matches!(
+            ensure_available_ram(None, 2_978),
+            Err(ModelPackError::Invalid(_))
+        ));
     }
 
     #[test]

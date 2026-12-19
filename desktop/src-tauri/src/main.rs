@@ -5569,6 +5569,49 @@ fn desktop_save_settings(
     )
 }
 
+/// Selecting a local pack makes it the persisted AI source for the ghost,
+/// caret actions and dictionary AI fallback. Only the source field changes, so
+/// a Use/Install click never commits unrelated unsaved Settings edits.
+fn select_local_ai_source(settings: &mut DesktopSettings) -> bool {
+    if settings.assist_ai_source == "local" {
+        false
+    } else {
+        settings.assist_ai_source = "local".into();
+        true
+    }
+}
+
+#[tauri::command]
+fn desktop_set_local_ai_source(
+    app: tauri::AppHandle,
+    desktop: State<'_, DesktopState>,
+    runtime: State<'_, Arc<local_model::LocalModelRuntime>>,
+) -> Result<DesktopSettings, String> {
+    let has_active = runtime
+        .status()
+        .map_err(|error| error.to_string())?
+        .packs
+        .iter()
+        .any(|pack| pack.active);
+    if !has_active {
+        return Err(
+            "No verified local model pack is active. Install or select one in Local AI Model."
+                .to_string(),
+        );
+    }
+    let mut stored = desktop
+        .settings
+        .lock()
+        .map_err(|_| "Settings unavailable.".to_string())?;
+    let mut updated = stored.clone();
+    select_local_ai_source(&mut updated);
+    save_desktop_settings(&app, &updated)?;
+    *stored = updated.clone();
+    drop(stored);
+    assist::refresh(&app);
+    Ok(updated)
+}
+
 /// Bengali phonetic typing for a Latin keyboard: `ami` → আমি. Pure and local.
 #[tauri::command]
 fn desktop_transliterate(text: String) -> String {
@@ -7145,6 +7188,7 @@ fn main() {
             caret_close,
             desktop_get_settings,
             desktop_save_settings,
+            desktop_set_local_ai_source,
             desktop_test_proxy,
             desktop_test_ai,
             updater::desktop_update_state,
@@ -7217,6 +7261,20 @@ mod shortcut_tests {
         assert_eq!(ghost_mode_target("concise"), ("concise", "short"));
         assert_eq!(ghost_mode_target("neutral"), ("neutral", "medium"));
         assert_eq!(ghost_mode_target("unknown"), ("neutral", "medium"));
+    }
+
+    #[test]
+    fn local_ai_source_selection_targets_only_the_source_field() {
+        let mut settings = DesktopSettings {
+            assist_ai_source: "remote".into(),
+            assist_ai: true,
+            ..DesktopSettings::default()
+        };
+        assert!(select_local_ai_source(&mut settings));
+        assert_eq!(settings.assist_ai_source, "local");
+        assert!(settings.assist_ai);
+        assert!(!select_local_ai_source(&mut settings));
+        assert_eq!(settings.assist_ai_source, "local");
     }
 
     #[test]

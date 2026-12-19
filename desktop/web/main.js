@@ -140,6 +140,7 @@ const quickBengaliLayout = element("quickBengaliLayout");
 const assistEnabled = element("assistEnabled");
 const assistAi = element("assistAi");
 const assistAiSource = element("assistAiSource");
+const assistAiSourceHint = element("assistAiSourceHint");
 const assistDelay = element("assistDelay");
 const assistLength = element("assistLength");
 const assistOpacity = element("assistOpacity");
@@ -537,6 +538,12 @@ function refreshAssistTuning() {
     });
     forceKeyReset.disabled = !assistOn;
 }
+function renderAiSourceNote() {
+    aiNote.textContent =
+        aiSource.value === "lekhokmodel"
+            ? "Runs only with the active verified .lekhokmodel pack. No network request is made."
+            : "Runs on the selected text, or the whole playground when nothing is selected. Requests go only to the endpoint you configure — the typing model stays offline.";
+}
 const GHOST_COLOR_LABELS = {
     auto: "Auto",
     slate: "Slate",
@@ -653,6 +660,9 @@ function renderDesktopSettings(settings) {
     assistEnabled.checked = settings.assistEnabled;
     assistAi.checked = settings.assistAi;
     assistAiSource.value = settings.assistAiSource || "remote";
+    aiSource.value =
+        settings.assistAiSource === "local" ? "lekhokmodel" : "configured";
+    renderAiSourceNote();
     assistDelay.value = settings.assistDelay || "balanced";
     assistLength.value = settings.assistLength || "medium";
     const opacity = Math.round((settings.assistOpacity ?? 1) * 100);
@@ -6076,6 +6086,25 @@ function updateLocalRuntimeLine() {
     localPackRuntimeState.title = status.runtimeMessage;
     localPackUnload.disabled = !status.loaded;
 }
+function activeLocalPack() {
+    return localModelStatus?.packs.find((pack) => pack.active) ?? null;
+}
+function activeLocalPackLabel(pack) {
+    const catalogModel = catalogModels.find((model) => model.id === pack.manifest.id);
+    return catalogModel
+        ? `${catalogModel.name} (${pack.manifest.id}:${pack.manifest.version})`
+        : `${pack.manifest.id}:${pack.manifest.version}`;
+}
+function renderLocalAiSourceHint() {
+    const pack = activeLocalPack();
+    if (!pack) {
+        assistAiSourceHint.textContent = localModelStatus
+            ? "No verified local model pack is active yet. Install or use one in Local AI Model."
+            : "Checking local model packs…";
+        return;
+    }
+    assistAiSourceHint.textContent = `Active local pack: ${activeLocalPackLabel(pack)}. Local model pack uses this model offline.`;
+}
 function actionButton(label, onClick, disabled = false) {
     const button = document.createElement("button");
     button.type = "button";
@@ -6085,8 +6114,21 @@ function actionButton(label, onClick, disabled = false) {
     button.addEventListener("click", onClick);
     return button;
 }
+function appendActivePackStatus(actions, pack) {
+    const selected = desktopSettings.assistAiSource === "local";
+    const badge = document.createElement("span");
+    badge.className = "muted";
+    badge.textContent = selected ? "Active · local AI source" : "Active";
+    actions.append(badge);
+    if (!selected) {
+        actions.append(actionButton("Use for AI", () => {
+            void markLocalPackSelected(`${pack.manifest.id} ${pack.manifest.version} is selected as the local AI source.`);
+        }));
+    }
+}
 function renderUnifiedLocalModels() {
     updateLocalRuntimeLine();
+    renderLocalAiSourceHint();
     localModelList.replaceChildren();
     const packs = localModelStatus?.packs ?? [];
     const catalogKeys = new Set();
@@ -6105,10 +6147,7 @@ function renderUnifiedLocalModels() {
         const actions = document.createElement("div");
         actions.className = "pause-group";
         if (pack?.active) {
-            const badge = document.createElement("span");
-            badge.className = "muted";
-            badge.textContent = "Active";
-            actions.append(badge);
+            appendActivePackStatus(actions, pack);
             actions.append(actionButton("Remove", () => {
                 void removeLocalPack(pack.manifest.id, pack.manifest.version);
             }));
@@ -6155,10 +6194,7 @@ function renderUnifiedLocalModels() {
         const actions = document.createElement("div");
         actions.className = "pause-group";
         if (pack.active) {
-            const badge = document.createElement("span");
-            badge.className = "muted";
-            badge.textContent = "Active";
-            actions.append(badge);
+            appendActivePackStatus(actions, pack);
         }
         else {
             actions.append(actionButton("Use", () => {
@@ -6277,9 +6313,13 @@ function handleCatalogDownload(event) {
     if (event.phase === "installed") {
         catalogInstalling = "";
         catalogProgressWrap.hidden = true;
-        catalogStatus.textContent = "Model installed, verified and selected. It runs offline.";
-        void loadLocalPacks(false);
-        void loadCatalog(false);
+        catalogStatus.textContent =
+            "Model installed and verified. Selecting it as the local AI source…";
+        void (async () => {
+            await loadLocalPacks(false);
+            await markLocalPackSelected("Model installed, verified and selected as the local AI source. It runs offline.");
+            void loadCatalog(false);
+        })();
         return;
     }
     if (event.phase === "cancelled") {
@@ -6308,8 +6348,7 @@ async function installLocalPack() {
         catalogStatus.textContent = "Verifying size, SHA-256, schema, RAM, languages and capabilities…";
         await invoke("local_model_install", { path });
         await loadLocalPacks(false);
-        catalogStatus.textContent =
-            "Model verified, installed and selected. Imported packs stay user-supplied and unsigned.";
+        await markLocalPackSelected("Model verified, installed and selected as the local AI source. Imported packs stay user-supplied and unsigned.");
     }
     catch (error) {
         await loadLocalPacks(false).catch(() => undefined);
@@ -6319,12 +6358,32 @@ async function installLocalPack() {
         localPackInstall.disabled = false;
     }
 }
+async function activateLocalAiSource() {
+    const saved = await invoke("desktop_set_local_ai_source");
+    desktopSettings = {
+        ...desktopSettings,
+        assistAiSource: saved.assistAiSource,
+    };
+    assistAiSource.value = saved.assistAiSource;
+    aiSource.value = "lekhokmodel";
+    refreshAssistTuning();
+    renderAiSourceNote();
+    renderUnifiedLocalModels();
+}
+async function markLocalPackSelected(successMessage) {
+    try {
+        await activateLocalAiSource();
+        catalogStatus.textContent = successMessage;
+    }
+    catch (error) {
+        catalogStatus.textContent = `Model pack is active, but could not select it as the AI source: ${String(error)}`;
+    }
+}
 async function selectLocalPack(id, version) {
     try {
         localModelStatus = await invoke("local_model_select", { id, version });
         renderUnifiedLocalModels();
-        catalogStatus.textContent = `${id} ${version} is now active.`;
-        aiSource.value = "lekhokmodel";
+        await markLocalPackSelected(`${id} ${version} is now active and selected as the local AI source.`);
     }
     catch (error) {
         catalogStatus.textContent = String(error);
@@ -6692,10 +6751,7 @@ function wireAiEvents() {
         });
     });
     aiSource.addEventListener("change", () => {
-        aiNote.textContent =
-            aiSource.value === "lekhokmodel"
-                ? "Runs only with the active verified .lekhokmodel pack. No network request is made."
-                : "Runs on the selected text, or the whole playground when nothing is selected. Requests go only to the endpoint you configure — the typing model stays offline.";
+        renderAiSourceNote();
     });
     localPackInstall.addEventListener("click", () => {
         void installLocalPack();
