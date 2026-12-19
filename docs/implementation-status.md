@@ -25,6 +25,22 @@ approved builds to `rjruet/compilot-release`. Hosted CI passes with the Node 24
 action majors (run 44924661810), including the NSIS installer and debug APK.
 See `docs/release-setup.md` for the secrets and signing setup.
 
+- **Preview release published (v0.1.29-preview, 2026-12-18T18:18:27Z):**
+  PR #110 merged as `ef4fb8e`; tag `v0.1.29-preview` pushed; release run
+  **50357504358** succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.29-preview as a
+  pre-release. Every downloaded asset matched `SHA256SUMS.txt`: installer
+  `da9b755b…` 11,931,901 bytes; portable ZIP `f7445a3b…` 6,296,971 bytes
+  (contains `lekhok-desktop.exe` 18,344,448 bytes); APK `7b31df8c…`
+  20,099,675 bytes; standalone EXE `f5c3a9a1…` 18,344,448 bytes. Standalone
+  EXE `--build-info` reports `version=0.1.29-preview` /
+  `ghost_model=gpt-6-luna` / `google_oauth_client=builtin` /
+  `google_oauth_client_secret=embedded`; Authenticode `NotSigned`; signing
+  notes `Unsigned preview` / `Debug key (preview only)`. Both
+  `rjruet/compilot` and `rjruet/compilot-release` remain public with Issues
+  enabled. Live immediate-popup/real-Google-credential and installed
+  public-artifact/clean-profile checks remain pending; no workflow is
+  **Verified**.
 - **Preview release published (v0.1.28-preview, 2026-12-18T16:32:27Z):**
   PR #106 merged as `4260496`; tag `v0.1.28-preview` pushed; release run
   **50338002195** succeeded and published
