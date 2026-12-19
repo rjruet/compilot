@@ -49,6 +49,20 @@ test("automatic paths require writable and read-only surfaces stay selection-onl
   assert.match(production, /!fresh_field\.writable/);
 });
 
+test("browser address bar is an explicit supported-browser exception, not a page URL input", () => {
+  const siteRules = fs.readFileSync(
+    path.join(desktop, "src-tauri", "src", "site_rules.rs"),
+    "utf8",
+  );
+  assert.match(siteRules, /pub\(crate\) fn is_browser_omnibox/);
+  assert.match(siteRules, /"chrome" \| "msedge" \| "firefox"/);
+  assert.match(siteRules, /OmniboxView/);
+  assert.match(siteRules, /address and search bar/);
+  assert.match(siteRules, /Browser address bar/);
+  assert.match(production, /crate::site_rules::is_browser_omnibox\(&app, &labels\)/);
+  assert.match(production, /if has\(" address and search bar"\)/);
+});
+
 test("read-only popup frontend defaults missing writable to false and blocks whole-field runs", () => {
   const html = fs.readFileSync(
     path.join(desktop, "web", "caret-menu.html"),

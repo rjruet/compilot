@@ -33,6 +33,37 @@ impl SiteDecision {
     }
 }
 
+fn is_browser_app(app: &str) -> bool {
+    matches!(
+        app.trim().to_ascii_lowercase().as_str(),
+        "chrome" | "msedge" | "firefox"
+    )
+}
+
+/// True only for the browser's own address bar / omnibox chrome, not a page
+/// form's URL or search input. Callers pass the lowercase UIA app id and the
+/// label/name/class text; matching is restricted to supported browsers and
+/// specific omnibox evidence so page inputs remain sensitive URL fields.
+pub(crate) fn is_browser_omnibox(app_id: &str, labels: &str) -> bool {
+    if !is_browser_app(app_id) {
+        return false;
+    }
+    let normalized = labels
+        .to_ascii_lowercase()
+        .replace('_', " ")
+        .replace('-', " ");
+    normalized.contains("omniboxviewviews")
+        || normalized.contains("omniboxview")
+        || normalized.contains("address and search bar")
+        || normalized.contains("search or type url")
+        || normalized.contains("search or enter address")
+        || normalized.contains("search or enter web address")
+        || normalized.contains("search with google or enter address")
+        || normalized.contains("search with bing or enter address")
+        || normalized.contains("urlbar input")
+        || normalized.contains("urlbar")
+}
+
 /// Classify a focused surface. A title or role is evidence, never a guess:
 /// when the signal is absent the field stays in the existing app-level policy.
 pub fn classify(
@@ -44,12 +75,19 @@ pub fn classify(
     let app = app_id.trim().to_ascii_lowercase();
     let title = window_title.to_ascii_lowercase();
     let name = field_name.to_ascii_lowercase();
-    let browser = matches!(app.as_str(), "chrome" | "msedge" | "firefox");
+    let browser = is_browser_app(&app);
     if !browser {
         return SiteDecision {
             surface: Surface::Native,
             blocked: false,
             label: "Native app",
+        };
+    }
+    if is_browser_omnibox(&app, &name) {
+        return SiteDecision {
+            surface: Surface::BrowserOther,
+            blocked: false,
+            label: "Browser address bar",
         };
     }
     let gmail = title.contains("gmail") || title.contains("mail - ") || title.contains("compose");
@@ -162,5 +200,35 @@ mod tests {
             FieldKind::Normal,
         );
         assert_eq!(decision.surface, Surface::GmailCompose);
+    }
+
+    #[test]
+    fn browser_omnibox_is_allowed_even_on_gmail_tabs_but_page_fields_stay_blocked() {
+        for (app, title, name) in [
+            (
+                "chrome",
+                "Gmail - Compose - Google Chrome",
+                "Address and search bar",
+            ),
+            ("msedge", "Gmail - Microsoft Edge", "OmniboxViewViews"),
+            (
+                "firefox",
+                "Gmail - Mozilla Firefox",
+                "Search or enter address",
+            ),
+        ] {
+            let decision = classify(app, title, name, FieldKind::Normal);
+            assert!(!decision.blocked, "{app} omnibox must be allowed");
+            assert_eq!(decision.label, "Browser address bar");
+        }
+        // Web-page URL/search/header inputs remain governed by Gmail/page rules.
+        assert!(classify("chrome", "Gmail - Compose", "Search", FieldKind::Search).blocked);
+        assert!(classify("chrome", "Gmail - Compose", "Subject", FieldKind::Normal).blocked);
+        assert!(classify("chrome", "Gmail - Compose", "Website URL", FieldKind::Url).blocked);
+        // The generic URL field type itself stays sensitive and non-browser
+        // address labels are never treated as the browser omnibox.
+        assert!(FieldKind::Url.is_sensitive());
+        assert!(!is_browser_omnibox("notepad", "Address and search bar"));
+        assert!(!is_browser_omnibox("chrome", "Website URL"));
     }
 }

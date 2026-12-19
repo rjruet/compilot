@@ -8454,6 +8454,12 @@ fn classify_field_text(
     if has(" password") || has(" passcode") || has(" passphrase") {
         return FieldKind::Password;
     }
+    // The browser's own address bar is an editable omnibox in an allowed
+    // browser, not a page URL input. Keep the generic URL rule below for web
+    // forms and non-browser fields.
+    if crate::site_rules::is_browser_omnibox(&app, &labels) {
+        return FieldKind::Normal;
+    }
     if has(" address and search bar")
         || has(" address bar")
         || has(" location bar")
@@ -10639,6 +10645,26 @@ mod tests {
     fn semantic_field_classification_blocks_private_roles() {
         assert_eq!(
             classify_field_text("chrome", "Address and search bar", "", "Edit"),
+            FieldKind::Normal
+        );
+        assert_eq!(
+            classify_field_text("chrome", "Address and search bar", "", "OmniboxViewViews"),
+            FieldKind::Normal
+        );
+        assert_eq!(
+            classify_field_text("msedge", "Search or type URL", "", "Edit"),
+            FieldKind::Normal
+        );
+        assert_eq!(
+            classify_field_text("firefox", "Search or enter address", "", "Edit"),
+            FieldKind::Normal
+        );
+        assert_eq!(
+            classify_field_text("notepad", "Address and search bar", "", "Edit"),
+            FieldKind::Url
+        );
+        assert_eq!(
+            classify_field_text("chrome", "Website URL", "", "Edit"),
             FieldKind::Url
         );
         assert_eq!(

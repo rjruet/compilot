@@ -4,6 +4,13 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-19 - Browser address bar (omnibox) exception
+
+- [x] `site_rules::is_browser_omnibox` for `chrome`/`msedge`/`firefox` specific omnibox labels/classes; `classify_field_text` returns `FieldKind::Normal` before generic URL rule; `site_rules::classify` allows browser address bar even on Gmail tabs with label `Browser address bar`; generic page URL/search/header fields stay sensitive/blocked.
+- [x] Tests: desktop Rust **179 passed / 5 ignored** (updated `semantic_field_classification_blocks_private_roles`; new `browser_omnibox_is_allowed_even_on_gmail_tabs_but_page_fields_stay_blocked`); npm build + **90 tests** (`writable-surface.test.mjs` static omnibox exception/order assertions); `cargo fmt` PASS.
+- [x] Full local gate rerun: core `--all-targets` **195 passed / 2 ignored**; mobile core `--no-default-features` **157 passed**; bench **10 + 1 tests**, `--check` PASS (175 samples p50 0.002 / p95 0.004 / p99 0.011 ms; typos/grammar 100%, LID 99.1%, next-word 0.0%); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed**; Android core sync PASS + debug APK **BUILD SUCCESSFUL** (JDK 21); contrast **174 pairs, 0 below threshold, 12 manual review PASS**; debug desktop exe built.
+- [ ] Live Chrome address bar check: icon visible, ghost appears after pause, popup works; generic page URL/search fields remain silent; Gmail header/search still blocked; read-only surfaces unchanged. No workflow **Verified**.
+
 ## 2026-12-19 - Writable-surface gating for automatic ghost and explicit selection popup
 
 - [x] `cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check` PASS.

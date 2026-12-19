@@ -419,7 +419,13 @@ positively writable surface opens whole-field scope or allows Apply; a read-only
 selection opened with `Ctrl+Shift+Space` is selection-only (Apply disabled,
 Copy available), and a read-only surface with no selection shows a polite
 "select text" message without a model call. Pending Apply revalidates both
-field identity and writable state. A temporary low-level hook, present only while the menu is visible,
+field identity and writable state. A narrow browser-omnibox exception in
+`site_rules.rs` recognizes Chrome/Edge/Firefox address-bar labels/classes
+(`OmniboxViewViews`, `Address and search bar`, `Search or type URL`,
+`Search or enter address`, `urlbar`) and classifies them as writable Normal
+fields even on Gmail tabs; generic page URL/search inputs remain sensitive
+`FieldKind::Url`/`Search` fields and keep existing URL/link/secret learning and
+AI guards. A temporary low-level hook, present only while the menu is visible,
 maps Left/Right to cycling actions, Enter to run/apply, Ctrl+C to copy and Esc
 to close; the opening chord is ignored until its keys release so auto-repeat
 cannot close a freshly opened popup. The hook is suspended and the popup hidden

@@ -310,7 +310,7 @@ flowchart LR
 
 **Goal:** Run an AI action on the focused app's selected text or whole field without stealing focus.
 
-1. Focus an editable text field in another app for automatic ghost suggestions; the caret AI icon and automatic ghost only appear on positively writable surfaces. For a read-only view, select text and press `Ctrl+Shift+Space` (no icon/ghost appears there; with no selection a polite "select text" message is shown and no model call runs).
+1. Focus an editable text field in another app for automatic ghost suggestions; the caret AI icon and automatic ghost only appear on positively writable surfaces. In supported browsers (`chrome`, `msedge`, `firefox`) the browser's own address bar is an allowed writable omnibox; generic page URL/search inputs stay blocked. For a read-only view, select text and press `Ctrl+Shift+Space` (no icon/ghost appears there; with no selection a polite "select text" message is shown and no model call runs).
 2. In a writable field click the native **caret AI icon** or press `Ctrl+Shift+Space`.
 3. The non-activating themed popup opens pinned to the target. In writable fields it reads the current selection or the whole focused field up to 8,000 characters; in a read-only selection it is selection-only and marks the surface read-only. The popup always shows the current character count against the 8,000 limit.
 4. Choose one of eight actions: Neutral, Friendly, Professional, Concise, Extend, Rephrase, Summarize or Expand. There is no Proofread action; grammar and typo fixes are automatic inline bracket chips.
@@ -953,6 +953,7 @@ repository:
   Write-anywhere diagnostics panel showing app, reader path, gate, field kind,
   counts, active source, AI/fix state, timing and the last no-offer reason. It
   never displays or stores field text, titles, URLs, keys or paths.
+   - **Browser address bar exception:** in Chrome, Edge and Firefox the browser's own omnibox (`Address and search bar` / `OmniboxViewViews`, `Search or type URL`, `Search or enter address`, etc.) is treated as a writable text field in an allowed browser, so the AI icon and automatic ghost can appear there. It remains subject to the master Write-anywhere switch, per-app allow/opt-out, writable probe, incognito, password/card/secret guards and existing URL/link/email/long-token guards for AI/learning. Ordinary page URL inputs and search fields remain sensitive and blocked. The browser address bar is allowed even on Gmail tabs; Gmail header/search/page fields stay blocked.
 - **GitHub issue management (Settings -> Issues).** Collected metadata-only
   errors get a stable local ID and are persisted in
   `lekhok-diagnostics.jsonl`; the Windows issue popup offers **Fix**,
