@@ -1,134 +1,72 @@
-//! Google Cloud Translation (Basic v2 and Advanced v3) for explicit meaning
-//! lookup. Network calls happen only after an explicit meaning shortcut misses
-//! the local dictionaries; secrets never enter settings, logs, URLs, backups,
-//! or command results.
+//! Keyless Google Translate web dictionary for explicit meaning lookup.
 //!
-//! - Basic v2 authenticates with an API key stored in Windows Credential
-//!   Manager and sent in the `x-goog-api-key` header.
-//! - Advanced v3 does not support API keys. It imports a service-account JSON
-//!   file, protects the minimal credential at rest with Windows DPAPI, and
-//!   mints a short-lived OAuth token cached only in memory for the process.
+//! This uses Google's consumer web/extension dictionary endpoint
+//! (`clients5.google.com/translate_a/single` with `client=dict-chrome-ex`). It
+//! is not the official Cloud Translation API, has no SLA, and may be rate
+//! limited, blocked or changed by Google. Network calls happen only after an
+//! explicit meaning shortcut misses the local dictionaries; the selected word
+//! or phrase is sent in a form-encoded POST body (never in the URL) and is
+//! never logged or persisted.
 
+use std::collections::HashSet;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::io::Read;
+use std::path::Path;
+use std::time::Duration;
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine;
-use lekhok_core::engine::ProfileCipher;
-use rsa::pkcs1v15::SigningKey;
-use rsa::pkcs8::DecodePrivateKey;
-use rsa::signature::{SignatureEncoding, Signer};
-use rsa::RsaPrivateKey;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
+use serde::Serialize;
+use serde_json::Value;
 use tauri::Manager;
 
-pub const TRANSLATE_KEY_SERVICE: &str = "app.lekhok.desktop.translate";
-const TRANSLATE_KEY_ACCOUNT: &str = "google-translate-api-key";
-const SERVICE_ACCOUNT_FILE: &str = "google-translate-service-account.bin";
-const BASIC_URL: &str = "https://translation.googleapis.com/language/translate/v2";
-const ADVANCED_BASE: &str = "https://translation.googleapis.com/v3/projects";
-const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
-const SCOPE: &str = "https://www.googleapis.com/auth/cloud-translation";
+const WEB_URL: &str = "https://clients5.google.com/translate_a/single";
+const LEGACY_KEY_SERVICE: &str = "app.lekhok.desktop.translate";
+const LEGACY_KEY_ACCOUNT: &str = "google-translate-api-key";
+const LEGACY_SERVICE_ACCOUNT_FILE: &str = "google-translate-service-account.bin";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
+const MAX_RESPONSE_BYTES: u64 = 512 * 1024;
 const MAX_TRANSLATION_CHARS: usize = 1000;
-const MAX_SERVICE_ACCOUNT_BYTES: usize = 64 * 1024;
+const MAX_TERM_CHARS: usize = 80;
+const MAX_POS_CHARS: usize = 32;
+const MAX_NAMED_TERMS: usize = 3;
+const MAX_GROUP_TERMS: usize = 4;
+const MAX_GROUPS: usize = 8;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Edition {
-    BasicV2,
-    AdvancedV3,
-}
+pub const PROVIDER: &str = "Google Translate · web dictionary (experimental)";
 
-impl Edition {
-    pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "basic" | "basic_v2" | "v2" => Some(Edition::BasicV2),
-            "advanced" | "advanced_v3" | "v3" => Some(Edition::AdvancedV3),
-            _ => None,
-        }
-    }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DefinitionGroupView {
+    pub pos: String,
+    pub terms: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TranslationOutput {
-    pub text: String,
-    pub provider: String,
+pub struct WebDictionaryOutput {
+    pub translation: String,
+    pub phonetic: String,
+    pub source_language: String,
     pub target_language: String,
-    pub detected_language: Option<String>,
+    pub groups: Vec<DefinitionGroupView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TranslateError {
-    MissingKey,
-    MissingProjectId,
-    InvalidProjectId,
-    InvalidServiceAccount(String),
-    Auth(String),
-    Request(String),
     Unavailable(String),
+    Request(String),
     Parse(String),
 }
 
 impl std::fmt::Display for TranslateError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            TranslateError::MissingKey => write!(f, "Google Cloud Translation API key is missing."),
-            TranslateError::MissingProjectId => {
-                write!(f, "Google Cloud Translation Advanced needs a project ID.")
-            }
-            TranslateError::InvalidProjectId => {
-                write!(f, "Google Cloud Translation project ID is invalid.")
-            }
-            TranslateError::InvalidServiceAccount(message) => write!(f, "{message}"),
-            TranslateError::Auth(message)
+            TranslateError::Unavailable(message)
             | TranslateError::Request(message)
-            | TranslateError::Unavailable(message)
             | TranslateError::Parse(message) => write!(f, "{message}"),
         }
     }
 }
 
 impl std::error::Error for TranslateError {}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct ServiceAccountCredential {
-    pub(crate) client_email: String,
-    pub(crate) project_id: String,
-    pub(crate) private_key: String,
-}
-
-impl std::fmt::Debug for ServiceAccountCredential {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Never print the private key.
-        f.debug_struct("ServiceAccountCredential")
-            .field("client_email", &self.client_email)
-            .field("project_id", &self.project_id)
-            .finish_non_exhaustive()
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct TranslateCredentialsStatus {
-    pub api_key_present: bool,
-    pub api_key_hint: String,
-    pub service_account_present: bool,
-    pub service_account_email: String,
-    pub service_account_project_id: String,
-}
-
-pub fn valid_project_id(project_id: &str) -> bool {
-    let trimmed = project_id.trim();
-    !trimmed.is_empty()
-        && trimmed.len() <= 80
-        && trimmed
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
-}
 
 pub fn target_language(query: &str) -> &'static str {
     if query
@@ -141,7 +79,18 @@ pub fn target_language(query: &str) -> &'static str {
     }
 }
 
-fn clean_translation_text(raw: &str) -> String {
+fn source_language_from_query(query: &str) -> &'static str {
+    if query
+        .chars()
+        .any(|ch| ('\u{0980}'..='\u{09FF}').contains(&ch))
+    {
+        "bn"
+    } else {
+        "en"
+    }
+}
+
+fn clean_text(raw: &str, max_chars: usize) -> String {
     let cleaned: String = raw
         .chars()
         .map(|ch| {
@@ -155,552 +104,280 @@ fn clean_translation_text(raw: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    cleaned.chars().take(MAX_TRANSLATION_CHARS).collect()
+    cleaned.chars().take(max_chars).collect()
 }
 
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0)
-}
-
-fn parse_service_account(text: &str) -> Result<ServiceAccountCredential, TranslateError> {
-    if text.len() > MAX_SERVICE_ACCOUNT_BYTES {
-        return Err(TranslateError::InvalidServiceAccount(
-            "The service-account file is too large.".into(),
-        ));
-    }
-    let value: Value = serde_json::from_str(text).map_err(|_| {
-        TranslateError::InvalidServiceAccount("The service-account file is not valid JSON.".into())
-    })?;
-    if value.get("type").and_then(Value::as_str).map(str::trim) != Some("service_account") {
-        return Err(TranslateError::InvalidServiceAccount(
-            "Choose a Google service-account JSON file with type service_account.".into(),
-        ));
-    }
-    let client_email = value
-        .get("client_email")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or_default()
-        .to_string();
-    if client_email.is_empty()
-        || client_email.len() > 320
-        || client_email.chars().any(char::is_control)
-        || client_email.chars().any(char::is_whitespace)
-        || client_email.matches('@').count() != 1
+fn valid_language_code(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 16
+        || !trimmed
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
     {
-        return Err(TranslateError::InvalidServiceAccount(
-            "The service-account client_email is invalid.".into(),
-        ));
+        return None;
     }
-    let project_id = value
-        .get("project_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or_default()
-        .to_string();
-    if !valid_project_id(&project_id) {
-        return Err(TranslateError::InvalidServiceAccount(
-            "The service-account project_id is invalid.".into(),
-        ));
-    }
-    let private_key = value
-        .get("private_key")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    if private_key.len() > 20_000 || !private_key.contains("BEGIN PRIVATE KEY") {
-        return Err(TranslateError::InvalidServiceAccount(
-            "The service-account private_key is missing or unsupported.".into(),
-        ));
-    }
-    RsaPrivateKey::from_pkcs8_pem(private_key.as_str()).map_err(|_| {
-        TranslateError::InvalidServiceAccount(
-            "The service-account private_key could not be parsed.".into(),
-        )
-    })?;
-    Ok(ServiceAccountCredential {
-        client_email,
-        project_id,
-        private_key,
-    })
+    Some(trimmed.to_ascii_lowercase())
 }
 
-fn service_account_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_data_dir()
-        .map(|dir| dir.join(SERVICE_ACCOUNT_FILE))
-        .map_err(|error| format!("No app data folder: {error}"))
-}
-
-fn save_service_account_credential(
-    app: &tauri::AppHandle,
-    credential: &ServiceAccountCredential,
-) -> Result<(), String> {
-    let plain = serde_json::to_vec(credential).map_err(|error| error.to_string())?;
-    let encrypted = crate::backup::DpapiProfileCipher.encrypt(&plain)?;
-    let destination = service_account_path(app)?;
-    if let Some(parent) = destination.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|_| "Could not prepare the translation credential folder.".to_string())?;
-    }
-    let tmp = destination.with_extension("bin.tmp");
-    fs::write(&tmp, encrypted)
-        .map_err(|_| "Could not save the translation credential.".to_string())?;
-    fs::rename(&tmp, &destination).map_err(|_| {
-        let _ = fs::remove_file(&tmp);
-        "Could not save the translation credential.".to_string()
-    })?;
-    clear_cached_token();
-    Ok(())
-}
-
-fn load_service_account_credential(app: &tauri::AppHandle) -> Option<ServiceAccountCredential> {
-    let path = service_account_path(app).ok()?;
-    let stored = fs::read(path).ok()?;
-    let plain = crate::backup::DpapiProfileCipher.decrypt(&stored).ok()?;
-    serde_json::from_slice(&plain).ok()
-}
-
-pub fn parse_and_save_service_account(
-    app: &tauri::AppHandle,
-    text: &str,
-) -> Result<ServiceAccountCredential, String> {
-    let credential = parse_service_account(text).map_err(|error| error.to_string())?;
-    save_service_account_credential(app, &credential)?;
-    Ok(credential)
-}
-
-pub fn read_service_account_text(path: &Path) -> Result<String, String> {
-    let metadata =
-        fs::metadata(path).map_err(|_| "Could not read the service-account file.".to_string())?;
-    if !metadata.is_file() {
-        return Err("The service-account path is not a file.".into());
-    }
-    if metadata.len() as usize > MAX_SERVICE_ACCOUNT_BYTES {
-        return Err("The service-account file is too large.".into());
-    }
-    fs::read_to_string(path).map_err(|_| "Could not read the service-account file.".to_string())
-}
-
-pub fn clear_service_account(app: &tauri::AppHandle) -> Result<(), String> {
-    let path = service_account_path(app)?;
-    if path.exists() {
-        fs::remove_file(path)
-            .map_err(|_| "Could not remove the translation credential.".to_string())?;
-    }
-    clear_cached_token();
-    Ok(())
-}
-
-pub fn save_api_key(key: &str) -> Result<(), String> {
-    let trimmed = key.trim();
-    if trimmed.is_empty() {
-        return Ok(());
-    }
-    if trimmed.len() > 512 || trimmed.chars().any(char::is_control) {
-        return Err("The Google Cloud Translation API key is invalid.".into());
-    }
-    let entry = keyring::Entry::new(TRANSLATE_KEY_SERVICE, TRANSLATE_KEY_ACCOUNT)
-        .map_err(|_| "Credential store unavailable.".to_string())?;
-    entry
-        .set_password(trimmed)
-        .map_err(|_| "Could not save the Google Cloud Translation key.".to_string())
-}
-
-pub fn read_api_key() -> Option<String> {
-    let entry = keyring::Entry::new(TRANSLATE_KEY_SERVICE, TRANSLATE_KEY_ACCOUNT).ok()?;
-    match entry.get_password() {
-        Ok(key) if !key.trim().is_empty() => Some(key),
-        _ => None,
-    }
-}
-
-pub fn clear_api_key() -> Result<(), String> {
-    let entry = keyring::Entry::new(TRANSLATE_KEY_SERVICE, TRANSLATE_KEY_ACCOUNT)
-        .map_err(|_| "Credential store unavailable.".to_string())?;
-    match entry.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(_) => Err("Could not remove the Google Cloud Translation key.".into()),
-    }
-}
-
-pub fn credential_status(app: &tauri::AppHandle) -> TranslateCredentialsStatus {
-    let api_key = read_api_key();
-    let service_account = load_service_account_credential(app);
-    TranslateCredentialsStatus {
-        api_key_present: api_key.is_some(),
-        api_key_hint: api_key
-            .as_deref()
-            .map(lekhok_core::ai::masked_key)
-            .unwrap_or_default(),
-        service_account_present: service_account.is_some(),
-        service_account_email: service_account
-            .as_ref()
-            .map(|credential| credential.client_email.clone())
-            .unwrap_or_default(),
-        service_account_project_id: service_account
-            .as_ref()
-            .map(|credential| credential.project_id.clone())
-            .unwrap_or_default(),
-    }
-}
-
-fn map_http_status(context: &str, status: u16) -> TranslateError {
-    match status {
-        401 | 403 => TranslateError::Auth(format!(
-            "{context} rejected the credentials (HTTP {status})."
-        )),
-        429 => TranslateError::Unavailable(format!("{context} is rate limited (HTTP 429).")),
-        _ if (500..600).contains(&status) => TranslateError::Unavailable(format!(
-            "{context} is temporarily unavailable (HTTP {status})."
-        )),
-        _ => TranslateError::Request(format!("{context} rejected the request (HTTP {status}).")),
-    }
-}
-
-fn send_post_json(
-    url: &str,
-    headers: &[(&str, String)],
-    body: &Value,
-    context: &str,
-) -> Result<String, TranslateError> {
-    let agent = lekhok_core::ai::http_agent();
-    let mut call = agent
-        .post(url)
-        .timeout(REQUEST_TIMEOUT)
-        .set("Content-Type", "application/json")
-        .set("Accept", "application/json");
-    for (name, value) in headers {
-        call = call.set(name, value);
-    }
-    match call.send_json(body.clone()) {
-        Ok(response) => response.into_string().map_err(|_| {
-            TranslateError::Unavailable(format!("{context} returned an unreadable response."))
-        }),
-        Err(ureq::Error::Status(status, _)) => Err(map_http_status(context, status)),
-        Err(ureq::Error::Transport(_)) => Err(TranslateError::Unavailable(format!(
-            "{context} could not be reached."
-        ))),
-    }
-}
-
-fn parse_basic_response(body: &str) -> Result<TranslationOutput, TranslateError> {
-    let value: Value = serde_json::from_str(body).map_err(|_| {
-        TranslateError::Parse("Google Cloud Translation returned invalid JSON.".into())
-    })?;
-    let item = value
-        .get("data")
-        .and_then(|data| data.get("translations"))
-        .and_then(Value::as_array)
-        .and_then(|items| items.first())
-        .ok_or_else(|| {
-            TranslateError::Parse("Google Cloud Translation returned no translation.".into())
-        })?;
-    let text = item
-        .get("translatedText")
-        .and_then(Value::as_str)
-        .map(clean_translation_text)
-        .unwrap_or_default();
-    if text.is_empty() {
-        return Err(TranslateError::Parse(
-            "Google Cloud Translation returned an empty translation.".into(),
-        ));
-    }
-    let detected = item
-        .get("detectedSourceLanguage")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
-    Ok(TranslationOutput {
-        text,
-        provider: "Google Cloud Translation · Basic v2".into(),
-        target_language: String::new(),
-        detected_language: detected,
-    })
-}
-
-pub fn translate_basic_with_endpoint(
-    query: &str,
-    api_key: &str,
-    endpoint: &str,
-) -> Result<TranslationOutput, TranslateError> {
-    let key = api_key.trim();
-    if key.is_empty() {
-        return Err(TranslateError::MissingKey);
-    }
-    let target = target_language(query);
-    let body = json!({
-        "q": query,
-        "target": target,
-        "format": "text",
-    });
-    let response = send_post_json(
-        endpoint,
-        &[("x-goog-api-key", key.to_string())],
-        &body,
-        "Google Cloud Translation",
-    )?;
-    let mut output = parse_basic_response(&response)?;
-    output.target_language = target.to_string();
-    Ok(output)
-}
-
-pub fn translate_basic(query: &str, api_key: &str) -> Result<TranslationOutput, TranslateError> {
-    translate_basic_with_endpoint(query, api_key, BASIC_URL)
-}
-
-fn base64url_json(value: &Value) -> Result<String, TranslateError> {
-    serde_json::to_vec(value)
-        .map(|bytes| URL_SAFE_NO_PAD.encode(bytes))
-        .map_err(|_| {
-            TranslateError::Parse("Could not encode the service-account assertion.".into())
-        })
-}
-
-fn build_service_account_jwt(
-    credential: &ServiceAccountCredential,
-    token_url: &str,
-) -> Result<String, TranslateError> {
-    let now = unix_now();
-    let header = base64url_json(&json!({"alg": "RS256", "typ": "JWT"}))?;
-    let claims = base64url_json(&json!({
-        "iss": credential.client_email,
-        "scope": SCOPE,
-        "aud": token_url,
-        "iat": now,
-        "exp": now + 3600,
-    }))?;
-    let signing_input = format!("{}.{}", header, claims);
-    let key = RsaPrivateKey::from_pkcs8_pem(credential.private_key.as_str()).map_err(|_| {
-        TranslateError::InvalidServiceAccount(
-            "The service-account private_key could not be parsed.".into(),
-        )
-    })?;
-    let signing_key = SigningKey::<Sha256>::new(key);
-    let signature = signing_key.sign(signing_input.as_bytes());
-    Ok(format!(
-        "{}.{}",
-        signing_input,
-        URL_SAFE_NO_PAD.encode(signature.to_bytes())
-    ))
-}
-
-#[derive(Clone)]
-struct CachedToken {
-    fingerprint: [u8; 32],
-    token: String,
-    expires_at: Instant,
-}
-
-static TOKEN_CACHE: OnceLock<Mutex<Option<CachedToken>>> = OnceLock::new();
-
-fn token_cache() -> &'static Mutex<Option<CachedToken>> {
-    TOKEN_CACHE.get_or_init(|| Mutex::new(None))
-}
-
-fn clear_cached_token() {
-    if let Ok(mut cache) = token_cache().lock() {
-        *cache = None;
-    }
-}
-
-fn credential_fingerprint(credential: &ServiceAccountCredential, token_url: &str) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(token_url.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(credential.client_email.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(credential.private_key.as_bytes());
-    hasher.finalize().into()
-}
-
-fn fetch_access_token(
-    credential: &ServiceAccountCredential,
-    token_url: &str,
-) -> Result<String, TranslateError> {
-    let fingerprint = credential_fingerprint(credential, token_url);
-    if let Ok(cache) = token_cache().lock() {
-        if let Some(cached) = cache.as_ref() {
-            if cached.fingerprint == fingerprint && Instant::now() < cached.expires_at {
-                return Ok(cached.token.clone());
+fn encode_form_component(raw: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.as_bytes() {
+        match *byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char)
+            }
+            _ => {
+                out.push('%');
+                out.push(HEX[(byte >> 4) as usize] as char);
+                out.push(HEX[(byte & 0x0f) as usize] as char);
             }
         }
     }
-    let jwt = build_service_account_jwt(credential, token_url)?;
-    let body =
-        format!("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion={jwt}");
+    out
+}
+
+fn map_http_status(status: u16) -> TranslateError {
+    match status {
+        429 => TranslateError::Unavailable(
+            "The Google Translate web dictionary is rate limited (HTTP 429).".into(),
+        ),
+        500..=599 => TranslateError::Unavailable(format!(
+            "The Google Translate web dictionary is temporarily unavailable (HTTP {status})."
+        )),
+        401 | 403 => TranslateError::Request(
+            "The Google Translate web dictionary refused the request.".into(),
+        ),
+        _ => TranslateError::Request(format!(
+            "The Google Translate web dictionary rejected the request (HTTP {status})."
+        )),
+    }
+}
+
+fn read_bounded_response(response: ureq::Response) -> Result<String, TranslateError> {
+    let mut bytes = Vec::new();
+    let mut reader = response.into_reader().take(MAX_RESPONSE_BYTES + 1);
+    reader.read_to_end(&mut bytes).map_err(|_| {
+        TranslateError::Unavailable(
+            "The Google Translate web dictionary returned an unreadable response.".into(),
+        )
+    })?;
+    if bytes.len() as u64 > MAX_RESPONSE_BYTES {
+        return Err(TranslateError::Unavailable(
+            "The Google Translate web dictionary response was too large.".into(),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| {
+        TranslateError::Parse("The Google Translate web dictionary returned invalid text.".into())
+    })
+}
+
+fn send_post_form(url: &str, query: &str) -> Result<String, TranslateError> {
+    let body = format!("q={}", encode_form_component(query));
     let agent = lekhok_core::ai::http_agent();
-    let response = match agent
-        .post(token_url)
+    match agent
+        .post(url)
         .timeout(REQUEST_TIMEOUT)
         .set("Content-Type", "application/x-www-form-urlencoded")
         .set("Accept", "application/json")
         .send_string(&body)
     {
-        Ok(response) => response.into_string().map_err(|_| {
-            TranslateError::Unavailable("Google sign-in returned no token response.".into())
-        })?,
-        Err(ureq::Error::Status(status, _)) => {
-            return Err(map_http_status("Google Cloud Translation OAuth", status));
-        }
-        Err(ureq::Error::Transport(_)) => {
-            return Err(TranslateError::Unavailable(
-                "Google Cloud Translation OAuth could not be reached.".into(),
-            ));
-        }
-    };
-    let value: Value = serde_json::from_str(&response).map_err(|_| {
-        TranslateError::Parse("Google Cloud Translation returned an invalid token response.".into())
-    })?;
-    let token = value
-        .get("access_token")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .ok_or_else(|| {
-            TranslateError::Auth("Google Cloud Translation did not return an access token.".into())
-        })?;
-    if token
-        .chars()
-        .any(|ch| ch.is_control() || ch.is_whitespace())
-    {
-        return Err(TranslateError::Parse(
-            "Google Cloud Translation returned an invalid access token.".into(),
-        ));
+        Ok(response) => read_bounded_response(response),
+        Err(ureq::Error::Status(status, _)) => Err(map_http_status(status)),
+        Err(ureq::Error::Transport(_)) => Err(TranslateError::Unavailable(
+            "The Google Translate web dictionary could not be reached.".into(),
+        )),
     }
-    let expires_in = value
-        .get("expires_in")
-        .and_then(Value::as_u64)
-        .unwrap_or(3600)
-        .clamp(120, 3600);
-    let lifetime = Duration::from_secs(expires_in.saturating_sub(60).max(60));
-    if let Ok(mut cache) = token_cache().lock() {
-        *cache = Some(CachedToken {
-            fingerprint,
-            token: token.clone(),
-            expires_at: Instant::now() + lifetime,
-        });
-    }
-    Ok(token)
 }
 
-fn parse_advanced_response(body: &str) -> Result<TranslationOutput, TranslateError> {
-    let value: Value = serde_json::from_str(body).map_err(|_| {
-        TranslateError::Parse("Google Cloud Translation returned invalid JSON.".into())
+fn extend_unique_terms(target: &mut Vec<String>, terms: impl IntoIterator<Item = String>) {
+    for term in terms {
+        if target.len() >= MAX_GROUP_TERMS {
+            break;
+        }
+        if !target.contains(&term) {
+            target.push(term);
+        }
+    }
+}
+
+fn parse_web_response(
+    body: &str,
+    query: &str,
+    requested_target: &str,
+) -> Result<WebDictionaryOutput, TranslateError> {
+    let root: Value = serde_json::from_str(body).map_err(|_| {
+        TranslateError::Parse("The Google Translate web dictionary returned invalid JSON.".into())
     })?;
-    let item = value
-        .get("translations")
-        .and_then(Value::as_array)
-        .and_then(|items| items.first())
-        .ok_or_else(|| {
-            TranslateError::Parse("Google Cloud Translation returned no translation.".into())
-        })?;
-    let text = item
-        .get("translatedText")
-        .and_then(Value::as_str)
-        .map(clean_translation_text)
-        .unwrap_or_default();
-    if text.is_empty() {
+    let root = root.as_array().ok_or_else(|| {
+        TranslateError::Parse(
+            "The Google Translate web dictionary returned unexpected data.".into(),
+        )
+    })?;
+    let chunks = root.first().and_then(Value::as_array).ok_or_else(|| {
+        TranslateError::Parse("The Google Translate web dictionary returned no translation.".into())
+    })?;
+
+    let mut translation_parts = Vec::new();
+    let mut phonetic = String::new();
+    for chunk in chunks {
+        let Some(parts) = chunk.as_array() else {
+            continue;
+        };
+        if let Some(text) = parts
+            .first()
+            .and_then(Value::as_str)
+            .map(|value| clean_text(value, MAX_TRANSLATION_CHARS))
+            .filter(|value| !value.is_empty())
+        {
+            translation_parts.push(text);
+        }
+        if phonetic.is_empty() {
+            if let Some(candidate) = parts
+                .get(3)
+                .and_then(Value::as_str)
+                .map(|value| clean_text(value, MAX_TERM_CHARS))
+                .filter(|value| !value.is_empty())
+            {
+                phonetic = candidate;
+            }
+        }
+    }
+    let translation = clean_text(&translation_parts.join(" "), MAX_TRANSLATION_CHARS);
+    if translation.is_empty() {
         return Err(TranslateError::Parse(
-            "Google Cloud Translation returned an empty translation.".into(),
+            "The Google Translate web dictionary returned an empty translation.".into(),
         ));
     }
-    let detected = item
-        .get("detectedLanguageCode")
+
+    let mut groups: Vec<DefinitionGroupView> = Vec::new();
+    if let Some(raw_groups) = root.get(1).and_then(Value::as_array) {
+        for raw_group in raw_groups {
+            let Some(items) = raw_group.as_array() else {
+                continue;
+            };
+            let pos = items
+                .first()
+                .and_then(Value::as_str)
+                .map(|value| clean_text(value, MAX_POS_CHARS))
+                .unwrap_or_default();
+            let raw_terms = items.get(1).and_then(Value::as_array);
+            let mut terms = Vec::new();
+            let mut seen = HashSet::new();
+            if let Some(raw_terms) = raw_terms {
+                for term in raw_terms {
+                    let Some(term) = term.as_str() else {
+                        continue;
+                    };
+                    let clean = clean_text(term, MAX_TERM_CHARS);
+                    if clean.is_empty() || !seen.insert(clean.clone()) {
+                        continue;
+                    }
+                    terms.push(clean);
+                }
+            }
+            if terms.is_empty() {
+                continue;
+            }
+            if pos.is_empty() {
+                if let Some(last) = groups.last_mut() {
+                    extend_unique_terms(&mut last.terms, terms);
+                } else if groups.len() < MAX_GROUPS {
+                    let mut folded = Vec::new();
+                    extend_unique_terms(&mut folded, terms);
+                    groups.push(DefinitionGroupView {
+                        pos: "meaning".into(),
+                        terms: folded,
+                    });
+                }
+                continue;
+            }
+            if let Some(existing) = groups
+                .iter_mut()
+                .find(|group| group.pos.eq_ignore_ascii_case(&pos))
+            {
+                extend_unique_terms(&mut existing.terms, terms);
+                continue;
+            }
+            if groups.len() >= MAX_GROUPS {
+                continue;
+            }
+            terms.truncate(MAX_NAMED_TERMS);
+            groups.push(DefinitionGroupView { pos, terms });
+        }
+    }
+
+    let source_language = root
+        .get(2)
         .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
-    Ok(TranslationOutput {
-        text,
-        provider: "Google Cloud Translation · Advanced v3".into(),
-        target_language: String::new(),
-        detected_language: detected,
+        .and_then(valid_language_code)
+        .unwrap_or_else(|| source_language_from_query(query).to_string());
+
+    Ok(WebDictionaryOutput {
+        translation,
+        phonetic,
+        source_language,
+        target_language: requested_target.to_string(),
+        groups,
     })
 }
 
-pub fn translate_advanced_with_endpoints(
+fn translate_with_endpoint(
     query: &str,
-    credential: &ServiceAccountCredential,
-    project_id: &str,
-    token_url: &str,
-    advanced_base: &str,
-) -> Result<TranslationOutput, TranslateError> {
-    let project = if project_id.trim().is_empty() {
-        credential.project_id.trim()
-    } else {
-        project_id.trim()
-    };
-    if project.is_empty() {
-        return Err(TranslateError::MissingProjectId);
-    }
-    if !valid_project_id(project) {
-        return Err(TranslateError::InvalidProjectId);
-    }
-    let token = fetch_access_token(credential, token_url)?;
+    endpoint: &str,
+) -> Result<WebDictionaryOutput, TranslateError> {
     let target = target_language(query);
     let url = format!(
-        "{}/{}/locations/global:translateText",
-        advanced_base.trim_end_matches('/'),
-        project
+        "{}?client=dict-chrome-ex&sl=auto&tl={target}&dt=t&dt=bd&dt=rm",
+        endpoint.trim_end_matches('/')
     );
-    let body = json!({
-        "contents": [query],
-        "mimeType": "text/plain",
-        "targetLanguageCode": target,
-    });
-    let response = send_post_json(
-        &url,
-        &[("Authorization", format!("Bearer {token}"))],
-        &body,
-        "Google Cloud Translation",
-    )?;
-    let mut output = parse_advanced_response(&response)?;
-    output.target_language = target.to_string();
-    Ok(output)
+    let response = send_post_form(&url, query)?;
+    parse_web_response(&response, query, target)
 }
 
-pub fn translate_from_app(
-    app: &tauri::AppHandle,
-    query: &str,
-    edition: Edition,
-    project_id: &str,
-) -> Result<TranslationOutput, TranslateError> {
-    match edition {
-        Edition::BasicV2 => {
-            let key = read_api_key().ok_or(TranslateError::MissingKey)?;
-            translate_basic(query, &key)
+pub fn translate_web(query: &str) -> Result<WebDictionaryOutput, TranslateError> {
+    translate_with_endpoint(query, WEB_URL)
+}
+
+fn remove_legacy_credential_files(dir: &Path) -> Result<(), String> {
+    let mut failed = false;
+    for name in [
+        LEGACY_SERVICE_ACCOUNT_FILE,
+        "google-translate-service-account.bin.tmp",
+    ] {
+        let path = dir.join(name);
+        if path.exists() && fs::remove_file(&path).is_err() {
+            failed = true;
         }
-        Edition::AdvancedV3 => {
-            let credential = load_service_account_credential(app).ok_or_else(|| {
-                TranslateError::InvalidServiceAccount(
-                    "Import a Google service-account JSON file for Advanced translation.".into(),
-                )
-            })?;
-            translate_advanced_with_endpoints(
-                query,
-                &credential,
-                project_id,
-                TOKEN_URL,
-                ADVANCED_BASE,
-            )
-        }
+    }
+    if failed {
+        Err("Could not remove legacy Google Translate credentials.".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Best-effort removal of credentials stored by v0.1.29-preview's Cloud
+/// Translation feature. The web dictionary uses no credentials.
+pub fn cleanup_legacy_credentials(app: &tauri::AppHandle) {
+    if let Ok(entry) = keyring::Entry::new(LEGACY_KEY_SERVICE, LEGACY_KEY_ACCOUNT) {
+        let _ = match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok::<(), ()>(()),
+            Err(_) => Err(()),
+        };
+    }
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = remove_legacy_credential_files(&dir);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsa::pkcs8::EncodePrivateKey;
-    use rsa::pkcs8::LineEnding;
     use std::io::{Read, Write};
     use std::net::TcpListener;
-    use std::sync::{Arc, Mutex as StdMutex};
+    use std::sync::{Arc, Mutex};
 
     fn read_http_request(stream: &mut std::net::TcpStream) -> String {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
@@ -739,17 +416,41 @@ mod tests {
         )
     }
 
-    fn test_service_account() -> ServiceAccountCredential {
-        let key = RsaPrivateKey::new(&mut rand::rngs::OsRng, 1024).expect("generate test key");
-        let pem = key
-            .to_pkcs8_pem(LineEnding::LF)
-            .expect("encode test key")
-            .to_string();
-        ServiceAccountCredential {
-            client_email: "lekhok-test@example.iam.gserviceaccount.com".into(),
-            project_id: "lekhok-test-project".into(),
-            private_key: pem,
-        }
+    fn mock_endpoint<F>(
+        status: &'static str,
+        body: &'static str,
+        inspect: F,
+    ) -> (String, Arc<Mutex<String>>)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = Arc::new(Mutex::new(String::new()));
+        let seen_for_server = seen.clone();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_http_request(&mut stream);
+            *seen_for_server.lock().unwrap() = request;
+            inspect();
+            let _ = stream.write_all(response(status, body).as_bytes());
+        });
+        (format!("http://127.0.0.1:{port}/translate_a/single"), seen)
+    }
+
+    fn dictionary_fixture() -> &'static str {
+        r#"[
+          [
+            ["অ্যাকাউন্ট","account",null,null,3],
+            [null,null,"account","əˈkount"]
+          ],
+          [
+            ["noun",["হিসাব","বিবরণ","বর্ণনা","গণনা","কাহিনী"]],
+            ["verb",["বিবেচনা করা","গণনা করা","মূল্য হিসাব করা","বিচার করা"]],
+            ["",["মনে করা"]]
+          ],
+          "en"
+        ]"#
     }
 
     #[test]
@@ -757,181 +458,130 @@ mod tests {
         assert_eq!(target_language("hello"), "bn");
         assert_eq!(target_language("বাংলা"), "en");
         assert_eq!(target_language("mixed বাংলা"), "en");
+        assert_eq!(source_language_from_query("বাংলা"), "bn");
+        assert_eq!(source_language_from_query("hello"), "en");
     }
 
     #[test]
-    fn service_account_parser_rejects_bad_files() {
-        assert!(parse_service_account("not json").is_err());
-        assert!(parse_service_account(r#"{"type":"authorized_user"}"#).is_err());
-        assert!(parse_service_account(
-            r#"{"type":"service_account","client_email":"a@b.iam.gserviceaccount.com","project_id":"bad/id","private_key":"x"}"#
-        )
-        .is_err());
-        assert!(parse_service_account(
-            r#"{"type":"service_account","client_email":"not-an-email","project_id":"ok","private_key":"x"}"#
-        )
-        .is_err());
-        let valid = test_service_account();
-        let json = serde_json::to_string(&json!({
-            "type": "service_account",
-            "client_email": valid.client_email,
-            "project_id": valid.project_id,
-            "private_key": valid.private_key,
-            "token_uri": "https://oauth2.googleapis.com/token"
-        }))
-        .unwrap();
-        let parsed = parse_service_account(&json).expect("valid service account");
-        assert_eq!(parsed.project_id, "lekhok-test-project");
-        assert!(!format!("{:?}", parsed).contains("PRIVATE KEY"));
+    fn form_encoding_keeps_query_out_of_url() {
+        assert_eq!(encode_form_component("hello world"), "hello%20world");
+        assert_eq!(
+            encode_form_component("বাংলা"),
+            "%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE"
+        );
     }
 
     #[test]
-    fn basic_translation_uses_header_key_and_parses_response() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let seen = Arc::new(StdMutex::new(String::new()));
-        let seen_for_server = seen.clone();
-        std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let request = read_http_request(&mut stream);
-            *seen_for_server.lock().unwrap() = request;
-            let body = r#"{"data":{"translations":[{"translatedText":"বই","detectedSourceLanguage":"en"}]}}"#;
-            let _ = stream.write_all(response("200 OK", body).as_bytes());
-        });
-        let output = translate_basic_with_endpoint(
-            "book",
-            "test-translate-key",
-            &format!("http://127.0.0.1:{port}/language/translate/v2"),
-        )
-        .expect("basic translation");
+    fn web_dictionary_posts_query_and_parses_dictionary_groups() {
+        let (endpoint, seen) = mock_endpoint("200 OK", dictionary_fixture(), || {});
+        let output = translate_with_endpoint("account", &endpoint).expect("dictionary translation");
         let request = seen.lock().unwrap().clone();
-        assert!(request.starts_with("POST /language/translate/v2 HTTP/1.1"));
-        assert!(request
-            .to_ascii_lowercase()
-            .contains("x-goog-api-key: test-translate-key"));
-        assert!(!request.contains("?key="));
-        assert!(request.contains(r#""q":"book""#));
-        assert!(request.contains(r#""target":"bn""#));
-        assert_eq!(output.text, "বই");
-        assert_eq!(output.target_language, "bn");
-        assert_eq!(output.detected_language.as_deref(), Some("en"));
-        assert!(output.provider.contains("Basic v2"));
-    }
-
-    #[test]
-    fn basic_translation_maps_errors_without_leaking_key() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            for stream in listener.incoming().take(2) {
-                let mut stream = stream.unwrap();
-                let _ = read_http_request(&mut stream);
-                let body = r#"{"error":{"message":"secret-key-should-not-leak"}}"#;
-                let _ = stream.write_all(response("401 Unauthorized", body).as_bytes());
-            }
-        });
-        let endpoint = format!("http://127.0.0.1:{port}/language/translate/v2");
-        let error = translate_basic_with_endpoint("book", "secret-key-should-not-leak", &endpoint)
-            .unwrap_err();
-        assert!(matches!(error, TranslateError::Auth(_)));
-        assert!(!error.to_string().contains("secret-key-should-not-leak"));
-        let error = translate_basic_with_endpoint("book", "   ", &endpoint).unwrap_err();
-        assert_eq!(error, TranslateError::MissingKey);
-    }
-
-    #[test]
-    fn advanced_translation_mints_token_and_calls_v3() {
-        clear_cached_token();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let seen = Arc::new(StdMutex::new(Vec::<String>::new()));
-        let seen_for_server = seen.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming().take(2) {
-                let mut stream = stream.unwrap();
-                let request = read_http_request(&mut stream);
-                seen_for_server.lock().unwrap().push(request.clone());
-                let body = if request.starts_with("POST /token ") {
-                    r#"{"access_token":"test-access-token","expires_in":3600,"token_type":"Bearer"}"#
-                } else {
-                    r#"{"translations":[{"translatedText":"বই","detectedLanguageCode":"en"}]}"#
-                };
-                let _ = stream.write_all(response("200 OK", body).as_bytes());
-            }
-        });
-        let credential = test_service_account();
-        let token_url = format!("http://127.0.0.1:{port}/token");
-        let advanced_base = format!("http://127.0.0.1:{port}/v3/projects");
-        let output = translate_advanced_with_endpoints(
-            "book",
-            &credential,
-            "lekhok-test-project",
-            &token_url,
-            &advanced_base,
-        )
-        .expect("advanced translation");
-        let requests = seen.lock().unwrap().clone();
-        assert_eq!(requests.len(), 2);
-        assert!(requests[0].starts_with("POST /token "));
-        assert!(requests[0]
-            .contains("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer"));
-        assert!(requests[0].contains("assertion="));
-        assert!(requests[1].starts_with(
-            "POST /v3/projects/lekhok-test-project/locations/global:translateText HTTP/1.1"
+        let (head, body) = request.split_once("\r\n\r\n").unwrap_or((&request, ""));
+        assert!(head.starts_with(
+            "POST /translate_a/single?client=dict-chrome-ex&sl=auto&tl=bn&dt=t&dt=bd&dt=rm HTTP/1.1"
         ));
-        assert!(requests[1]
+        assert!(head
             .to_ascii_lowercase()
-            .contains("authorization: bearer test-access-token"));
-        assert!(requests[1].contains(r#""contents":["book"]"#));
-        assert!(requests[1].contains(r#""targetLanguageCode":"bn""#));
-        assert_eq!(output.text, "বই");
-        assert!(output.provider.contains("Advanced v3"));
+            .contains("content-type: application/x-www-form-urlencoded"));
+        assert!(!head.contains("account"));
+        assert!(!head.contains("q="));
+        assert_eq!(body.trim(), "q=account");
+        assert_eq!(output.translation, "অ্যাকাউন্ট");
+        assert_eq!(output.phonetic, "əˈkount");
+        assert_eq!(output.source_language, "en");
+        assert_eq!(output.target_language, "bn");
+        assert_eq!(output.groups.len(), 2);
+        assert_eq!(
+            output.groups[0],
+            DefinitionGroupView {
+                pos: "noun".into(),
+                terms: vec!["হিসাব".into(), "বিবরণ".into(), "বর্ণনা".into()],
+            }
+        );
+        assert_eq!(
+            output.groups[1],
+            DefinitionGroupView {
+                pos: "verb".into(),
+                terms: vec![
+                    "বিবেচনা করা".into(),
+                    "গণনা করা".into(),
+                    "মূল্য হিসাব করা".into(),
+                    "মনে করা".into(),
+                ],
+            }
+        );
     }
 
     #[test]
-    fn service_account_jwt_is_rs256_with_expected_claims() {
-        let credential = test_service_account();
-        let jwt = build_service_account_jwt(&credential, "https://oauth2.googleapis.com/token")
-            .expect("jwt");
-        let parts: Vec<&str> = jwt.split('.').collect();
-        assert_eq!(parts.len(), 3);
-        let header: Value =
-            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[0]).expect("header")).unwrap();
-        let claims: Value =
-            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[1]).expect("claims")).unwrap();
-        assert_eq!(header["alg"], "RS256");
-        assert_eq!(header["typ"], "JWT");
-        assert_eq!(claims["iss"], credential.client_email);
-        assert_eq!(claims["scope"], SCOPE);
-        assert_eq!(claims["aud"], "https://oauth2.googleapis.com/token");
-        let iat = claims["iat"].as_u64().expect("iat");
-        let exp = claims["exp"].as_u64().expect("exp");
-        assert_eq!(exp, iat + 3600);
-        assert!(parts[2].len() > 100);
-        assert!(!jwt.contains("PRIVATE KEY"));
+    fn web_dictionary_targets_english_for_bengali_script() {
+        let (endpoint, seen) = mock_endpoint(
+            "200 OK",
+            r#"[[["English","বাংলা"],[null,null,null,"bangla"]],null,"bn"]"#,
+            || {},
+        );
+        let output = translate_with_endpoint("বাংলা", &endpoint).expect("bengali lookup");
+        let request = seen.lock().unwrap().clone();
+        let (head, body) = request.split_once("\r\n\r\n").unwrap_or((&request, ""));
+        assert!(head.contains("&tl=en&"));
+        assert!(!head.contains("%E0%A6"));
+        assert!(body.starts_with("q=%E0%A6"));
+        assert_eq!(output.translation, "English");
+        assert_eq!(output.phonetic, "bangla");
+        assert_eq!(output.source_language, "bn");
+        assert_eq!(output.target_language, "en");
+        assert!(output.groups.is_empty());
     }
 
     #[test]
-    fn advanced_translation_rejects_missing_project() {
-        let credential = test_service_account();
-        let error = translate_advanced_with_endpoints(
-            "book",
-            &credential,
-            "bad/project",
-            "http://127.0.0.1:9/token",
-            "http://127.0.0.1:9/v3/projects",
-        )
-        .unwrap_err();
-        assert_eq!(error, TranslateError::InvalidProjectId);
+    fn web_dictionary_errors_are_generic_and_never_echo_the_query() {
+        let (endpoint, _) = mock_endpoint(
+            "429 Too Many Requests",
+            r#"{"error":"privateword should not be echoed"}"#,
+            || {},
+        );
+        let error = translate_with_endpoint("privateword", &endpoint).unwrap_err();
+        let message = error.to_string();
+        assert!(!message.contains("privateword"));
+        assert!(message.contains("429"));
+
+        let (endpoint, _) =
+            mock_endpoint("200 OK", "<html>Sorry... automated queries</html>", || {});
+        let error = translate_with_endpoint("privateword", &endpoint).unwrap_err();
+        assert!(!error.to_string().contains("privateword"));
+        assert!(matches!(error, TranslateError::Parse(_)));
     }
 
     #[test]
-    fn clean_translation_text_bounds_controls_and_length() {
-        assert_eq!(clean_translation_text("  hello\nworld\t"), "hello world");
+    fn clean_text_bounds_controls_and_length() {
+        assert_eq!(
+            clean_text("  hello\nworld\t", MAX_TRANSLATION_CHARS),
+            "hello world"
+        );
         let long = "x".repeat(MAX_TRANSLATION_CHARS + 20);
         assert_eq!(
-            clean_translation_text(&long).chars().count(),
+            clean_text(&long, MAX_TRANSLATION_CHARS).chars().count(),
             MAX_TRANSLATION_CHARS
         );
+    }
+
+    #[test]
+    fn legacy_credential_files_are_removed() {
+        let dir = std::env::temp_dir().join(format!(
+            "lekhok-legacy-google-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or_default()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(LEGACY_SERVICE_ACCOUNT_FILE), b"encrypted").unwrap();
+        fs::write(dir.join("google-translate-service-account.bin.tmp"), b"tmp").unwrap();
+        remove_legacy_credential_files(&dir).expect("cleanup");
+        assert!(!dir.join(LEGACY_SERVICE_ACCOUNT_FILE).exists());
+        assert!(!dir
+            .join("google-translate-service-account.bin.tmp")
+            .exists());
+        let _ = fs::remove_dir_all(dir);
     }
 }
