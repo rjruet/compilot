@@ -4,6 +4,15 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-19 - Universal writable-surface scope
+
+- [x] Universal desktop classification: password/passwd/pincode/passcode/passphrase/PIN, card/credit/debit/cardholder/CVV/CVC/CSC/security-code/expiry/expiration, OTP/one-time/verification/verify/2FA/MFA/two-factor/authenticator/recovery-code/recovery-phrase/seed-phrase, bank/banking/finance/financial/payment/billing/account/routing/sort/IBAN/SWIFT/IFSC/UPI, SSN/social-security/tax-id and API/access/secret/private-key labels remain sensitive; ordinary Email/Url/Search/Code/phone/date labels map to Normal, chat/message/composer/prompt labels map to Chat; browser omnibox recognition retained; Scintilla editors map to Normal instead of sensitive Code.
+- [x] `read_focused_field_inner` rejects sensitive `FieldKind` before reading text; site rules allow ordinary browser/Gmail writing fields (search/To/Cc/Bcc/Subject etc.) and block only policy-sensitive field kinds; app blocklists, password checks, incognito, secret/card/token and URL/link/email AI-learning guards remain.
+- [x] Writable probe adds positive active-edit evidence for focused/enabled/focusable Edit/ComboBox controls with TextPattern/ValuePattern when IsReadOnly is unavailable; explicit read-only signals always win over the fallback and static documents/text are rejected. Local synthetic Chrome UIA metadata probe confirmed contenteditable/textarea/search Edit `IsReadOnly=false` and readonly input/RootWebArea/static Text `IsReadOnly=true`.
+- [x] Desktop Rust **185 passed / 5 ignored** (updated universal classification/private-role tests, read-only-precedence fallback test, site-rules Gmail ordinary vs sensitive-kind tests, plus retained learning-spelling tests); npm build + **93 tests** (`writable-surface.test.mjs` universal scope/hard blocks/no-sensitive-Code/early-sensitive-check/fallback assertions with CRLF normalization for Windows CI plus `learning-spelling.test.mjs`).
+- [x] Full local gate rerun (merged with PR #112): core `--all-targets` **198 passed / 2 ignored**, `predict_bench` 640 calls / 210 non-empty / 0 blocked (p50 0.2536 / p95 0.4756 / mean 0.2649 ms, under parallel gate compile load); mobile core `--no-default-features` **159 passed**; bench **10 + 1 tests**, `--check` PASS (175 samples p50 0.003 / p95 0.005 / p99 0.010 ms; typos/grammar 100%, LID 99.1%, next-word 0.0%); `langpacks` PASS (60 cases, 100% accuracy/coverage); `ablation` PASS (0.0 delta); FFI **12 passed / 1 ignored + 2 conformance**; desktop caret-icon **23 passed**; Windows IME **23 passed**; Android core sync PASS + debug APK **BUILD SUCCESSFUL** (JDK 21); contrast **174 pairs, 0 below threshold, 12 manual review PASS**; fmt PASS; debug desktop exe rebuilt.
+- [ ] Live UI matrix pending: Chrome Google/search box, ChatGPT/Gemini/Claude prompts, Gmail fields/compose, page URL/search inputs, Notepad/Word/VS Code/native fields → icon/ghost/popup; static/read-only page text → no auto icon, Copy-only selection; password/PIN/card/OTP/finance/secret fields and blocked apps/incognito → silent. No workflow **Verified**.
+
 ## 2026-12-19 - Personal learning spelling correction slice
 
 - [x] Core `--all-targets`: **198 passed / 2 ignored** (new `observe_new_only` exact skip/dictionary skip test, `learn_corrected` correction-memory/forgotten test, `AiAction::SpellCorrect` language-neutral prompt test; existing tests retained). Mobile core `--no-default-features`: **159 passed**.
@@ -13,6 +22,21 @@ Unchecked items are either not done or not yet verified; they are for later work
 - [x] Android: 3-ABI native core rebuilt with `scripts/build-android-core.ps1 -SkipBindings`; `android/core-artifacts.json` updated; `node scripts/check-android-core-sync.mjs` PASS; `gradlew :app:assembleDebug` (JDK 21) **BUILD SUCCESSFUL**.
 - [x] Desktop debug executable built: `desktop/src-tauri/target/debug/lekhok-desktop.exe`.
 - [ ] Live UI/real-model verification pending: toggle and save `Use AI to correct unknown learned words`, edited/blurred and external UIA commits, real local/cloud `SpellCorrect` call and validation fallback, Learned Data showing corrected new entries only, existing profile/backup restore. Five-device Android instrumented rerun and installed public-artifact checks also pending; **no workflow Verified**.
+
+## 2026-12-19 - Browser address bar (omnibox) exception (superseded by universal writable-surface scope)
+
+- [x] `site_rules::is_browser_omnibox` for `chrome`/`msedge`/`firefox` specific omnibox labels/classes; `classify_field_text` returns `FieldKind::Normal` before generic URL rule; `site_rules::classify` allows browser address bar even on Gmail tabs with label `Browser address bar`; generic page URL/search/header fields stay sensitive/blocked.
+- [x] Tests: desktop Rust **179 passed / 5 ignored** (updated `semantic_field_classification_blocks_private_roles`; new `browser_omnibox_is_allowed_even_on_gmail_tabs_but_page_fields_stay_blocked`); npm build + **90 tests** (`writable-surface.test.mjs` static omnibox exception/order assertions); `cargo fmt` PASS.
+- [x] Full local gate rerun: core `--all-targets` **195 passed / 2 ignored**; mobile core `--no-default-features` **157 passed**; bench **10 + 1 tests**, `--check` PASS (175 samples p50 0.002 / p95 0.004 / p99 0.011 ms; typos/grammar 100%, LID 99.1%, next-word 0.0%); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed**; Android core sync PASS + debug APK **BUILD SUCCESSFUL** (JDK 21); contrast **174 pairs, 0 below threshold, 12 manual review PASS**; debug desktop exe built.
+- [ ] Live Chrome address bar check: icon visible, ghost appears after pause, popup works; generic page URL/search fields remain silent; Gmail header/search still blocked; read-only surfaces unchanged. No workflow **Verified**.
+
+## 2026-12-19 - Writable-surface gating for automatic ghost and explicit selection popup
+
+- [x] `cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check` PASS.
+- [x] Desktop Rust **178 passed / 5 ignored** (`writable_evidence_is_conservative_and_readonly_wins`, `menu_field_from_surface_preserves_read_only_selection`, `pending_result_cannot_apply_after_writable_state_changes`; existing 175 passed/5 ignored retained).
+- [x] npm build + **89 tests passed** (updated `caret-menu.test.mjs` and `inline-chips.test.mjs`; new `writable-surface.test.mjs` static assertions for probe/gating/read-only popup default).
+- [x] Full local gate: core `--all-targets` **195 passed / 2 ignored**; mobile core `--no-default-features` **157 passed**; bench **10 + 1 tests** + `--check` PASS (175 samples p50 0.002 / p95 0.004 / p99 0.014 ms; typos/grammar 100%, LID 99.1%, next-word 0.0%); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed**; Android core sync PASS + debug APK **BUILD SUCCESSFUL** (JDK 21); contrast **174 pairs, 0 below threshold, 12 manual review PASS**; desktop debug exe built.
+- [ ] Live UI checks pending: Notepad writable ghost + selection/whole-field popup; Notepad read-only file no ghost/icon/AI/learning + selection-only Copy; Chrome read-only page selection and no-selection select-text notice; Chrome contenteditable writable ghost/Apply; Notepad++ writable/read-only Scintilla icon hidden; password/sensitive fields blocked; Learned Data unchanged by read-only text. No workflow **Verified**.
 
 ## 2026-12-19 - v0.1.29-preview publication
 
@@ -1626,7 +1650,7 @@ verification stay unchecked even when the source exists.
 - [x] TSF/IME primary path with Avro, Bijoy Classic Unicode (`unibijoy`), and
       English profiles.
 - [x] UIA assist with app identity, suffix preservation and per-app switches.
-- [x] Gmail site rules: compose body allowed; Search/To/Cc/Bcc/Subject blocked
+- [x] Gmail site rules: compose body allowed; Search/To/Cc/Bcc/Subject blocked (superseded 2026-12-19 by universal writable-surface scope: ordinary Gmail fields allowed; policy-sensitive kinds and apps remain blocked)
       before a field is read (unit-tested).
 - [x] Window-title plumbing for site rules.
 - [x] Restrictive CSP replaces `null` (runtime check pending).

@@ -402,10 +402,11 @@ Tauri v2: Rust commands in `desktop/src-tauri/src/main.rs`, TypeScript UI in
 `desktop/web` + `desktop/src/main.ts`. `withGlobalTauri` is on, so the UI calls
 `window.__TAURI__.core.invoke`. It has an editor, and an opt-in **Write anywhere**
 overlay (`assist.rs`) that reads the focused field and up to 600 characters of
-nearby context through Windows UI Automation, classifies common private field
-roles, keeps the engine's best three suggestions, cycles them with a rebindable
-chord, and types accepted text with `SendInput`. `site_rules.rs` scopes Gmail to
-the compose body and blocks Search/To/Cc/Bcc/Subject before a field is read. Apps
+nearby context through Windows UI Automation, classifies policy-private roles,
+keeps the engine's best three suggestions, cycles them with a rebindable
+chord, and types accepted text with `SendInput`. `site_rules.rs` allows
+ordinary browser/Gmail writing fields under the universal writable scope while
+policy-sensitive field kinds stay blocked before a field is read. Apps
 are silent until enabled in Settings; discovery is local and stores only id and
 display name (cap 64). A
 separate native, non-activating caret icon (`desktop/caret-icon/`) uses only
@@ -429,7 +430,32 @@ field text again; a selection Apply replaces only the selected text. The menu
 window is `WS_EX_NOACTIVATE`, anchored below the caret, and does not take focus.
 While open it stays pinned to its target across transient UIA misses; only a
 foreground change, focus on a sensitive/blocked field, Esc/toggle or another key
-closes it. A temporary low-level hook, present only while the menu is visible,
+closes it. A writable verdict shared by the ghost loop, learning, force
+commands and caret icon uses positive UIA/ValuePattern/TextRange `IsReadOnly`
+evidence plus native Scintilla `SCI_GETREADONLY` and Edit/RichEdit
+`ES_READONLY` checks; unknown or static text is treated as not writable. Only a
+positively writable surface opens whole-field scope or allows Apply; a read-only
+selection opened with `Ctrl+Shift+Space` is selection-only (Apply disabled,
+Copy available), and a read-only surface with no selection shows a polite
+"select text" message without a model call. Pending Apply revalidates both
+field identity and writable state. Desktop field classification applies the
+universal writable scope: only policy-mandated private/financial roles
+(password/PIN/passcode/passphrase/pincode, OTP/2FA/verification codes,
+card/CVV/CVC/security code, bank/finance/account/payment/billing,
+routing/IBAN/SSN/tax and API/access/secret/private-key labels) remain
+sensitive; ordinary search/email/URL/code/chat/AI-prompt labels map to allowed
+`Normal`/`Chat` effective kinds (Scintilla editors also use `Normal`) so every
+user-writable text surface can use the same writable probe, ghost, icon and
+popup paths, and `read_focused_field` rejects sensitive field kinds before
+reading text. Browser/Gmail site rules no longer block ordinary writing
+headers/search fields; hard-policy field kinds, password checks, apps and
+secret/content URL/email/long-token guards still apply. Focused
+browser/Electron Edit/ComboBox contenteditables with a TextPattern or
+ValuePattern and no usable IsReadOnly signal receive positive writable evidence
+only while enabled, focusable and keyboard-focused; any explicit read-only
+signal still wins and static/read-only documents never qualify. Core/Android
+privacy enums remain unchanged. A
+temporary low-level hook, present only while the menu is visible,
 maps Left/Right to cycling actions, Enter to run/apply, Ctrl+C to copy and Esc
 to close; the opening chord is ignored until its keys release so auto-repeat
 cannot close a freshly opened popup. The hook is suspended and the popup hidden

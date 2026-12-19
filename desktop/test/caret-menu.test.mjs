@@ -31,7 +31,11 @@ test("caret menu exposes stable keyboard shortcuts and the character limit", () 
   assert.match(html, /highlightMenuItem/);
   assert.match(html, /caret_menu_list_open/);
   assert.match(html, /charLimit/);
-  assert.match(html, /payload\.writable !== false/);
+  assert.match(html, /payload\.writable === true/);
+  assert.match(html, /surfaceWritable = writable/);
+  assert.match(html, /readOnlyNeedsSelection/);
+  assert.match(html, /This view is read-only\. Select text to use actions, then copy the result\./);
+  assert.match(html, /Read-only selection — Copy the result\. Apply is disabled\./);
   assert.match(html, /read-only/);
 });
 
