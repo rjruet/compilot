@@ -6670,6 +6670,67 @@ pub(crate) fn run_caret_ai(
     Ok(result.text)
 }
 
+/// Throttle non-reportable local-model notices so automatic ghost retries
+/// while the writer types do not spam toasts.
+static LOCAL_FAILURE_NOTICE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+
+fn local_failure_notice(app: &AppHandle, code: &str, message: &str) {
+    if let Ok(mut last) = LOCAL_FAILURE_NOTICE.lock() {
+        if last.as_ref().is_some_and(|(last_code, at)| {
+            last_code == code && at.elapsed() < Duration::from_secs(60)
+        }) {
+            return;
+        }
+        *last = Some((code.to_string(), Instant::now()));
+    }
+    crate::show_notice_toast(app, code, "warning", message, "local");
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LocalGhostFailure {
+    Silent,
+    Notice {
+        code: &'static str,
+        message: String,
+    },
+    Report {
+        code: &'static str,
+        message: &'static str,
+    },
+}
+
+fn classify_local_ghost_failure(error: &crate::local_model::ModelPackError) -> LocalGhostFailure {
+    use crate::local_model::ModelPackError;
+    match error {
+        ModelPackError::Busy | ModelPackError::Cancelled => LocalGhostFailure::Silent,
+        ModelPackError::Invalid(message) if message.contains("cancelled") => {
+            LocalGhostFailure::Silent
+        }
+        ModelPackError::InsufficientRam {
+            required_mb,
+            available_mb,
+        } => LocalGhostFailure::Notice {
+            code: "local.insufficient_ram",
+            message: format!(
+                "Local model needs about {required_mb} MB free RAM; {available_mb} MB is available. Close apps or switch to Cloud."
+            ),
+        },
+        ModelPackError::UnsupportedLanguage(_) | ModelPackError::UnsupportedCapability(_) => {
+            LocalGhostFailure::Notice {
+                code: "local.unsupported",
+                message: "The active local model does not support this action. Choose another local model or switch to Cloud.".into(),
+            }
+        }
+        ModelPackError::EmptyInput | ModelPackError::InputTooLong | ModelPackError::SensitiveContent => {
+            LocalGhostFailure::Silent
+        }
+        _ => LocalGhostFailure::Report {
+            code: "local.runtime_missing",
+            message: "Local model could not run. Re-check the runtime in Local AI Model or switch to Cloud.",
+        },
+    }
+}
+
 fn run_ai(
     app: &AppHandle,
     base: &str,
@@ -6697,34 +6758,40 @@ fn run_ai(
             streamed.push_str(piece);
             on_piece(&streamed);
         };
-        let mut result = runtime.run_streaming_with_limit(&request, 64, &mut stream, cancel);
+        let result = runtime.run_streaming_with_limit(&request, 64, &mut stream, cancel);
         drop(stream);
-        if matches!(result, Err(crate::local_model::ModelPackError::Busy)) {
-            std::thread::sleep(Duration::from_millis(120));
-            streamed.clear();
-            let mut retry = |piece: &str| {
-                streamed.push_str(piece);
-                on_piece(&streamed);
-            };
-            result = runtime.run_streaming_with_limit(&request, 64, &mut retry, cancel);
-        }
         let result = match result {
             Ok(result) => result,
             Err(error) => {
-                if streamed.trim().is_empty() {
-                    trace(format!("local ghost failed: {error}"));
-                    crate::report_issue(
-                        app,
-                        "local.runtime_missing",
-                        "error",
-                        "Local model could not run. Reinstall the runtime or switch to Cloud.",
-                        "local",
-                        "",
-                    );
+                if cancel.load(Ordering::SeqCst) {
+                    trace(format!("local ghost cancelled: {error}"));
                     return None;
                 }
-                trace(format!("local ghost failed after a partial: {error}"));
-                return merge_ai(base, &streamed);
+                if !streamed.trim().is_empty() {
+                    trace(format!("local ghost failed after a partial: {error}"));
+                    let cleaned = crate::local_model::clean_local_output(&streamed);
+                    if cleaned.trim().is_empty() {
+                        return None;
+                    }
+                    return merge_ai(base, &cleaned);
+                }
+                let failure = classify_local_ghost_failure(&error);
+                match failure {
+                    LocalGhostFailure::Silent => {
+                        trace(format!("local ghost skipped: {error}"));
+                        return None;
+                    }
+                    LocalGhostFailure::Notice { code, message } => {
+                        trace(format!("local ghost failed: {error}"));
+                        local_failure_notice(app, code, &message);
+                        return None;
+                    }
+                    LocalGhostFailure::Report { code, message } => {
+                        trace(format!("local ghost failed: {error}"));
+                        crate::report_issue(app, code, "error", message, "local", "");
+                        return None;
+                    }
+                }
             }
         };
         let text = if result.text.trim().is_empty() {
@@ -12487,6 +12554,46 @@ mod tests {
         super::decorate_ghost_spacing(&mut mid);
         assert_eq!(mid.replacement, "Hello there");
         assert!(super::ghost_text(&mid).1);
+    }
+
+    #[test]
+    fn local_ghost_failures_are_classified_without_false_runtime_toasts() {
+        use super::{classify_local_ghost_failure, LocalGhostFailure};
+        use crate::local_model::ModelPackError;
+        assert_eq!(
+            classify_local_ghost_failure(&ModelPackError::Busy),
+            LocalGhostFailure::Silent
+        );
+        assert_eq!(
+            classify_local_ghost_failure(&ModelPackError::Invalid(
+                "local generation cancelled".into()
+            )),
+            LocalGhostFailure::Silent
+        );
+        assert_eq!(
+            classify_local_ghost_failure(&ModelPackError::SensitiveContent),
+            LocalGhostFailure::Silent
+        );
+        match classify_local_ghost_failure(&ModelPackError::InsufficientRam {
+            required_mb: 2978,
+            available_mb: 1500,
+        }) {
+            LocalGhostFailure::Notice { code, message } => {
+                assert_eq!(code, "local.insufficient_ram");
+                assert!(message.contains("2978"));
+                assert!(message.contains("1500"));
+            }
+            other => panic!("unexpected RAM classification: {other:?}"),
+        }
+        match classify_local_ghost_failure(&ModelPackError::RuntimeUnavailable(
+            "pinned runtime missing".into(),
+        )) {
+            LocalGhostFailure::Report { code, message } => {
+                assert_eq!(code, "local.runtime_missing");
+                assert!(!message.contains("Reinstall"));
+            }
+            other => panic!("unexpected runtime classification: {other:?}"),
+        }
     }
 
     #[test]

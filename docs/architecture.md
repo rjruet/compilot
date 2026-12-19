@@ -425,9 +425,16 @@ selector follows the saved source on launch. The manifest `minRamMb` is checked
 against total system RAM at verification, install and extraction. The pre-load
 runtime guard separately requires available RAM for the model weights plus
 headroom of at least 512 MiB (or 25% of the weights for larger models, covering
-the 4K KV cache and buffers); transient free RAM below `minRamMb` no longer
-rejects a pack already verified for the PC. A true mid-stream memory-pressure
-pause remains open.
+the 4K KV cache and buffers), and runs only when loading or switching a pack:
+a resident pack skips the free-RAM check because it already owns that memory.
+Qwen3 ChatML prompts append `/no_think` in the user turn, and `clean_output`
+strips `<think>...</think>` blocks (including unclosed reasoning) before any
+ghost, editor or accept path receives text. Automatic local ghost calls treat
+`Busy` (another explicit/local call loading or generating) and cancellation as
+quiet skips rather than runtime failures; insufficient-RAM and unsupported
+cases use throttled, non-reportable notices, while genuine runtime failures
+keep the reportable local error. A true mid-stream memory-pressure pause
+remains open.
 
 The Windows x64 bundle under `desktop/src-tauri/resources/runtime/` contains
 llama.cpp `v1.0.0` / `b1b770d`. `scripts/build-windows-llama.ps1` rebuilds the

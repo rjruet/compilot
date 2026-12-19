@@ -7,6 +7,14 @@ rust-version = "1.89"
 publish = false
 license = "MIT"
 
+# Verification hashes multi-GB model caches once per session. Keep SHA-256
+# optimized in dev/test builds so debug verification does not stall for minutes.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.digest]
+opt-level = 3
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
