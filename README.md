@@ -676,20 +676,24 @@ repository:
   the caret in the editor or another app. In the editor a non-activating popup
   opens; in another app a non-activating meaning overlay anchors near the
   cursor or caret and re-anchors to the selection once captured, without
-  stealing focus. Local dictionary meanings appear first with **বাংলা অর্থ**
+  stealing focus. The explicit shortcut accepts read-only/static readable views
+  (browser articles, PDFs, read-only editors) for selection or caret-word
+  capture while automatic ghost/icon behavior stays writable-only. Local
+  dictionary meanings appear first with **বাংলা অর্থ**
   lines before the English gloss, headword/POS/translations and attribution;
   when local entries have only English glosses, an explicit **Ask AI for
   Bengali explanation** button calls the configured model under the same gates.
   Lookup order is: installed offline pack → synced shared side dictionary
-  cache → optional Google Cloud Translation (below) → the existing app AI
+  cache → optional Google Translate web dictionary (below) → the existing app AI
   source used by ghost/assistant actions (local `.lekhokmodel` when
   `assistAiSource` is local, otherwise the configured cloud model). Only on a
   local miss, when a later stage is explicitly configured and the field is not
   sensitive/blocked/incognito, it asks that stage for a concise meaning
   (labeled with the source/model, memory-only, never learned). A Google
-  Translation failure silently falls through to AI; the final error appears
+  translation failure silently falls through to AI; the final error appears
   only when every stage fails. Open Settings / close / typing / a new shortcut
-  cancels stale lookups.
+  cancels stale lookups; the popup pulls the latest cached loading/result frame
+  on creation so a first shortcut after launch/reload never loses the result.
   Maintainers can build deterministic packs with
   `scripts/build-dictionary-pack.mjs` from normalized entries, valid words and
   frequency data.
@@ -723,19 +727,21 @@ repository:
     words, keep the first character, skip valid words and skip unranked guard
     words (so Banglish input is not rewritten); suggestions remain off by
     default and require an explicit `Tab`/click accept.
-- **Optional Google Cloud Translation fallback.** Settings → **Google Cloud
-  Translation** is off by default. Basic v2 uses a Google Cloud Translation
-  API key stored in Windows Credential Manager and sent only in the
-  `x-goog-api-key` header (never in a URL or log). Advanced v3 (which does not
-  accept API keys) imports a Google service-account JSON file + project ID;
-  Lekhok keeps only the minimal email/project/private-key credential in a
-  Windows DPAPI-protected file on this account and exchanges a short-lived
-  RS256 OAuth token cached only in memory. Both editions send only the selected
-  word or short phrase on the explicit meaning shortcut, after local
-  dictionaries miss; sensitive fields, blocked apps/sites, secrets and
-  incognito never send. Target language is English for Bengali-script input
-  and Bengali otherwise. Credentials are never stored in desktop settings,
-  backups, sync snapshots, logs or command results.
+- **Optional Google Translate web dictionary fallback (experimental).**
+  Settings → **Google Translate dictionary** is off by default. When enabled,
+  after local dictionaries miss, the explicit meaning shortcut sends only the
+  selected word or short phrase to Google's consumer web dictionary endpoint
+  `https://clients5.google.com/translate_a/single`
+  (`client=dict-chrome-ex&sl=auto&tl=…&dt=t&dt=bd&dt=rm`) as a form-encoded
+  **POST body** (never in the URL or logs). No API key, project ID or billing
+  setup is used. The popup shows translation, a phonetic hint when returned,
+  and POS-grouped terms; target language is English for Bengali-script input
+  and Bengali otherwise. This unofficial endpoint has no SLA and may be
+  rate-limited, blocked or changed by Google. Sensitive fields, blocked
+  apps/sites, secrets and incognito never send; failures quietly fall through
+  to the configured AI source; results are never stored or learned. Legacy
+  Cloud Translation credentials/files are removed best-effort on startup and
+  the new setting starts off after upgrade.
 - **Learned Data menu (Settings → Learned Data).** A separate sidebar panel
   shows the live profile's learned words, phrases and correction memory with
   profile path and file size, search, Words/Phrases/Corrections tabs, Edit
@@ -1194,9 +1200,11 @@ local-first primary with visible secondary AI streaming, editor inline bracket
 correction chips, typo-first acceptance priority, typing responsiveness and
 idle scheduling, offline dictionary pack loading/lookup, online dictionary
 catalog download/verification, meaning shortcut local/shared/Google/AI fallback
-order, loading-frame cancellation, Google Cloud Translation Basic v2/Advanced v3
-mock-HTTP clients, service-account JWT/token exchange, DPAPI credential
-handling, automatic AI grammar/typo, metadata-only diagnostics, stable
+order, click-through dictionary-group and phonetic rendering, loading-frame
+cancellation and cached popup payload pull, read-only explicit meaning capture
+with automatic writable gating retained, Google Translate web dictionary
+mock-HTTP POST-body/client parsing with Bengali phonetic slot, legacy
+credential cleanup, automatic AI grammar/typo, metadata-only diagnostics, stable
 caret-popup keys and read-only selection surfaces, DPAPI profile-cipher
 migration, encrypted backup envelopes, conservative profile merge, OAuth/PKCE
 URL and loopback validation, built-in Google OAuth client resolution/override
@@ -1206,10 +1214,10 @@ verified model-pack storage and fail-closed runtime, host font sanitising, the
 prose PII guard, the caret-popup whole-field/selection contracts, the
 metadata-only issue scrubber, stable issue-ID migration, GitHub
 report/response/error parsing, deterministic multi-device clocks/tombstone
-merge, portable-data exclusions and shared folder/file verification (175 tests,
+merge, portable-data exclusions and shared folder/file verification (199 tests,
 plus five ignored local-model/live-release probes). Web/npm tests cover settings
 search/layout, inline chips, typing responsiveness, dictionary meaning, Google
-Cloud Translation settings/loading popup, phase-2 backup/DPAPI contracts,
+Translate web dictionary settings/loading/popup rendering, phase-2 backup/DPAPI contracts,
 phase-3 GitHub issue management (Fix/Report/Close popup, Report Now/Sent status,
 GitHub issues list, token handling, removed preview/consent flow), the phase-4
 Sync/Backup pages, the cleaned Sync Advanced controls with automatic built-in
@@ -1255,12 +1263,12 @@ These are product rules, not settings:
    alternate or fills the ghost when no local suggestion exists. Plain typing
    never reaches a model otherwise. The dictionary meaning shortcut is explicit:
    it checks the installed local open dictionary pack and synced shared cache
-   first, then — only if enabled in Settings → Google Cloud Translation and not
-   sensitive/blocked/incognito — sends the selected word/phrase to Google Cloud
-   Translation (Basic v2 API key in Windows Credential Manager header auth, or
-   Advanced v3 DPAPI-protected service account + in-memory token), silently
-   falling through on failure to the configured AI source only when enabled;
-   results are never stored or learned.
+   first, then — only if enabled in Settings → Google Translate dictionary and
+   not sensitive/blocked/incognito — sends the selected word/phrase in a POST
+   body to Google's consumer web dictionary endpoint (`clients5.google.com`,
+   no API key; experimental and off by default), silently falling through on
+   failure to the configured AI source only when enabled; results are never
+   stored or learned.
 5. Android declares no `INTERNET` permission; the mobile keyboard cannot make
    network calls.
 

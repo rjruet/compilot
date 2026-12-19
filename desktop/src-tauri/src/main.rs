@@ -47,6 +47,29 @@ static MEANING_POPUP_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// checks its generation between stages so a closed popup never triggers a
 /// later network stage or stale result.
 static MEANING_LOOKUP_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Latest popup frame (loading/result/error). The popup page can pull this on
+/// load so the first shortcut after launch/reload never loses the payload.
+static MEANING_POPUP_PAYLOAD: Mutex<Option<serde_json::Value>> = Mutex::new(None);
+
+fn store_meaning_payload(payload: &serde_json::Value) {
+    if let Ok(mut slot) = MEANING_POPUP_PAYLOAD.lock() {
+        *slot = Some(payload.clone());
+    }
+}
+
+fn clear_meaning_payload() {
+    if let Ok(mut slot) = MEANING_POPUP_PAYLOAD.lock() {
+        *slot = None;
+    }
+}
+
+#[tauri::command]
+fn meaning_popup_state() -> Option<serde_json::Value> {
+    MEANING_POPUP_PAYLOAD
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone())
+}
 
 fn begin_meaning_lookup() -> u64 {
     MEANING_LOOKUP_GENERATION.fetch_add(1, Ordering::SeqCst) + 1
@@ -309,6 +332,14 @@ fn quick_meaning_anchor() -> Option<(i32, i32, i32, i32)> {
     None
 }
 
+fn meaning_foreground_lost(foreground: Option<u32>, owner_pid: Option<u32>) -> bool {
+    matches!(
+        (foreground, owner_pid),
+        (Some(current), Some(owner))
+            if current != owner && current != std::process::id()
+    )
+}
+
 fn start_meaning_watcher(app: &tauri::AppHandle, generation: u64, owner_pid: Option<u32>) {
     let watcher_app = app.clone();
     std::thread::spawn(move || {
@@ -324,16 +355,13 @@ fn start_meaning_watcher(app: &tauri::AppHandle, generation: u64, owner_pid: Opt
             if !visible {
                 break;
             }
-            let foreground = assist::foreground_process_id();
-            if foreground.is_some()
-                && foreground != owner_pid
-                && foreground != Some(std::process::id())
-            {
+            if meaning_foreground_lost(assist::foreground_process_id(), owner_pid) {
                 // Invalidate immediately on the watcher thread so an in-flight
                 // capture or network stage can never emit a stale result while
                 // the hide callback waits for the main thread.
                 MEANING_POPUP_GENERATION.fetch_add(1, Ordering::SeqCst);
                 MEANING_LOOKUP_GENERATION.fetch_add(1, Ordering::SeqCst);
+                clear_meaning_payload();
                 let app_for_main = watcher_app.clone();
                 let _ = watcher_app.run_on_main_thread(move || {
                     if let Some(window) = app_for_main.get_webview_window("meaning-popup") {
@@ -346,14 +374,25 @@ fn start_meaning_watcher(app: &tauri::AppHandle, generation: u64, owner_pid: Opt
     });
 }
 
-fn meaning_loading_payload(query: &str, message: &str, theme: &str) -> serde_json::Value {
+fn meaning_loading_payload(
+    query: &str,
+    message: &str,
+    theme: &str,
+    generation: u64,
+) -> serde_json::Value {
     serde_json::json!({
         "phase": "loading",
         "query": query,
         "fallbackQuery": query,
         "message": message,
         "theme": theme,
+        "popupGeneration": generation,
     })
+}
+
+fn emit_meaning_payload(window: &tauri::WebviewWindow, payload: serde_json::Value) {
+    store_meaning_payload(&payload);
+    let _ = window.emit("lekhok-meaning-show", payload);
 }
 
 /// Emit a loading frame and show the popup without reading the selection or
@@ -369,9 +408,9 @@ fn show_meaning_loading(
     let generation = MEANING_POPUP_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let theme = meaning_theme(app);
     place_meaning_popup(&window, anchor);
-    let _ = window.emit(
-        "lekhok-meaning-show",
-        meaning_loading_payload(query_hint, message, &theme),
+    emit_meaning_payload(
+        &window,
+        meaning_loading_payload(query_hint, message, &theme, generation),
     );
     let _ = window.show();
     start_meaning_watcher(app, generation, owner_pid);
@@ -394,9 +433,9 @@ fn update_meaning_loading(
     if let Some(anchor) = anchor {
         place_meaning_popup(&window, Some(anchor));
     }
-    let _ = window.emit(
-        "lekhok-meaning-show",
-        meaning_loading_payload(query_hint, message, &meaning_theme(app)),
+    emit_meaning_payload(
+        &window,
+        meaning_loading_payload(query_hint, message, &meaning_theme(app), generation),
     );
     let _ = window.show();
 }
@@ -419,8 +458,9 @@ fn show_meaning_popup_state(
         object.insert("theme".into(), serde_json::json!(meaning_theme(app)));
         object.insert("fallbackQuery".into(), serde_json::json!(query));
         object.insert("phase".into(), serde_json::json!(phase));
+        object.insert("popupGeneration".into(), serde_json::json!(generation));
     }
-    let _ = window.emit("lekhok-meaning-show", payload);
+    emit_meaning_payload(&window, payload);
     let _ = window.show();
 }
 
@@ -438,6 +478,7 @@ fn show_meaning_error(app: &tauri::AppHandle, generation: u64, query: &str, mess
 fn meaning_popup_close(app: tauri::AppHandle) {
     MEANING_POPUP_GENERATION.fetch_add(1, Ordering::SeqCst);
     MEANING_LOOKUP_GENERATION.fetch_add(1, Ordering::SeqCst);
+    clear_meaning_payload();
     if let Some(window) = app.get_webview_window("meaning-popup") {
         let _ = window.hide();
     }
@@ -656,15 +697,10 @@ struct DesktopSettings {
     /// Opt-in: let the open dictionary pack add explicit typo fix chips.
     /// Off by default; existing learned/grammar/high-confidence rules remain.
     dictionary_typos: bool,
-    /// Opt-in: try Google Cloud Translation on a local dictionary miss.
+    /// Opt-in: try the free Google Translate web dictionary on a local
+    /// dictionary miss. Experimental consumer endpoint; off by default.
     #[serde(default)]
-    google_translate_enabled: bool,
-    /// `basic` (v2 API key) or `advanced` (v3 service account).
-    #[serde(default)]
-    google_translate_edition: String,
-    /// Google Cloud project id for Advanced v3 (not a secret).
-    #[serde(default)]
-    google_translate_project_id: String,
+    google_translate_web_enabled: bool,
     /// Ghost appearance and pacing. Defaults preserve the previous behaviour:
     /// full-strength grey, medium length, a 520 ms pause before a model call.
     assist_opacity: f64,
@@ -768,9 +804,7 @@ impl Default for DesktopSettings {
             floating_ai_enabled: false,
             dictionary_meanings: false,
             dictionary_typos: false,
-            google_translate_enabled: false,
-            google_translate_edition: "basic".into(),
-            google_translate_project_id: String::new(),
+            google_translate_web_enabled: false,
             assist_opacity: 1.0,
             assist_bold: false,
             assist_ghost_color: "auto".into(),
@@ -1269,6 +1303,12 @@ struct DefinitionResult {
     text: String,
     /// Model/source label shown by the popup.
     model: String,
+    /// Pronunciation/phonetic hint from the Google web dictionary.
+    phonetic: String,
+    source_language: String,
+    target_language: String,
+    /// POS-grouped dictionary terms from the Google web dictionary.
+    dictionary_groups: Vec<google_translate::DefinitionGroupView>,
     license: String,
     attribution: String,
     message: String,
@@ -1833,97 +1873,6 @@ fn shared_dictionary_suggestions_export(
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GoogleTranslateStatusView {
-    enabled: bool,
-    edition: String,
-    project_id: String,
-    api_key_present: bool,
-    api_key_hint: String,
-    service_account_present: bool,
-    service_account_email: String,
-    service_account_project_id: String,
-}
-
-fn google_translate_status_for(
-    app: &tauri::AppHandle,
-    settings: &DesktopSettings,
-) -> GoogleTranslateStatusView {
-    let credentials = google_translate::credential_status(app);
-    GoogleTranslateStatusView {
-        enabled: settings.google_translate_enabled,
-        edition: settings.google_translate_edition.clone(),
-        project_id: settings.google_translate_project_id.clone(),
-        api_key_present: credentials.api_key_present,
-        api_key_hint: credentials.api_key_hint,
-        service_account_present: credentials.service_account_present,
-        service_account_email: credentials.service_account_email,
-        service_account_project_id: credentials.service_account_project_id,
-    }
-}
-
-#[tauri::command]
-fn google_translate_status(
-    app: tauri::AppHandle,
-    desktop: State<'_, DesktopState>,
-) -> GoogleTranslateStatusView {
-    let settings = desktop
-        .settings
-        .lock()
-        .map(|settings| settings.clone())
-        .unwrap_or_default();
-    google_translate_status_for(&app, &settings)
-}
-
-#[tauri::command]
-fn google_translate_save_key(api_key: String) -> Result<(), String> {
-    google_translate::save_api_key(&api_key)
-}
-
-#[tauri::command]
-fn google_translate_remove_key() -> Result<(), String> {
-    google_translate::clear_api_key()
-}
-
-#[tauri::command]
-fn google_translate_pick_service_account(window: tauri::Window) -> Option<String> {
-    use tauri_plugin_dialog::DialogExt;
-    window
-        .dialog()
-        .file()
-        .add_filter("Google service-account JSON", &["json"])
-        .blocking_pick_file()
-        .and_then(|path| path.into_path().ok())
-        .map(|path| path.to_string_lossy().into_owned())
-}
-
-#[tauri::command]
-fn google_translate_import_service_account(
-    app: tauri::AppHandle,
-    desktop: State<'_, DesktopState>,
-    path: String,
-) -> Result<GoogleTranslateStatusView, String> {
-    let text = google_translate::read_service_account_text(Path::new(&path))?;
-    let credential = google_translate::parse_and_save_service_account(&app, &text)?;
-    let snapshot = {
-        let mut settings = desktop
-            .settings
-            .lock()
-            .map_err(|_| "Settings unavailable.".to_string())?;
-        settings.google_translate_edition = "advanced".into();
-        settings.google_translate_project_id = credential.project_id.clone();
-        settings.clone()
-    };
-    save_desktop_settings(&app, &snapshot)?;
-    Ok(google_translate_status_for(&app, &snapshot))
-}
-
-#[tauri::command]
-fn google_translate_remove_service_account(app: tauri::AppHandle) -> Result<(), String> {
-    google_translate::clear_service_account(&app)
-}
-
 async fn compute_definition(
     app: &tauri::AppHandle,
     query: &str,
@@ -1945,14 +1894,7 @@ async fn compute_definition(
     if policy.app_blocked(Some(owner_app_id)) {
         return Err("Lookup is disabled for this app.".into());
     }
-    let (
-        meanings_enabled,
-        incognito,
-        local_source,
-        google_enabled,
-        google_edition,
-        google_project_id,
-    ) = {
+    let (meanings_enabled, incognito, local_source, google_enabled) = {
         let desktop = app.state::<DesktopState>();
         let settings = desktop
             .settings
@@ -1962,9 +1904,7 @@ async fn compute_definition(
             settings.dictionary_meanings,
             settings.assist_incognito,
             settings.assist_ai_source == "local",
-            settings.google_translate_enabled,
-            settings.google_translate_edition.clone(),
-            settings.google_translate_project_id.clone(),
+            settings.google_translate_web_enabled,
         )
     };
     if !meanings_enabled && !google_enabled {
@@ -1972,7 +1912,7 @@ async fn compute_definition(
             source: "none".into(),
             query,
             message:
-                "Offline dictionary meanings is off. Turn it on in Settings -> Offline Dictionary, or enable Google Cloud Translation."
+                "Offline dictionary meanings is off. Turn it on in Settings -> Offline Dictionary, or enable the Google Translate web dictionary."
                     .into(),
             ..Default::default()
         });
@@ -2023,36 +1963,32 @@ async fn compute_definition(
         });
     }
 
-    // 2. Explicit Google Cloud Translation (Basic v2 or Advanced v3). Any
-    // disabled/missing/network/API failure falls through to step 3.
+    // 2. Explicit Google Translate web dictionary (experimental consumer
+    // endpoint). Any disabled/network/rate-limit/parse failure falls through
+    // to step 3.
     if google_enabled {
         if meaning_lookup_stale(generation) {
             return Ok(cancelled_definition(query));
         }
-        let edition = google_translate::Edition::parse(&google_edition)
-            .unwrap_or(google_translate::Edition::BasicV2);
         let query_for_translate = query.clone();
-        let project_for_translate = google_project_id.clone();
-        let app_for_translate = app.clone();
         let translated = tauri::async_runtime::spawn_blocking(move || {
-            google_translate::translate_from_app(
-                &app_for_translate,
-                &query_for_translate,
-                edition,
-                &project_for_translate,
-            )
+            google_translate::translate_web(&query_for_translate)
         })
         .await;
         if meaning_lookup_stale(generation) {
             return Ok(cancelled_definition(query));
         }
         if let Ok(Ok(output)) = translated {
-            if !output.text.trim().is_empty() {
+            if !output.translation.trim().is_empty() {
                 return Ok(DefinitionResult {
                     source: "google_translate".into(),
                     query,
-                    text: output.text,
-                    model: output.provider,
+                    text: output.translation,
+                    model: google_translate::PROVIDER.into(),
+                    phonetic: output.phonetic,
+                    source_language: output.source_language,
+                    target_language: output.target_language,
+                    dictionary_groups: output.groups,
                     ..Default::default()
                 });
             }
@@ -2084,7 +2020,7 @@ async fn compute_definition(
             return Ok(DefinitionResult {
                 source: "none".into(),
                 query,
-                message: "Not in the local dictionary. No online translation or AI result is available. Check Google Cloud Translation or configure AI in Settings -> Cloud AI Model and BYOK, or install/update the offline dictionary pack.".into(),
+                message: "Not in the local dictionary. No online translation or AI result is available. Enable the Google Translate web dictionary or configure AI in Settings -> Cloud AI Model and BYOK, or install/update the offline dictionary pack.".into(),
                 ..Default::default()
             });
         }
@@ -2680,22 +2616,7 @@ fn migrate_desktop_settings(mut settings: DesktopSettings) -> DesktopSettings {
     settings.drive_client_id = settings.drive_client_id.trim().chars().take(256).collect();
     settings.drive_sync_interval_secs =
         normalize_drive_sync_interval(settings.drive_sync_interval_secs);
-    normalize_google_translate_settings(&mut settings);
     settings
-}
-
-fn normalize_google_translate_settings(settings: &mut DesktopSettings) {
-    settings.google_translate_edition = match settings.google_translate_edition.trim() {
-        "advanced" | "advanced_v3" | "v3" => "advanced".into(),
-        _ => "basic".into(),
-    };
-    settings.google_translate_project_id = settings
-        .google_translate_project_id
-        .trim()
-        .chars()
-        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
-        .take(80)
-        .collect();
 }
 
 fn load_desktop_settings(app: &tauri::AppHandle) -> DesktopSettings {
@@ -3182,9 +3103,7 @@ fn backup_settings_snapshot(settings: &DesktopSettings) -> serde_json::Value {
         "disabledApps": &settings.disabled_apps,
         "dictionaryMeanings": settings.dictionary_meanings,
         "dictionaryTypos": settings.dictionary_typos,
-        "googleTranslateEnabled": settings.google_translate_enabled,
-        "googleTranslateEdition": &settings.google_translate_edition,
-        "googleTranslateProjectId": &settings.google_translate_project_id,
+        "googleTranslateWebEnabled": settings.google_translate_web_enabled,
     })
 }
 
@@ -3305,23 +3224,7 @@ fn merge_backup_settings(settings: &mut DesktopSettings, value: &serde_json::Val
     set_bool!(suggest_all_apps, "suggestAllApps");
     set_bool!(dictionary_meanings, "dictionaryMeanings");
     set_bool!(dictionary_typos, "dictionaryTypos");
-    set_bool!(google_translate_enabled, "googleTranslateEnabled");
-    set_enum!(
-        google_translate_edition,
-        "googleTranslateEdition",
-        ["basic", "advanced"]
-    );
-    if let Some(project_id) = obj
-        .get("googleTranslateProjectId")
-        .and_then(|value| value.as_str())
-    {
-        let next = project_id.trim();
-        if google_translate::valid_project_id(next) && settings.google_translate_project_id != next
-        {
-            settings.google_translate_project_id = next.to_string();
-            changed = true;
-        }
-    }
+    set_bool!(google_translate_web_enabled, "googleTranslateWebEnabled");
 
     if let Some(apps) = obj.get("enabledApps").and_then(|value| value.as_array()) {
         let apps: Vec<String> = normalize_enabled_apps(
@@ -5436,7 +5339,6 @@ fn apply_desktop_settings(
         "local" => "local".into(),
         _ => "remote".into(),
     };
-    normalize_google_translate_settings(&mut settings);
     settings.accept_key =
         assist::normalize_key_choice(&settings.accept_key, assist::ACCEPT_KEY_CHOICES, "tab");
     settings.word_key =
@@ -6974,6 +6876,7 @@ fn main() {
                 app.manage(runtime);
             }
             let settings = load_desktop_settings(app.handle());
+            google_translate::cleanup_legacy_credentials(app.handle());
             apply_proxy(&settings);
             assist::bind_keys(
                 &settings.accept_key,
@@ -7176,12 +7079,7 @@ fn main() {
             dictionary_lookup,
             meaning_lookup_cancel,
             dictionary_ai_explain,
-            google_translate_status,
-            google_translate_save_key,
-            google_translate_remove_key,
-            google_translate_pick_service_account,
-            google_translate_import_service_account,
-            google_translate_remove_service_account,
+            meaning_popup_state,
             shared_dictionary_status,
             shared_dictionary_sync,
             shared_dictionary_open_release,
@@ -7597,33 +7495,35 @@ mod shortcut_tests {
     }
 
     #[test]
-    fn google_translate_settings_defaults_and_sanitization() {
-        let mut settings = DesktopSettings::default();
-        assert!(!settings.google_translate_enabled);
-        assert_eq!(settings.google_translate_edition, "basic");
-        assert!(settings.google_translate_project_id.is_empty());
-        settings.google_translate_edition = "v3".into();
-        settings.google_translate_project_id = " my-project/../bad ".into();
-        normalize_google_translate_settings(&mut settings);
-        assert_eq!(settings.google_translate_edition, "advanced");
-        assert_eq!(settings.google_translate_project_id, "my-projectbad");
-        settings.google_translate_edition = "unknown".into();
-        normalize_google_translate_settings(&mut settings);
-        assert_eq!(settings.google_translate_edition, "basic");
+    fn google_translate_web_settings_default_off_and_legacy_fields_ignored() {
+        let settings = DesktopSettings::default();
+        assert!(!settings.google_translate_web_enabled);
+        let parsed: DesktopSettings = serde_json::from_str(
+            r#"{"google_translate_enabled":true,"google_translate_edition":"advanced","google_translate_project_id":"legacy-project"}"#,
+        )
+        .expect("legacy settings parse");
+        assert!(!parsed.google_translate_web_enabled);
+        let snapshot = backup_settings_snapshot(&parsed);
+        assert_eq!(snapshot["googleTranslateWebEnabled"], false);
+        let text = snapshot.to_string();
+        for legacy in [
+            "googleTranslateEnabled",
+            "googleTranslateEdition",
+            "googleTranslateProjectId",
+            "legacy-project",
+        ] {
+            assert!(!text.contains(legacy), "legacy field leaked: {legacy}");
+        }
     }
 
     #[test]
     fn backup_settings_include_non_secret_translation_fields() {
         let settings = DesktopSettings {
-            google_translate_enabled: true,
-            google_translate_edition: "advanced".into(),
-            google_translate_project_id: "lekhok-project".into(),
+            google_translate_web_enabled: true,
             ..DesktopSettings::default()
         };
         let snapshot = backup_settings_snapshot(&settings);
-        assert_eq!(snapshot["googleTranslateEnabled"], true);
-        assert_eq!(snapshot["googleTranslateEdition"], "advanced");
-        assert_eq!(snapshot["googleTranslateProjectId"], "lekhok-project");
+        assert_eq!(snapshot["googleTranslateWebEnabled"], true);
         let text = snapshot.to_string().to_ascii_lowercase();
         assert!(!text.contains("api_key"));
         assert!(!text.contains("private_key"));
@@ -7633,6 +7533,7 @@ mod shortcut_tests {
         assert!(merge_backup_settings(
             &mut restored,
             &serde_json::json!({
+                "googleTranslateWebEnabled": true,
                 "googleTranslateEnabled": true,
                 "googleTranslateEdition": "advanced",
                 "googleTranslateProjectId": "lekhok-project",
@@ -7640,16 +7541,25 @@ mod shortcut_tests {
                 "privateKey": "must-be-ignored"
             })
         ));
-        assert!(restored.google_translate_enabled);
-        assert_eq!(restored.google_translate_edition, "advanced");
-        assert_eq!(restored.google_translate_project_id, "lekhok-project");
+        assert!(restored.google_translate_web_enabled);
         assert!(!merge_backup_settings(
             &mut restored,
             &serde_json::json!({
+                "googleTranslateWebEnabled": "yes",
                 "googleTranslateEdition": "enterprise",
                 "googleTranslateProjectId": "bad/project"
             })
         ));
+        assert!(restored.google_translate_web_enabled);
+    }
+
+    #[test]
+    fn meaning_watcher_keeps_popup_when_owner_pid_is_unknown() {
+        assert!(!meaning_foreground_lost(Some(42), None));
+        assert!(!meaning_foreground_lost(None, Some(42)));
+        assert!(!meaning_foreground_lost(Some(42), Some(42)));
+        assert!(!meaning_foreground_lost(Some(std::process::id()), Some(42)));
+        assert!(meaning_foreground_lost(Some(7), Some(42)));
     }
 
     #[test]
@@ -7662,13 +7572,14 @@ mod shortcut_tests {
             .find("dictionary.shared_lookup(&query)")
             .expect("shared lookup");
         let google = source
-            .find("google_translate::translate_from_app")
+            .find("google_translate::translate_web")
             .expect("google translate");
         let ai = source
             .find("assist::run_caret_ai(&app_for, &request)")
             .expect("AI fallback");
         assert!(local < shared && shared < google && google < ai);
         assert!(source.contains("source: \"google_translate\""));
+        assert!(source.contains("google_translate::PROVIDER"));
         assert!(source.contains("\"phase\": \"loading\""));
     }
 

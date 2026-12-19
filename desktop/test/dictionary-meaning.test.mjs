@@ -292,13 +292,19 @@ test("system-wide meaning capture uses privacy-gated UIA, clipboard restore and 
   const end = assistRust.indexOf("fn send_ctrl_c()", start);
   assert.ok(start >= 0 && end > start);
   const surface = assistRust.slice(start, end);
-  // Privacy metadata gate first, then native UIA selection, bounded clipboard
-  // copy with restore, then the caret word fallback.
-  const metadata = surface.indexOf("read_caret_surface(false)?");
+  // Privacy metadata gate first (accepts readable non-writable views), then
+  // native UIA selection, bounded clipboard copy with restore, then the caret
+  // word fallback for explicit meaning lookup.
+  const metadata = surface.indexOf("read_meaning_metadata()?");
   const uiaSelection = surface.indexOf("read_selection_field()");
   const clipboard = surface.indexOf("clipboard_copy_selection_bounded()");
-  const caretWord = surface.indexOf("read_focused_field()");
+  const caretWord = surface.indexOf("read_focused_field_for_meaning()");
   assert.ok(metadata >= 0 && metadata < uiaSelection && uiaSelection < clipboard && clipboard < caretWord);
+  assert.doesNotMatch(surface, /read_caret_surface\(|read_focused_field\(\)/);
+  assert.match(surface, /PrivacyPolicy::default\(\)\.app_blocked/);
+  assert.match(assistRust, /fn read_meaning_metadata\(\)/);
+  assert.match(assistRust, /if !surface_writable \{\s*return None;/);
+  assert.match(assistRust, /if require_writable && !access\.writable/);
   assert.match(assistRust, /fn send_ctrl_c\(\)/);
   assert.match(assistRust, /capture_clipboard\(\)/);
   assert.match(assistRust, /restore_clipboard\(&snapshot\)/);
