@@ -312,6 +312,12 @@ fn ensure_available_ram(
     Ok(())
 }
 
+/// A resident pack already owns the RAM it needs; only a load or model switch
+/// should check free memory again.
+fn model_needs_load(loaded_key: Option<&str>, has_loaded: bool, pack_key: &str) -> bool {
+    !has_loaded || loaded_key != Some(pack_key)
+}
+
 /// Verify the complete archive while streaming `model.bin` to `model_out`.
 /// Nothing is installed or loaded until every check succeeds.
 pub fn verify_archive(
@@ -1062,7 +1068,18 @@ pub fn local_instruction(action: AiAction, custom: Option<&str>) -> Result<Strin
     Ok(instruction.to_string())
 }
 
-pub fn local_prompt_for_format(
+fn qwen3_no_think_suffix(model_id: &str, format_key: &str) -> &'static str {
+    if prompt_format_for(model_id, format_key) == "chatml"
+        && model_id.trim().to_ascii_lowercase().starts_with("qwen3")
+    {
+        "\n/no_think"
+    } else {
+        ""
+    }
+}
+
+pub fn local_prompt_for_model(
+    model_id: &str,
     format_key: &str,
     action: AiAction,
     text: &str,
@@ -1070,12 +1087,25 @@ pub fn local_prompt_for_format(
 ) -> Result<String, ModelPackError> {
     let instruction = local_instruction(action, custom)?;
     let system = catalog().system_prompt.as_str();
+    let instruction = format!(
+        "{instruction}{}",
+        qwen3_no_think_suffix(model_id, format_key)
+    );
     render_prompt(format_key, system, &instruction, text).ok_or_else(|| {
         invalid(format!(
             "unsupported local prompt format \"{}\"",
             format_key
         ))
     })
+}
+
+pub fn local_prompt_for_format(
+    format_key: &str,
+    action: AiAction,
+    text: &str,
+    custom: Option<&str>,
+) -> Result<String, ModelPackError> {
+    local_prompt_for_model("", format_key, action, text, custom)
 }
 
 pub fn local_prompt(
@@ -1086,8 +1116,65 @@ pub fn local_prompt(
     local_prompt_for_format("chatml", action, text, custom)
 }
 
+/// Remove `<think …>…</think …>` blocks. An unclosed block drops the rest, so
+/// reasoning never reaches the ghost or the accept path.
+fn strip_think_blocks(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let mut output = String::new();
+    let mut cursor = 0usize;
+    while let Some(relative) = lower[cursor..].find("<think") {
+        let start = cursor + relative;
+        output.push_str(&text[cursor..start]);
+        let after_open = start + "<think".len();
+        let Some(open_end) = lower[after_open..].find('>') else {
+            return output.trim().to_string();
+        };
+        let content_start = after_open + open_end + 1;
+        let Some(close) = lower[content_start..].find("</think") else {
+            return output.trim().to_string();
+        };
+        let close_start = content_start + close;
+        let after_close = close_start + "</think".len();
+        let Some(close_end) = lower[after_close..].find('>') else {
+            return output.trim().to_string();
+        };
+        cursor = after_close + close_end + 1;
+    }
+    output.push_str(&text[cursor..]);
+
+    // Drop orphan tags from a partial or unusual stream.
+    let mut cleaned = output;
+    loop {
+        let lower = cleaned.to_ascii_lowercase();
+        let Some(start) = lower.find("<think") else {
+            break;
+        };
+        let Some(end) = lower[start..].find('>') else {
+            cleaned.truncate(start);
+            break;
+        };
+        cleaned.replace_range(start..start + end + 1, "");
+    }
+    loop {
+        let lower = cleaned.to_ascii_lowercase();
+        let Some(start) = lower.find("</think") else {
+            break;
+        };
+        let Some(end) = lower[start..].find('>') else {
+            cleaned.truncate(start);
+            break;
+        };
+        cleaned.replace_range(start..start + end + 1, "");
+    }
+    cleaned.trim().to_string()
+}
+
 pub fn clean_local_output_for(format_key: &str, output: &str) -> String {
-    let mut output = lekhok_core::local_catalog::clean_output(format_key, output);
+    let without_thinking = strip_think_blocks(output);
+    let mut output = lekhok_core::local_catalog::clean_output(format_key, &without_thinking);
+    if let Some(rest) = output.strip_prefix("/no_think") {
+        output = rest.trim_start().to_string();
+    }
     if output.starts_with("```") && output.ends_with("```") {
         if let Some(first_newline) = output.find('\n') {
             output = output[first_newline + 1..].trim_end().to_string();
@@ -2296,12 +2383,9 @@ impl LocalModelRuntime {
                 &directory,
             )));
         }
-        ensure_available_ram(
-            available_ram_mb(),
-            runtime_required_ram_mb(pack.manifest.bytes),
-        )?;
         let model_path = self.store.ensure_model_file(&pack)?;
-        let prompt = local_prompt_for_format(
+        let prompt = local_prompt_for_model(
+            &pack.manifest.id,
             &pack.manifest.prompt_format,
             request.action,
             text,
@@ -2312,7 +2396,24 @@ impl LocalModelRuntime {
             .state
             .lock()
             .map_err(|_| invalid("local runtime lock failed"))?;
-        if state.loaded_key.as_deref() != Some(pack.key().as_str()) || state.loaded.is_none() {
+        let pack_key = pack.key();
+        let needs_load = model_needs_load(
+            state.loaded_key.as_deref(),
+            state.loaded.is_some(),
+            &pack_key,
+        );
+        if needs_load {
+            if state.loaded_key.as_deref() != Some(pack_key.as_str()) {
+                // Release a previously resident pack before measuring headroom
+                // for the replacement.
+                state.loaded = None;
+                state.loaded_key = None;
+                state.last_used = None;
+            }
+            ensure_available_ram(
+                available_ram_mb(),
+                runtime_required_ram_mb(pack.manifest.bytes),
+            )?;
             let gpu_layers = gpu_layers_for(
                 self.gpu_enabled.load(Ordering::SeqCst),
                 directory.join(LLAMA_VULKAN_BACKEND).is_file(),
@@ -2320,7 +2421,9 @@ impl LocalModelRuntime {
             let mut loaded = LoadedModel::load(&directory)?;
             loaded.open_model(&model_path, gpu_layers)?;
             state.loaded = Some(loaded);
-            state.loaded_key = Some(pack.key());
+            state.loaded_key = Some(pack_key);
+            // A cancelled or failed first generation must still idle-unload.
+            state.last_used = Some(Instant::now());
         }
         let output = state
             .loaded
@@ -2441,6 +2544,23 @@ mod tests {
         assert!(matches!(
             ensure_available_ram(None, 2_978),
             Err(ModelPackError::Invalid(_))
+        ));
+        // A resident pack owns its RAM; only a load/switch needs free headroom.
+        assert!(!model_needs_load(
+            Some("qwen3-4b-q4_k_m:1"),
+            true,
+            "qwen3-4b-q4_k_m:1"
+        ));
+        assert!(model_needs_load(None, false, "qwen3-4b-q4_k_m:1"));
+        assert!(model_needs_load(
+            Some("qwen3-4b-q4_k_m:1"),
+            false,
+            "qwen3-4b-q4_k_m:1"
+        ));
+        assert!(model_needs_load(
+            Some("qwen3-0.6b-q8_0:1"),
+            true,
+            "qwen3-4b-q4_k_m:1"
         ));
     }
 
@@ -2868,6 +2988,46 @@ mod tests {
         assert!(prompt.ends_with("<|im_start|>assistant\n"));
         assert!(prompt.contains("Example: input: আমি আজ খুব খুশি। output: আমি আজ অত্যন্ত আনন্দিত।"));
         assert_eq!(clean_local_output("  নতুন লেখা\n<|im_end|>"), "নতুন লেখা");
+    }
+
+    #[test]
+    fn qwen3_prompt_disables_thinking_and_others_do_not() {
+        let qwen3 = local_prompt_for_model(
+            "qwen3-4b-q4_k_m",
+            "chatml",
+            AiAction::Rewrite,
+            "hello",
+            None,
+        )
+        .unwrap();
+        assert!(qwen3.contains("/no_think"));
+        let qwen25 = local_prompt_for_model(
+            "qwen2.5-1.5b-instruct",
+            "chatml",
+            AiAction::Rewrite,
+            "hello",
+            None,
+        )
+        .unwrap();
+        assert!(!qwen25.contains("/no_think"));
+        let legacy = local_prompt(AiAction::Rewrite, "hello", None).unwrap();
+        assert!(!legacy.contains("/no_think"));
+    }
+
+    #[test]
+    fn clean_local_output_strips_think_blocks() {
+        assert_eq!(
+            clean_local_output("<think>\nplan\n</think>\nHello"),
+            "Hello"
+        );
+        assert_eq!(clean_local_output("Hello <think>\nplan\n</think>"), "Hello");
+        assert_eq!(clean_local_output("<think>\nonly reasoning"), "");
+        assert_eq!(clean_local_output("Hello"), "Hello");
+        assert_eq!(
+            clean_local_output("<think>\nplan\n</think>\nFinal<|im_end|>"),
+            "Final"
+        );
+        assert_eq!(clean_local_output("/no_think Final"), "Final");
     }
 
     #[test]

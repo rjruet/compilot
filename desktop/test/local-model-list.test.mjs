@@ -154,11 +154,44 @@ test("local runtime RAM guard uses weights and headroom instead of transient fre
     normalized.indexOf("\n    }\n", runStart),
   );
   assert.doesNotMatch(normalized, /available\s*<\s*u64::from\([^)]*min_ram_mb/);
-  assert.match(
-    runBlock,
-    /ensure_available_ram\(\s*available_ram_mb\(\),\s*runtime_required_ram_mb\(pack\.manifest\.bytes\),\s*\)\?/,
+  const needIndex = runBlock.indexOf("model_needs_load(");
+  const guardIndex = runBlock.indexOf("ensure_available_ram(");
+  const loadIndex = runBlock.indexOf("LoadedModel::load(");
+  assert.ok(needIndex > 0, "load decision exists");
+  assert.ok(
+    guardIndex > needIndex && loadIndex > guardIndex,
+    "free-RAM guard runs only in the load branch",
   );
+  assert.doesNotMatch(
+    runBlock.slice(0, needIndex),
+    /ensure_available_ram/,
+    "resident model requests skip the free-RAM guard",
+  );
+  assert.match(normalized, /fn model_needs_load/);
   assert.match(normalized, /const RUNTIME_RAM_HEADROOM_MIN_MB: u64 = 512/);
   assert.match(normalized, /fn runtime_required_ram_mb/);
   assert.match(normalized, /fn ensure_available_ram/);
+});
+
+test("local ghost skips busy/cancel and does not report a false runtime failure", () => {
+  const assist = fs.readFileSync(
+    path.join(desktop, "src-tauri", "src", "assist.rs"),
+    "utf8",
+  );
+  assert.match(localModel, /fn qwen3_no_think_suffix/);
+  assert.match(localModel, /qwen3_no_think_suffix\(model_id, format_key\)/);
+  assert.match(localModel, /\/no_think/);
+  assert.match(localModel, /fn strip_think_blocks/);
+  assert.match(localModel, /clean_local_output_strips_think_blocks/);
+  assert.match(assist, /fn classify_local_ghost_failure/);
+  assert.match(assist, /ModelPackError::Busy \| ModelPackError::Cancelled => LocalGhostFailure::Silent/);
+  assert.match(assist, /local ghost cancelled:/);
+  assert.match(assist, /local ghost skipped:/);
+  assert.match(assist, /clean_local_output\(&streamed\)/);
+  assert.match(assist, /local\.insufficient_ram/);
+  assert.doesNotMatch(assist, /Reinstall the runtime or switch to Cloud/);
+  assert.doesNotMatch(
+    assist,
+    /if matches!\(result, Err\(crate::local_model::ModelPackError::Busy\)\)/,
+  );
 });
