@@ -296,13 +296,17 @@ test("system-wide meaning capture uses privacy-gated UIA, clipboard restore and 
   // native UIA selection, bounded clipboard copy with restore, then the caret
   // word fallback for explicit meaning lookup.
   const metadata = surface.indexOf("read_meaning_metadata()?");
+  const scintillaSelection = surface.indexOf("foreground_scintilla_selection(&metadata)");
   const uiaSelection = surface.indexOf("read_selection_field()");
-  const clipboard = surface.indexOf("clipboard_copy_selection_bounded()");
+  const clipboard = surface.indexOf("clipboard_copy_selection_bounded(metadata.pid)");
   const caretWord = surface.indexOf("read_focused_field_for_meaning()");
-  assert.ok(metadata >= 0 && metadata < uiaSelection && uiaSelection < clipboard && clipboard < caretWord);
+  assert.ok(metadata >= 0 && metadata < scintillaSelection && scintillaSelection < uiaSelection && uiaSelection < clipboard && clipboard < caretWord);
   assert.doesNotMatch(surface, /read_caret_surface\(|read_focused_field\(\)/);
   assert.match(surface, /PrivacyPolicy::default\(\)\.app_blocked/);
+  assert.match(surface, /capture=scintilla-selection/);
   assert.match(assistRust, /fn read_meaning_metadata\(\)/);
+  assert.match(assistRust, /fn foreground_scintilla_selection/);
+  assert.match(assistRust, /fn read_scintilla_selection_text/);
   assert.match(assistRust, /if !surface_writable \{\s*return None;/);
   assert.match(assistRust, /if require_writable && !access\.writable/);
   assert.match(assistRust, /fn send_ctrl_c\(\)/);
@@ -310,7 +314,64 @@ test("system-wide meaning capture uses privacy-gated UIA, clipboard restore and 
   assert.match(assistRust, /restore_clipboard\(&snapshot\)/);
   assert.match(assistRust, /MAX_LOOKUP_CHARS \+ 1/);
   assert.match(assistRust, /fn caret_word_from_line/);
+  assert.match(assistRust, /foreground_process_id\(\) != Some\(expected_pid\)/);
+  assert.match(assistRust, /capture=clipboard-wrong-foreground/);
   assert.doesNotMatch(surface, /std::fs::write|log::|println!/);
+});
+
+test("meaning popup shows non-activating and meaning AI source is independent", () => {
+  const helper = rustMain.slice(
+    rustMain.indexOf("fn show_meaning_popup("),
+    rustMain.indexOf("fn show_meaning_loading("),
+  );
+  assert.match(rustMain, /fn show_meaning_popup\(window: &tauri::WebviewWindow\)/);
+  assert.match(helper, /SW_SHOWNOACTIVATE/);
+  assert.match(helper, /if window\.is_visible\(\)\.unwrap_or\(false\)/);
+  const displayed = rustMain.slice(
+    rustMain.indexOf("fn show_meaning_loading("),
+    rustMain.indexOf("fn show_meaning_error("),
+  );
+  assert.match(displayed, /show_meaning_popup\(&window\)/);
+  assert.doesNotMatch(displayed, /window\.show\(\)/);
+
+  assert.match(index, /id="meaningAiSource"/);
+  assert.match(index, /id="meaningAiSourceHint"/);
+  assert.match(index, /<option value="off">Off<\/option>/);
+  assert.match(index, /<option value="local">Local model pack<\/option>/);
+  assert.match(index, /<option value="cloud">Cloud endpoint \(BYOK\)<\/option>/);
+  assert.match(main, /meaningAiSource: "off"/);
+  assert.match(main, /meaningAiSource: meaningAiSource\.value as DesktopSettings\["meaningAiSource"\]/);
+  assert.match(main, /renderMeaningAiSourceState/);
+  assert.match(rustMain, /meaning_ai_source: String/);
+  assert.match(rustMain, /meaning_ai_source: "off"\.into\(\)/);
+  assert.match(rustMain, /fn normalize_meaning_ai_source/);
+  assert.match(rustMain, /fn legacy_meaning_ai_source/);
+  assert.match(rustMain, /set_enum!\(\s*meaning_ai_source,\s*"meaningAiSource",\s*\["off", "local", "cloud"\]\s*\)/);
+  assert.match(rustMain, /"meaningAiSource": normalize_meaning_ai_source/);
+  assert.match(rustMain, /fn run_meaning_ai|assist::run_meaning_ai/);
+});
+
+test("local-first suggestions use learned data, local/shared dictionary, then wait for AI", () => {
+  const assistRust = readFileSync(new URL("../src-tauri/src/assist.rs", import.meta.url), "utf8");
+  assert.match(assistRust, /fn should_request_auto_ai\(/);
+  assert.match(assistRust, /local_quiet && !has_local_offer/);
+  assert.match(assistRust, /dictionary_completion_offers\(/);
+  assert.match(assistRust, /if offers\.is_empty\(\)\s*\{[\s\S]*?dictionary_completion_offers/);
+  assert.match(assistRust, /dictionary\.complete_local\(prefix, 3\)/);
+  assert.match(assistRust, /dictionary\.complete_shared\(prefix, 3\)/);
+  assert.match(assistRust, /OfferOrigin::DictionaryLocal => "local-dictionary"/);
+  assert.match(assistRust, /OfferOrigin::DictionaryShared => "shared-dictionary"/);
+  const assistHtml = readFileSync(new URL("../web/assist.html", import.meta.url), "utf8");
+  assert.match(assistHtml, /"local-dictionary": "Local dictionary"/);
+  assert.match(assistHtml, /"shared-dictionary": "Shared dictionary"/);
+  assert.match(assistRust, /should_request_auto_ai\(local_quiet, current_offer\(\)\.is_some\(\)\)/);
+  assert.match(
+    assistRust,
+    /if should_request_auto_ai\(local_quiet, current_offer\(\)\.is_some\(\)\) \{[\s\S]*?maybe_ai\(&handle, &field, ai_idle\);[\s\S]*?maybe_proofread\(&handle, &field, ai_idle\);/,
+  );
+  assert.match(coreLexicon, /pub fn complete_prefix\(&self, prefix: &str, limit: usize\)/);
+  assert.match(dictionary, /pub fn complete_local\(&self, prefix: &str, limit: usize\)/);
+  assert.match(dictionary, /pub fn complete_shared\(&self, prefix: &str, limit: usize\)/);
 });
 
 test("shared side dictionary sync, catalog pins and suggestion review are wired", () => {

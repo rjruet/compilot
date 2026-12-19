@@ -58,6 +58,8 @@ const dictionaryRefresh = element("dictionaryRefresh");
 const dictionaryMeanings = element("dictionaryMeanings");
 const dictionaryTypos = element("dictionaryTypos");
 const googleTranslateWebEnabled = element("googleTranslateWebEnabled");
+const meaningAiSource = element("meaningAiSource");
+const meaningAiSourceHint = element("meaningAiSourceHint");
 const googleTranslateWebStatus = element("googleTranslateWebStatus");
 const dictionaryHint = element("dictionaryHint");
 const dictionaryCatalogList = element("dictionaryCatalogList");
@@ -380,6 +382,7 @@ let desktopSettings = {
     dictionaryMeanings: false,
     dictionaryTypos: false,
     googleTranslateWebEnabled: false,
+    meaningAiSource: "off",
     autoUpdate: false,
     driveClientId: "",
     driveAutoSync: false,
@@ -643,6 +646,21 @@ function renderGoogleTranslateWebState() {
         ? "Google Translate web dictionary is on (experimental). After a local dictionary miss, the selected word or phrase is sent to Google's consumer web endpoint; failures fall through to AI."
         : "Google Translate web dictionary is off. Local dictionaries and configured AI fallback still work on the meaning shortcut.";
 }
+function renderMeaningAiSourceState() {
+    const source = meaningAiSource.value || "off";
+    if (source === "local") {
+        meaningAiSourceHint.textContent =
+            "Uses the currently active verified local model pack on-device after dictionary and Google misses. Independent of the ghost/autocomplete AI; no network.";
+    }
+    else if (source === "cloud") {
+        meaningAiSourceHint.textContent =
+            "Uses the Cloud AI Model and BYOK endpoint after dictionary and Google misses. Sends only the selected word or short phrase on the explicit meaning action; independent of the ghost AI source.";
+    }
+    else {
+        meaningAiSourceHint.textContent =
+            "AI fallback is off; local pack, shared dictionary and Google Translate stages still run on an explicit meaning lookup.";
+    }
+}
 function renderDesktopSettings(settings) {
     desktopSettings = settings;
     applyTheme(settings.theme);
@@ -697,6 +715,11 @@ function renderDesktopSettings(settings) {
     dictionaryTypos.checked = Boolean(settings.dictionaryTypos);
     googleTranslateWebEnabled.checked = Boolean(settings.googleTranslateWebEnabled);
     renderGoogleTranslateWebState();
+    meaningAiSource.value =
+        settings.meaningAiSource === "local" || settings.meaningAiSource === "cloud"
+            ? settings.meaningAiSource
+            : "off";
+    renderMeaningAiSourceState();
     driveAutoSync.checked = Boolean(settings.driveAutoSync);
     driveSyncInterval.value = String(normalizeDriveSyncInterval(Number(settings.driveSyncIntervalSecs)));
     driveRememberPassphrase.checked = Boolean(settings.driveRememberPassphrase);
@@ -827,6 +850,7 @@ function collectDesktopSettings() {
         dictionaryMeanings: dictionaryMeanings.checked,
         dictionaryTypos: dictionaryTypos.checked,
         googleTranslateWebEnabled: googleTranslateWebEnabled.checked,
+        meaningAiSource: meaningAiSource.value,
         autoUpdate: Boolean(desktopSettings.autoUpdate),
         driveAutoSync: driveAutoSync.checked,
         driveSyncIntervalSecs: normalizeDriveSyncInterval(Number(driveSyncInterval.value)),
@@ -4972,6 +4996,9 @@ function wireEvents() {
     });
     googleTranslateWebEnabled.addEventListener("change", () => {
         renderGoogleTranslateWebState();
+    });
+    meaningAiSource.addEventListener("change", () => {
+        renderMeaningAiSourceState();
     });
     sharedDictionarySync.addEventListener("click", () => {
         void syncSharedDictionary();

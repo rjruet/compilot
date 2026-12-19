@@ -50,6 +50,9 @@ static MEANING_LOOKUP_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// Latest popup frame (loading/result/error). The popup page can pull this on
 /// load so the first shortcut after launch/reload never loses the payload.
 static MEANING_POPUP_PAYLOAD: Mutex<Option<serde_json::Value>> = Mutex::new(None);
+/// A popup hides on the foreground move only after two consecutive watcher
+/// polls (~400 ms); a single transient UIA focus handoff must not close it.
+const MEANING_FOREGROUND_LOST_POLLS: u32 = 2;
 
 fn store_meaning_payload(payload: &serde_json::Value) {
     if let Ok(mut slot) = MEANING_POPUP_PAYLOAD.lock() {
@@ -340,9 +343,14 @@ fn meaning_foreground_lost(foreground: Option<u32>, owner_pid: Option<u32>) -> b
     )
 }
 
+fn meaning_foreground_lost_confirmed(consecutive_lost_polls: u32) -> bool {
+    consecutive_lost_polls >= MEANING_FOREGROUND_LOST_POLLS
+}
+
 fn start_meaning_watcher(app: &tauri::AppHandle, generation: u64, owner_pid: Option<u32>) {
     let watcher_app = app.clone();
     std::thread::spawn(move || {
+        let mut lost_polls = 0u32;
         for _ in 0..300 {
             std::thread::sleep(Duration::from_millis(200));
             if MEANING_POPUP_GENERATION.load(Ordering::SeqCst) != generation {
@@ -356,6 +364,10 @@ fn start_meaning_watcher(app: &tauri::AppHandle, generation: u64, owner_pid: Opt
                 break;
             }
             if meaning_foreground_lost(assist::foreground_process_id(), owner_pid) {
+                lost_polls = lost_polls.saturating_add(1);
+                if !meaning_foreground_lost_confirmed(lost_polls) {
+                    continue;
+                }
                 // Invalidate immediately on the watcher thread so an in-flight
                 // capture or network stage can never emit a stale result while
                 // the hide callback waits for the main thread.
@@ -369,6 +381,8 @@ fn start_meaning_watcher(app: &tauri::AppHandle, generation: u64, owner_pid: Opt
                     }
                 });
                 break;
+            } else {
+                lost_polls = 0;
             }
         }
     });
@@ -395,6 +409,25 @@ fn emit_meaning_payload(window: &tauri::WebviewWindow, payload: serde_json::Valu
     let _ = window.emit("lekhok-meaning-show", payload);
 }
 
+/// Show the meaning popup without activating it or taking foreground away
+/// from the app the writer is selecting text in. Tauri's `show()` uses normal
+/// activation even with WS_EX_NOACTIVATE; Win32 SW_SHOWNOACTIVATE keeps focus
+/// on the source field so clipboard capture and synthetic Ctrl+C stay reliable.
+fn show_meaning_popup(window: &tauri::WebviewWindow) {
+    if window.is_visible().unwrap_or(false) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+        if let Ok(hwnd) = window.hwnd() {
+            let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+            return;
+        }
+    }
+    let _ = window.show();
+}
+
 /// Emit a loading frame and show the popup without reading the selection or
 /// touching the network first. Returns the popup generation for cancellation.
 fn show_meaning_loading(
@@ -412,7 +445,7 @@ fn show_meaning_loading(
         &window,
         meaning_loading_payload(query_hint, message, &theme, generation),
     );
-    let _ = window.show();
+    show_meaning_popup(&window);
     start_meaning_watcher(app, generation, owner_pid);
     Some(generation)
 }
@@ -437,7 +470,7 @@ fn update_meaning_loading(
         &window,
         meaning_loading_payload(query_hint, message, &meaning_theme(app), generation),
     );
-    let _ = window.show();
+    show_meaning_popup(&window);
 }
 
 fn show_meaning_popup_state(
@@ -461,7 +494,7 @@ fn show_meaning_popup_state(
         object.insert("popupGeneration".into(), serde_json::json!(generation));
     }
     emit_meaning_payload(&window, payload);
-    let _ = window.show();
+    show_meaning_popup(&window);
 }
 
 fn show_meaning_error(app: &tauri::AppHandle, generation: u64, query: &str, message: &str) {
@@ -701,6 +734,11 @@ struct DesktopSettings {
     /// dictionary miss. Experimental consumer endpoint; off by default.
     #[serde(default)]
     google_translate_web_enabled: bool,
+    /// Independent AI source for word meaning/translation fallback after the
+    /// dictionaries and Google miss: "off", "local" (currently active verified
+    /// local pack) or "cloud" (Cloud AI/BYOK endpoint). Decoupled from the
+    /// ghost/autocomplete `assist_ai_source`; off by default for fresh installs.
+    meaning_ai_source: String,
     /// Ghost appearance and pacing. Defaults preserve the previous behaviour:
     /// full-strength grey, medium length, a 520 ms pause before a model call.
     assist_opacity: f64,
@@ -805,6 +843,7 @@ impl Default for DesktopSettings {
             dictionary_meanings: false,
             dictionary_typos: false,
             google_translate_web_enabled: false,
+            meaning_ai_source: "off".into(),
             assist_opacity: 1.0,
             assist_bold: false,
             assist_ghost_color: "auto".into(),
@@ -1873,6 +1912,43 @@ fn shared_dictionary_suggestions_export(
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+fn meaning_ai_model_label(app: &tauri::AppHandle, source: &str) -> Result<String, String> {
+    match normalize_meaning_ai_source(source) {
+        "local" => {
+            let runtime = app
+                .try_state::<Arc<local_model::LocalModelRuntime>>()
+                .ok_or_else(|| "Local model runtime is unavailable.".to_string())?;
+            if !runtime.has_active_pack() {
+                return Err(
+                    "No active verified local model pack is installed. Install/select one in Local AI Model, or choose Cloud endpoint/Off in Settings -> Offline Dictionary -> Meaning & translation AI."
+                        .into(),
+                );
+            }
+            let pack = runtime
+                .active_pack_label()
+                .unwrap_or_else(|| "active pack".into());
+            Ok(format!("Local model pack · {pack}"))
+        }
+        "cloud" => {
+            let config = load_ai_config(app);
+            if !config.enabled || config.active_model().trim().is_empty() {
+                return Err(
+                    "Cloud endpoint is not configured. Set a provider and model in Cloud AI Model and BYOK, or choose Local model pack/Off in Settings -> Offline Dictionary -> Meaning & translation AI."
+                        .into(),
+                );
+            }
+            Ok(format!(
+                "Cloud endpoint · {}",
+                config.active_model().trim()
+            ))
+        }
+        _ => Err(
+            "AI-assisted meaning is off. Enable Local model pack or Cloud endpoint in Settings -> Offline Dictionary -> Meaning & translation AI."
+                .into(),
+        ),
+    }
+}
+
 async fn compute_definition(
     app: &tauri::AppHandle,
     query: &str,
@@ -1894,7 +1970,7 @@ async fn compute_definition(
     if policy.app_blocked(Some(owner_app_id)) {
         return Err("Lookup is disabled for this app.".into());
     }
-    let (meanings_enabled, incognito, local_source, google_enabled) = {
+    let (meanings_enabled, incognito, meaning_ai_source, google_enabled) = {
         let desktop = app.state::<DesktopState>();
         let settings = desktop
             .settings
@@ -1903,11 +1979,12 @@ async fn compute_definition(
         (
             settings.dictionary_meanings,
             settings.assist_incognito,
-            settings.assist_ai_source == "local",
+            settings.meaning_ai_source.clone(),
             settings.google_translate_web_enabled,
         )
     };
     if !meanings_enabled && !google_enabled {
+        assist::trace_meaning("stage=disabled");
         return Ok(DefinitionResult {
             source: "none".into(),
             query,
@@ -1918,6 +1995,7 @@ async fn compute_definition(
         });
     }
     if meaning_lookup_stale(generation) {
+        assist::trace_meaning("stage=cancelled");
         return Ok(cancelled_definition(query));
     }
 
@@ -1928,6 +2006,7 @@ async fn compute_definition(
         dictionary.lookup(&query)
     };
     if let Some((status, entries)) = local {
+        assist::trace_meaning("stage=local");
         return Ok(DefinitionResult {
             source: "local".into(),
             query,
@@ -1942,6 +2021,7 @@ async fn compute_definition(
         dictionary.shared_lookup(&query)
     };
     if let Some((status, entries)) = shared {
+        assist::trace_meaning("stage=shared");
         return Ok(DefinitionResult {
             source: "shared".into(),
             query,
@@ -1953,6 +2033,7 @@ async fn compute_definition(
     }
 
     if incognito {
+        assist::trace_meaning("stage=incognito");
         return Ok(DefinitionResult {
             source: "none".into(),
             query,
@@ -1968,6 +2049,7 @@ async fn compute_definition(
     // to step 3.
     if google_enabled {
         if meaning_lookup_stale(generation) {
+            assist::trace_meaning("stage=cancelled");
             return Ok(cancelled_definition(query));
         }
         let query_for_translate = query.clone();
@@ -1976,10 +2058,12 @@ async fn compute_definition(
         })
         .await;
         if meaning_lookup_stale(generation) {
+            assist::trace_meaning("stage=cancelled");
             return Ok(cancelled_definition(query));
         }
         if let Ok(Ok(output)) = translated {
             if !output.translation.trim().is_empty() {
+                assist::trace_meaning("stage=google-ok");
                 return Ok(DefinitionResult {
                     source: "google_translate".into(),
                     query,
@@ -1993,43 +2077,48 @@ async fn compute_definition(
                 });
             }
         }
+        assist::trace_meaning("stage=google-failed");
     }
     if meaning_lookup_stale(generation) {
+        assist::trace_meaning("stage=cancelled");
         return Ok(cancelled_definition(query));
     }
 
-    // 3. Existing app AI model/source (local .lekhokmodel pack or configured
-    // cloud model) with the dictionary prompt.
-    let model_label = if local_source {
-        let runtime_ready = app
-            .try_state::<Arc<local_model::LocalModelRuntime>>()
-            .is_some();
-        if !runtime_ready {
+    // 3. Independent meaning/translation AI source, decoupled from the ghost's
+    // `assistAiSource`: local uses the active verified pack, cloud uses the
+    // configured Cloud AI/BYOK endpoint, off skips the AI stage.
+    let ai_source = normalize_meaning_ai_source(&meaning_ai_source).to_string();
+    if ai_source == "off" {
+        assist::trace_meaning("stage=ai-source-off");
+        return Ok(DefinitionResult {
+            source: "none".into(),
+            query,
+            message: "Not in the local or shared dictionary, and Google Translate did not return a result. AI-assisted meaning is off. Enable Local model pack or Cloud endpoint in Settings -> Offline Dictionary -> Meaning & translation AI, or enable Google Translate.".into(),
+            ..Default::default()
+        });
+    }
+    let model_label = match meaning_ai_model_label(app, &ai_source) {
+        Ok(label) => label,
+        Err(message) => {
+            assist::trace_meaning("stage=ai-source-unavailable");
             return Ok(DefinitionResult {
                 source: "none".into(),
                 query,
-                message: "Not in the local dictionary, and the local model runtime is unavailable."
-                    .into(),
+                message: format!("Not in the local or shared dictionary. {message}"),
                 ..Default::default()
             });
         }
-        "Local model pack".to_string()
-    } else {
-        let config = load_ai_config(app);
-        if !config.enabled || config.active_model().trim().is_empty() {
-            return Ok(DefinitionResult {
-                source: "none".into(),
-                query,
-                message: "Not in the local dictionary. No online translation or AI result is available. Enable the Google Translate web dictionary or configure AI in Settings -> Cloud AI Model and BYOK, or install/update the offline dictionary pack.".into(),
-                ..Default::default()
-            });
-        }
-        config.active_model().trim().to_string()
     };
-
     if meaning_lookup_stale(generation) {
+        assist::trace_meaning("stage=cancelled");
         return Ok(cancelled_definition(query));
     }
+    let source_tag = if ai_source == "local" {
+        "ai-local"
+    } else {
+        "ai-cloud"
+    };
+    assist::trace_meaning(format!("stage={source_tag}-request"));
     let request = AiActionRequest {
         action: AiAction::Custom,
         text: query.clone(),
@@ -2037,33 +2126,47 @@ async fn compute_definition(
         instruction: Some(DICTIONARY_PROMPT.to_string()),
     };
     let app_for = app.clone();
-    let result =
-        tauri::async_runtime::spawn_blocking(move || assist::run_caret_ai(&app_for, &request))
-            .await
-            .map_err(|error| format!("AI task failed: {error}"))?;
+    let source_for_call = ai_source;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        assist::run_meaning_ai(&app_for, &request, &source_for_call)
+    })
+    .await
+    .map_err(|error| format!("AI task failed: {error}"))?;
     if meaning_lookup_stale(generation) {
+        assist::trace_meaning("stage=cancelled");
         return Ok(cancelled_definition(query));
     }
     match result {
-        Ok(text) if !text.trim().is_empty() => Ok(DefinitionResult {
-            source: "ai".into(),
-            query,
-            text: text.trim().to_string(),
-            model: model_label,
-            ..Default::default()
-        }),
-        Ok(_) => Ok(DefinitionResult {
-            source: "none".into(),
-            query,
-            message: "The AI model returned no definition.".into(),
-            ..Default::default()
-        }),
-        Err(error) => Ok(DefinitionResult {
-            source: "none".into(),
-            query,
-            message: format!("Not in the local dictionary, and AI lookup failed: {error}"),
-            ..Default::default()
-        }),
+        Ok(text) if !text.trim().is_empty() => {
+            assist::trace_meaning(format!("stage={source_tag}-ok"));
+            Ok(DefinitionResult {
+                source: "ai".into(),
+                query,
+                text: text.trim().to_string(),
+                model: model_label,
+                ..Default::default()
+            })
+        }
+        Ok(_) => {
+            assist::trace_meaning(format!("stage={source_tag}-empty"));
+            Ok(DefinitionResult {
+                source: "none".into(),
+                query,
+                message: format!("{model_label} returned no definition."),
+                ..Default::default()
+            })
+        }
+        Err(error) => {
+            assist::trace_meaning(format!("stage={source_tag}-failed"));
+            Ok(DefinitionResult {
+                source: "none".into(),
+                query,
+                message: format!(
+                    "Not in the local or shared dictionary, and {model_label} failed: {error}"
+                ),
+                ..Default::default()
+            })
+        }
     }
 }
 
@@ -2111,7 +2214,7 @@ async fn dictionary_ai_explain(
     if policy.contains_secret(&query) {
         return Err("Sensitive text is never looked up.".into());
     }
-    let (meanings_enabled, incognito, local_source) = {
+    let (meanings_enabled, incognito, meaning_ai_source) = {
         let desktop = app.state::<DesktopState>();
         let settings = desktop
             .settings
@@ -2120,7 +2223,7 @@ async fn dictionary_ai_explain(
         (
             settings.dictionary_meanings,
             settings.assist_incognito,
-            settings.assist_ai_source == "local",
+            settings.meaning_ai_source.clone(),
         )
     };
     if !meanings_enabled {
@@ -2141,30 +2244,17 @@ async fn dictionary_ai_explain(
             ..Default::default()
         });
     }
-    let model_label = if local_source {
-        if app
-            .try_state::<Arc<local_model::LocalModelRuntime>>()
-            .is_none()
-        {
+    let ai_source = normalize_meaning_ai_source(&meaning_ai_source).to_string();
+    let model_label = match meaning_ai_model_label(&app, &ai_source) {
+        Ok(label) => label,
+        Err(message) => {
             return Ok(DefinitionResult {
                 source: "none".into(),
                 query,
-                message: "The local model runtime is unavailable.".into(),
+                message,
                 ..Default::default()
             });
         }
-        "Local model pack".to_string()
-    } else {
-        let config = load_ai_config(&app);
-        if !config.enabled || config.active_model().trim().is_empty() {
-            return Ok(DefinitionResult {
-                source: "none".into(),
-                query,
-                message: "Configure AI in Settings -> Cloud AI Model and BYOK to ask for a Bengali explanation.".into(),
-                ..Default::default()
-            });
-        }
-        config.active_model().trim().to_string()
     };
     let prompt = "Give a concise Bengali dictionary-style explanation of the selected word in Bengali script. Include the part of speech if known. It is okay to include a short English gloss in parentheses. Return only the explanation, with no preamble, quotes, markdown or unrelated commentary.";
     let request = AiActionRequest {
@@ -2174,10 +2264,11 @@ async fn dictionary_ai_explain(
         instruction: Some(prompt.to_string()),
     };
     let app_for = app.clone();
-    let result =
-        tauri::async_runtime::spawn_blocking(move || assist::run_caret_ai(&app_for, &request))
-            .await
-            .map_err(|error| format!("AI task failed: {error}"))?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        assist::run_meaning_ai(&app_for, &request, &ai_source)
+    })
+    .await
+    .map_err(|error| format!("AI task failed: {error}"))?;
     match result {
         Ok(text) if !text.trim().is_empty() => Ok(DefinitionResult {
             source: "ai".into(),
@@ -2189,13 +2280,13 @@ async fn dictionary_ai_explain(
         Ok(_) => Ok(DefinitionResult {
             source: "none".into(),
             query,
-            message: "The AI model returned no explanation.".into(),
+            message: format!("{model_label} returned no explanation."),
             ..Default::default()
         }),
         Err(error) => Ok(DefinitionResult {
             source: "none".into(),
             query,
-            message: format!("AI explanation failed: {error}"),
+            message: format!("{model_label} explanation failed: {error}"),
             ..Default::default()
         }),
     }
@@ -2595,6 +2686,22 @@ fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 /// `unibijoy` value; an existing positional writer asked for the historical
 /// board, so migrate that one persisted choice to `unibijoy_old`. The fixed
 /// sign-first board remains selectable as `unibijoy`.
+fn normalize_meaning_ai_source(value: &str) -> &'static str {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "local" => "local",
+        "cloud" => "cloud",
+        _ => "off",
+    }
+}
+
+fn legacy_meaning_ai_source(settings: &DesktopSettings) -> String {
+    if settings.assist_ai_source.eq_ignore_ascii_case("local") {
+        "local".into()
+    } else {
+        "cloud".into()
+    }
+}
+
 fn migrate_desktop_settings(mut settings: DesktopSettings) -> DesktopSettings {
     if settings.settings_version < 2 {
         settings.suggest_all_apps = true;
@@ -2613,10 +2720,22 @@ fn migrate_desktop_settings(mut settings: DesktopSettings) -> DesktopSettings {
     if settings.meaning_shortcut.trim().is_empty() {
         settings.meaning_shortcut = DEFAULT_MEANING_SHORTCUT.into();
     }
+    settings.meaning_ai_source =
+        normalize_meaning_ai_source(&settings.meaning_ai_source).to_string();
     settings.drive_client_id = settings.drive_client_id.trim().chars().take(256).collect();
     settings.drive_sync_interval_secs =
         normalize_drive_sync_interval(settings.drive_sync_interval_secs);
     settings
+}
+
+fn parse_desktop_settings(text: &str) -> Option<DesktopSettings> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let had_meaning_ai_source = value.get("meaningAiSource").is_some();
+    let mut settings: DesktopSettings = serde_json::from_value(value).ok()?;
+    if !had_meaning_ai_source {
+        settings.meaning_ai_source = legacy_meaning_ai_source(&settings);
+    }
+    Some(migrate_desktop_settings(settings))
 }
 
 fn load_desktop_settings(app: &tauri::AppHandle) -> DesktopSettings {
@@ -2625,8 +2744,7 @@ fn load_desktop_settings(app: &tauri::AppHandle) -> DesktopSettings {
     };
     let settings = std::fs::read_to_string(path)
         .ok()
-        .and_then(|text| serde_json::from_str::<DesktopSettings>(&text).ok())
-        .map(migrate_desktop_settings)
+        .and_then(|text| parse_desktop_settings(&text))
         .unwrap_or_default();
     // Persist the migration so the UI and the next launch see the same schema.
     let _ = save_desktop_settings(app, &settings);
@@ -3104,6 +3222,7 @@ fn backup_settings_snapshot(settings: &DesktopSettings) -> serde_json::Value {
         "dictionaryMeanings": settings.dictionary_meanings,
         "dictionaryTypos": settings.dictionary_typos,
         "googleTranslateWebEnabled": settings.google_translate_web_enabled,
+        "meaningAiSource": normalize_meaning_ai_source(&settings.meaning_ai_source),
     })
 }
 
@@ -3225,6 +3344,11 @@ fn merge_backup_settings(settings: &mut DesktopSettings, value: &serde_json::Val
     set_bool!(dictionary_meanings, "dictionaryMeanings");
     set_bool!(dictionary_typos, "dictionaryTypos");
     set_bool!(google_translate_web_enabled, "googleTranslateWebEnabled");
+    set_enum!(
+        meaning_ai_source,
+        "meaningAiSource",
+        ["off", "local", "cloud"]
+    );
 
     if let Some(apps) = obj.get("enabledApps").and_then(|value| value.as_array()) {
         let apps: Vec<String> = normalize_enabled_apps(
@@ -4332,7 +4456,10 @@ fn open_google_api_disclosure() -> Result<(), String> {
 
 fn save_desktop_settings(app: &tauri::AppHandle, settings: &DesktopSettings) -> Result<(), String> {
     let path = settings_path(app)?;
-    let text = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())?;
+    let mut normalized = settings.clone();
+    normalized.meaning_ai_source =
+        normalize_meaning_ai_source(&normalized.meaning_ai_source).to_string();
+    let text = serde_json::to_string_pretty(&normalized).map_err(|error| error.to_string())?;
     std::fs::write(path, text).map_err(|error| error.to_string())
 }
 
@@ -5339,6 +5466,8 @@ fn apply_desktop_settings(
         "local" => "local".into(),
         _ => "remote".into(),
     };
+    settings.meaning_ai_source =
+        normalize_meaning_ai_source(&settings.meaning_ai_source).to_string();
     settings.accept_key =
         assist::normalize_key_choice(&settings.accept_key, assist::ACCEPT_KEY_CHOICES, "tab");
     settings.word_key =
@@ -5569,9 +5698,10 @@ fn desktop_save_settings(
     )
 }
 
-/// Selecting a local pack makes it the persisted AI source for the ghost,
-/// caret actions and dictionary AI fallback. Only the source field changes, so
-/// a Use/Install click never commits unrelated unsaved Settings edits.
+/// Selecting a local pack makes it the persisted AI source for the ghost and
+/// caret actions (meaning/translation AI has its own selector). Only the source
+/// field changes, so a Use/Install click never commits unrelated unsaved
+/// Settings edits.
 fn select_local_ai_source(settings: &mut DesktopSettings) -> bool {
     if settings.assist_ai_source == "local" {
         false
@@ -7618,6 +7748,12 @@ mod shortcut_tests {
         assert!(!meaning_foreground_lost(Some(42), Some(42)));
         assert!(!meaning_foreground_lost(Some(std::process::id()), Some(42)));
         assert!(meaning_foreground_lost(Some(7), Some(42)));
+        // A single transient focus handoff does not close the popup; two
+        // consecutive watcher polls confirm a real foreground move.
+        assert!(!meaning_foreground_lost_confirmed(0));
+        assert!(!meaning_foreground_lost_confirmed(1));
+        assert!(meaning_foreground_lost_confirmed(2));
+        assert!(meaning_foreground_lost_confirmed(3));
     }
 
     #[test]
@@ -7633,12 +7769,124 @@ mod shortcut_tests {
             .find("google_translate::translate_web")
             .expect("google translate");
         let ai = source
-            .find("assist::run_caret_ai(&app_for, &request)")
+            .find("assist::run_meaning_ai(&app_for, &request, &source_for_call)")
             .expect("AI fallback");
         assert!(local < shared && shared < google && google < ai);
         assert!(source.contains("source: \"google_translate\""));
         assert!(source.contains("google_translate::PROVIDER"));
         assert!(source.contains("\"phase\": \"loading\""));
+        // AI-assisted meaning uses its own setting, not the ghost source.
+        let start = source
+            .find("async fn compute_definition(")
+            .expect("compute definition start");
+        let end = source[start..]
+            .find("fn meaning_lookup_cancel(")
+            .map(|offset| start + offset)
+            .expect("compute definition end");
+        let definition = &source[start..end];
+        assert!(!definition.contains("assist_ai_source"));
+        assert!(definition.contains("meaning_ai_source"));
+        assert!(definition.contains("normalize_meaning_ai_source"));
+        assert!(definition.contains("meaning_ai_model_label"));
+        assert!(definition.contains("run_meaning_ai"));
+    }
+
+    #[test]
+    fn meaning_ai_source_migrates_backup_merges_and_normalizes_independently() {
+        assert_eq!(normalize_meaning_ai_source("local"), "local");
+        assert_eq!(normalize_meaning_ai_source(" CLOUD "), "cloud");
+        assert_eq!(normalize_meaning_ai_source("remote"), "off");
+        assert_eq!(normalize_meaning_ai_source(""), "off");
+        assert_eq!(
+            legacy_meaning_ai_source(&DesktopSettings {
+                assist_ai_source: "local".into(),
+                ..DesktopSettings::default()
+            }),
+            "local"
+        );
+        assert_eq!(
+            legacy_meaning_ai_source(&DesktopSettings {
+                assist_ai_source: "remote".into(),
+                ..DesktopSettings::default()
+            }),
+            "cloud"
+        );
+        // Fresh installs default off; legacy files without the field migrate
+        // from assistAiSource once, while an explicit stored value wins.
+        assert_eq!(DesktopSettings::default().meaning_ai_source, "off");
+        assert_eq!(
+            parse_desktop_settings(r#"{"assistAiSource":"local"}"#)
+                .expect("legacy local")
+                .meaning_ai_source,
+            "local"
+        );
+        assert_eq!(
+            parse_desktop_settings(r#"{"assistAiSource":"remote"}"#)
+                .expect("legacy remote")
+                .meaning_ai_source,
+            "cloud"
+        );
+        assert_eq!(
+            parse_desktop_settings(r#"{"assistAiSource":"local","meaningAiSource":"off"}"#)
+                .expect("explicit off")
+                .meaning_ai_source,
+            "off"
+        );
+        assert_eq!(
+            parse_desktop_settings(r#"{"assistAiSource":"remote","meaningAiSource":"local"}"#)
+                .expect("explicit local")
+                .meaning_ai_source,
+            "local"
+        );
+        let migrated = migrate_desktop_settings(DesktopSettings {
+            assist_ai_source: "local".into(),
+            meaning_ai_source: "garbage".into(),
+            ..DesktopSettings::default()
+        });
+        assert_eq!(migrated.meaning_ai_source, "off");
+        let snapshot = backup_settings_snapshot(&DesktopSettings {
+            meaning_ai_source: "cloud".into(),
+            ..DesktopSettings::default()
+        });
+        assert_eq!(snapshot["meaningAiSource"], "cloud");
+        let mut restored = DesktopSettings::default();
+        assert!(merge_backup_settings(
+            &mut restored,
+            &serde_json::json!({ "meaningAiSource": "local" })
+        ));
+        assert_eq!(restored.meaning_ai_source, "local");
+        assert!(merge_backup_settings(
+            &mut restored,
+            &serde_json::json!({ "meaningAiSource": "cloud" })
+        ));
+        assert_eq!(restored.meaning_ai_source, "cloud");
+        assert!(!merge_backup_settings(
+            &mut restored,
+            &serde_json::json!({ "meaningAiSource": "remote" })
+        ));
+        assert_eq!(restored.meaning_ai_source, "cloud");
+    }
+
+    #[test]
+    fn meaning_popup_show_is_non_activating() {
+        let source = include_str!("main.rs").replace("\r\n", "\n");
+        assert!(source.contains("fn show_meaning_popup(window: &tauri::WebviewWindow)"));
+        assert!(source.contains("ShowWindow(hwnd, SW_SHOWNOACTIVATE)"));
+        assert!(source.contains("show_meaning_popup(&window);"));
+        let helper = source
+            .split("fn show_meaning_popup(window: &tauri::WebviewWindow)")
+            .nth(1)
+            .and_then(|rest| rest.split("fn show_meaning_loading(").next())
+            .expect("meaning popup helper");
+        assert!(helper.contains("SW_SHOWNOACTIVATE"));
+        assert!(helper.contains("if window.is_visible().unwrap_or(false)"));
+        let displayed = source
+            .split("fn show_meaning_loading(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn show_meaning_error(").next())
+            .expect("meaning popup display functions");
+        assert!(displayed.contains("show_meaning_popup(&window);"));
+        assert!(!displayed.contains("window.show()"));
     }
 
     #[test]

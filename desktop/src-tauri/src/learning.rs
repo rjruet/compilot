@@ -577,7 +577,7 @@ fn process_job(app: &AppHandle, text: &str) {
             context: None,
             instruction: None,
         };
-        if let Ok(output) = crate::assist::run_caret_ai(app, &request) {
+        if let Ok(output) = crate::assist::run_caret_ai_background(app, &request) {
             let allowed_unknown: HashSet<String> = local.unknown.iter().cloned().collect();
             if let Some(validated) = validate_ai_spelling(&local.text, &output, &allowed_unknown) {
                 corrections.extend(spelling_corrections_between(&local.text, &validated));

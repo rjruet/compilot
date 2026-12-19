@@ -2299,6 +2299,40 @@ impl LocalModelRuntime {
         }
     }
 
+    /// True when the active verified pack is already resident. Automatic
+    /// background work uses this to avoid starting a cold model load while the
+    /// writer is still typing; explicit actions may load on demand.
+    pub fn is_loaded(&self) -> bool {
+        self.unload_if_idle();
+        self.state
+            .lock()
+            .map(|state| state.loaded.is_some())
+            .unwrap_or(false)
+    }
+
+    pub fn has_active_pack(&self) -> bool {
+        self.store
+            .active()
+            .map(|active| active.is_some())
+            .unwrap_or(false)
+    }
+
+    /// Public label for diagnostics and the meaning popup. Uses the shared
+    /// catalog name when known, otherwise the verified pack id. Never includes
+    /// paths or user text.
+    pub fn active_pack_label(&self) -> Option<String> {
+        let pack = self.store.active().ok().flatten()?;
+        let catalog_model = catalog()
+            .models
+            .iter()
+            .find(|model| model.id == pack.manifest.id);
+        Some(if let Some(model) = catalog_model {
+            model.name.clone()
+        } else {
+            format!("{} ({})", pack.manifest.id, pack.manifest.version)
+        })
+    }
+
     /// Keep the idle promise even when Settings is closed and no command is
     /// running. The monitor holds an Arc for the shell process lifetime.
     pub fn start_idle_monitor(self: &Arc<Self>) {
@@ -2311,6 +2345,26 @@ impl LocalModelRuntime {
 
     pub fn run(&self, request: &AiActionRequest) -> Result<LocalModelResult, ModelPackError> {
         self.run_streaming(request, &mut |_| {}, &AtomicBool::new(false))
+    }
+
+    /// Explicit user-initiated local actions take priority over background
+    /// ghost/proofread work. Wait a bounded time for a slot instead of failing
+    /// immediately with `Busy` while a cancelled background generation is
+    /// still unwinding. The caller cancels background work first.
+    pub fn run_when_available(
+        &self,
+        request: &AiActionRequest,
+        wait: Duration,
+    ) -> Result<LocalModelResult, ModelPackError> {
+        let deadline = Instant::now() + wait;
+        loop {
+            match self.run(request) {
+                Err(ModelPackError::Busy) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                other => return other,
+            }
+        }
     }
 
     /// Stream each decoded token piece through `on_piece` and stop as soon as
@@ -2358,6 +2412,9 @@ impl LocalModelRuntime {
         }
         if PrivacyPolicy::default().contains_secret(text) {
             return Err(ModelPackError::SensitiveContent);
+        }
+        if cancel.load(Ordering::SeqCst) {
+            return Err(invalid("local generation cancelled"));
         }
         let pack = self
             .store
@@ -2424,6 +2481,9 @@ impl LocalModelRuntime {
             state.loaded_key = Some(pack_key);
             // A cancelled or failed first generation must still idle-unload.
             state.last_used = Some(Instant::now());
+            if cancel.load(Ordering::SeqCst) {
+                return Err(invalid("local generation cancelled"));
+            }
         }
         let output = state
             .loaded
@@ -2675,6 +2735,45 @@ mod tests {
             .run_streaming(&request, &mut |_| {}, &AtomicBool::new(false))
             .expect_err("busy runtime must refuse");
         assert!(matches!(error, ModelPackError::Busy));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn explicit_run_waits_for_a_busy_slot_with_a_bound() {
+        let dir = std::env::temp_dir().join(format!(
+            "lekhok-explicit-busy-{}-{}",
+            std::process::id(),
+            unix_now_nanos()
+        ));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let runtime = std::sync::Arc::new(LocalModelRuntime::new(dir.clone()));
+        runtime.busy.store(true, Ordering::SeqCst);
+        let request = AiActionRequest {
+            action: AiAction::Custom,
+            text: "hello".to_string(),
+            context: None,
+            instruction: None,
+        };
+        let timed_out = runtime
+            .run_when_available(&request, Duration::from_millis(35))
+            .expect_err("persistently busy runtime must time out");
+        assert!(matches!(timed_out, ModelPackError::Busy));
+
+        let release_runtime = std::sync::Arc::clone(&runtime);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(70));
+            release_runtime.busy.store(false, Ordering::SeqCst);
+        });
+        let started = std::time::Instant::now();
+        let after_wait = runtime
+            .run_when_available(&request, Duration::from_millis(500))
+            .expect_err("no active pack after the slot frees");
+        assert!(started.elapsed() >= Duration::from_millis(40));
+        assert!(
+            !matches!(after_wait, ModelPackError::Busy),
+            "waited action must observe the released slot: {after_wait:?}"
+        );
+        release.join().expect("release thread");
         let _ = fs::remove_dir_all(&dir);
     }
 

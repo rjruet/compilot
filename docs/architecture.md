@@ -146,56 +146,86 @@ phrases from the local profile (including known word completion after two
 characters) paint on the first observed line change and remain the primary
 ghost. Learned prefix buckets bound completion lookup as the profile grows, and
 completed words are observed on word boundaries so chat editors that clear on
-Send still feed the profile when learning is enabled.
+Send still feed the profile when learning is enabled. When the learned engine
+has no offer, deterministic trailing-word completion (`DictionaryLexicon::
+complete_prefix` via `DictionaryState::complete_local` then `complete_shared`)
+checks the installed local dictionary and then the synced shared side cache at
+an exact line end with a clear suffix, privacy/secret gates and valid-word
+guards; frequency-ranked single words win when the pack has frequency rows,
+otherwise sorted valid words, and offers use `OfferOrigin::DictionaryLocal` /
+`DictionaryShared` (`local-dictionary` / `shared-dictionary`).
 
-When AI is enabled it runs after the selected idle delay and either streams
-into a visible secondary slot beside a local suggestion (showing `AI drafting…`
-then the streamed text and a ready alternate) or fills the primary ghost when
-no local suggestion exists; it sends focused text plus read-only nearby context
-and only offers a suffix-safe replacement the writer must accept. A visible fix
-chip is never overwritten, and streaming AI partials never repaint over a local
-primary.
+Automatic AI ghost and proofread requests wait for a quiet line and are gated by
+`should_request_auto_ai(local_quiet, has_local_offer)`: they start only when no
+local learned/dictionary offer is present. A visible local offer stays primary
+and suppresses automatic AI until a local miss or explicit action; when AI does
+run it sends focused text plus read-only nearby context and offers only a
+suffix-safe replacement the writer must accept, streaming into the primary or a
+secondary slot if a local offer appears concurrently. A visible fix chip is
+never overwritten, and streaming AI partials never repaint over a local primary.
 
 A separate opt-in **Proofread with AI** lane waits for a longer idle pause and
-one-at-a-time model availability, then requests corrected text only. The
-alignment accepts exact single-token replacements, emits them as `AI fix`
-span-scoped chips with the same preview/accept contract, and rejects token-count
-rewrites, no-ops, cross-script changes, value-only fields, sensitive content and
-stale results. AI fix offers keep `OfferOrigin::AiFix`, so accepting one never
-learns model text. The overlay payload carries active source (`local`, `ai`,
-`ai-fix`, `phonetic`, `review`) plus an optional secondary preview and drafting
-or streaming state. Settings diagnostics is metadata-only: app, reader path,
-gate, line length flags, counts, timing and hide reason, with no field text,
-titles, URLs, keys or paths; debug traces were scrubbed to lengths/metadata.
+one-at-a-time model availability, then requests corrected text only when no
+local suggestion matched the quiet line. The alignment accepts exact single-token
+replacements, emits them as `AI fix` span-scoped chips with the same
+preview/accept contract, and rejects token-count rewrites, no-ops, cross-script
+changes, value-only fields, sensitive content and stale results. AI fix offers
+keep `OfferOrigin::AiFix`, so accepting one never learns model text. The overlay
+payload carries active source (`local`, `local-dictionary`, `shared-dictionary`,
+`ai`, `ai-fix`, `phonetic`, `review`) plus an optional secondary preview and
+drafting or streaming state. Settings diagnostics is metadata-only: app, reader
+path, gate, line length flags, counts, timing and hide reason, with no field
+text, titles, URLs, keys or paths; debug traces were scrubbed to lengths/metadata.
 
 The desktop shell now resolves external selection meanings through one shared
 `compute_definition()` path used by editor and the non-activating
 `meaning-popup` window (opened only on the explicit configured shortcut; the
 selection/word is read on that action, gated by the same app/privacy rules and
-never stored). The popup opens immediately with a loading frame/spinner before
-selection capture or any network stage: external capture runs in a background
-task (UIA/clipboard/caret) with a cursor anchor that re-anchors to the captured
-selection, and editor lookup shows an inline spinner before `dictionary_lookup`.
-The latest loading/result payload is cached in Rust and pulled by the popup
-after its event listener attaches, so creation/reload races do not lose the
-first result. Popup/lookup generations and `meaning_lookup_cancel` prevent
-stale captures or results from appearing after close, hide, typing, or a new
-shortcut. Explicit meaning metadata/focused-field readers accept readable
-read-only views (selection, clipboard restore, caret word) while automatic
-ghost/icon/menu readers keep requiring positive writable evidence; password,
-sensitive-field, blocked-app/site, secret and incognito gates remain shared.
+never stored). `show_meaning_popup()` uses Win32 `SW_SHOWNOACTIVATE` on Windows
+(skipping a redundant show when already visible) instead of Tauri's activating
+`window.show()`, keeping foreground on the source app for capture. The popup
+opens immediately with a loading frame/spinner before selection capture or any
+network stage: external capture runs in a background task in the order privacy
+metadata → direct Scintilla selection messages (`SCI_GETSELECTIONSTART` /
+`SCI_GETSELECTIONEND` / `SCI_GETCHARAT`) for Notepad++/SciTE → foreground-PID-
+guarded UIA selection → bounded clipboard copy guarded by the original
+foreground PID before clearing/sending Ctrl+C (restoring clipboard if focus
+moved) → foreground-PID-guarded caret word, with a cursor anchor that re-anchors
+to the captured selection; editor lookup shows an inline spinner before
+`dictionary_lookup`. The latest loading/result payload is cached in Rust and
+pulled by the popup after its event listener attaches, so creation/reload races
+do not lose the first result. Popup/lookup generations and
+`meaning_lookup_cancel` prevent stale captures or results from appearing after
+close, hide, typing, or a new shortcut. Explicit meaning metadata/focused-field
+readers accept readable read-only views (selection, bounded clipboard restore
+polling ~720 ms, caret word) while automatic ghost/icon/menu readers keep
+requiring positive writable evidence; password, sensitive-field, blocked-app/
+site, secret and incognito gates remain shared. Metadata password checks retry
+briefly and fail closed if still unknown; the popup watcher hides after two
+consecutive foreground-loss polls (~400 ms); capture method and fallback stage
+emit metadata-only trace codes, never query text. Explicit meaning/explain/menu
+actions preempt background local ghost and proofread work and wait up to 20 s
+for the single local runtime slot.
 Lookup order is installed offline pack → synced shared side dictionary cache →
 optional Google Translate web dictionary (consumer endpoint
 `clients5.google.com/translate_a/single` with `client=dict-chrome-ex`; query in
 a form-encoded POST body, experimental, no credentials, translation/phonetic/
-POS-grouped terms) → existing app AI source (local `.lekhokmodel` when
-`assistAiSource` is local, otherwise configured cloud AI). Google failures
-silently fall through to AI; only the explicit shortcut can invoke either, and
-sensitive/blocked/incognito fields never do. Legacy Cloud Translation
-credentials/files are removed best-effort at startup; the new web setting is
-off by default and excluded from any credential storage. Bengali-
-script lines render under **বাংলা অর্থ** before English gloss, and an explicit
-`dictionary_ai_explain` action handles entries without Bengali local
+POS-grouped terms) → independent meaning/translation AI source
+(`meaningAiSource`: `off` default on fresh installs, `local` active verified
+`.lekhokmodel` pack via `LocalModelRuntime::has_active_pack`/
+`active_pack_label` and `run_meaning_ai`, or `cloud` configured Cloud AI/BYOK
+endpoint; migrated once from legacy `assistAiSource` only when the field was
+absent, explicit value wins, backed up/merged separately and never shared with
+the ghost source). Settings → Offline Dictionary exposes **Meaning & translation
+AI** with Off / Local model pack / Cloud endpoint (BYOK); the popup labels the
+result `AI · Local model pack · <pack>` or `AI · Cloud endpoint · <model>`.
+Google failures silently fall through to AI; off returns an explicit message;
+only the explicit shortcut can invoke either, and sensitive/blocked/incognito
+fields never do. Legacy Cloud Translation credentials/files are removed
+best-effort at startup; the web setting is off by default and excluded from any
+credential storage. Bengali-script lines render under **বাংলা অর্থ** before
+English gloss, and an explicit `dictionary_ai_explain` action uses the same
+independent meaning AI selector and handles entries without Bengali local
 definitions. Editor and external typo checks share
 `collect_inline_corrections_with()`, including dictionary typo offers when the
 opt-in toggle is on. The icon and ghost readers tolerate transient UIA misses
@@ -414,9 +444,11 @@ retired when the local lists were unified. The IME process still has no
 network client.
 
 Selecting or installing a pack also makes it the persisted AI source for the
-ghost, caret actions and dictionary AI fallback. `local_model_select` activates
-the pack; `desktop_set_local_ai_source` verifies that an active pack exists,
-saves only `assistAiSource: "local"` to `desktop-settings.json`, refreshes assist
+ghost and caret actions (`assistAiSource: "local"`); the independent
+meaning/translation AI selector stays separate (its Local model pack choice
+uses whichever verified pack is active when selected). `local_model_select`
+activates the pack; `desktop_set_local_ai_source` verifies that an active pack
+exists, saves only `assistAiSource: "local"` to `desktop-settings.json`, refreshes assist
 state and returns the saved settings without committing other unsaved Settings
 form fields. The panel shows the active pack name under **AI model source**,
 labels an active pack **Active · local AI source**, or offers **Use for AI**
@@ -433,7 +465,17 @@ ghost, editor or accept path receives text. Automatic local ghost calls treat
 `Busy` (another explicit/local call loading or generating) and cancellation as
 quiet skips rather than runtime failures; insufficient-RAM and unsupported
 cases use throttled, non-reportable notices, while genuine runtime failures
-keep the reportable local error. A true mid-stream memory-pressure pause
+keep the reportable local error. Automatic local ghost/proofread requests wait
+for a quiet line (350/600/1500 ms by delay) and cannot start a cold model load
+before 1,600 ms idle; cancellation is checked before and after load. Explicit
+user actions preempt background work and wait boundedly for the runtime slot.
+The ghost loop uses exact CRLF-normalized offer identity preserving trailing
+spaces, waits for a quiet line before local repaint while hiding stale offers
+immediately, skips redundant repaint/show work for an identical visible offer,
+and treats whole-window context churn as AI-reference-only. Transient UIA
+misses keep pending ghost/AI/proofread grace without extending it
+indefinitely; confirmed read-only icon detection uses a 300 ms hysteresis and
+explicit read-only evidence only. A true mid-stream memory-pressure pause
 remains open.
 
 The Windows x64 bundle under `desktop/src-tauri/resources/runtime/` contains
@@ -556,9 +598,10 @@ cannot close a freshly opened popup. The hook is suspended and the popup hidden
 before Apply injects text. Apply validates again after hiding the popup and
 fails closed if the field cannot be verified. A whole-field acceptance keeps
 the app out of incremental learning for the 30 s guard window. The native icon
-runs its busy-dot animation on a 90 ms timer whenever any AI request is active
-(reference-counted across overlapping automatic and popup requests) and stops
-the timer when hidden or idle. After a line-end accept, the native shell
+runs its busy-dot animation on a 90 ms timer only after an AI request produces
+its first token (reference-counted across overlapping requests, so cancelled
+or cold-load automatic requests do not flash) and stops the timer when hidden
+or idle. After a line-end accept, the native shell
 verifies through UIA that the target caret advanced with the inserted text and
 sends End once only when it positively sees the text sitting after an unmoved
 caret; it never changes text. An empty field can use the clipboard as the
