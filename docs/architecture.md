@@ -366,8 +366,9 @@ management for collected local error metadata:
   create. **Sent #number** is stored only after GitHub returns a created issue;
   failures remain retryable. HTTP 401/403/404/410/422/429 and transport errors
   map to readable messages without exposing the token.
-- **GitHub issues list:** `GET /repos/rjruet/compilot-release/issues` returns
-  open/closed title/number/state/updated time for the Issues menu; `Sent`
+- **GitHub issues list:** `GET /repos/rjruet/compilot-release/issues?state=open` returns
+  open issue title/number/state/updated time for the Issues menu; closed issues
+  and pull requests are excluded; `Sent`
   issues open their GitHub URL through the HTTPS-only external URL helper.
   Public reads use the saved token when present or anonymous access otherwise.
 

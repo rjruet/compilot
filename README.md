@@ -452,7 +452,7 @@ flowchart LR
 2. Refresh **Ghost activity** metrics: shown/accepted/dismissed, acceptance rate, model outcomes, first-token p50/p95.
 3. Refresh **Write-anywhere diagnostics**: app id/name, field kind, reader path (`uia-text`, `uia-value`, `scintilla`), gate/failure reason, line flags, offer counts, source, AI fix state, UIA read/local timing (`lastUiaReadUs`, `lastLocalUs`) and learned-word count.
 4. If an operation fails, check Settings → **Issues** and adjust app access, settings or model config.
-5. To report a problem, connect a fine-grained GitHub token under Settings → **Issues** (scope `rjruet/compilot-release`, permission Issues read/write; stored only in Windows Credential Manager). Click **Report Now** on an unsent local issue, or click **Report** on the Windows issue popup. It directly creates a metadata-only public GitHub issue (scrubbed error metadata, app version, OS/architecture and boolean flags; never typed text, URLs, paths, keys or tokens). Sent issues show `Sent #number` with a GitHub link; failures remain retryable. The same panel fetches open/closed GitHub issues from `rjruet/compilot-release`.
+5. To report a problem, connect a fine-grained GitHub token under Settings → **Issues** (scope `rjruet/compilot-release`, permission Issues read/write; stored only in Windows Credential Manager). Click **Report Now** on an unsent local issue, or click **Report** on the Windows issue popup. It directly creates a metadata-only public GitHub issue (scrubbed error metadata, app version, OS/architecture and boolean flags; never typed text, URLs, paths, keys or tokens). Sent issues show `Sent #number` with a GitHub link; failures remain retryable. The same panel fetches open GitHub issues from `rjruet/compilot-release` (closed issues and pull requests are excluded).
 6. Diagnostics never contain field text, titles, URLs, keys or paths.
 
 ```mermaid
@@ -979,7 +979,7 @@ repository:
   passwords). A unique `Lekhok-Issue-ID` marker prevents duplicate posts on
   retry. Success is shown as `Sent #number` with an open-on-GitHub link;
   failed reports remain **Not sent** and retryable. The Issues menu refreshes
-  local issues and fetches open/closed issues (excluding pull requests) from
+  local issues and fetches open issues (excluding closed issues and pull requests) from
   `rjruet/compilot-release` on opening or via Refresh, with no background
   polling. The old local preview/consent/prefilled-browser flow is removed.
 - **Works mid-sentence.** The text after the caret is preserved: accepting at

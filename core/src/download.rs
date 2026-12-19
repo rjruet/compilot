@@ -764,7 +764,10 @@ mod tests {
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1024\r\nConnection: close\r\n\r\n");
             let _ = stream.write_all(&[b'x'; 16]);
             let _ = stream.flush();
-            thread::sleep(Duration::from_millis(500));
+            // Keep the socket open far longer than the 200 ms read timeout so a
+            // loaded CI runner cannot close it (Interrupted/EOF) before the
+            // timeout fires.
+            thread::sleep(Duration::from_secs(5));
         });
         let dir = temp_dir("stall");
         let final_path = dir.join("model.bin");

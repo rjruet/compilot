@@ -175,3 +175,30 @@ test("Issues menu is a compact GitHub issue manager and removes preview/consent 
   assert.doesNotMatch(main, /issue_report_preview|issue_report_open|issueReportConsent/);
   assert.match(backup, /pub\(crate\) fn open_external_url/);
 });
+
+test("GitHub issues menu fetches only open issues", () => {
+  const productionIssueReport = issueReport.slice(
+    0,
+    issueReport.indexOf("#[cfg(test)]"),
+  );
+  assert.match(
+    productionIssueReport,
+    /\/issues\?state=open&sort=updated&direction=desc&per_page=30/,
+  );
+  assert.doesNotMatch(productionIssueReport, /state=all/);
+  assert.match(
+    productionIssueReport,
+    /issue\.state\.eq_ignore_ascii_case\("open"\)/,
+  );
+  assert.match(index, /Open issues from rjruet\/compilot-release\./);
+  assert.match(index, /Open Refresh to fetch open GitHub issues\./);
+  assert.doesNotMatch(
+    index,
+    /Open and closed issues from rjruet\/compilot-release/,
+  );
+  assert.match(index, /Refresh open issues/);
+  assert.match(main, /No open GitHub issues found\./);
+  assert.match(main, /Fetching open GitHub issues…/);
+  assert.match(main, /Fetched \$\{issues\.length\} open GitHub/);
+  assert.match(main, /state\.textContent = "Open"/);
+});
