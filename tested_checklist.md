@@ -4,7 +4,16 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
-## 2026-12-19 - Browser address bar (omnibox) exception
+## 2026-12-19 - Universal writable-surface scope
+
+- [x] Universal desktop classification: password/passwd/pincode/passcode/passphrase/PIN, card/credit/debit/cardholder/CVV/CVC/CSC/security-code/expiry/expiration, OTP/one-time/verification/verify/2FA/MFA/two-factor/authenticator/recovery-code/recovery-phrase/seed-phrase, bank/banking/finance/financial/payment/billing/account/routing/sort/IBAN/SWIFT/IFSC/UPI, SSN/social-security/tax-id and API/access/secret/private-key labels remain sensitive; ordinary Email/Url/Search/Code/phone/date labels map to Normal, chat/message/composer/prompt labels map to Chat; browser omnibox recognition retained; Scintilla editors map to Normal instead of sensitive Code.
+- [x] `read_focused_field_inner` rejects sensitive `FieldKind` before reading text; site rules allow ordinary browser/Gmail writing fields (search/To/Cc/Bcc/Subject etc.) and block only policy-sensitive field kinds; app blocklists, password checks, incognito, secret/card/token and URL/link/email AI-learning guards remain.
+- [x] Writable probe adds positive active-edit evidence for focused/enabled/focusable Edit/ComboBox controls with TextPattern/ValuePattern when IsReadOnly is unavailable; explicit read-only signals always win over the fallback and static documents/text are rejected. Local synthetic Chrome UIA metadata probe confirmed contenteditable/textarea/search Edit `IsReadOnly=false` and readonly input/RootWebArea/static Text `IsReadOnly=true`.
+- [x] Desktop Rust **179 passed / 5 ignored** (updated universal classification/private-role tests, read-only-precedence fallback test, site-rules Gmail ordinary vs sensitive-kind tests); npm build + **90 tests** (`writable-surface.test.mjs` universal scope/hard blocks/no-sensitive-Code/early-sensitive-check/fallback assertions).
+- [x] Full local gate rerun: core `--all-targets` **195 passed / 2 ignored**, `predict_bench` 640 calls / 210 non-empty / 0 blocked (p50 0.1449 / p95 0.2723 / mean 0.1335 ms); mobile core `--no-default-features` **157 passed**; bench **10 + 1 tests**, `--check` PASS (175 samples p50 0.003 / p95 0.007 / p99 0.013 ms; typos/grammar 100%, LID 99.1%, next-word 0.0%); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed**; Android core sync PASS + debug APK **BUILD SUCCESSFUL** (JDK 21); contrast **174 pairs, 0 below threshold, 12 manual review PASS**; fmt PASS; debug desktop exe rebuilt.
+- [ ] Live UI matrix pending: Chrome Google/search box, ChatGPT/Gemini/Claude prompts, Gmail fields/compose, page URL/search inputs, Notepad/Word/VS Code/native fields → icon/ghost/popup; static/read-only page text → no auto icon, Copy-only selection; password/PIN/card/OTP/finance/secret fields and blocked apps/incognito → silent. No workflow **Verified**.
+
+## 2026-12-19 - Browser address bar (omnibox) exception (superseded by universal writable-surface scope)
 
 - [x] `site_rules::is_browser_omnibox` for `chrome`/`msedge`/`firefox` specific omnibox labels/classes; `classify_field_text` returns `FieldKind::Normal` before generic URL rule; `site_rules::classify` allows browser address bar even on Gmail tabs with label `Browser address bar`; generic page URL/search/header fields stay sensitive/blocked.
 - [x] Tests: desktop Rust **179 passed / 5 ignored** (updated `semantic_field_classification_blocks_private_roles`; new `browser_omnibox_is_allowed_even_on_gmail_tabs_but_page_fields_stay_blocked`); npm build + **90 tests** (`writable-surface.test.mjs` static omnibox exception/order assertions); `cargo fmt` PASS.
@@ -1631,7 +1640,7 @@ verification stay unchecked even when the source exists.
 - [x] TSF/IME primary path with Avro, Bijoy Classic Unicode (`unibijoy`), and
       English profiles.
 - [x] UIA assist with app identity, suffix preservation and per-app switches.
-- [x] Gmail site rules: compose body allowed; Search/To/Cc/Bcc/Subject blocked
+- [x] Gmail site rules: compose body allowed; Search/To/Cc/Bcc/Subject blocked (superseded 2026-12-19 by universal writable-surface scope: ordinary Gmail fields allowed; policy-sensitive kinds and apps remain blocked)
       before a field is read (unit-tested).
 - [x] Window-title plumbing for site rules.
 - [x] Restrictive CSP replaces `null` (runtime check pending).

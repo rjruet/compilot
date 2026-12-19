@@ -1,9 +1,10 @@
 //! Per-site assist rules, especially Gmail-in-Chrome.
 //!
 //! App-level identity is not enough for a browser: disabling Chrome would
-//! disable every site, while enabling it would expose Search, To/Cc/Bcc and
-//! Subject. These rules are pure and unit-tested; the UIA reader supplies the
-//! window title, field name and semantic role.
+//! disable every site. Under universal writable scope ordinary browser and
+//! Gmail writing fields use the shared writable path while policy-sensitive
+//! field kinds stay blocked. These rules are pure and unit-tested; the UIA
+//! reader supplies the window title, field name and semantic role.
 
 use lekhok_core::FieldKind;
 
@@ -43,7 +44,8 @@ fn is_browser_app(app: &str) -> bool {
 /// True only for the browser's own address bar / omnibox chrome, not a page
 /// form's URL or search input. Callers pass the lowercase UIA app id and the
 /// label/name/class text; matching is restricted to supported browsers and
-/// specific omnibox evidence so page inputs remain sensitive URL fields.
+/// specific omnibox evidence. Ordinary page fields are handled by the
+/// universal writable path rather than blocked by site rules.
 pub(crate) fn is_browser_omnibox(app_id: &str, labels: &str) -> bool {
     if !is_browser_app(app_id) {
         return false;
@@ -66,6 +68,9 @@ pub(crate) fn is_browser_omnibox(app_id: &str, labels: &str) -> bool {
 
 /// Classify a focused surface. A title or role is evidence, never a guess:
 /// when the signal is absent the field stays in the existing app-level policy.
+/// Only policy-mandated private/financial roles remain blocked here; ordinary
+/// writable browser fields (search, email, URL, code, chat, AI prompt, etc.)
+/// use the universal writable path.
 pub fn classify(
     app_id: &str,
     window_title: &str,
@@ -90,45 +95,22 @@ pub fn classify(
             label: "Browser address bar",
         };
     }
-    let gmail = title.contains("gmail") || title.contains("mail - ") || title.contains("compose");
-    if !gmail {
-        return SiteDecision {
-            surface: Surface::BrowserOther,
-            blocked: false,
-            label: "Browser",
-        };
-    }
-
-    // Headers and search are never writing surfaces, even if the browser
-    // reports them as a generic edit control.
-    if field_kind == FieldKind::Search
-        || name.contains("search")
-        || name.contains("subject")
-        || has_word(&name, "to")
-        || name.contains("recipient")
-        || has_word(&name, "cc")
-        || has_word(&name, "bcc")
-    {
-        return SiteDecision::blocked("Gmail header or search");
-    }
     if field_kind.is_sensitive() {
-        return SiteDecision::blocked("Gmail sensitive field");
+        return SiteDecision::blocked("Sensitive field");
     }
-    if name.contains("message body") || name.contains("compose") || field_kind == FieldKind::Normal
-    {
+    let gmail = title.contains("gmail") || title.contains("mail - ") || title.contains("compose");
+    if gmail {
         return SiteDecision {
             surface: Surface::GmailCompose,
             blocked: false,
-            label: "Gmail compose body",
+            label: "Gmail writing field",
         };
     }
-    SiteDecision::blocked("Gmail surface not verified")
-}
-
-fn has_word(haystack: &str, needle: &str) -> bool {
-    haystack
-        .split(|ch: char| !ch.is_alphanumeric())
-        .any(|word| word == needle)
+    SiteDecision {
+        surface: Surface::BrowserOther,
+        blocked: false,
+        label: "Browser",
+    }
 }
 
 #[cfg(test)]
@@ -148,16 +130,19 @@ mod tests {
     }
 
     #[test]
-    fn gmail_search_and_headers_are_blocked() {
-        for (name, kind) in [
-            ("Search", FieldKind::Search),
-            ("Subject", FieldKind::Normal),
-            ("To", FieldKind::Normal),
-            ("Cc", FieldKind::Normal),
-            ("Bcc", FieldKind::Normal),
-        ] {
-            let decision = classify("chrome", "Gmail - Compose", name, kind);
-            assert!(decision.blocked, "{name} must be blocked");
+    fn gmail_ordinary_fields_allowed_and_private_kinds_blocked() {
+        // Under universal writable scope ordinary Gmail writing fields are
+        // allowed (classification maps them to Normal/Chat); only policy
+        // private/financial field kinds remain blocked here.
+        for name in ["Search", "Subject", "To", "Cc", "Bcc"] {
+            assert!(
+                !classify("chrome", "Gmail - Compose", name, FieldKind::Normal).blocked,
+                "{name} is a normal writing field"
+            );
+        }
+        for kind in [FieldKind::Password, FieldKind::Number] {
+            let decision = classify("chrome", "Gmail - Compose", "Card number", kind);
+            assert!(decision.blocked, "{kind:?} must be blocked");
         }
     }
 
@@ -203,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn browser_omnibox_is_allowed_even_on_gmail_tabs_but_page_fields_stay_blocked() {
+    fn browser_omnibox_allowed_and_ordinary_page_fields_follow_universal_scope() {
         for (app, title, name) in [
             (
                 "chrome",
@@ -221,14 +206,21 @@ mod tests {
             assert!(!decision.blocked, "{app} omnibox must be allowed");
             assert_eq!(decision.label, "Browser address bar");
         }
-        // Web-page URL/search/header inputs remain governed by Gmail/page rules.
-        assert!(classify("chrome", "Gmail - Compose", "Search", FieldKind::Search).blocked);
-        assert!(classify("chrome", "Gmail - Compose", "Subject", FieldKind::Normal).blocked);
-        assert!(classify("chrome", "Gmail - Compose", "Website URL", FieldKind::Url).blocked);
-        // The generic URL field type itself stays sensitive and non-browser
-        // address labels are never treated as the browser omnibox.
-        assert!(FieldKind::Url.is_sensitive());
+        // Policy private/financial kinds and non-browser address labels are
+        // still blocked/not treated as the browser omnibox.
+        assert!(FieldKind::Password.is_sensitive());
+        assert!(FieldKind::Number.is_sensitive());
         assert!(!is_browser_omnibox("notepad", "Address and search bar"));
         assert!(!is_browser_omnibox("chrome", "Website URL"));
+        assert!(
+            classify(
+                "chrome",
+                "Gmail - Compose",
+                "Card number",
+                FieldKind::Number
+            )
+            .blocked
+        );
+        assert!(!classify("chrome", "Example", "Website URL", FieldKind::Normal).blocked);
     }
 }

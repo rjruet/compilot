@@ -60,7 +60,15 @@ See `docs/release-setup.md` for the secrets and signing setup.
   installed public-artifact/clean-profile checks remain pending; no workflow is
   **Verified**.
 
-## 2026-12-19 - Browser address bar (omnibox) exception
+## 2026-12-19 - Universal writable-surface scope
+
+- **Scope:** every user-writable focused text control in non-blocked apps now uses the shared writable path: Notepad/Word/native editors, browser address bars, Google and other page search boxes, inputs/textareas/contenteditables, Gmail and ordinary headers/fields, code editors (including Scintilla editors mapped to `FieldKind::Normal`), chat and AI prompt boxes (ChatGPT, Gemini, Claude, etc.). Read-only/static text remains non-writable; explicit `Ctrl+Shift+Space` selection stays Copy-only.
+- **Classification/site rules:** `classify_field_text` now returns sensitive kinds only for policy-mandated private/financial labels (password/passwd/passcode/passphrase/PIN/pincode, card/credit/debit/cardholder/CVV/CVC/CSC/security-code/expiry/expiration, OTP/one-time/verification/verify/2FA/MFA/two-factor/authenticator/recovery codes or phrases/seed phrase, bank/banking/finance/financial/payment/billing/account/routing/sort/IBAN/SWIFT/IFSC/UPI, SSN/social-security/tax-id, API/access/secret/private keys); ordinary Email/Url/Search/Code/phone/date labels map to `Normal`, chat/prompt/composer/message labels map to `Chat`, and browser omnibox recognition is retained. `read_focused_field_inner` now rejects a sensitive `FieldKind` before reading text (not only in browsers), and Scintilla editors use `Normal` instead of sensitive `Code`. `site_rules::classify` allows ordinary browser/Gmail writing fields and blocks only sensitive `FieldKind`s; existing app blocklists, password checks, incognito, secret/card/token and URL/link/email AI/learning guards remain unchanged. Core/Android `FieldKind` privacy semantics are untouched.
+- **Writable probe:** added positive active-edit fallback for focused, enabled, focusable `Edit`/`ComboBox` controls with TextPattern or ValuePattern when `IsReadOnly` is unavailable (browser/Electron contenteditables). Explicit read-only signals from any source always win over the fallback; static documents/text never qualify. A local synthetic Chrome page UIA metadata probe confirmed contenteditable/textarea/search Edit controls report `IsReadOnly=false` while a readonly input, the RootWebArea document and static Text report `IsReadOnly=true`.
+- **Tests:** desktop Rust **179 passed / 5 ignored** (updated universal classification tests: browser/native address labels, Website URL, Gmail To/Subject/Search, phone, code editor, ChatGPT/Claude prompt labels now Normal/Chat; expanded password/PIN/passcode/card/CVV/CVC/CSC/OTP/2FA/recovery/bank/finance/payment/billing/account/routing/IBAN/IFSC/UPI/SSN/tax/API/access/secret/private-key/seed blocks verified; read-only precedence over active-edit fallback tested; site-rules Gmail ordinary fields allowed and sensitive kinds blocked); npm build + **90 tests** (`writable-surface.test.mjs` universal scope/production classification/no-sensitive-Code/early-sensitive-field/fallback assertions). Full local gate rerun: core `--all-targets` **195 passed / 2 ignored**, `predict_bench` 640 calls / 210 non-empty / 0 blocked (p50 **0.1449 ms**, p95 **0.2723 ms**, mean **0.1335 ms**); mobile core `--no-default-features` **157 passed**; bench **10 + 1 tests**, `--check` PASS (175 samples p50 **0.003 ms** / p95 **0.007 ms** / p99 **0.013 ms**; typos/grammar 100%, LID 99.1%, next-word 0.0%); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed**; Android core sync PASS + debug APK **BUILD SUCCESSFUL** (JDK 21); contrast **174 pairs, 0 below threshold, 12 manual review PASS**; fmt PASS; debug desktop exe rebuilt.
+- **Limits:** live UI checks across Chrome Google search, ChatGPT/Gemini/Claude prompts, Gmail fields/compose, page URL/search inputs, Notepad/Word/VS Code/native fields, read-only pages, and password/PIN/card/OTP/finance/secret/blocked-app/incognito fields remain pending; no workflow **Verified**.
+
+## 2026-12-19 - Browser address bar (omnibox) exception (superseded by universal writable-surface scope)
 
 - **Classification:** `site_rules::is_browser_omnibox` recognizes supported browser apps (`chrome`, `msedge`, `firefox`) by omnibox-specific UIA labels/classes (`OmniboxViewViews`/`OmniboxView`, `Address and search bar`, `Search or type URL`, `Search or enter address`/web address, Google/Bing enter-address labels, `urlbar`). `classify_field_text` checks it before the generic URL rule and returns `FieldKind::Normal`; non-browser labels and generic browser page URL fields still return `FieldKind::Url`.
 - **Site rules:** `site_rules::classify` allows the confirmed browser omnibox before the Gmail/site header rules (including on Gmail tabs) with label `Browser address bar`; page Search/Subject/To/Cc/Bcc/URL/sensitive fields stay blocked. Existing master switch, per-app allow/opt-out, writable probe, incognito, secret/card/digit guards, and URL/link/email/long-token guards for AI/learning remain unchanged.
@@ -3254,7 +3262,7 @@ workflows) is not met.
 | Workflow | Status | Next check |
 |---|---|---|
 | Notepad — document body | **Partial** | Scoped TSF codepoint checks and the native caret icon check passed; the full ten-check ghost/accept/undo workflow has not run. Verify mid-sentence accept and `Ctrl+Z` undo. |
-| Gmail in Chrome — compose body | **Untested** | Code-level site rule blocks Search/To/Cc/Bcc/Subject; run the ten checks and confirm the rule in the live UIA tree. |
+| Gmail in Chrome — compose body | **Untested** | Universal writable scope allows ordinary Gmail fields (compose, To/Cc/Bcc/Subject/Search/contenteditable) through the shared writable probe while password/finance/secret kinds stay blocked; run the ten checks and confirm the rule in the live UIA tree. |
 | Word — document body | **Untested** | Verify caret/line behaviour, font size/position, and undo grouping. |
 | Edge + Gmail — deferred | **Untested** | Same checks as Chrome; do not assume Chromium parity. |
 | WhatsApp Desktop — deferred | **Untested** | Electron UIA exposure varies; verify caret and suffix preservation. |
@@ -3302,12 +3310,7 @@ every result.
   visibility, first-run focus preservation, and click foregrounding passed.
   Sensitive-field UI and Word/Chrome behavior remain unverified despite
   fail-closed metadata and unit tests.
-- **Gmail site rules are implemented but not live-verified.** `site_rules.rs`
-  scopes Gmail to the compose body and blocks Search, To, Cc, Bcc and Subject
-  from the window title/field name; the UIA path needs a real Chrome/Gmail pass.
-- **Browser site identity is still title + role based.** `app_id` remains the
-  process name; the Gmail rule is the only site scoped today. Edge is treated as
-  a browser but has not been separately UI-tested.
+- **Gmail/site rules use universal writable scope but are not live-verified.** `site_rules.rs` allows ordinary browser/Gmail writing fields and blocks only policy-sensitive field kinds (password/PIN/OTP/card/finance/secret labels, password checks, apps) from the window title/field name; the UIA path still needs a real Chrome/Gmail pass. Browser identity remains title + role based (`app_id` is the process name); Edge is treated as a browser but has not been separately UI-tested.
 - **Signing is configured but not yet exercised.** CI builds the NSIS installer;
   the release workflow accepts Authenticode and Android keystore secrets and
   refuses a stable release without them. No certificate or keystore is committed.

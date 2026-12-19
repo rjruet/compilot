@@ -36,7 +36,7 @@ test("automatic paths require writable and read-only surfaces stay selection-onl
   assert.match(production, /!field\.writable[\s\S]*?learning_on|!assist\.learning_on/);
   assert.doesNotMatch(
     production,
-    /FocusedField \{[\s\S]*?writable: true,[\s\S]*?\}/,
+    /FocusedField\s*\{[^{}]*?writable:\s*true/,
     "no production FocusedField may hardcode writable: true",
   );
   assert.match(production, /auto path ignored: read-only field/);
@@ -49,18 +49,41 @@ test("automatic paths require writable and read-only surfaces stay selection-onl
   assert.match(production, /!fresh_field\.writable/);
 });
 
-test("browser address bar is an explicit supported-browser exception, not a page URL input", () => {
+test("universal writable scope allows ordinary text fields and keeps policy blocks", () => {
   const siteRules = fs.readFileSync(
     path.join(desktop, "src-tauri", "src", "site_rules.rs"),
     "utf8",
   );
   assert.match(siteRules, /pub\(crate\) fn is_browser_omnibox/);
   assert.match(siteRules, /"chrome" \| "msedge" \| "firefox"/);
-  assert.match(siteRules, /OmniboxView/);
-  assert.match(siteRules, /address and search bar/);
-  assert.match(siteRules, /Browser address bar/);
+  assert.match(siteRules, /Sensitive field/);
+  assert.match(siteRules, /Gmail writing field/);
   assert.match(production, /crate::site_rules::is_browser_omnibox\(&app, &labels\)/);
-  assert.match(production, /if has\(" address and search bar"\)/);
+  // Ordinary web labels no longer become sensitive FieldKind variants; code
+  // editors use the same Normal path instead of the sensitive Code kind.
+  assert.doesNotMatch(production, /return FieldKind::(Url|Email|Search|Code)\b/);
+  assert.doesNotMatch(production, /FieldKind::(Url|Email|Search|Code)\b/);
+  assert.match(production, /return FieldKind::Chat/);
+  // Policy-mandated private/financial labels stay blocked.
+  assert.match(production, /card number/);
+  assert.match(production, /security code/);
+  assert.match(production, /verification code/);
+  assert.match(production, /has\(" bank"\)/);
+  assert.match(production, /has\(" account"\)/);
+  assert.match(production, /has\(" payment"\)/);
+  assert.match(production, /social security/);
+  assert.match(production, /api key/);
+  assert.match(production, /note_read_issue\("sensitive-field"\)/);
+  // Focused Edit/ComboBox contenteditables with an editable pattern get
+  // positive writable evidence when IsReadOnly is unavailable, while
+  // explicit read-only evidence still wins.
+  assert.match(production, /UIA_EditControlTypeId/);
+  assert.match(production, /UIA_ComboBoxControlTypeId/);
+  assert.match(production, /CurrentHasKeyboardFocus/);
+  assert.match(production, /fn resolve_writable_with_active_edit/);
+  assert.match(production, /reason: "editable-control"/);
+  assert.match(production, /let explicit_read_only/);
+  assert.match(production, /if explicit_read_only \{/);
 });
 
 test("read-only popup frontend defaults missing writable to false and blocks whole-field runs", () => {

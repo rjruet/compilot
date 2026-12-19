@@ -6953,6 +6953,38 @@ fn resolve_writable(evidence: WritableEvidence) -> SurfaceAccess {
     }
 }
 
+/// Combine explicit writable evidence with a positive fallback for an
+/// actively focused, enabled, edit-like control whose provider omits
+/// IsReadOnly. Explicit read-only evidence always wins, and a password field
+/// is never writable.
+fn resolve_writable_with_active_edit(
+    evidence: WritableEvidence,
+    active_edit: bool,
+) -> SurfaceAccess {
+    let resolved = resolve_writable(evidence);
+    if resolved.writable || evidence.password {
+        return resolved;
+    }
+    let explicit_read_only = [
+        evidence.native_read_only,
+        evidence.value_read_only,
+        evidence.text_read_only,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|read_only| read_only);
+    if explicit_read_only {
+        return resolved;
+    }
+    if active_edit {
+        return SurfaceAccess {
+            writable: true,
+            reason: "editable-control",
+        };
+    }
+    resolved
+}
+
 #[derive(Debug, Clone)]
 struct CaretSurface {
     caret: RECT,
@@ -7722,21 +7754,57 @@ fn probe_writable_element(
     let native_read_only = native_hwnd
         .filter(|hwnd| !hwnd.0.is_null())
         .and_then(native_control_read_only);
-    let value_read_only =
+    let value_pattern =
         unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
-            .ok()
-            .and_then(|pattern| unsafe { pattern.CurrentIsReadOnly().ok() })
-            .map(|value| value.as_bool());
-    let text_read_only =
-        unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
-            .ok()
-            .and_then(|pattern| text_pattern_is_read_only(&pattern));
-    resolve_writable(WritableEvidence {
+            .ok();
+    let value_read_only = value_pattern
+        .as_ref()
+        .and_then(|pattern| unsafe { pattern.CurrentIsReadOnly().ok() })
+        .map(|value| value.as_bool());
+    let text_pattern =
+        unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }.ok();
+    let text_read_only = text_pattern
+        .as_ref()
+        .and_then(|pattern| text_pattern_is_read_only(pattern));
+    let evidence = WritableEvidence {
         password,
         native_read_only,
         value_read_only,
         text_read_only,
-    })
+    };
+    let resolved = resolve_writable(evidence);
+    if resolved.writable
+        || password
+        || [native_read_only, value_read_only, text_read_only]
+            .into_iter()
+            .flatten()
+            .any(|read_only| read_only)
+    {
+        return resolved;
+    }
+    // Some browser/Electron contenteditables expose an active Edit/ComboBox
+    // with TextPattern or ValuePattern but no usable IsReadOnly signal.
+    // Grant writable only for a focused, enabled, edit-like control; explicit
+    // read-only and static/document surfaces never qualify.
+    let active_edit = (value_pattern.is_some() || text_pattern.is_some()) && {
+        use windows::Win32::UI::Accessibility::{UIA_ComboBoxControlTypeId, UIA_EditControlTypeId};
+        let control_type = unsafe { element.CurrentControlType().ok() }
+            .map(|value| value.0)
+            .unwrap_or(0);
+        let edit_like =
+            control_type == UIA_EditControlTypeId.0 || control_type == UIA_ComboBoxControlTypeId.0;
+        edit_like
+            && unsafe { element.CurrentHasKeyboardFocus().ok() }
+                .map(|value| value.as_bool())
+                .unwrap_or(false)
+            && unsafe { element.CurrentIsEnabled().ok() }
+                .map(|value| value.as_bool())
+                .unwrap_or(false)
+            && unsafe { element.CurrentIsKeyboardFocusable().ok() }
+                .map(|value| value.as_bool())
+                .unwrap_or(false)
+    };
+    resolve_writable_with_active_edit(evidence, active_edit)
 }
 
 #[cfg(windows)]
@@ -8415,29 +8483,13 @@ fn process_name(_pid: u32) -> Option<String> {
     None
 }
 
-fn is_code_editor(app_id: &str) -> bool {
-    matches!(
-        app_id,
-        "code"
-            | "code-insiders"
-            | "cursor"
-            | "devenv"
-            | "idea64"
-            | "pycharm64"
-            | "webstorm64"
-            | "clion64"
-            | "rider64"
-            | "goland64"
-            | "sublime_text"
-            | "zed"
-            | "fleet"
-    )
-}
-
 /// Classify the focused surface from metadata that Windows already exposes.
-/// This deliberately errs on the side of privacy: a field labelled "To",
-/// "Subject", "address bar", "phone" or "CVV" must not be learned from merely
-/// because it is an Edit control.
+/// Policy-mandated private/financial roles (password/PIN/passcode/passphrase,
+/// OTP/verification, card/CVV/CVC/security code, bank/account/payment/tax and
+/// secret-key labels) stay blocked. Every other writable text field — search,
+/// email, URL, code, chat, AI prompts — uses the universal writable path, with
+/// browser address bars classified as ordinary text. Password fields are also
+/// rejected independently from UIA's IsPassword flag.
 fn classify_field_text(
     app_id: &str,
     name: &str,
@@ -8451,54 +8503,67 @@ fn classify_field_text(
         .replace('-', " ");
     let has = |needle: &str| labels.contains(needle);
 
-    if has(" password") || has(" passcode") || has(" passphrase") {
+    if has(" password")
+        || has(" passwd")
+        || has(" pass word")
+        || has(" passcode")
+        || has(" passphrase")
+        || has(" pincode")
+        || has(" pin ")
+    {
         return FieldKind::Password;
     }
-    // The browser's own address bar is an editable omnibox in an allowed
-    // browser, not a page URL input. Keep the generic URL rule below for web
-    // forms and non-browser fields.
-    if crate::site_rules::is_browser_omnibox(&app, &labels) {
-        return FieldKind::Normal;
-    }
-    if has(" address and search bar")
-        || has(" address bar")
-        || has(" location bar")
-        || has(" website address")
-        || has(" url")
-    {
-        return FieldKind::Url;
-    }
-    if has(" email address")
-        || has(" e mail")
-        || has(" recipient")
-        || has(" to ")
-        || has(" cc ")
-        || has(" bcc ")
-        || has(" subject")
-    {
-        return FieldKind::Email;
-    }
-    if has(" phone")
-        || has(" mobile number")
-        || has(" card number")
+    if has(" card number")
         || has(" credit card")
-        || has(" security code")
+        || has(" debit card")
+        || has(" cardholder")
         || has(" cvv")
         || has(" cvc")
+        || has(" csc")
+        || has(" security code")
+        || has(" expiry")
+        || has(" expiration")
+        || has(" bank")
+        || has(" banking")
+        || has(" finance")
+        || has(" financial")
+        || has(" payment")
+        || has(" billing")
+        || has(" account")
+        || has(" routing number")
+        || has(" sort code")
+        || has(" iban")
+        || has(" swift")
+        || has(" ifsc")
+        || has(" upi")
         || has(" otp")
-        || has(" one time code")
+        || has(" one time")
         || has(" verification code")
+        || has(" verify code")
+        || has(" 2fa")
+        || has(" mfa")
+        || has(" two factor")
+        || has(" authenticator")
+        || has(" recovery code")
+        || has(" recovery phrase")
+        || has(" seed phrase")
+        || has(" social security")
+        || has(" ssn")
+        || has(" tax id")
+        || has(" api key")
+        || has(" access token")
+        || has(" secret key")
+        || has(" private key")
     {
         return FieldKind::Number;
     }
-    if is_code_editor(&app) || has(" code editor") || has(" source editor") || has(" script editor")
-    {
-        return FieldKind::Code;
+    // The browser's own address bar is an editable omnibox; ordinary web
+    // fields (search, email, URL, code, chat, AI prompt, etc.) use the
+    // universal writable path below.
+    if crate::site_rules::is_browser_omnibox(&app, &labels) {
+        return FieldKind::Normal;
     }
-    if has(" search") || has(" find ") || has(" query") {
-        return FieldKind::Search;
-    }
-    if has(" chat") || has(" message") || has(" composer") {
+    if has(" chat") || has(" message") || has(" composer") || has(" prompt") {
         return FieldKind::Chat;
     }
     FieldKind::Normal
@@ -8696,6 +8761,11 @@ fn read_focused_field_inner(with_whole: bool) -> Option<FocusedField> {
         .map(|value| value.to_string())
         .unwrap_or_default();
     let mut field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
+    if field_kind.is_sensitive() {
+        trace("sensitive field");
+        note_read_issue("sensitive-field");
+        return None;
+    }
     match unsafe { element.CurrentIsPassword() } {
         Ok(password) if password.as_bool() => {
             trace("password field");
@@ -9451,11 +9521,7 @@ fn read_scintilla_field(
             target,
             app_id: app_id.to_string(),
             window_title: window_title(target),
-            field_kind: if is_code_editor(app_id) {
-                FieldKind::Code
-            } else {
-                FieldKind::Normal
-            },
+            field_kind: FieldKind::Normal,
             font_px,
             font_style: FontStyle::default(),
             dark,
@@ -10440,12 +10506,13 @@ mod tests {
         learning_delta, local_accept_learning_text, menu_action_can_apply, menu_field_from_surface,
         menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension, normalize_key_choice,
         normalize_theme, preceding_value_context, prose_has_sensitive_data, replacement_plan,
-        resolve_writable, sanitize_font_family, sanitize_font_weight, short_completion_probe,
-        style_for_app, tail_chars, AiOfferOutcome, BusyCounter, CaretSurface, Dpi, FocusedField,
-        FontStyle, GhostMetrics, GhostPhase, KeyBinding, Offer, OfferOrigin, PendingMenuAction,
-        PendingMenuResult, Point, WritableEvidence, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS,
-        CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS,
-        MENU_RESULT_MAX_CHARS, RECT, WORD_KEY_CHOICES,
+        resolve_writable, resolve_writable_with_active_edit, sanitize_font_family,
+        sanitize_font_weight, short_completion_probe, style_for_app, tail_chars, AiOfferOutcome,
+        BusyCounter, CaretSurface, Dpi, FocusedField, FontStyle, GhostMetrics, GhostPhase,
+        KeyBinding, Offer, OfferOrigin, PendingMenuAction, PendingMenuResult, Point,
+        WritableEvidence, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES,
+        DISMISS_KEY_CHOICES, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, RECT,
+        WORD_KEY_CHOICES,
     };
     use lekhok_core::{FieldKind, Language};
     use std::collections::BTreeMap;
@@ -10661,36 +10728,92 @@ mod tests {
         );
         assert_eq!(
             classify_field_text("notepad", "Address and search bar", "", "Edit"),
-            FieldKind::Url
+            FieldKind::Normal
         );
+        // Universal writable scope: ordinary web fields are no longer blocked
+        // by broad semantic labels.
         assert_eq!(
             classify_field_text("chrome", "Website URL", "", "Edit"),
-            FieldKind::Url
+            FieldKind::Normal
         );
         assert_eq!(
             classify_field_text("chrome", "To recipients", "", "Edit"),
-            FieldKind::Email
+            FieldKind::Normal
         );
         assert_eq!(
             classify_field_text("chrome", "Subject", "", "Edit"),
-            FieldKind::Email
+            FieldKind::Normal
         );
         assert_eq!(
             classify_field_text("chrome", "Phone number", "", "Edit"),
-            FieldKind::Number
+            FieldKind::Normal
+        );
+        assert_eq!(
+            classify_field_text("chrome", "Search", "ti6dpd", "gLFyf"),
+            FieldKind::Normal
         );
         assert_eq!(
             classify_field_text("code", "Editor", "", "Edit"),
-            FieldKind::Code
+            FieldKind::Normal
         );
         assert_eq!(
             classify_field_text("chrome", "Message Body", "", "Edit"),
             FieldKind::Chat
         );
         assert_eq!(
+            classify_field_text("chrome", "Message ChatGPT", "", "Edit"),
+            FieldKind::Chat
+        );
+        assert_eq!(
+            classify_field_text("chrome", "Write your prompt to Claude", "", "Edit"),
+            FieldKind::Chat
+        );
+        assert_eq!(
             classify_field_text("notepad", "Text editor", "", "Edit"),
             FieldKind::Normal
         );
+        // Policy-mandated private/financial fields remain blocked.
+        for (name, expected) in [
+            ("Password", FieldKind::Password),
+            ("Passcode", FieldKind::Password),
+            ("Passphrase", FieldKind::Password),
+            ("PIN", FieldKind::Password),
+            ("Enter PIN", FieldKind::Password),
+            ("Card number", FieldKind::Number),
+            ("Credit card", FieldKind::Number),
+            ("Debit card", FieldKind::Number),
+            ("CVV", FieldKind::Number),
+            ("CVC", FieldKind::Number),
+            ("CSC", FieldKind::Number),
+            ("Security code", FieldKind::Number),
+            ("One-time code", FieldKind::Number),
+            ("Verification code", FieldKind::Number),
+            ("OTP", FieldKind::Number),
+            ("2FA code", FieldKind::Number),
+            ("Recovery code", FieldKind::Number),
+            ("Bank account", FieldKind::Number),
+            ("Bank name", FieldKind::Number),
+            ("Finance account", FieldKind::Number),
+            ("Payment card", FieldKind::Number),
+            ("Billing address", FieldKind::Number),
+            ("Account number", FieldKind::Number),
+            ("Routing number", FieldKind::Number),
+            ("IBAN", FieldKind::Number),
+            ("IFSC", FieldKind::Number),
+            ("UPI ID", FieldKind::Number),
+            ("Social security", FieldKind::Number),
+            ("SSN", FieldKind::Number),
+            ("Tax ID", FieldKind::Number),
+            ("API key", FieldKind::Number),
+            ("Access token", FieldKind::Number),
+            ("Secret key", FieldKind::Number),
+            ("Private key", FieldKind::Number),
+            ("Seed phrase", FieldKind::Number),
+        ] {
+            let kind = classify_field_text("chrome", name, "", "Edit");
+            assert_eq!(kind, expected, "{name} must stay a policy block");
+            assert!(kind.is_sensitive(), "{name} must stay sensitive");
+        }
     }
 
     #[test]
@@ -11168,6 +11291,36 @@ mod tests {
         let password = resolve(Some(false), Some(false), Some(false), true);
         assert!(!password.writable);
         assert_eq!(password.reason, "password-field");
+        // An actively focused, enabled edit-like control with no IsReadOnly
+        // signal gets the fallback, but explicit read-only still always wins.
+        let resolve_active = |native, value, text, password, active| {
+            resolve_writable_with_active_edit(
+                WritableEvidence {
+                    password,
+                    native_read_only: native,
+                    value_read_only: value,
+                    text_read_only: text,
+                },
+                active,
+            )
+        };
+        let fallback = resolve_active(None, None, None, false, true);
+        assert!(fallback.writable);
+        assert_eq!(fallback.reason, "editable-control");
+        assert!(!resolve_active(None, None, None, false, false).writable);
+        for (native, value, text) in [
+            (Some(true), None, None),
+            (None, Some(true), None),
+            (None, None, Some(true)),
+            (Some(true), Some(false), Some(false)),
+        ] {
+            let decision = resolve_active(native, value, text, false, true);
+            assert!(!decision.writable);
+            assert_eq!(decision.reason, "read-only-field");
+        }
+        let password_fallback = resolve_active(None, None, None, true, true);
+        assert!(!password_fallback.writable);
+        assert_eq!(password_fallback.reason, "password-field");
     }
 
     #[test]

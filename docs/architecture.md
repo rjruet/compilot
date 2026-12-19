@@ -384,10 +384,11 @@ Tauri v2: Rust commands in `desktop/src-tauri/src/main.rs`, TypeScript UI in
 `desktop/web` + `desktop/src/main.ts`. `withGlobalTauri` is on, so the UI calls
 `window.__TAURI__.core.invoke`. It has an editor, and an opt-in **Write anywhere**
 overlay (`assist.rs`) that reads the focused field and up to 600 characters of
-nearby context through Windows UI Automation, classifies common private field
-roles, keeps the engine's best three suggestions, cycles them with a rebindable
-chord, and types accepted text with `SendInput`. `site_rules.rs` scopes Gmail to
-the compose body and blocks Search/To/Cc/Bcc/Subject before a field is read. Apps
+nearby context through Windows UI Automation, classifies policy-private roles,
+keeps the engine's best three suggestions, cycles them with a rebindable
+chord, and types accepted text with `SendInput`. `site_rules.rs` allows
+ordinary browser/Gmail writing fields under the universal writable scope while
+policy-sensitive field kinds stay blocked before a field is read. Apps
 are silent until enabled in Settings; discovery is local and stores only id and
 display name (cap 64). A
 separate native, non-activating caret icon (`desktop/caret-icon/`) uses only
@@ -419,13 +420,24 @@ positively writable surface opens whole-field scope or allows Apply; a read-only
 selection opened with `Ctrl+Shift+Space` is selection-only (Apply disabled,
 Copy available), and a read-only surface with no selection shows a polite
 "select text" message without a model call. Pending Apply revalidates both
-field identity and writable state. A narrow browser-omnibox exception in
-`site_rules.rs` recognizes Chrome/Edge/Firefox address-bar labels/classes
-(`OmniboxViewViews`, `Address and search bar`, `Search or type URL`,
-`Search or enter address`, `urlbar`) and classifies them as writable Normal
-fields even on Gmail tabs; generic page URL/search inputs remain sensitive
-`FieldKind::Url`/`Search` fields and keep existing URL/link/secret learning and
-AI guards. A temporary low-level hook, present only while the menu is visible,
+field identity and writable state. Desktop field classification applies the
+universal writable scope: only policy-mandated private/financial roles
+(password/PIN/passcode/passphrase/pincode, OTP/2FA/verification codes,
+card/CVV/CVC/security code, bank/finance/account/payment/billing,
+routing/IBAN/SSN/tax and API/access/secret/private-key labels) remain
+sensitive; ordinary search/email/URL/code/chat/AI-prompt labels map to allowed
+`Normal`/`Chat` effective kinds (Scintilla editors also use `Normal`) so every
+user-writable text surface can use the same writable probe, ghost, icon and
+popup paths, and `read_focused_field` rejects sensitive field kinds before
+reading text. Browser/Gmail site rules no longer block ordinary writing
+headers/search fields; hard-policy field kinds, password checks, apps and
+secret/content URL/email/long-token guards still apply. Focused
+browser/Electron Edit/ComboBox contenteditables with a TextPattern or
+ValuePattern and no usable IsReadOnly signal receive positive writable evidence
+only while enabled, focusable and keyboard-focused; any explicit read-only
+signal still wins and static/read-only documents never qualify. Core/Android
+privacy enums remain unchanged. A
+temporary low-level hook, present only while the menu is visible,
 maps Left/Right to cycling actions, Enter to run/apply, Ctrl+C to copy and Esc
 to close; the opening chord is ignored until its keys release so auto-repeat
 cannot close a freshly opened popup. The hook is suspended and the popup hidden
