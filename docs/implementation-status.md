@@ -25,6 +25,25 @@ approved builds to `rjruet/compilot-release`. Hosted CI passes with the Node 24
 action majors (run 44924661810), including the NSIS installer and debug APK.
 See `docs/release-setup.md` for the secrets and signing setup.
 
+- **Preview release published (v0.1.30-preview, 2026-12-19T10:42:40Z):**
+  PR #116 merged as `60c8300`; tag `v0.1.30-preview` pushed; release run
+  **50476926621** succeeded and published
+  https://github.com/rjruet/compilot-release/releases/tag/v0.1.30-preview as a
+  pre-release. Every downloaded asset matched `SHA256SUMS.txt`: installer
+  `c47769ca…` 11,992,526 bytes; portable ZIP `973d068d…` 6,369,161 bytes
+  (contains `lekhok-desktop.exe` 18,537,472 bytes); APK `db2a5419…`
+  20,118,449 bytes (contains `assets/local-models.json` and all three ABI core
+  libraries); standalone EXE `1e4a0e09…` 18,537,472 bytes. Standalone EXE
+  `--build-info` reports `version=0.1.30-preview` / `ghost_model=gpt-6-luna` /
+  `google_oauth_client=builtin` / `google_oauth_client_secret=embedded`;
+  Authenticode `NotSigned`; signing notes `Unsigned preview` /
+  `Debug key (preview only)`. Both `rjruet/compilot` and
+  `rjruet/compilot-release` remain public with Issues enabled. Live checks
+  (open-only Issues panel showing 0 open / 34 closed, Keyboard shortcuts panel,
+  remembered Drive passphrase/interval/startup catch-up/Lock/Disconnect with a
+  real Google account, real provider auth/quota/reasoning, updater, installed
+  public-artifact/clean-profile and five-device Android instrumented rerun)
+  remain pending; no workflow is **Verified**.
 - **Preview release published (v0.1.29-preview, 2026-12-18T18:18:27Z):**
   PR #110 merged as `ef4fb8e`; tag `v0.1.29-preview` pushed; release run
   **50357504358** succeeded and published
@@ -66,7 +85,7 @@ See `docs/release-setup.md` for the secrets and signing setup.
 - **Release prep:** version bumped to `0.1.30-preview` (`version_code=130`) across `core/Cargo.toml`, `desktop/src-tauri/Cargo.toml`, `desktop/package.json`, `desktop/src-tauri/tauri.conf.json`, `android/app/build.gradle.kts` and all Cargo lockfiles; `node scripts/verify-version.mjs v0.1.30-preview` PASS. Android native core rebuilt for all three ABIs with `scripts/build-android-core.ps1 -SkipBindings`, `android/core-artifacts.json` updated (`core_version=0.1.30-preview`) and `node scripts/check-android-core-sync.mjs` PASS; debug APK `:app:assembleDebug` + `:app:testDebugUnitTest` BUILD SUCCESSFUL (JDK 21, 33 JVM tests); privacy guard PASS. Release notes written at `docs/release-notes/0.1.30-preview.md`.
 - **CI test stabilization:** `download::tests::stalled_server_returns_friendly_timeout_and_cleans_up` now holds the stalled server socket open for 5 seconds instead of 500 ms so a loaded Windows CI runner cannot close the connection before the 200 ms read timeout fires; repeated 10/10 local passes. Core test source changed, so the 3-ABI Android native core and `android/core-artifacts.json` were rebuilt/synced again (`check-android-core-sync` PASS).
 - **Gate evidence:** core `--all-targets` **212 passed / 2 ignored**; `predict_bench` 640 calls / 210 non-empty / 0 blocked (p50 **0.1454 ms**, p95 **0.1804 ms**, mean **0.1263 ms**); mobile core `--no-default-features` **161 passed**; desktop Rust **198 passed / 5 ignored**; npm build + **102 tests** (new open-only static test); bench **10 + 1 tests**, `--check` PASS (175 samples p50 **0.002 ms** / p95 **0.004 ms** / p99 **0.008 ms**; typos/grammar 100%, LID 99.1%, next-word 0.0%), `langpacks` PASS (60 cases/100%), `ablation` PASS (0.0 delta); FFI **12 passed / 1 ignored + 2 conformance**; caret **23 passed / 2 ignored**; Windows IME **23 passed** + release DLL; contrast **174 pairs, 0 below threshold, 12 manual review PASS**; fmt PASS; debug desktop exe rebuilt.
-- **Limits/pending:** live UI checks of the open-only GitHub Issues panel (currently 0 open issues), Keyboard shortcuts panel, remembered Drive passphrase/interval/startup catch-up/Lock/Disconnect with a real Google account, real provider auth/quota/reasoning, updater, throttled >60 s download, installed clean-profile artifact and five-device Android instrumented rerun remain pending; Qwen3 `/no_think` port separate; no workflow **Verified**. Tag `v0.1.30-preview`, release run and asset verification are pending.
+- **Limits/pending:** live UI checks of the open-only GitHub Issues panel (shows 0 open issues), Keyboard shortcuts panel, remembered Drive passphrase/interval/startup catch-up/Lock/Disconnect with a real Google account, real provider auth/quota/reasoning, updater, throttled >60 s download, installed clean-profile artifact and five-device Android instrumented rerun remain pending; Qwen3 `/no_think` port separate; no workflow **Verified**. Tag `v0.1.30-preview` pushed on merge commit `60c8300`; release run **50476926621** published the pre-release and all downloaded assets matched `SHA256SUMS.txt` (see publication entry above).
 
 ## 2026-12-19 - Automatic Google Drive sync, full Keyboard shortcuts reference and issue-backlog hardening
 
