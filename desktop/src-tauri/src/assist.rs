@@ -1651,13 +1651,12 @@ enum MenuLookup {
 
 fn report_read_only_needs_selection(app: &AppHandle) {
     trace("caret menu: read-only surface needs a selection");
-    crate::report_issue(
+    crate::show_notice_toast(
         app,
         "surface.read-only",
         "warning",
         "This view is read-only. Select text to use actions, then copy the result.",
         "details",
-        "",
     );
 }
 
@@ -1778,13 +1777,12 @@ pub fn toggle_caret_menu(app: &AppHandle) {
         }
         MenuLookup::Unsupported => {
             trace("caret menu toggle: no focused field");
-            crate::report_issue(
+            crate::show_notice_toast(
                 app,
                 "surface.unsupported",
                 "warning",
                 "This field does not expose a text caret. Try another field.",
                 "details",
-                "",
             );
             return;
         }
@@ -1923,13 +1921,12 @@ fn prewarm_ai(app: &AppHandle) {
             )),
             Err(error) => {
                 trace(format!("AI prewarm skipped: {error}"));
-                crate::report_issue(
+                crate::show_notice_toast(
                     &app,
                     "ai.prewarm",
                     "warning",
                     "Cloud prewarm failed. The first suggestion may be slower; check the proxy or AI settings.",
                     "ai",
-                    "",
                 );
             }
         }
@@ -2420,25 +2417,23 @@ pub fn start_caret_icon(app: &AppHandle) {
                     }
                     MenuLookup::Unsupported => {
                         hide_caret_icon();
-                        crate::report_issue(
+                        crate::show_notice_toast(
                             &event_app,
                             "surface.unsupported",
                             "warning",
                             "This field does not expose a text caret. Try another field.",
                             "details",
-                            "",
                         );
                         continue;
                     }
                 };
                 if app_disabled(&event_app, &field.app_id) {
-                    crate::report_issue(
+                    crate::show_notice_toast(
                         &event_app,
                         "app.disabled",
                         "warning",
                         "Suggestions are off for this app. Enable it in Settings → Apps.",
                         "apps",
-                        &field.app_id,
                     );
                 }
                 let allowed = !app_disabled(&event_app, &field.app_id)

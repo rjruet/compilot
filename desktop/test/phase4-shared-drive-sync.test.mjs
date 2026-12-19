@@ -96,6 +96,8 @@ test("portable sync data excludes credentials, machine-local settings and binari
     "gpu_offload",
     "drive_client_id",
     "drive_auto_sync",
+    "drive_sync_interval_secs",
+    "drive_remember_passphrase",
     "api_key",
     "lekhok-diagnostics",
   ]) {

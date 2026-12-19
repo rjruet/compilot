@@ -122,14 +122,14 @@ test("built-in OAuth secret never enters settings snapshots, backups or portable
   assert.ok(snapshotStart > 0 && snapshotEnd > snapshotStart);
   const snapshot = rustMain.slice(snapshotStart, snapshotEnd);
   assert.doesNotMatch(snapshot, /client_secret|BUILD_GOOGLE_CLIENT_SECRET|DEFAULT_GOOGLE_CLIENT_ID/);
-  assert.doesNotMatch(snapshot, /drive_client_id|drive_auto_sync/);
+  assert.doesNotMatch(snapshot, /drive_client_id|drive_auto_sync|drive_sync_interval_secs|drive_remember_passphrase/);
 
   const portableStart = rustMain.indexOf("fn portable_data_from");
   const portableEnd = rustMain.indexOf("fn apply_portable_settings", portableStart);
   assert.ok(portableStart > 0 && portableEnd > portableStart);
   const portable = rustMain.slice(portableStart, portableEnd);
   assert.doesNotMatch(portable, /client_secret|BUILD_GOOGLE_CLIENT_SECRET|DEFAULT_GOOGLE_CLIENT_ID/);
-  assert.doesNotMatch(portable, /drive_client_id|drive_auto_sync/);
+  assert.doesNotMatch(portable, /drive_client_id|drive_auto_sync|drive_sync_interval_secs|drive_remember_passphrase/);
 
   const connectStart = rustMain.indexOf("async fn drive_connect");
   const confirmStart = rustMain.indexOf("async fn drive_confirm_folder", connectStart);

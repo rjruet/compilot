@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -586,6 +586,42 @@ impl Default for PaintState {
     }
 }
 
+/// Automatic Google Drive sync runs while Lekhok is open or in the tray and
+/// catches up shortly after startup. Intervals are fixed presets so settings
+/// stay bounded and readable.
+const DRIVE_SYNC_INTERVAL_CHOICES: [u64; 4] = [60, 300, 900, 1800];
+const DEFAULT_DRIVE_SYNC_INTERVAL_SECS: u64 = 300;
+/// Poll cadence for automatic sync/prerequisite checks; gives a startup
+/// catch-up within a few seconds without busy-looping.
+const AUTO_SYNC_POLL_SECS: u64 = 5;
+
+fn default_drive_sync_interval_secs() -> u64 {
+    DEFAULT_DRIVE_SYNC_INTERVAL_SECS
+}
+
+/// Snap a stored/requested interval to one of the supported presets.
+fn normalize_drive_sync_interval(value: u64) -> u64 {
+    if DRIVE_SYNC_INTERVAL_CHOICES.contains(&value) {
+        return value;
+    }
+    if value == 0 {
+        return DEFAULT_DRIVE_SYNC_INTERVAL_SECS;
+    }
+    *DRIVE_SYNC_INTERVAL_CHOICES
+        .iter()
+        .min_by_key(|choice| choice.abs_diff(value))
+        .unwrap_or(&DEFAULT_DRIVE_SYNC_INTERVAL_SECS)
+}
+
+/// Bounded retry delay after a transient automatic-sync failure. The delay
+/// grows from 15 s and never exceeds the selected sync interval.
+fn auto_sync_retry_delay(interval_secs: u64, failures: u32) -> u64 {
+    let interval = normalize_drive_sync_interval(interval_secs);
+    let shift = failures.saturating_sub(1).min(10);
+    let base = 15u64.saturating_mul(1u64 << shift);
+    base.min(interval)
+}
+
 /// Desktop-only shell preferences. Input preferences (timing, length) live in
 /// the core profile; these are things the core does not need to know about.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -698,9 +734,17 @@ struct DesktopSettings {
     /// backup. Empty uses the built-in Lekhok desktop OAuth client.
     #[serde(default)]
     drive_client_id: String,
-    /// Opt-in in-session auto-sync while the unlock passphrase is in memory.
+    /// Opt-in in-session auto-sync while the unlock passphrase is in memory
+    /// or remembered on this PC.
     #[serde(default)]
     drive_auto_sync: bool,
+    /// Automatic sync interval in seconds (60, 300, 900 or 1800). Machine-local.
+    #[serde(default = "default_drive_sync_interval_secs")]
+    drive_sync_interval_secs: u64,
+    /// Opt-in: keep the sync passphrase in Windows Credential Manager so
+    /// automatic sync resumes after a restart. Machine-local; never portable.
+    #[serde(default)]
+    drive_remember_passphrase: bool,
 }
 
 impl Default for DesktopSettings {
@@ -755,6 +799,8 @@ impl Default for DesktopSettings {
             auto_update: false,
             drive_client_id: String::new(),
             drive_auto_sync: false,
+            drive_sync_interval_secs: DEFAULT_DRIVE_SYNC_INTERVAL_SECS,
+            drive_remember_passphrase: false,
         }
     }
 }
@@ -847,6 +893,13 @@ fn normalize_issue(mut issue: DesktopIssue) -> DesktopIssue {
     issue
 }
 
+/// Informational notices and `details` guidance stay in the transient toast or
+/// status; they never enter the persisted/reportable issue ring. This also
+/// prunes legacy info/details entries loaded from older builds.
+fn issue_is_actionable(severity: &str, action: &str) -> bool {
+    !severity.eq_ignore_ascii_case("info") && !action.eq_ignore_ascii_case("details")
+}
+
 /// Record an actionable issue and show a non-activating toast. Throttled per
 /// code+app so a failing request cannot spam the writer.
 pub(crate) fn report_issue(
@@ -857,6 +910,10 @@ pub(crate) fn report_issue(
     action: &str,
     app_id: &str,
 ) {
+    if !issue_is_actionable(severity, action) {
+        show_notice_toast(app, code, severity, message, action);
+        return;
+    }
     let key = format!("{code}:{app_id}");
     let throttle = if code.starts_with("ai.") {
         Duration::from_secs(900)
@@ -2621,6 +2678,8 @@ fn migrate_desktop_settings(mut settings: DesktopSettings) -> DesktopSettings {
         settings.meaning_shortcut = DEFAULT_MEANING_SHORTCUT.into();
     }
     settings.drive_client_id = settings.drive_client_id.trim().chars().take(256).collect();
+    settings.drive_sync_interval_secs =
+        normalize_drive_sync_interval(settings.drive_sync_interval_secs);
     normalize_google_translate_settings(&mut settings);
     settings
 }
@@ -2826,6 +2885,10 @@ struct BackupState {
     passphrase: Mutex<Option<String>>,
     syncing: AtomicBool,
     last_error: Mutex<Option<String>>,
+    /// Next scheduled automatic sync attempt, or None while waiting for the
+    /// interval to be armed or for connection/folder/passphrase prerequisites.
+    auto_sync_next_due: Mutex<Option<u64>>,
+    auto_sync_failures: AtomicU32,
 }
 
 impl BackupState {
@@ -2835,6 +2898,8 @@ impl BackupState {
             passphrase: Mutex::new(None),
             syncing: AtomicBool::new(false),
             last_error: Mutex::new(None),
+            auto_sync_next_due: Mutex::new(None),
+            auto_sync_failures: AtomicU32::new(0),
         }
     }
 
@@ -2860,6 +2925,46 @@ impl BackupState {
         if let Ok(mut slot) = self.last_error.lock() {
             *slot = value;
         }
+    }
+
+    fn next_auto_sync(&self) -> Option<u64> {
+        self.auto_sync_next_due.lock().ok().and_then(|slot| *slot)
+    }
+
+    fn set_next_auto_sync(&self, value: Option<u64>) {
+        if let Ok(mut slot) = self.auto_sync_next_due.lock() {
+            *slot = value;
+        }
+    }
+
+    fn reset_auto_sync_schedule(&self) {
+        self.auto_sync_failures.store(0, Ordering::SeqCst);
+        self.set_next_auto_sync(None);
+    }
+
+    fn note_auto_sync_success(&self, settings: &DesktopSettings, now: u64) {
+        self.auto_sync_failures.store(0, Ordering::SeqCst);
+        if settings.drive_auto_sync {
+            let interval = normalize_drive_sync_interval(settings.drive_sync_interval_secs);
+            self.set_next_auto_sync(Some(now.saturating_add(interval)));
+        } else {
+            self.set_next_auto_sync(None);
+        }
+    }
+
+    fn note_auto_sync_failure(&self, settings: &DesktopSettings, now: u64, needs_reconnect: bool) {
+        if !settings.drive_auto_sync || needs_reconnect {
+            if !settings.drive_auto_sync {
+                self.auto_sync_failures.store(0, Ordering::SeqCst);
+            } else {
+                self.auto_sync_failures.fetch_add(1, Ordering::SeqCst);
+            }
+            self.set_next_auto_sync(None);
+            return;
+        }
+        let failures = self.auto_sync_failures.fetch_add(1, Ordering::SeqCst) + 1;
+        let delay = auto_sync_retry_delay(settings.drive_sync_interval_secs, failures);
+        self.set_next_auto_sync(Some(now.saturating_add(delay)));
     }
 
     fn begin_sync(&self) -> Result<SyncGuard<'_>, String> {
@@ -2888,7 +2993,11 @@ struct BackupStatus {
     drive: backup::DriveStatus,
     local_profile_protected: bool,
     passphrase_in_memory: bool,
+    passphrase_remembered: bool,
     auto_sync: bool,
+    auto_sync_interval_secs: u64,
+    auto_sync_ready: bool,
+    next_auto_sync_unix: Option<u64>,
     last_error: Option<String>,
     scope: String,
     needs_reconnect: bool,
@@ -2997,11 +3106,27 @@ fn backup_status_view(state: &BackupState, settings: &DesktopSettings) -> Backup
         last_content_hash: local.last_remote_etag.clone(),
         message: drive_message,
     };
+    let passphrase_in_memory = state.session_passphrase().is_some();
+    let passphrase_remembered = settings.drive_remember_passphrase && backup::has_sync_passphrase();
+    let auto_sync_interval_secs = normalize_drive_sync_interval(settings.drive_sync_interval_secs);
+    let auto_sync_ready = settings.drive_auto_sync
+        && connected
+        && !needs_reconnect
+        && folder_confirmed
+        && (passphrase_in_memory || passphrase_remembered);
     BackupStatus {
         drive,
         local_profile_protected: backup::profile_is_protected(&backup_profile_path(state)),
-        passphrase_in_memory: state.session_passphrase().is_some(),
+        passphrase_in_memory,
+        passphrase_remembered,
         auto_sync: settings.drive_auto_sync,
+        auto_sync_interval_secs,
+        auto_sync_ready,
+        next_auto_sync_unix: if auto_sync_ready {
+            state.next_auto_sync()
+        } else {
+            None
+        },
         last_error: state.last_error().or(local.last_error.clone()),
         scope: drive_sync::DRIVE_SCOPE.to_string(),
         needs_reconnect,
@@ -3441,6 +3566,19 @@ fn build_backup_payload(
     }
 }
 
+/// Explicit remember-on-PC setting: saves a supplied/entered sync passphrase
+/// only in Windows Credential Manager after the user opted in. The passphrase
+/// itself never enters settings, backups, Drive payloads or logs.
+fn remember_sync_passphrase_if_enabled(
+    settings: &DesktopSettings,
+    passphrase: &str,
+) -> Result<(), String> {
+    if settings.drive_remember_passphrase {
+        backup::store_sync_passphrase(passphrase)?;
+    }
+    Ok(())
+}
+
 fn resolve_backup_passphrase(
     backup: &BackupState,
     input: &str,
@@ -3449,6 +3587,7 @@ fn resolve_backup_passphrase(
     let passphrase = if input.is_empty() {
         backup
             .session_passphrase()
+            .or_else(backup::load_sync_passphrase)
             .ok_or_else(|| "Enter the backup passphrase first.".to_string())?
     } else {
         input.to_string()
@@ -3576,6 +3715,10 @@ fn apply_pending_legacy(app: &tauri::AppHandle, passphrase: &str) -> Result<(), 
     Ok(())
 }
 
+/// Run one explicit or scheduled sync, hold the single-sync guard across the
+/// operation, remember the passphrase only when opted in, and refresh the
+/// automatic schedule from the outcome (success resets failures; transient
+/// failures back off; auth/reconnect failures wait for the user).
 async fn perform_sync(
     app: tauri::AppHandle,
     input_passphrase: String,
@@ -3585,8 +3728,47 @@ async fn perform_sync(
         .try_state::<Arc<BackupState>>()
         .map(|state| state.inner().clone())
         .ok_or_else(|| "Backup state unavailable.".to_string())?;
-    let passphrase = resolve_backup_passphrase(&backup, &input_passphrase, remember)?;
-    let _guard = backup.begin_sync()?;
+    let settings = current_desktop_settings(&app)?;
+    let input_provided = !input_passphrase.trim().is_empty();
+    let passphrase = match resolve_backup_passphrase(&backup, &input_passphrase, remember) {
+        Ok(passphrase) => passphrase,
+        Err(error) => {
+            backup.note_auto_sync_failure(&settings, unix_now(), false);
+            return Err(error);
+        }
+    };
+    if input_provided || !backup::has_sync_passphrase() {
+        if let Err(error) = remember_sync_passphrase_if_enabled(&settings, &passphrase) {
+            backup.note_auto_sync_failure(&settings, unix_now(), false);
+            return Err(error);
+        }
+    }
+    let guard = backup.begin_sync()?;
+    let result = perform_sync_inner(app.clone(), backup.clone(), passphrase).await;
+    let latest_settings = current_desktop_settings(&app).unwrap_or(settings);
+    match &result {
+        Ok(_) => backup.note_auto_sync_success(&latest_settings, unix_now()),
+        Err(error) if error.contains("already in progress") => {}
+        Err(error) => {
+            let device_id = backup::device_id(&backup.app_data_dir);
+            let state = drive_sync::load_state(&backup.sync_state_path(), &device_id);
+            let reconnect = state.needs_reconnect
+                || error.contains("Reconnect Google Drive")
+                || error.contains("Connect Google Drive first");
+            backup.note_auto_sync_failure(&latest_settings, unix_now(), reconnect);
+        }
+    }
+    drop(guard);
+    let status = backup_status_view(&backup, &latest_settings);
+    let _ = app.emit("lekhok-backup-status", status);
+    result
+}
+
+async fn perform_sync_inner(
+    app: tauri::AppHandle,
+    backup: Arc<BackupState>,
+    passphrase: String,
+) -> Result<SyncRunResult, String> {
     let settings = current_desktop_settings(&app)?;
     let oauth = backup::resolve_oauth_client(&settings.drive_client_id, None)?;
     let client_id = oauth.client_id;
@@ -3734,11 +3916,14 @@ async fn perform_sync(
     })
 }
 
-/// Opt-in periodic backup while the writer enabled auto-sync and unlocked the
-/// passphrase for this session. Never runs implicitly on a fresh install.
+/// Opt-in automatic backup while the writer enabled auto-sync. Runs while the
+/// app is open or minimized to the tray, catches up shortly after startup when
+/// connected, folder-confirmed and unlocked (session memory or Credential
+/// Manager), uses the selected 1 / 5 / 15 / 30-minute interval, and backs off
+/// on transient failures. Never runs implicitly on a fresh install.
 fn spawn_backup_auto_sync(app: tauri::AppHandle, backup: Arc<BackupState>) {
     std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(60));
+        std::thread::sleep(Duration::from_secs(AUTO_SYNC_POLL_SECS));
         if QUITTING.load(Ordering::SeqCst) {
             break;
         }
@@ -3750,28 +3935,52 @@ fn spawn_backup_auto_sync(app: tauri::AppHandle, backup: Arc<BackupState>) {
             Err(_) => continue,
         };
         if !settings.drive_auto_sync {
+            backup.reset_auto_sync_schedule();
             continue;
         }
-        let Some(passphrase) = backup.session_passphrase() else {
+        let passphrase = backup.session_passphrase().or_else(|| {
+            if settings.drive_remember_passphrase {
+                backup::load_sync_passphrase()
+            } else {
+                None
+            }
+        });
+        let Some(passphrase) = passphrase else {
+            backup.set_next_auto_sync(None);
             continue;
         };
-        if backup::load_refresh_token().is_none() || backup.syncing.load(Ordering::SeqCst) {
+        if backup::load_refresh_token().is_none() {
+            backup.set_next_auto_sync(None);
             continue;
         }
         let device_id = backup::device_id(&backup.app_data_dir);
         let state = drive_sync::load_state(&backup.sync_state_path(), &device_id);
-        if state.scope != drive_sync::DRIVE_SCOPE
-            || state.account_key.is_none()
-            || state.needs_reconnect
-            || state.confirmed_folder_id.is_none()
-            || state.confirmed_folder_id != state.root_folder_id
-        {
+        let ready = state.scope == drive_sync::DRIVE_SCOPE
+            && state.account_key.is_some()
+            && !state.needs_reconnect
+            && state.confirmed_folder_id.is_some()
+            && state.confirmed_folder_id == state.root_folder_id;
+        if !ready {
+            backup.set_next_auto_sync(None);
             continue;
         }
-        let app_handle = app.clone();
-        tauri::async_runtime::spawn(async move {
-            let _ = perform_sync(app_handle, passphrase, false).await;
-        });
+        if backup.session_passphrase().is_none() {
+            backup.set_passphrase(Some(&passphrase));
+        }
+        let now = unix_now();
+        let due = match backup.next_auto_sync() {
+            Some(due) => due,
+            None => {
+                // Ready for the first time (startup catch-up or after settings
+                // changed): run on this poll instead of waiting a full interval.
+                backup.set_next_auto_sync(Some(now));
+                now
+            }
+        };
+        if now < due || backup.syncing.load(Ordering::SeqCst) {
+            continue;
+        }
+        let _ = tauri::async_runtime::block_on(perform_sync(app.clone(), passphrase, false));
     });
 }
 
@@ -3795,6 +4004,10 @@ fn backup_lock(
     desktop: State<'_, DesktopState>,
 ) -> BackupStatus {
     backup.set_passphrase(None);
+    backup.reset_auto_sync_schedule();
+    if let Err(error) = backup::clear_sync_passphrase() {
+        backup.set_last_error(Some(error));
+    }
     let settings = desktop
         .settings
         .lock()
@@ -3816,12 +4029,16 @@ fn backup_export(
     remember: bool,
 ) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
+    let input_provided = !passphrase.trim().is_empty();
     let passphrase = resolve_backup_passphrase(backup.inner().as_ref(), &passphrase, remember)?;
     let settings = desktop
         .settings
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
+    if input_provided || !backup::has_sync_passphrase() {
+        remember_sync_passphrase_if_enabled(&settings, &passphrase)?;
+    }
     let mut payload = {
         let engine = state
             .engine
@@ -3869,7 +4086,16 @@ fn backup_import(
     remember: bool,
 ) -> Result<Option<BackupRestoreResult>, String> {
     use tauri_plugin_dialog::DialogExt;
+    let input_provided = !passphrase.trim().is_empty();
     let passphrase = resolve_backup_passphrase(backup.inner().as_ref(), &passphrase, remember)?;
+    let settings = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+    if input_provided || !backup::has_sync_passphrase() {
+        remember_sync_passphrase_if_enabled(&settings, &passphrase)?;
+    }
     let Some(source) = window
         .dialog()
         .file()
@@ -3950,6 +4176,9 @@ async fn drive_connect(
     if let Some(existing) = local_state.account_key.as_deref() {
         if existing != prepared.account_key {
             let _ = backup::clear_refresh_token();
+            let _ = backup::clear_sync_passphrase();
+            backup.set_passphrase(None);
+            backup.reset_auto_sync_schedule();
             backup::clear_oauth_token_cache();
             return Err(
                 "This device is linked to a different Google account. Disconnect first, then connect the intended account."
@@ -4046,6 +4275,7 @@ async fn drive_confirm_folder(app: tauri::AppHandle) -> Result<BackupStatus, Str
     local.needs_reconnect = false;
     local.last_error = None;
     drive_sync::save_state(&state_path, &local)?;
+    backup.reset_auto_sync_schedule();
     backup.set_last_error(None);
     let status = backup_status_view(&backup, &settings);
     let _ = app.emit("lekhok-backup-status", status.clone());
@@ -4107,6 +4337,7 @@ async fn drive_check_folder(app: tauri::AppHandle) -> Result<BackupStatus, Strin
     local.needs_reconnect = false;
     local.last_error = None;
     drive_sync::save_state(&state_path, &local)?;
+    backup.reset_auto_sync_schedule();
     backup.set_last_error(None);
     let status = backup_status_view(&backup, &settings);
     let _ = app.emit("lekhok-backup-status", status.clone());
@@ -4143,11 +4374,14 @@ async fn drive_disconnect(app: tauri::AppHandle) -> Result<BackupStatus, String>
     .await
     .map_err(|error| format!("Google Drive disconnect task failed: {error}"))??;
     backup.set_passphrase(None);
+    backup.reset_auto_sync_schedule();
+    let clear_remembered = backup::clear_sync_passphrase();
     let device_id = backup::device_id(&backup.app_data_dir);
     let state_path = backup.sync_state_path();
     let mut local = drive_sync::load_state(&state_path, &device_id);
     local.reset_account_binding();
     drive_sync::save_state(&state_path, &local)?;
+    clear_remembered?;
     backup.set_last_error(None);
     let status = backup_status_view(&backup, &settings);
     let _ = app.emit("lekhok-backup-status", status.clone());
@@ -5247,6 +5481,8 @@ fn apply_desktop_settings(
     settings.enabled_apps = normalize_enabled_apps(settings.enabled_apps);
     settings.disabled_apps = normalize_enabled_apps(settings.disabled_apps);
     settings.drive_client_id = settings.drive_client_id.trim().chars().take(256).collect();
+    settings.drive_sync_interval_secs =
+        normalize_drive_sync_interval(settings.drive_sync_interval_secs);
     settings.settings_version = 3;
     // Per-app tone: keep only known styles for a valid app id. Neutral is the
     // default and is not stored.
@@ -5371,6 +5607,29 @@ fn apply_desktop_settings(
         .unwrap_or(false);
     if settings.gpu_offload != previous_gpu {
         runtime.set_gpu_enabled(settings.gpu_offload);
+    }
+    let previous_drive = desktop
+        .settings
+        .lock()
+        .map(|current| {
+            (
+                current.drive_remember_passphrase,
+                current.drive_auto_sync,
+                current.drive_sync_interval_secs,
+            )
+        })
+        .ok();
+    if let Some((previous_remember, previous_auto, previous_interval)) = previous_drive {
+        if previous_remember && !settings.drive_remember_passphrase {
+            backup::clear_sync_passphrase()?;
+        }
+        if let Some(backup_state) = app.try_state::<Arc<BackupState>>() {
+            if previous_auto != settings.drive_auto_sync
+                || previous_interval != settings.drive_sync_interval_secs
+            {
+                backup_state.reset_auto_sync_schedule();
+            }
+        }
     }
     if let Ok(mut current) = desktop.settings.lock() {
         *current = settings.clone();
@@ -5503,6 +5762,13 @@ fn desktop_shortcut_state() -> Vec<String> {
         format!("layout={}", label(&LAYOUT_SHORTCUT)),
         format!("force={}", label(&FORCE_SHORTCUT)),
         format!("meaning={}", label(&MEANING_SHORTCUT)),
+        "toggle=Ctrl+Alt+K".to_string(),
+        "pause=Ctrl+Alt+P".to_string(),
+        "review=Ctrl+Alt+F".to_string(),
+        "assist=Ctrl+Alt+A".to_string(),
+        "caret=Ctrl+Shift+Space".to_string(),
+        "grammar=Ctrl+Shift+G".to_string(),
+        "typo=Ctrl+Shift+T".to_string(),
     ]
 }
 
@@ -5654,6 +5920,7 @@ fn read_persisted_issues(app: &tauri::AppHandle) -> Vec<DesktopIssue> {
         .rev()
         .filter_map(|line| serde_json::from_str::<DesktopIssue>(line).ok())
         .map(normalize_issue)
+        .filter(|issue| issue_is_actionable(&issue.severity, &issue.action))
         .collect();
     issues.truncate(MAX_PERSISTED_ISSUES);
     issues
@@ -5667,7 +5934,9 @@ fn merged_issues(app: &tauri::AppHandle) -> Vec<DesktopIssue> {
     if let Ok(list) = ISSUES.lock() {
         for issue in list.iter().cloned() {
             let issue = normalize_issue(issue);
-            by_id.insert(issue.id.clone(), issue);
+            if issue_is_actionable(&issue.severity, &issue.action) {
+                by_id.insert(issue.id.clone(), issue);
+            }
         }
     }
     let mut issues: Vec<DesktopIssue> = by_id.into_values().collect();
@@ -5884,6 +6153,9 @@ async fn issue_report_now(
         .into_iter()
         .find(|issue| issue.id == issue_id)
         .ok_or_else(|| "That issue is no longer available. Refresh the list.".to_string())?;
+    if !issue_is_actionable(&issue.severity, &issue.action) {
+        return Err("Informational notices cannot be reported as issues.".to_string());
+    }
     let reports = read_issue_reports(&app);
     if let Some(record) = reports.get(&issue.id) {
         return Ok(LocalIssueView::from_issue(&issue, Some(record)));
@@ -6751,6 +7023,11 @@ fn main() {
                 .unwrap_or_else(|_| std::env::temp_dir().join("lekhok-backup"));
             let _ = std::fs::create_dir_all(&backup_dir);
             let backup_state = Arc::new(BackupState::new(backup_dir));
+            if settings.drive_auto_sync && settings.drive_remember_passphrase {
+                if let Some(passphrase) = backup::load_sync_passphrase() {
+                    backup_state.set_passphrase(Some(&passphrase));
+                }
+            }
             app.manage(backup_state.clone());
             let dictionary_state = dictionary::DictionaryState::new();
             dictionary_state.load_existing(app.handle());
@@ -7401,6 +7678,8 @@ mod shortcut_tests {
             theme: "emerald".into(),
             drive_client_id: "google-client-id-value".into(),
             drive_auto_sync: true,
+            drive_sync_interval_secs: 900,
+            drive_remember_passphrase: true,
             use_proxy: true,
             proxy_host: "192.168.1.10".into(),
             proxy_port: 8080,
@@ -7417,6 +7696,8 @@ mod shortcut_tests {
         for forbidden in [
             "driveClientId",
             "driveAutoSync",
+            "driveSyncIntervalSecs",
+            "driveRememberPassphrase",
             "google-client-id-value",
             "useProxy",
             "proxyHost",
@@ -7450,6 +7731,8 @@ mod shortcut_tests {
             "startWithWindows": true,
             "driveClientId": "attacker-client",
             "driveAutoSync": true,
+            "driveSyncIntervalSecs": 60,
+            "driveRememberPassphrase": true,
             "notARealSetting": true
         });
         assert!(merge_backup_settings(&mut settings, &backup));
@@ -7472,6 +7755,8 @@ mod shortcut_tests {
         assert!(!settings.start_with_windows);
         assert!(settings.drive_client_id.is_empty());
         assert!(!settings.drive_auto_sync);
+        assert_eq!(settings.drive_sync_interval_secs, 300);
+        assert!(!settings.drive_remember_passphrase);
 
         let invalid = serde_json::json!({
             "theme": "neon",
@@ -7594,5 +7879,72 @@ mod shortcut_tests {
             .id,
             "i-ok_1"
         );
+    }
+
+    #[test]
+    fn drive_sync_intervals_default_to_five_minutes_and_snap_to_presets() {
+        let settings = DesktopSettings::default();
+        assert_eq!(settings.drive_sync_interval_secs, 300);
+        assert!(!settings.drive_remember_passphrase);
+        assert_eq!(normalize_drive_sync_interval(0), 300);
+        assert_eq!(normalize_drive_sync_interval(60), 60);
+        assert_eq!(normalize_drive_sync_interval(299), 300);
+        assert_eq!(normalize_drive_sync_interval(600), 300);
+        assert_eq!(normalize_drive_sync_interval(1200), 900);
+        assert_eq!(normalize_drive_sync_interval(5000), 1800);
+        let legacy: DesktopSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.drive_sync_interval_secs, 300);
+        assert!(!legacy.drive_remember_passphrase);
+        let migrated = migrate_desktop_settings(DesktopSettings {
+            drive_sync_interval_secs: 700,
+            ..DesktopSettings::default()
+        });
+        assert_eq!(migrated.drive_sync_interval_secs, 900);
+    }
+
+    #[test]
+    fn auto_sync_retry_delay_grows_and_is_bounded_by_interval() {
+        assert_eq!(auto_sync_retry_delay(300, 1), 15);
+        assert_eq!(auto_sync_retry_delay(300, 2), 30);
+        assert_eq!(auto_sync_retry_delay(300, 3), 60);
+        assert_eq!(auto_sync_retry_delay(300, 5), 240);
+        assert_eq!(auto_sync_retry_delay(300, 6), 300);
+        assert_eq!(auto_sync_retry_delay(300, 50), 300);
+        assert_eq!(auto_sync_retry_delay(60, 4), 60);
+        assert!(AUTO_SYNC_POLL_SECS <= 10);
+    }
+
+    #[test]
+    fn informational_issue_notices_are_not_actionable() {
+        assert!(!issue_is_actionable("info", "details"));
+        assert!(!issue_is_actionable("warning", "details"));
+        assert!(!issue_is_actionable("info", "ai"));
+        assert!(issue_is_actionable("warning", "updates"));
+        assert!(issue_is_actionable("error", "ai"));
+    }
+
+    #[test]
+    fn shortcut_state_reports_configurable_and_fixed_labels() {
+        let state = desktop_shortcut_state();
+        for key in ["language=", "layout=", "force=", "meaning="] {
+            assert!(
+                state.iter().any(|item| item.starts_with(key)),
+                "missing {key} in {state:?}"
+            );
+        }
+        for expected in [
+            "toggle=Ctrl+Alt+K",
+            "pause=Ctrl+Alt+P",
+            "review=Ctrl+Alt+F",
+            "assist=Ctrl+Alt+A",
+            "caret=Ctrl+Shift+Space",
+            "grammar=Ctrl+Shift+G",
+            "typo=Ctrl+Shift+T",
+        ] {
+            assert!(
+                state.iter().any(|item| item == expected),
+                "missing {expected} in {state:?}"
+            );
+        }
     }
 }

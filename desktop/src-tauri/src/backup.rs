@@ -8,6 +8,9 @@
 //!   `app.lekhok.desktop` folder. Legacy hidden `drive.appdata` backups are
 //!   read only once for migration. The refresh token (and optional client
 //!   secret) live in Windows Credential Manager; access tokens stay in memory.
+//!   The optional remembered sync passphrase (opt-in) also lives only in
+//!   Credential Manager under a separate account; it is never written to
+//!   settings, backups, Drive payloads, diagnostics or logs.
 //! - The local profile is protected with Windows DPAPI through the core
 //!   `ProfileCipher` hook while keeping plaintext migration compatibility.
 //! - No AI key, log, field text, URL, path or token is ever included in the
@@ -53,6 +56,8 @@ const CREDENTIAL_SERVICE: &str = "app.lekhok.desktop.drive";
 const REFRESH_TOKEN_ACCOUNT: &str = "oauth-refresh-token";
 const CLIENT_SECRET_ACCOUNT: &str = "oauth-client-secret";
 const CLIENT_ID_ACCOUNT: &str = "oauth-client-id";
+const SYNC_PASSPHRASE_ACCOUNT: &str = "sync-passphrase";
+const MAX_SYNC_PASSPHRASE_CHARS: usize = 256;
 pub const MAX_BACKUP_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_DRIVE_RESPONSE_BYTES: u64 = 1024 * 1024;
 const PROFILE_MAGIC: &[u8] = b"LEKHOKENC1\n";
@@ -467,6 +472,92 @@ pub fn clear_refresh_token() -> Result<(), String> {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(error) => Err(format!("Could not clear the Google Drive session: {error}")),
     }
+}
+
+/// Narrow seam for the remembered sync passphrase so tests can exercise the
+/// validate/store/load/clear behavior without writing into the real vault.
+trait SecretStore {
+    fn set(&self, account: &str, value: &str) -> Result<(), String>;
+    fn get(&self, account: &str) -> Option<String>;
+    fn delete(&self, account: &str) -> Result<(), String>;
+}
+
+struct SystemSecretStore;
+
+impl SecretStore for SystemSecretStore {
+    fn set(&self, account: &str, value: &str) -> Result<(), String> {
+        credential_entry(account)?
+            .set_password(value)
+            .map_err(|error| {
+                format!("Could not save the sync passphrase in Windows Credential Manager: {error}")
+            })
+    }
+
+    fn get(&self, account: &str) -> Option<String> {
+        credential_entry(account)
+            .ok()?
+            .get_password()
+            .ok()
+            .filter(|value| !value.is_empty())
+    }
+
+    fn delete(&self, account: &str) -> Result<(), String> {
+        match credential_entry(account)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(error) => Err(format!(
+                "Could not clear the remembered sync passphrase: {error}"
+            )),
+        }
+    }
+}
+
+fn validate_sync_passphrase(passphrase: &str) -> Result<(), String> {
+    let count = passphrase.trim().chars().count();
+    if count == 0 {
+        return Err("Enter a sync passphrase.".into());
+    }
+    if count < MIN_PASSPHRASE_CHARS {
+        return Err(format!(
+            "Use a sync passphrase of at least {MIN_PASSPHRASE_CHARS} characters."
+        ));
+    }
+    if passphrase.chars().count() > MAX_SYNC_PASSPHRASE_CHARS {
+        return Err("The sync passphrase is too long to remember on this PC.".into());
+    }
+    Ok(())
+}
+
+fn store_sync_passphrase_in(store: &dyn SecretStore, passphrase: &str) -> Result<(), String> {
+    validate_sync_passphrase(passphrase)?;
+    store.set(SYNC_PASSPHRASE_ACCOUNT, passphrase)
+}
+
+fn load_sync_passphrase_in(store: &dyn SecretStore) -> Option<String> {
+    store
+        .get(SYNC_PASSPHRASE_ACCOUNT)
+        .filter(|value| !value.trim().is_empty())
+}
+
+fn clear_sync_passphrase_in(store: &dyn SecretStore) -> Result<(), String> {
+    store.delete(SYNC_PASSPHRASE_ACCOUNT)
+}
+
+/// Opt-in remembered sync passphrase in Windows Credential Manager. It is never
+/// written to desktop settings, backups, Drive snapshots, or logs.
+pub fn store_sync_passphrase(passphrase: &str) -> Result<(), String> {
+    store_sync_passphrase_in(&SystemSecretStore, passphrase)
+}
+
+pub fn load_sync_passphrase() -> Option<String> {
+    load_sync_passphrase_in(&SystemSecretStore)
+}
+
+pub fn has_sync_passphrase() -> bool {
+    load_sync_passphrase().is_some()
+}
+
+pub fn clear_sync_passphrase() -> Result<(), String> {
+    clear_sync_passphrase_in(&SystemSecretStore)
 }
 
 fn non_empty_trimmed(value: Option<&str>) -> Option<&str> {
@@ -1435,6 +1526,70 @@ pub fn merge_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::Mutex as TestMutex;
+
+    struct MemorySecretStore {
+        values: TestMutex<BTreeMap<String, String>>,
+    }
+
+    impl MemorySecretStore {
+        fn new() -> Self {
+            Self {
+                values: TestMutex::new(BTreeMap::new()),
+            }
+        }
+    }
+
+    impl SecretStore for MemorySecretStore {
+        fn set(&self, account: &str, value: &str) -> Result<(), String> {
+            self.values
+                .lock()
+                .unwrap()
+                .insert(account.to_string(), value.to_string());
+            Ok(())
+        }
+
+        fn get(&self, account: &str) -> Option<String> {
+            self.values.lock().unwrap().get(account).cloned()
+        }
+
+        fn delete(&self, account: &str) -> Result<(), String> {
+            self.values.lock().unwrap().remove(account);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn sync_passphrase_round_trips_in_secret_store_without_touching_settings() {
+        let store = MemorySecretStore::new();
+        assert!(store_sync_passphrase_in(&store, "").is_err());
+        assert!(store_sync_passphrase_in(&store, "short").is_err());
+        assert!(
+            store_sync_passphrase_in(&store, &"x".repeat(MAX_SYNC_PASSPHRASE_CHARS + 1)).is_err()
+        );
+        assert!(load_sync_passphrase_in(&store).is_none());
+
+        store_sync_passphrase_in(&store, "correct horse battery").unwrap();
+        assert_eq!(
+            load_sync_passphrase_in(&store).as_deref(),
+            Some("correct horse battery")
+        );
+        assert_eq!(
+            store
+                .values
+                .lock()
+                .unwrap()
+                .get(SYNC_PASSPHRASE_ACCOUNT)
+                .map(String::as_str),
+            Some("correct horse battery")
+        );
+
+        clear_sync_passphrase_in(&store).unwrap();
+        assert!(load_sync_passphrase_in(&store).is_none());
+        // Clearing an absent entry is a successful no-op.
+        clear_sync_passphrase_in(&store).unwrap();
+    }
 
     #[test]
     fn backup_envelope_round_trips_and_rejects_wrong_passphrase_or_tamper() {

@@ -501,6 +501,13 @@ impl UpdateError {
             )
         }
     }
+
+    /// Network/check/download/verify problems are expected and stay in status
+    /// and diagnostics only. Checksum, helper and permission failures indicate
+    /// a release/install defect worth reporting with sanitized stage details.
+    fn is_reportable(&self) -> bool {
+        matches!(self.stage, "checksum" | "permission" | "helper")
+    }
 }
 
 impl std::fmt::Display for UpdateError {
@@ -685,14 +692,16 @@ fn spawn_update_task(app: AppHandle, manual: bool) -> Result<(), String> {
             if manual {
                 let message = error.user_message();
                 emit_status(&app_for_thread, "error", &message, None, None);
-                report_issue(
-                    &app_for_thread,
-                    "update.failed",
-                    "warning",
-                    &error.issue_message(false),
-                    "updates",
-                    "",
-                );
+                if error.is_reportable() {
+                    report_issue(
+                        &app_for_thread,
+                        "update.failed",
+                        "warning",
+                        &error.issue_message(false),
+                        "updates",
+                        "",
+                    );
+                }
             } else {
                 let auto = auto_update_enabled(&app_for_thread);
                 let message = if auto {
@@ -704,7 +713,7 @@ fn spawn_update_task(app: AppHandle, manual: bool) -> Result<(), String> {
                     )
                 };
                 emit_status(&app_for_thread, "error", &message, None, None);
-                if auto {
+                if auto && error.is_reportable() {
                     report_issue(
                         &app_for_thread,
                         "update.failed",
@@ -921,6 +930,23 @@ href=\"https://github.com/rjruet/compilot-release/releases/tag/{tag}\"/>\
         assert!(!issue.contains("Check Network"));
         let automatic = error.issue_message(true);
         assert!(automatic.starts_with("Automatic update failed during download."));
+        assert!(!error.is_reportable());
+    }
+
+    #[test]
+    fn only_unexpected_update_stages_are_reportable() {
+        for stage in ["check", "download", "verify"] {
+            assert!(
+                !UpdateError::new(stage, "expected").is_reportable(),
+                "expected network/check stage {stage} must not be reportable"
+            );
+        }
+        for stage in ["checksum", "permission", "helper"] {
+            assert!(
+                UpdateError::new(stage, "unexpected").is_reportable(),
+                "install/release stage {stage} should remain reportable"
+            );
+        }
     }
 
     #[test]
