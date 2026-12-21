@@ -32,7 +32,9 @@ require `https://`.
 The UI has one **OpenCode** provider with **Zen** and **Go** lanes. Both lanes
 keep independent base URLs and model ids but share one Console API key. Other
 presets remain OpenRouter, OpenAI, Anthropic, Google, Groq, DeepSeek, Ollama,
-LM Studio and llama.cpp; choose **Custom** for anything else.
+LM Studio and llama.cpp; click **Custom** right after DeepSeek (or choose it in
+the dropdown) for a separate custom/local-server endpoint without changing the
+active local model pack.
 
 OpenCode model discovery uses:
 
@@ -57,8 +59,10 @@ Desktop → **AI actions** card:
 6. Select text in the editor, choose an action, press **Run on selection**.
 7. To use assist outside the editor, enable **Write anywhere** and its AI toggle.
 
-**Test** performs a tiny rewrite request so you can verify URL, model and key
-without using the editor. **Remove key** deletes it from the credential store.
+**Test** performs a tiny rewrite request against the configured endpoint shown
+in this card (including **Custom**, even when the editor's Run-with selector
+stays on a local pack) so you can verify URL, model and key without using the
+editor. **Remove key** deletes it from the credential store.
 
 ## Where the key lives
 
