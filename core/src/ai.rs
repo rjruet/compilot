@@ -785,27 +785,62 @@ fn validate_base_url(base: &str) -> Result<(), AiError> {
     let is_https = lower.starts_with("https://");
     if !is_http && !is_https {
         return Err(AiError::InvalidConfig(
-            "The base URL must start with https:// (or http:// for a local server).".to_string(),
+            "The base URL must start with https:// (or http:// for a loopback or private LAN server)."
+                .to_string(),
         ));
     }
-    if is_http && !is_local_base(base) {
+    if is_http && !is_local_or_private_base(base) {
         return Err(AiError::InvalidConfig(
-            "Plain http:// is only allowed for a local server. Use https:// for a remote endpoint."
+            "Plain http:// is only allowed for a loopback or private LAN server. Use https:// for a remote endpoint."
                 .to_string(),
         ));
     }
     Ok(())
 }
 
-fn is_local_base(base: &str) -> bool {
+/// Extract an authority host without accepting URL credentials. Loopback and
+/// RFC1918 private IPv4 hosts are local-network endpoints; public hosts still
+/// require HTTPS for requests.
+fn base_host(base: &str) -> Option<String> {
     let lower = base.trim().to_ascii_lowercase();
-    let host = lower
-        .trim_start_matches("http://")
-        .trim_start_matches("https://")
-        .split(['/', ':', '?'])
-        .next()
-        .unwrap_or("");
-    matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "::1")
+    let rest = lower
+        .strip_prefix("http://")
+        .or_else(|| lower.strip_prefix("https://"))?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    if let Some(v6) = authority.strip_prefix('[') {
+        return v6.split(']').next().map(str::to_string);
+    }
+    let host = if authority.matches(':').count() == 1 {
+        authority.split(':').next()?
+    } else {
+        authority
+    };
+    Some(host.to_string())
+}
+
+fn is_local_or_private_base(base: &str) -> bool {
+    let Some(host) = base_host(base) else {
+        return false;
+    };
+    if host == "localhost" || host == "::1" {
+        return true;
+    }
+    let Ok(ip) = host.parse::<std::net::Ipv4Addr>() else {
+        return false;
+    };
+    let [a, b, _, _] = ip.octets();
+    a == 127 || a == 10 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168)
+}
+
+/// OpenAI-compatible loopback/private-LAN servers may accept keyless requests.
+/// Public or non-OpenAI-compatible endpoints keep the key requirement.
+pub fn endpoint_accepts_keyless(config: &AiConfig) -> bool {
+    config.provider == AiProvider::Other
+        && config.format == ApiFormat::OpenAiCompatible
+        && is_local_or_private_base(config.active_base_url())
 }
 
 fn instruction_for(action: AiAction, custom: Option<&str>) -> Result<String, AiError> {
@@ -1318,7 +1353,9 @@ pub fn list_models_with_session(
     } else {
         parse_models(&body)?
     };
-    if config.format == ApiFormat::OpenAiCompatible && is_local_base(config.active_base_url()) {
+    if config.format == ApiFormat::OpenAiCompatible
+        && is_local_or_private_base(config.active_base_url())
+    {
         for model in &mut models {
             model.free = Some(true);
         }
@@ -2094,6 +2131,42 @@ mod tests {
     }
 
     #[test]
+    fn private_lan_endpoints_allow_http_and_keyless_requests() {
+        for base in [
+            "http://192.168.38.208:8080/v1",
+            "http://10.1.2.3:8081/v1",
+            "http://172.16.0.5:8082/v1",
+        ] {
+            let config = cfg(ApiFormat::OpenAiCompatible, base);
+            assert!(endpoint_accepts_keyless(&config), "{base}");
+            let prepared = prepare(&config, "", &request(AiAction::Rewrite, "hi"))
+                .expect("keyless private LAN request");
+            assert_eq!(prepared.url, format!("{base}/chat/completions"));
+            assert!(!prepared
+                .headers
+                .iter()
+                .any(|(name, _)| name == "Authorization"));
+        }
+
+        let config = cfg(ApiFormat::OpenAiCompatible, "http://192.168.38.208:8080/v1");
+        let keyed =
+            prepare(&config, "local-key", &request(AiAction::Rewrite, "hi")).expect("keyed");
+        assert!(keyed
+            .headers
+            .iter()
+            .any(|(name, value)| name == "Authorization" && value == "Bearer local-key"));
+
+        assert!(!endpoint_accepts_keyless(&cfg(
+            ApiFormat::OpenAiCompatible,
+            "https://api.example.com/v1"
+        )));
+        assert!(!endpoint_accepts_keyless(&cfg(
+            ApiFormat::Anthropic,
+            "http://192.168.38.208:8080/v1"
+        )));
+    }
+
+    #[test]
     fn streaming_is_opt_in_and_only_for_openai_compatible() {
         let config = cfg(ApiFormat::OpenAiCompatible, "http://localhost:11434/v1");
         let plain = prepare(&config, "", &request(AiAction::Rewrite, "hi")).expect("plain");
@@ -2482,9 +2555,42 @@ mod tests {
         let parsed = parse_models(r#"{"data":[{"id":"llama3.2","name":"Llama 3.2"}]}"#).unwrap();
         assert_eq!(parsed[0].name, "Llama 3.2");
         assert!(parsed[0].free.is_none());
-        assert!(is_local_base("http://localhost:11434/v1"));
-        assert!(is_local_base("http://127.0.0.1:1234/v1"));
-        assert!(!is_local_base("https://opencode.ai/zen/v1"));
+        assert!(is_local_or_private_base("http://localhost:11434/v1"));
+        assert!(is_local_or_private_base("http://127.0.0.1:1234/v1"));
+        assert!(is_local_or_private_base("http://192.168.38.208:8080/v1"));
+        assert!(!is_local_or_private_base("https://opencode.ai/zen/v1"));
+        assert!(!is_local_or_private_base("http://example.com/v1"));
+    }
+
+    #[test]
+    fn base_url_http_policy_allows_only_loopback_and_private_lan() {
+        for base in [
+            "http://localhost:11434/v1",
+            "http://127.0.0.1:1234/v1",
+            "http://127.5.6.7:1234/v1",
+            "http://[::1]:8080/v1",
+            "http://10.1.2.3:8081/v1",
+            "http://172.16.0.5:8082/v1",
+            "http://172.31.255.254:8082/v1",
+            "http://192.168.38.208:8080/v1",
+            "https://api.example.com/v1",
+        ] {
+            assert!(validate_base_url(base).is_ok(), "expected accepted: {base}");
+        }
+        for base in [
+            "http://8.8.8.8/v1",
+            "http://example.com/v1",
+            "http://172.15.0.1/v1",
+            "http://172.32.0.1/v1",
+            "http://192.169.0.1/v1",
+            "http://192.168.38.208.evil.test/v1",
+            "http://user@192.168.38.208:8080/v1",
+        ] {
+            assert!(
+                validate_base_url(base).is_err(),
+                "expected rejected: {base}"
+            );
+        }
     }
 
     #[test]

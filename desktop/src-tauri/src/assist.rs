@@ -7292,7 +7292,7 @@ fn run_ai(
         return None;
     }
     let key = read_ai_key().unwrap_or_default();
-    if key.trim().is_empty() {
+    if key.trim().is_empty() && !ai::endpoint_accepts_keyless(&config) {
         trace("AI skipped: no key in Credential Manager");
         return None;
     }
@@ -13402,5 +13402,13 @@ mod tests {
         assert!(should_request_auto_ai(true, false));
         assert!(!should_request_auto_ai(true, true));
         assert!(!should_request_auto_ai(false, false));
+    }
+
+    #[test]
+    fn keyless_private_lan_ghost_ai_is_allowed() {
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        assert!(
+            source.contains("if key.trim().is_empty() && !ai::endpoint_accepts_keyless(&config)")
+        );
     }
 }

@@ -1,8 +1,15 @@
 # Lekhok — all-platform tested checklist
 
-**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-19; **latest live matrix:** 2026-12-12.
+**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-21; **latest live matrix:** 2026-12-12.
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
+
+## 2026-12-21 - Private LAN OpenAI-compatible AI endpoints + keyless local servers
+
+- [x] Core URL policy/tests: loopback + RFC1918 private IPv4 (`10/8`, `172.16/12`, `192.168/16`) plain HTTP accepted; public HTTP, lookalike/private-suffix hostnames, URL credentials, and non-HTTP(S) schemes rejected; `endpoint_accepts_keyless` for OpenAI-compatible `Other` local/private endpoints; optional keys still sent as Bearer; non-OpenAI formats unchanged. Core `--all-targets` **215 passed / 2 ignored** (+2); `predict_bench` 640 calls / 210 non-empty / 0 blocked (p50 **0.1480 ms** / p95 **0.1856 ms** / mean **0.1296 ms**); mobile core **162 passed**.
+- [x] Desktop keyless + UI warning: `desktop_test_ai` and ghost/assist `run_ai` allow keyless private/loopback OpenAI-compatible calls; `isLocalBase`/`isPrivateLanBase` mirror range checks; Settings labels private servers **Private network server · no key needed**, shows **Private network** summary, and warns LAN HTTP is unencrypted/trusted-network-only. Desktop Rust **217 passed / 5 ignored** (+2); npm build + **108 tests** (+1); fmt PASS.
+- [x] Full local gate: bench **10 + 1 tests** + `--check` PASS (175 samples p50 **0.002 ms** / p95 **0.004 ms** / p99 **0.013 ms**; typos/grammar 100%, LID 99.1%, next-word 0.0%), `langpacks` PASS (20 packs / 60 cases / 238 tokens, 100%/100%), `ablation` PASS (0.0 delta); FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed** + release DLL; caret **23 passed / 2 ignored**; Android 3-ABI core rebuilt (`-SkipBindings`), `android/core-artifacts.json` synced/core sync PASS, **33 JVM tests passed**, `:app:assembleDebug` + `:app:assembleDebugAndroidTest` BUILD SUCCESSFUL (JDK 21, debug APK 18,906,041 bytes), privacy guard PASS; contrast **174 pairs / 0 below / 12 manual review PASS**; `verify-version` PASS (`0.1.32-preview`, `version_code=132`); debug desktop exe rebuilt (`28,976,640` bytes).
+- [ ] Live network/server verification pending: `192.168.38.208:8080-8082` unreachable from `192.168.0.100` (ping/connect/GET timeouts). Once VPN/route is available: verify `/v1/models`, exact IDs `qwen3.8`, `lfm3:1.7b-q4_K_M`, `minicpm5-2b:128k`, `/v1/chat/completions`, Find models/Test, explicit action, ghost/assist and meaning fallback, optional key and Qwen3.8 reasoning behavior. No workflow **Verified**; `v0.1.32-preview` unchanged; no release/tag.
 
 ## 2026-12-19 - v0.1.32-preview release prep
 

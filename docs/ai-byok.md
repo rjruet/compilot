@@ -19,12 +19,15 @@ endpoint, and press **Run on selection**.
 | `openai_compatible` | `https://api.groq.com/openai/v1` | `{base}/chat/completions` | `Authorization: Bearer <key>` |
 | `openai_compatible` | `http://localhost:11434/v1` (Ollama) | `{base}/chat/completions` | optional / dummy |
 | `openai_compatible` | `http://localhost:1234/v1` (LM Studio) | `{base}/chat/completions` | optional / dummy |
+| `openai_compatible` | `http://192.168.x.x:8080/v1` (private LAN server) | `{base}/chat/completions` | optional; omitted when blank |
 | `anthropic` | `https://api.anthropic.com/v1` | `{base}/messages` | `x-api-key` + `anthropic-version` |
 | `google` | `https://generativelanguage.googleapis.com/v1beta` | `{base}/models/{model}:generateContent` | `x-goog-api-key` |
 
 Base URLs without a trailing `/v1` are normalized. Plain `http://` is accepted
-**only** for loopback hosts (`localhost`, `127.0.0.1`) so local models work while
-remote keys are never sent in cleartext.
+**only** for loopback hosts (`localhost`, loopback IP) or RFC1918 private LAN
+IPv4 addresses (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`). LAN HTTP is
+unencrypted and should be used only on a trusted network; public endpoints
+require `https://`.
 
 The UI has one **OpenCode** provider with **Zen** and **Go** lanes. Both lanes
 keep independent base URLs and model ids but share one Console API key. Other
@@ -142,9 +145,10 @@ model:   qwen2.5:7b                     (any model you have pulled)
 key:     ollama                         (any non-empty string, or leave empty)
 ```
 
-The AI card requires a key only for remote endpoints; local ones are allowed
-with an empty key. Everything then stays on the machine — the only outbound
-call this product can make is to an endpoint you configured yourself.
+The AI card accepts an empty key for OpenAI-compatible endpoints on loopback or
+a private LAN address; an optional key is still sent as `Authorization: Bearer`.
+Public endpoints still require HTTPS and their key. Typing never calls an
+endpoint; only configured explicit actions or opt-in AI passes do.
 
 ## Android
 

@@ -5825,10 +5825,46 @@ const AI_PRESETS = {
         modelPlaceholder: "e.g. deepseek-chat",
     },
 };
+function ipv4Octets(host) {
+    const parts = host.split(".");
+    if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part))) {
+        return null;
+    }
+    const octets = parts.map(Number);
+    return octets.every((part) => part >= 0 && part <= 255) ? octets : null;
+}
+function isPrivateIpv4(octets) {
+    const [a, b] = octets;
+    return (a === 10 ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168));
+}
 function isLocalBase(baseUrl) {
     try {
-        const host = new URL(baseUrl).hostname;
-        return host === "localhost" || host === "127.0.0.1" || host === "::1";
+        const url = new URL(baseUrl);
+        if (url.protocol !== "http:" && url.protocol !== "https:")
+            return false;
+        if (url.username || url.password)
+            return false;
+        const host = url.hostname.toLowerCase();
+        if (host === "localhost" || host === "::1" || host === "[::1]")
+            return true;
+        const octets = ipv4Octets(host);
+        return octets !== null && (octets[0] === 127 || isPrivateIpv4(octets));
+    }
+    catch {
+        return false;
+    }
+}
+function isPrivateLanBase(baseUrl) {
+    try {
+        const url = new URL(baseUrl);
+        if (url.protocol !== "http:" && url.protocol !== "https:")
+            return false;
+        if (url.username || url.password)
+            return false;
+        const octets = ipv4Octets(url.hostname.toLowerCase());
+        return octets !== null && isPrivateIpv4(octets);
     }
     catch {
         return false;
@@ -5892,7 +5928,8 @@ function updateAiSummary(config) {
         return;
     }
     const preset = detectPreset(config);
-    const label = AI_PRESETS[preset]?.label ?? "Custom";
+    const label = AI_PRESETS[preset]?.label ??
+        (isPrivateLanBase(config.baseUrl) ? "Private network" : "Custom");
     const local = AI_PRESETS[preset]?.local ?? isLocalBase(config.baseUrl);
     const state = !config.enabled
         ? "off"
@@ -5981,7 +6018,9 @@ function renderAiConfig(config) {
     aiKeyState.textContent = config.keyPresent
         ? `Key saved · ${config.keyHint || "credential manager"}`
         : local
-            ? "Local server · no key needed"
+            ? isPrivateLanBase(config.baseUrl)
+                ? "Private network server · no key needed"
+                : "Local server · no key needed"
             : "No key saved";
     markPresetChips(preset);
     updateAiProviderUi();
