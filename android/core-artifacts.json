@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Recorded by scripts/check-android-core-sync.mjs --update. Android .so hashes remain unchanged; the source fingerprint excludes core/src/ai.rs because core-ffi builds lekhok-core with default-features=false. Rebuild and run FullCorpusInstrumentedTest when Android-linked sources or the artifacts themselves change.",
-  "recorded_at": "2026-12-19",
+  "recorded_at": "2026-12-21",
   "core_version": "0.1.32-preview",
   "source_sha256": "d5566f51ce388ecb13f0e4b26f7e9289ce53b769db72ae97217e333668e30164",
   "source_files": 27,

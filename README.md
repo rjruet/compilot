@@ -234,9 +234,9 @@ flowchart LR
 **Goal:** Connect Lekhok to a cloud BYOK provider or local server safely.
 
 1. Open Settings → **Cloud AI Model and BYOK**.
-2. Pick a provider/format: OpenCode Zen/Go, OpenRouter, OpenAI, Anthropic, Google, DeepSeek, Ollama, LM Studio, llama.cpp or Custom.
-3. Fill base URL and model; OpenCode lanes keep separate URLs/models.
-4. Enter the key and **Save config**. The key goes to Windows Credential Manager; only a masked hint remains in config.
+2. Pick a provider/format: OpenCode Zen/Go, OpenRouter, OpenAI, Anthropic, Google, DeepSeek, Ollama, LM Studio, llama.cpp or Custom. For a local/private OpenAI-compatible server choose **Custom** and format **OpenAI-compatible**, then enter its `/v1` base URL; plain `http://` is allowed only for loopback or private LAN IPv4 addresses and is unencrypted on a trusted LAN only.
+3. Fill base URL and model; OpenCode lanes keep separate URLs/models. Private/loopback OpenAI-compatible endpoints may leave the key blank; otherwise enter the key.
+4. **Save config**. Keys go to Windows Credential Manager; only a masked hint remains in config.
 5. Optionally enable **Use proxy** under Network & Proxy, enter host/port, run **Test proxy**, then **Test AI** back in Cloud AI Model and BYOK. Tick **Enable AI actions** under Lekhok AI settings when ready; **Remove key** deletes the credential.
 
 ```mermaid

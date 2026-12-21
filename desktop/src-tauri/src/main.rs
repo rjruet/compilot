@@ -6062,7 +6062,7 @@ fn desktop_test_ai(app: tauri::AppHandle) -> Result<String, String> {
         return Err("No cloud model is selected.".to_string());
     }
     let key = read_ai_key().unwrap_or_default();
-    if key.trim().is_empty() {
+    if key.trim().is_empty() && !ai::endpoint_accepts_keyless(&config) {
         return Err("No API key in Credential Manager.".to_string());
     }
     let request = AiActionRequest {
@@ -8332,5 +8332,22 @@ mod shortcut_tests {
                 "missing {expected} in {state:?}"
             );
         }
+    }
+
+    #[test]
+    fn keyless_private_lan_endpoint_is_accepted_by_test_ai_policy() {
+        let config = AiConfig {
+            enabled: true,
+            provider: lekhok_core::ai::AiProvider::Other,
+            format: lekhok_core::ai::ApiFormat::OpenAiCompatible,
+            base_url: "http://192.168.38.208:8080/v1".into(),
+            model: "qwen3.8".into(),
+            ..AiConfig::default()
+        };
+        assert!(ai::endpoint_accepts_keyless(&config));
+        let source = include_str!("main.rs").replace("\r\n", "\n");
+        assert!(
+            source.contains("if key.trim().is_empty() && !ai::endpoint_accepts_keyless(&config)")
+        );
     }
 }

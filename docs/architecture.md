@@ -128,7 +128,7 @@ Both send `Authorization: Bearer`, an identifiable User-Agent and a stable
 | `anthropic` | `POST {base}/messages` | `x-api-key`, `anthropic-version` |
 | `google` | `POST {base}/models/{model}:generateContent` | `x-goog-api-key` header |
 
-- Arbitrary base URL; `http://` allowed only for loopback hosts (Ollama, LM Studio).
+- Arbitrary base URL; `http://` allowed only for loopback hosts or RFC1918 private LAN IPv4 addresses (`10/8`, `172.16/12`, `192.168/16`). Public endpoints require HTTPS; LAN HTTP is unencrypted and is an explicit user choice.
 - The key is read at call time from Windows Credential Manager (service
   `app.lekhok.desktop`, account `opencode-api-key`), with a `LEKHOK_AI_KEY` env
   fallback for development. Legacy `ai-api-key` credentials migrate only after a

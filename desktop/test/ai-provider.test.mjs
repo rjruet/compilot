@@ -43,3 +43,27 @@ test("AI connectivity retries transient failures and keeps a calm retry state", 
   assert.match(main, /aiStatus\.textContent = `Last failed: \$\{formatAiError\(error\)\}`/);
   assert.match(main, /failed \? "Retry" : "Test"/);
 });
+
+test("private LAN OpenAI-compatible endpoints allow keyless plain HTTP", () => {
+  const assist = readFileSync(new URL("../src-tauri/src/assist.rs", import.meta.url), "utf8");
+  const rustMain = readFileSync(new URL("../src-tauri/src/main.rs", import.meta.url), "utf8");
+  assert.match(coreAi, /fn base_host\(base: &str\)/);
+  assert.match(coreAi, /fn is_local_or_private_base\(base: &str\)/);
+  assert.match(coreAi, /pub fn endpoint_accepts_keyless\(config: &AiConfig\)/);
+  assert.match(coreAi, /if is_http && !is_local_or_private_base\(base\)/);
+  assert.match(coreAi, /16\.\.=31/);
+  assert.match(coreAi, /b == 168/);
+  assert.match(coreAi, /Plain http:\/\/ is only allowed for a loopback or private LAN server/);
+  assert.match(coreAi, /private_lan_endpoints_allow_http_and_keyless_requests/);
+  assert.match(coreAi, /config\.provider == AiProvider::Other/);
+  assert.match(assist, /if key\.trim\(\)\.is_empty\(\) && !ai::endpoint_accepts_keyless\(&config\)/);
+  assert.match(rustMain, /if key\.trim\(\)\.is_empty\(\) && !ai::endpoint_accepts_keyless\(&config\)/);
+  assert.match(main, /function ipv4Octets\(host: string\)/);
+  assert.match(main, /function isPrivateLanBase\(baseUrl: string\)/);
+  assert.match(main, /b >= 16 && b <= 31/);
+  assert.match(main, /b === 168/);
+  assert.match(main, /Private network server · no key needed/);
+  assert.match(index, /LAN HTTP is unencrypted/);
+  assert.match(index, /private-network server/);
+  assert.match(index, /Public endpoints require <code>https:\/\/<\/code>/);
+});
