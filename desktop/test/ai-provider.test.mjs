@@ -67,3 +67,28 @@ test("private LAN OpenAI-compatible endpoints allow keyless plain HTTP", () => {
   assert.match(index, /private-network server/);
   assert.match(index, /Public endpoints require <code>https:\/\/<\/code>/);
 });
+
+test("Custom endpoint chip follows DeepSeek and keeps its own URL and model", () => {
+  assert.match(
+    index,
+    /data-preset="deepseek">DeepSeek<\/button>\s*<button class="chip" type="button" data-preset="custom">Custom<\/button>/,
+  );
+  assert.match(
+    main,
+    /if \(key === "custom"\) \{\s*aiConfig = collectAiConfig\(\);\s*aiPreset\.value = "custom";\s*aiConfig\.provider = "other";[\s\S]*?if \(customEndpointDraft\.baseUrl\) \{\s*aiConfig\.baseUrl = customEndpointDraft\.baseUrl;\s*aiConfig\.model = customEndpointDraft\.model;\s*aiBaseUrl\.value = aiConfig\.baseUrl;\s*aiModel\.value = aiConfig\.model;\s*\}[\s\S]*?markPresetChips\("custom"\);[\s\S]*?return;\s*\}\s*customPresetActive = false;/,
+  );
+  assert.match(
+    main,
+    /customPresetActive && config\.provider === "other" \? "custom" : detectPreset\(config\)/,
+  );
+  assert.match(main, /aiBaseUrl\.value = config\.baseUrl;/);
+  assert.match(main, /no key is needed/);
+  assert.match(
+    main,
+    /if \(aiSource\.value === "lekhokmodel" && aiPreset\.value !== "custom"\)/,
+  );
+  assert.doesNotMatch(
+    main,
+    /if \(key === "custom"\)[\s\S]{0,700}aiConfig\.baseUrl = preset\.baseUrl/,
+  );
+});

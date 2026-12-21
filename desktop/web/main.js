@@ -5871,6 +5871,8 @@ function isPrivateLanBase(baseUrl) {
     }
 }
 let aiConfig = defaultAiConfig();
+let customEndpointDraft = { baseUrl: "", model: "" };
+let customPresetActive = false;
 let lastAiOutput = "";
 let aiInsertedTexts = [];
 function rememberAiInserted(snippet) {
@@ -5927,7 +5929,7 @@ function updateAiSummary(config) {
         aiSummary.textContent = "Not configured";
         return;
     }
-    const preset = detectPreset(config);
+    const preset = customPresetActive && config.provider === "other" ? "custom" : detectPreset(config);
     const label = AI_PRESETS[preset]?.label ??
         (isPrivateLanBase(config.baseUrl) ? "Private network" : "Custom");
     const local = AI_PRESETS[preset]?.local ?? isLocalBase(config.baseUrl);
@@ -5962,6 +5964,45 @@ function updateAiProviderUi() {
     aiLaneGo.setAttribute("aria-pressed", String(aiConfig.opencodeLane === "go"));
 }
 function applyPreset(key) {
+    const leavingCustom = customPresetActive || detectPreset(collectAiConfig()) === "custom";
+    if (leavingCustom) {
+        const draftBase = aiBaseUrl.value.trim().replace(/\/+$/, "");
+        if (draftBase) {
+            customEndpointDraft = { baseUrl: draftBase, model: aiModel.value.trim() };
+        }
+    }
+    if (key === "custom") {
+        aiConfig = collectAiConfig();
+        aiPreset.value = "custom";
+        aiConfig.provider = "other";
+        aiConfig.format = aiFormat.value;
+        if (customEndpointDraft.baseUrl) {
+            aiConfig.baseUrl = customEndpointDraft.baseUrl;
+            aiConfig.model = customEndpointDraft.model;
+            aiBaseUrl.value = aiConfig.baseUrl;
+            aiModel.value = aiConfig.model;
+        }
+        customPresetActive = true;
+        aiModel.placeholder = "model id";
+        aiEnabled.checked = true;
+        aiConfig.enabled = true;
+        const local = isLocalBase(aiConfig.baseUrl) || isPrivateLanBase(aiConfig.baseUrl);
+        aiKeyState.textContent = local
+            ? isPrivateLanBase(aiConfig.baseUrl)
+                ? "Private network server · no key needed"
+                : "Local server · no key needed"
+            : aiConfig.keyPresent
+                ? `Key saved · ${aiConfig.keyHint || "credential manager"}`
+                : "No key saved";
+        aiStatus.textContent = local
+            ? "Custom endpoint selected. Enter its Base URL and model, then Find models or Test; no key is needed for a local server."
+            : "Custom endpoint selected. Enter Base URL and model, add a key if required, then Save config or Test.";
+        markPresetChips("custom");
+        updateAiProviderUi();
+        updateAiSummary(aiConfig);
+        return;
+    }
+    customPresetActive = false;
     const preset = AI_PRESETS[key];
     if (!preset) {
         aiBaseUrl.focus();
@@ -6001,7 +6042,15 @@ function applyPreset(key) {
 }
 function renderAiConfig(config) {
     aiConfig = config;
-    const preset = detectPreset(config);
+    const detected = detectPreset(config);
+    const preset = customPresetActive && config.provider === "other" ? "custom" : detected;
+    if (preset === "custom") {
+        customPresetActive = true;
+        customEndpointDraft = { baseUrl: config.baseUrl, model: config.model };
+    }
+    else {
+        customPresetActive = false;
+    }
     aiPreset.value = preset;
     aiFormat.value = config.format;
     aiBaseUrl.value = config.baseUrl;
@@ -6015,13 +6064,20 @@ function renderAiConfig(config) {
     aiEnabled.checked = config.enabled;
     aiKey.value = "";
     const local = AI_PRESETS[preset]?.local ?? isLocalBase(config.baseUrl);
-    aiKeyState.textContent = config.keyPresent
-        ? `Key saved · ${config.keyHint || "credential manager"}`
-        : local
-            ? isPrivateLanBase(config.baseUrl)
-                ? "Private network server · no key needed"
-                : "Local server · no key needed"
-            : "No key saved";
+    if (preset === "custom" && local) {
+        aiKeyState.textContent = isPrivateLanBase(config.baseUrl)
+            ? "Private network server · no key needed"
+            : "Local server · no key needed";
+    }
+    else {
+        aiKeyState.textContent = config.keyPresent
+            ? `Key saved · ${config.keyHint || "credential manager"}`
+            : local
+                ? isPrivateLanBase(config.baseUrl)
+                    ? "Private network server · no key needed"
+                    : "Local server · no key needed"
+                : "No key saved";
+    }
     markPresetChips(preset);
     updateAiProviderUi();
     updateAiSummary(config);
@@ -6575,7 +6631,7 @@ async function testAi() {
             text: "Lekhok connectivity test.",
             instruction: null,
         };
-        if (aiSource.value === "lekhokmodel") {
+        if (aiSource.value === "lekhokmodel" && aiPreset.value !== "custom") {
             const result = await invoke("local_model_run", { request });
             aiStatus.textContent = `Local model ready · ${result.model} · ${result.latencyMs} ms`;
             await loadLocalPacks(false);
