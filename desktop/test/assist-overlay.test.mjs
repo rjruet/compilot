@@ -3,31 +3,50 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const overlay = readFileSync(new URL("../web/assist.html", import.meta.url), "utf8");
-const assistRust = readFileSync(new URL("../src-tauri/src/assist.rs", import.meta.url), "utf8");
+const styles = readFileSync(new URL("../web/styles.css", import.meta.url), "utf8");
 const index = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+const assistRust = readFileSync(new URL("../src-tauri/src/assist.rs", import.meta.url), "utf8");
 
-test("assist overlay renders source, final secondary AI alternate and fix states", () => {
-  for (const id of [
-    "ghost",
-    "text",
-    "source",
-    "alt",
-    "secondary",
-    "secondarySource",
-    "secondaryText",
-    "chips",
-  ]) {
+test("assist overlay renders an inline faint ghost and a top-caret source badge", () => {
+  for (const id of ["ghost", "text", "sourceBadge", "chips"]) {
     assert.match(overlay, new RegExp(`id="${id}"`));
   }
-  assert.match(overlay, /payload\.secondary/);
-  assert.match(overlay, /AI fix/);
-  assert.doesNotMatch(overlay, /drafting…/);
-  assert.match(overlay, /secondary\.dataset\.state/);
-  assert.match(overlay, /SOURCES/);
+  assert.match(overlay, /GHOST_COLORS/);
+  assert.match(overlay, /sourceKind\(payload\.source\)/);
+  assert.match(overlay, /text\.style\.fontWeight = "400"/);
+  assert.match(overlay, /Number\(payload\.lineHeightPx\)/);
+  assert.match(overlay, /ghost\.style\.lineHeight = lineHeight \+ "px"/);
+  assert.match(overlay, /payload\.badgeLeft/);
+  assert.match(overlay, /Number\(payload\.ghostWidth\)/);
   assert.match(overlay, /payload\.chips/);
   assert.match(overlay, /chip\.active/);
-  assert.match(overlay, /Number\(payload\.ghostWidth\)/);
+  assert.match(overlay, /"local-fix"/);
+  assert.match(overlay, /"\[ " \+ \(chip\.label/);
+  // The old inline source pill, alternate counter, key hint, and secondary
+  // line are gone from the ghost so it matches the playground inline suffix.
+  assert.doesNotMatch(overlay, /id="secondary"/);
+  assert.doesNotMatch(overlay, /id="source"/);
+  assert.doesNotMatch(overlay, /id="alt"/);
+  assert.doesNotMatch(overlay, /id="key"/);
+  assert.doesNotMatch(overlay, /Tab to fix|acceptLabel/);
+});
+
+test("ghost colors are faint and regular weight in both overlay and playground", () => {
+  assert.match(overlay, /rgba\(15, 23, 42, 0\.30\)/);
+  assert.match(overlay, /rgba\(248, 250, 252, 0\.32\)/);
+  for (const source of [overlay, main]) {
+    assert.match(source, /rgba\(13, 148, 136, 0\.40\)/);
+    assert.match(source, /rgba\(45, 212, 191, 0\.36\)/);
+    assert.match(source, /rgba\(225, 29, 72, 0\.36\)/);
+  }
+  assert.match(styles, /\.ghost-suffix\s*\{[^}]*font-weight:\s*400/);
+  assert.match(styles, /--ghost-color,\s*var\(--ghost\)/);
+  assert.match(main, /applyGhostPreviewAppearance/);
+  assert.match(main, /--ghost-color/);
+  assert.match(main, /--ghost-strength/);
+  assert.match(index, /Every palette is drawn as a faint/);
+  assert.match(index, /class="toggle-row" hidden>\s*<input id="assistBold"/);
 });
 
 test("assist overlay avoids gradients and respects reduced motion", () => {
@@ -42,8 +61,31 @@ test("settings exposes auto AI grammar/typos and metadata-only diagnostics", () 
   assert.match(index, /id="assistDiagnostics"/);
   assert.match(main, /"assist_diagnostics"/);
   assert.doesNotMatch(main, /assistProofread/);
-  assert.match(overlay, /"local-fix"/);
-  assert.match(overlay, /\[" \+ payload\.label/);
+});
+
+test("overlay uses a transparent undecorated shadowless window and top badge geometry", () => {
+  assert.match(assistRust, /\.decorations\(false\)\s*\.shadow\(false\)\s*\.transparent\(true\)/);
+  assert.match(assistRust, /fn source_badge_text/);
+  assert.match(assistRust, /fn layout_source_badge_box/);
+  assert.match(assistRust, /badge_left/);
+  assert.match(assistRust, /badge_width/);
+  assert.match(assistRust, /"AI"[\s\S]*"LOCAL"/);
+});
+
+test("host font size, line height and caret line box are measured per provider", () => {
+  assert.match(assistRust, /fn uia_font_size_px/);
+  assert.match(assistRust, /fn rect_scale/);
+  assert.match(assistRust, /fn line_height_css/);
+  assert.match(assistRust, /line_height_px/);
+  assert.match(assistRust, /SCI_STYLEGETSIZE/);
+  assert.match(assistRust, /SCI_STYLEGETSIZEFRACTIONAL/);
+  assert.match(assistRust, /SCI_STYLEGETBOLD/);
+  assert.match(assistRust, /SCI_GETSTYLEAT/);
+  // The ghost anchors to the host caret/line top with the host line height;
+  // no guessed baseline offset or fixed 1.8x line-height.
+  assert.match(assistRust, /let mut y = caret\.top;/);
+  assert.match(assistRust, /line_height_px: if shown\.font_style\.line_height_px > 0\.0/);
+  assert.doesNotMatch(assistRust, /let mut y = \(caret\.bottom - font\.round\(\) as i32\)\.max\(0\)/);
 });
 
 test("assist overlay anchors external chips with UIA geometry and freezes pending AI", () => {

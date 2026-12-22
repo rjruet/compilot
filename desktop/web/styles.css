@@ -617,7 +617,11 @@ textarea#editor::placeholder { color: var(--placeholder); }
   will-change: transform;
 }
 
-.ghost-suffix { color: var(--ghost); }
+.ghost-suffix {
+  color: var(--ghost-color, var(--ghost));
+  font-weight: 400;
+  opacity: var(--ghost-strength, 1);
+}
 
 .chips-layer {
   position: absolute;

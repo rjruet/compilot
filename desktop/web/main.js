@@ -409,22 +409,8 @@ function applyTheme(theme) {
         .forEach((input) => {
         input.checked = input.value === theme;
     });
+    applyGhostPreviewAppearance();
 }
-// Paint the cached theme before the Rust round-trip, so light-theme users do
-// not see a dark flash on every launch.
-(() => {
-    let cached = "dark";
-    try {
-        const stored = localStorage.getItem(THEME_KEY);
-        if (stored === "light" || stored === "colorful" || stored === "dark") {
-            cached = stored;
-        }
-    }
-    catch {
-        /* private mode */
-    }
-    applyTheme(cached);
-})();
 function setShortcutField(value) {
     const next = value.trim() || DEFAULT_LANGUAGE_SHORTCUT;
     languageShortcut.value = next;
@@ -557,6 +543,80 @@ const GHOST_COLOR_LABELS = {
     violet: "Violet",
     rose: "Rose",
 };
+// Faint theme-tinted tones shared with assist.html. Auto keeps each theme's
+// existing --ghost value; every other palette is drawn at playground-like low
+// opacity in the current light/dark family.
+const GHOST_COLOR_TONES = {
+    slate: {
+        light: "rgba(71, 85, 105, 0.40)",
+        dark: "rgba(148, 163, 184, 0.36)",
+    },
+    blue: {
+        light: "rgba(37, 99, 235, 0.36)",
+        dark: "rgba(96, 165, 250, 0.36)",
+    },
+    teal: {
+        light: "rgba(13, 148, 136, 0.40)",
+        dark: "rgba(45, 212, 191, 0.36)",
+    },
+    green: {
+        light: "rgba(22, 163, 74, 0.40)",
+        dark: "rgba(74, 222, 128, 0.36)",
+    },
+    amber: {
+        light: "rgba(180, 83, 9, 0.38)",
+        dark: "rgba(251, 191, 36, 0.36)",
+    },
+    violet: {
+        light: "rgba(124, 58, 237, 0.36)",
+        dark: "rgba(167, 139, 250, 0.38)",
+    },
+    rose: {
+        light: "rgba(225, 29, 72, 0.36)",
+        dark: "rgba(251, 113, 133, 0.38)",
+    },
+};
+const DARK_GHOST_THEMES = new Set([
+    "dark",
+    "colorful",
+    "midnight",
+    "emerald",
+]);
+let ghostPreviewReady = false;
+function applyGhostPreviewAppearance() {
+    const root = document.documentElement;
+    const color = ghostPreviewReady
+        ? assistGhostColor.value || "auto"
+        : desktopSettings.assistGhostColor || "auto";
+    const percent = ghostPreviewReady
+        ? Number(assistOpacity.value)
+        : (desktopSettings.assistOpacity ?? 1) * 100;
+    const strength = Math.max(0.35, Math.min(1, Number.isFinite(percent) ? percent / 100 : 1));
+    const tone = GHOST_COLOR_TONES[color];
+    const theme = root.dataset.theme ?? desktopSettings.theme;
+    if (tone) {
+        root.style.setProperty("--ghost-color", DARK_GHOST_THEMES.has(theme) ? tone.dark : tone.light);
+    }
+    else {
+        root.style.removeProperty("--ghost-color");
+    }
+    root.style.setProperty("--ghost-strength", String(strength));
+}
+// Paint the cached theme before the Rust round-trip, so light-theme users do
+// not see a dark flash on every launch.
+(() => {
+    let cached = "dark";
+    try {
+        const stored = localStorage.getItem(THEME_KEY);
+        if (stored === "light" || stored === "colorful" || stored === "dark") {
+            cached = stored;
+        }
+    }
+    catch {
+        /* private mode */
+    }
+    applyTheme(cached);
+})();
 function renderGhostColorPicker(value) {
     const normalized = value in GHOST_COLOR_LABELS ? value : "auto";
     assistGhostColor.value = normalized;
@@ -595,6 +655,7 @@ function wireGhostColorPicker() {
             const value = option.dataset.value ?? "auto";
             assistGhostColor.value = value;
             renderGhostColorPicker(value);
+            applyGhostPreviewAppearance();
             closeGhostColorMenu(true);
         });
     });
@@ -689,6 +750,8 @@ function renderDesktopSettings(settings) {
     assistGhostColor.value = settings.assistGhostColor || "auto";
     renderGhostColorPicker(settings.assistGhostColor || "auto");
     assistBold.checked = Boolean(settings.assistBold);
+    ghostPreviewReady = true;
+    applyGhostPreviewAppearance();
     assistIncognito.checked = Boolean(settings.assistIncognito);
     assistLearning.checked = Boolean(settings.assistLearning);
     learningAiSpelling.checked = Boolean(settings.learningAiSpelling);
@@ -5691,6 +5754,7 @@ function wireEvents() {
     });
     assistOpacity.addEventListener("input", () => {
         assistOpacityValue.textContent = `${assistOpacity.value}%`;
+        applyGhostPreviewAppearance();
     });
     phoneticTyping.addEventListener("change", () => {
         if (!phoneticTyping.checked)

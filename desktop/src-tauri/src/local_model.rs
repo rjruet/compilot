@@ -1087,16 +1087,27 @@ pub fn local_prompt_for_model(
 ) -> Result<String, ModelPackError> {
     let instruction = local_instruction(action, custom)?;
     let system = catalog().system_prompt.as_str();
-    let instruction = format!(
-        "{instruction}{}",
-        qwen3_no_think_suffix(model_id, format_key)
-    );
-    render_prompt(format_key, system, &instruction, text).ok_or_else(|| {
-        invalid(format!(
-            "unsupported local prompt format \"{}\"",
-            format_key
-        ))
-    })
+    // Qwen3's soft switch is recognized at the end of the user turn, after the
+    // user text. Appending it to the instruction placed it before `{text}`, so
+    // the model still opened a hidden reasoning block that consumed the ghost
+    // token budget and left no visible continuation after stripping.
+    let suffix = qwen3_no_think_suffix(model_id, format_key);
+    if suffix.is_empty() {
+        render_prompt(format_key, system, &instruction, text).ok_or_else(|| {
+            invalid(format!(
+                "unsupported local prompt format \"{}\"",
+                format_key
+            ))
+        })
+    } else {
+        let text_with_suffix = format!("{text}{suffix}");
+        render_prompt(format_key, system, &instruction, &text_with_suffix).ok_or_else(|| {
+            invalid(format!(
+                "unsupported local prompt format \"{}\"",
+                format_key
+            ))
+        })
+    }
 }
 
 pub fn local_prompt_for_format(
@@ -3099,7 +3110,12 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(qwen3.contains("/no_think"));
+        assert!(
+            qwen3.contains("hello\n/no_think<|im_end|>"),
+            "Qwen3 must disable thinking at the end of the user turn: {qwen3:?}"
+        );
+        assert_eq!(qwen3.matches("/no_think").count(), 1);
+        assert!(!qwen3.contains("\n/no_think\n\nhello"));
         let qwen25 = local_prompt_for_model(
             "qwen2.5-1.5b-instruct",
             "chatml",
