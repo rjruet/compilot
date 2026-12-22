@@ -225,6 +225,10 @@ pub struct DictionaryLexicon {
     /// Deterministic prefix-completion order: frequency-ranked single words
     /// when the pack declares frequencies, otherwise sorted valid words.
     completion_words: Vec<String>,
+    /// First-two-character buckets of indices into `completion_words`, kept in
+    /// the same ranked order. Prefix completion then scans only one bucket
+    /// instead of every dictionary word on each ghost tick.
+    completion_buckets: HashMap<String, Vec<usize>>,
     entry_count: usize,
 }
 
@@ -306,12 +310,27 @@ impl DictionaryLexicon {
         if entry_count == 0 && valid.is_empty() {
             return Err("Dictionary pack has no usable entries.".into());
         }
+        let mut completion_buckets: HashMap<String, Vec<usize>> = HashMap::new();
+        for (index, word) in completion_words.iter().enumerate() {
+            let mut chars = word.chars();
+            let Some(first) = chars.next() else {
+                continue;
+            };
+            let Some(second) = chars.next() else {
+                continue;
+            };
+            let mut key = String::with_capacity(first.len_utf8() + second.len_utf8());
+            key.push(first);
+            key.push(second);
+            completion_buckets.entry(key).or_default().push(index);
+        }
         Ok(Self {
             entries,
             valid,
             frequency,
             by_length_and_first,
             completion_words,
+            completion_buckets,
             entry_count,
         })
     }
@@ -375,9 +394,16 @@ impl DictionaryLexicon {
         if !matches!(script, ScriptKind::Latin | ScriptKind::Bengali) {
             return Vec::new();
         }
+        let bucket_key: String = key.chars().take(2).collect();
+        let Some(bucket) = self.completion_buckets.get(&bucket_key) else {
+            return Vec::new();
+        };
         let cap = limit.min(8);
         let mut out = Vec::with_capacity(cap);
-        for word in &self.completion_words {
+        for &index in bucket {
+            let Some(word) = self.completion_words.get(index) else {
+                continue;
+            };
             if !word.starts_with(&key)
                 || word == &key
                 || word.chars().count() > MAX_WORD_CHARS
