@@ -342,6 +342,9 @@ Android libraries; public pre-release `v0.1.17-preview` published by release run
 49842544865 (all assets matched `SHA256SUMS.txt`; unsigned preview/debug).
 **No workflow Verified.**
 
+**Revision 64 (2026-12-22, v0.1.34-preview published - Partial):**
+- **Published:** PR #131 merged (`4896ae4`); tag `v0.1.34-preview` pushed; release run **50958896833** succeeded (verify, Android APK/AAB, Windows installer, publish) and published pre-release https://github.com/rjruet/compilot-release/releases/tag/v0.1.34-preview (2026-12-22T03:06:38Z). Downloaded assets matched `SHA256SUMS.txt`: installer 11,967,842 bytes, portable ZIP 6,346,048 bytes (contains exe 18,506,752 bytes), APK 20,151,217 bytes (3 ABI core libs + `assets/local-models.json`), standalone EXE 18,506,752 bytes (`--build-info` version 0.1.34-preview), signing notes `Unsigned preview` / `Debug key (preview only)`, Authenticode NotSigned. Preview only; full named-app/DPI matrix, installed clean-profile, multi-device Android, remote LAN, default reasoning timeout and signing remain pending; no workflow **Verified**.
+
 **Revision 63 (2026-12-19, v0.1.29-preview publication):**
 PR #110 merged (`ef4fb8e`), tag `v0.1.29-preview` pushed, release run
 **50357504358** succeeded and published pre-release
