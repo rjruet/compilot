@@ -160,22 +160,25 @@ Automatic AI ghost and proofread requests wait for a quiet line and are gated by
 local learned/dictionary offer is present. A visible local offer stays primary
 and suppresses automatic AI until a local miss or explicit action; when AI does
 run it sends focused text plus read-only nearby context and offers only a
-suffix-safe replacement the writer must accept, streaming into the primary or a
-secondary slot if a local offer appears concurrently. A visible fix chip is
-never overwritten, and streaming AI partials never repaint over a local primary.
+suffix-safe replacement the writer must accept, frozen until the validated final
+answer is ready. A visible fix chip is never overwritten by automatic AI;
+explicit Suggest-now may append an AI alternate without replacing the fix.
 
 A separate opt-in **Proofread with AI** lane waits for a longer idle pause and
 one-at-a-time model availability, then requests corrected text only when no
 local suggestion matched the quiet line. The alignment accepts exact single-token
-replacements, emits them as `AI fix` span-scoped chips with the same
-preview/accept contract, and rejects token-count rewrites, no-ops, cross-script
-changes, value-only fields, sensitive content and stale results. AI fix offers
-keep `OfferOrigin::AiFix`, so accepting one never learns model text. The overlay
-payload carries active source (`local`, `local-dictionary`, `shared-dictionary`,
-`ai`, `ai-fix`, `phonetic`, `review`) plus an optional secondary preview and
-drafting or streaming state. Settings diagnostics is metadata-only: app, reader
-path, gate, line length flags, counts, timing and hide reason, with no field
-text, titles, URLs, keys or paths; debug traces were scrubbed to lengths/metadata.
+replacements, emits them as `[ old → new ]` span-scoped fix chips matching the
+playground correction-chip style, and rejects token-count rewrites, no-ops,
+cross-script changes, value-only fields, sensitive content and stale results. AI
+fix offers keep `OfferOrigin::AiFix`, so accepting one never learns model text.
+The inline ghost stays a single playground-style continuation line: regular
+weight, faint theme-tinted palette, host family/size, with no inline source pill,
+key hint or secondary line. A small badge above the caret reports `LOCAL` or `AI`
+(and the active alternative count); the payload carries host font size/line
+height and physical caret/line geometry for exact inline placement. Settings
+diagnostics is metadata-only: app, reader path, gate, line length flags, counts,
+timing and hide reason, with no field text, titles, URLs, keys or paths; debug
+traces were scrubbed to lengths/metadata.
 
 The desktop shell now resolves external selection meanings through one shared
 `compute_definition()` path used by editor and the non-activating
@@ -459,7 +462,8 @@ runtime guard separately requires available RAM for the model weights plus
 headroom of at least 512 MiB (or 25% of the weights for larger models, covering
 the 4K KV cache and buffers), and runs only when loading or switching a pack:
 a resident pack skips the free-RAM check because it already owns that memory.
-Qwen3 ChatML prompts append `/no_think` in the user turn, and `clean_output`
+Qwen3 ChatML prompts append `/no_think` at the end of the user turn (after the
+typed text, before `<|im_end|>`), and `clean_output`
 strips `<think>...</think>` blocks (including unclosed reasoning) before any
 ghost, editor or accept path receives text. Automatic local ghost calls treat
 `Busy` (another explicit/local call loading or generating) and cancellation as
@@ -468,23 +472,34 @@ cases use throttled, non-reportable notices, while genuine runtime failures
 keep the reportable local error. Automatic local ghost/proofread requests wait
 for a quiet line (350/600/1500 ms by delay) and cannot start a cold model load
 before 1,600 ms idle; cancellation is checked before and after load. Explicit
-user actions preempt background work and wait boundedly for the runtime slot.
+user actions preempt background work and wait boundedly for the runtime slot; a
+forced Suggest-now request waits boundedly for a short local proofread
+occupying the runtime or queues behind the active continuation.
 The ghost loop uses exact CRLF-normalized offer identity preserving trailing
 spaces, waits for a quiet line before local repaint while hiding stale offers
 immediately, skips redundant repaint/show work for an identical visible offer,
 and treats whole-window context churn as AI-reference-only. Transient UIA
 misses keep pending ghost/AI/proofread grace without extending it
 indefinitely; confirmed read-only icon detection uses a 300 ms hysteresis and
-explicit read-only evidence only. The external overlay keeps its own
-`assist.html` CSS, source badges, key hints and chips unchanged; keyboard and
-`Ctrl+Space` commands are queued to persistent bounded workers while a
-persistent hook manager installs the Windows hook only while an offer is
-visible and removes it on hide/dismiss/pause/app switch. Cross-process UIA
-calls share one serialization lock; stale/short-line clears keep the mapped
-transparent overlay for the same field while removing content and the hook, and
-local misses/proofread checks are cached to avoid repeated engine/dictionary
-scans during the 40 ms loop. A true mid-stream memory-pressure pause
-remains open.
+explicit read-only evidence only. The external overlay is a shadowless
+transparent window rendered from `assist.html`: the inline ghost matches the
+playground's faint regular-weight theme-tinted colors (Auto or seven palettes,
+shared with the playground preview), while a top-caret badge names `LOCAL` or
+`AI` and fix chips use playground bracket styling. Host typography and geometry
+are normalized to CSS logical pixels: UIA font sizes are treated as points
+(1pt = 4/3 CSS px), Scintilla style size/italic/underline and line height are
+read from the active style, and the ghost anchors to the host caret/line-box top
+with the host line height instead of a guessed baseline offset. Font-appearance
+changes are applied in the same frame without an inline source pill or secondary
+line; `Ctrl+Space` cycles ranked offers or requests a fresh forced AI variant
+(cache-bypassed, queue-safe and fix-chip safe). Keyboard and `Ctrl+Space`
+commands are queued to persistent bounded workers while a persistent hook
+manager installs the Windows hook only while an offer is visible and removes it
+on hide/dismiss/pause/app switch. Cross-process UIA calls share one
+serialization lock; stale/short-line clears keep the mapped transparent overlay
+for the same field while removing content and the hook, and local
+misses/proofread checks are cached to avoid repeated engine/dictionary scans
+during the 40 ms loop. A true mid-stream memory-pressure pause remains open.
 
 The Windows x64 bundle under `desktop/src-tauri/resources/runtime/` contains
 llama.cpp `v1.0.0` / `b1b770d`. `scripts/build-windows-llama.ps1` rebuilds the
@@ -614,9 +629,11 @@ verifies through UIA that the target caret advanced with the inserted text and
 sends End once only when it positively sees the text sitting after an unmoved
 caret; it never changes text. An empty field can use the clipboard as the
 source through an explicit checkbox. The Scintilla reader (`read_scintilla_field`)
-now reads bounded text before the caret and the suffix after it, so Notepad++
-and SciTE can receive span-safe mid-line fix chips while append ghosts are
-suppressed when suffix text is present. Chromium contenteditables such as
+now reads bounded text before the caret and the suffix after it, plus the active
+style size/italic/underline and `SCI_TEXTHEIGHT` line height, so Notepad++ and
+SciTE receive span-safe mid-line fix chips and a matching-font inline ghost
+while append ghosts are suppressed when suffix text is present. Chromium
+contenteditables such as
 WhatsApp Web get a bounded raw-view fallback (48 nodes) when the control view
 has no editable pattern; WhatsApp's "Type a message" composer classifies as
 Chat, while the same privacy/site gates still run before reading. Diagnostics

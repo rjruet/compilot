@@ -371,9 +371,9 @@ flowchart LR
 1. Focus an eligible, non-sensitive field in another app and type.
 2. The UIA/Scintilla reader collects the line before the caret, suffix and nearby context.
 3. The local engine immediately paints a learned word/phrase completion as the primary ghost; fix chips are protected.
-4. If the learned engine has no offer, the trailing word prefix is completed from the installed local dictionary first, then the synced shared side dictionary (frequency-ranked local words, sorted shared words; badges **Local dictionary** / **Shared dictionary**).
-5. Automatic AI ghost/proofread wait for a quiet line with no local learned/dictionary suggestion. A local suggestion stays primary and suppresses automatic AI until a local miss or explicit action; on a local miss with AI enabled, AI streams into the primary ghost (a concurrent final result can use the secondary slot, never overwriting a local primary).
-6. The cycle key reaches an AI alternate when present; stale/cancelled AI results are dropped. Source badges show `Local`, `Local dictionary`, `Shared dictionary`, `AI` and `AI fix`.
+4. If the learned engine has no offer, the trailing word prefix is completed from the installed local dictionary first, then the synced shared side dictionary (frequency-ranked local words, sorted shared words; the top-caret badge reports **LOCAL** / **AI**).
+5. Automatic AI ghost/proofread wait for a quiet line with no local learned/dictionary suggestion. A local suggestion stays primary and suppresses automatic AI until a local miss or explicit action; on a local miss with AI enabled, AI fills the single inline ghost when no local offer exists and otherwise adds a cycle alternate, never overwriting a local primary.
+6. The cycle key reaches an AI alternate when present; stale/cancelled AI results are dropped. The top-caret badge shows `LOCAL` or `AI` (with the active alternative count); fix chips keep their source badge.
 
 ```mermaid
 flowchart LR
@@ -428,8 +428,8 @@ flowchart LR
 **Goal:** Accept, cycle or dismiss OS-wide suggestions and adjust how they appear and work.
 
 1. While a ghost/fix is visible: **Tab** accepts, **→** takes one word, **Esc** dismisses, and the configured cycle key (default `Alt+→`) cycles local/AI alternatives.
-2. Use configured **Suggest now** (`Ctrl+Space`) to force a ghost; `Ctrl+Alt+F` reviews the focused line.
-3. Settings sidebar splits these controls: **Ghost appearance** (opacity, bold, color palette), **Keyboard shortcuts** (complete reference for editable global shortcuts, ghost keys, fixed global keys, caret action menu keys, editor/panel keys, and live registered values), **Lekhok AI settings** (AI source, timing, length) and **Apps accession permission** (incognito, learning opt-in, window-context opt-in with exact context preview).
+2. Use configured **Suggest now** (`Ctrl+Space`) to paint or cycle the next suggestion (a repeat press requests a fresh cache-bypassed AI alternate, queued safely behind busy work); `Ctrl+Alt+F` reviews the focused line.
+3. Settings sidebar splits these controls: **Ghost appearance** (faint tinted color palette and strength; the ghost is always regular weight), **Keyboard shortcuts** (complete reference for editable global shortcuts, ghost keys, fixed global keys, caret action menu keys, editor/panel keys, and live registered values), **Lekhok AI settings** (AI source, timing, length) and **Apps accession permission** (incognito, learning opt-in, window-context opt-in with exact context preview).
 4. Changing learning/context toggles applies on the next refresh; conflicting shortcut choices fall back safely. **Remember sync passphrase on this PC** is separately opt-in; **Auto-sync interval** offers 1, 5, 15 or 30 minutes (default 5).
 5. Every preview is built from the same base/replacement/suffix plan that accept uses; a stale line or suffix drops the offer.
 
@@ -950,7 +950,7 @@ repository:
   Emerald, Sunrise) keep existing theme tokens and pass the automated contrast
   audit. Ghost appearance uses a keyboard-accessible swatch dropdown with a
   colored circle and name for Auto, Slate, Blue, Teal, Green, Amber, Violet and
-  Rose while preserving the existing `assistGhostColor` values.
+  Rose while preserving the existing `assistGhostColor` values. Auto and every palette are drawn as faint theme-tinted regular-weight ghosts shared with the playground preview; the old Bold ghost control is retired while its saved field stays compatible.
 - **Typo pipeline:** editor and external apps share learned correction memory,
   deterministic grammar, high-confidence typo rules and (when enabled) the open
   dictionary typo source, including `Ctrl+Shift+T`, with the same privacy,

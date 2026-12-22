@@ -457,12 +457,12 @@
               <section class="sheet-section">
                 <div class="sheet-section-head">
                   <h3>Ghost line</h3>
-                  <span class="muted">How the inline completion at the caret looks.</span>
+                  <span class="muted">Faint inline completion shared by the playground and external apps.</span>
                 </div>
                 <div class="shortcut-row">
                   <div class="shortcut-label">
                     <strong>Ghost strength</strong>
-                    <small>The grey line is drawn at this opacity over the real text.</small>
+                    <small>Scales the faint theme-tinted ghost, matching the playground preview.</small>
                   </div>
                   <div class="shortcut-input">
                     <input
@@ -480,8 +480,8 @@
                   <div class="shortcut-label">
                     <strong>Ghost color</strong>
                     <small>
-                      Auto follows the theme. The other seven are color-blind-safe
-                      palettes, each with a light and dark value.
+                      Auto follows the theme. Every palette is drawn as a faint
+                      theme-tinted ghost in regular weight.
                     </small>
                   </div>
                   <div class="shortcut-input">
@@ -523,11 +523,11 @@
                     </div>
                   </div>
                 </div>
-                <label class="toggle-row">
+                <label class="toggle-row" hidden>
                   <input id="assistBold" type="checkbox" />
                   <span>
                     <strong>Bold ghost</strong>
-                    <small>Draw the completion a little heavier, matching bold body text.</small>
+                    <small>Retained for settings-file compatibility; the ghost always uses regular weight.</small>
                   </span>
                 </label>
               </section>

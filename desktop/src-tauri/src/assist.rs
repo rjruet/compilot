@@ -963,6 +963,7 @@ static GHOST_KEY_COMMANDS: OnceLock<SyncSender<GhostCommand>> = OnceLock::new();
 static GHOST_ACCEPT_COMMANDS: OnceLock<SyncSender<GhostCommand>> = OnceLock::new();
 static GHOST_WORKERS_INIT: Mutex<()> = Mutex::new(());
 static FORCE_AI_PENDING: AtomicBool = AtomicBool::new(false);
+static FORCE_AI_VARIANT: AtomicU32 = AtomicU32::new(0);
 
 fn ensure_ghost_workers(app: &AppHandle) {
     if GHOST_KEY_COMMANDS.get().is_some() && GHOST_ACCEPT_COMMANDS.get().is_some() {
@@ -1205,6 +1206,9 @@ struct SecondaryPayload {
 struct AssistPayload {
     text: String,
     font_px: f64,
+    /// Host line box height in CSS logical pixels, so the overlay baseline
+    /// matches the application's line layout.
+    line_height_px: f64,
     dark: bool,
     /// True when the suggestion rewrites text before the caret. A ghost line
     /// cannot show that honestly, so the overlay shows the exact change.
@@ -1214,8 +1218,10 @@ struct AssistPayload {
     label: String,
     /// `local`, `ai`, `ai-fix`, `phonetic`, or `review`.
     source: String,
-    /// Final AI alternate while the primary stays local. Pending requests never
-    /// paint a draft here.
+    /// Final AI alternate while the primary stays local. Kept for payload and
+    /// diagnostics compatibility; the ghost UI cycles alternates inline and
+    /// reports the active source in the top-caret badge instead of a second
+    /// line under the suggestion.
     secondary: Option<SecondaryPayload>,
     /// The writer's accept key, so the key hint never names a key that will
     /// not accept the suggestion.
@@ -1241,6 +1247,11 @@ struct AssistPayload {
     ghost_top: f64,
     ghost_width: f64,
     ghost_height: f64,
+    /// Small LOCAL/AI badge above the caret, in overlay CSS pixels.
+    badge_left: f64,
+    badge_top: f64,
+    badge_width: f64,
+    badge_height: f64,
     /// Fix chips anchored above their corrected spans, in overlay CSS pixels.
     chips: Vec<ChipPayload>,
     /// Physical screen box for the overlay window; not sent to the webview.
@@ -1841,6 +1852,7 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     .maximizable(false)
     .minimizable(false)
     .decorations(false)
+    .shadow(false)
     .transparent(true)
     .always_on_top(true)
     .skip_taskbar(true)
@@ -3476,7 +3488,7 @@ fn changed_span_chars(base: &str, replacement: &str) -> Option<(usize, usize)> {
 }
 
 fn chip_box_width(label_chars: usize, font_px: f64, scale: f64) -> i32 {
-    let width = (label_chars as f64 + 10.0) * font_px * 0.62 + 28.0;
+    let width = ((label_chars as f64 + 10.0) * font_px * 0.62 + 28.0) * scale;
     width.clamp(84.0 * scale, 440.0 * scale).round() as i32
 }
 
@@ -3512,7 +3524,7 @@ fn layout_chip_boxes(
     works: &[Option<(i32, i32, i32, i32)>],
     gap: i32,
 ) -> Vec<RECT> {
-    let height = ((font_px * 1.8).max(20.0 * scale)).round() as i32;
+    let height = ((font_px * 1.8).max(20.0) * scale).round() as i32;
     let mut placed: Vec<RECT> = Vec::new();
     let mut out = Vec::with_capacity(anchors.len());
     for (index, anchor) in anchors.iter().enumerate() {
@@ -3809,7 +3821,13 @@ fn layout_ghost_box(
     work: Option<(i32, i32, i32, i32)>,
 ) -> RECT {
     let font = payload.font_px;
-    let line = (font * 1.8).max(18.0);
+    // Use the host line box exactly. Falling back to a ratio only helps
+    // providers that expose just a caret height without a text range.
+    let line = if (8.0..=160.0).contains(&payload.line_height_px) {
+        payload.line_height_px
+    } else {
+        (font * 1.35).clamp(14.0, 160.0)
+    };
     let shown = if payload.fix {
         &payload.label
     } else {
@@ -3821,17 +3839,7 @@ fn layout_ghost_box(
     } else {
         chars * font * 0.62 + 46.0
     };
-    let secondary_chars = payload
-        .secondary
-        .as_ref()
-        .map(secondary_display_chars)
-        .unwrap_or(0.0);
-    let secondary_desired = (secondary_chars * font * 0.58 + 24.0).clamp(96.0, 640.0);
-    let desired = active_desired.max(if secondary_chars > 0.0 {
-        secondary_desired
-    } else {
-        0.0
-    });
+    let desired = active_desired;
     let available = work
         .map(|(left, top, right, bottom)| {
             let _ = (left, top, bottom);
@@ -3845,21 +3853,21 @@ fn layout_ghost_box(
     } else {
         (active_desired / width_css).ceil().clamp(1.0, 5.0)
     };
-    let secondary_lines = match payload.secondary.as_ref() {
-        None => 0.0,
-        Some(secondary) if secondary.fix => 1.0,
-        Some(_) => (secondary_chars * font * 0.58 / width_css)
-            .ceil()
-            .clamp(1.0, 2.0),
-    };
-    let lines = active_lines + secondary_lines;
-    let height = ((line * lines) * scale).round().max(1.0) as i32;
+    let height = ((line * active_lines) * scale).round().max(1.0) as i32;
+    // The host caret/line rectangle top anchors the inline ghost; its CSS
+    // line-height is set to the same host line height, so the baseline does
+    // not rely on a guessed bottom-minus-font offset.
     let mut x = caret.left;
-    let mut y = (caret.bottom - font.round() as i32).max(0);
+    let mut y = caret.top;
     if let Some((left, top, right, bottom)) = work {
         x = x.clamp(left, (right - width).max(left));
         if y + height > bottom {
-            y = caret.top - height - 2;
+            let above = caret.top - height - 2;
+            y = if above >= top {
+                above
+            } else {
+                (bottom - height).max(top)
+            };
         }
         y = y.clamp(top, (bottom - height).max(top));
     }
@@ -3868,6 +3876,52 @@ fn layout_ghost_box(
         top: y,
         right: x + width,
         bottom: y + height,
+    }
+}
+
+/// Active-source marker for the small badge above the caret. Local Tier 0
+/// suggestions and remote/local model results stay distinguishable without
+/// putting anything beside the inline ghost text.
+fn source_badge_text(origin: OfferOrigin, index: usize, alternatives: usize) -> String {
+    let kind = if matches!(origin, OfferOrigin::Ai | OfferOrigin::AiFix) {
+        "AI"
+    } else {
+        "LOCAL"
+    };
+    if alternatives > 1 {
+        format!("{kind} {}/{}", index + 1, alternatives)
+    } else {
+        kind.to_string()
+    }
+}
+
+/// Physical screen box for the top-caret source badge. It sits just above the
+/// caret and flips below it only when the monitor work area has no room above.
+fn layout_source_badge_box(
+    caret: RECT,
+    text_chars: usize,
+    scale: f64,
+    work: Option<(i32, i32, i32, i32)>,
+) -> RECT {
+    let width = ((text_chars as f64 * 6.6 + 14.0) * scale)
+        .round()
+        .max(28.0 * scale) as i32;
+    let height = (15.0 * scale).round().max(11.0) as i32;
+    let gap = (3.0 * scale).round().max(1.0) as i32;
+    let mut left = caret.left;
+    let mut top = caret.top - height - gap;
+    if let Some((work_left, work_top, work_right, work_bottom)) = work {
+        left = left.clamp(work_left + 2, (work_right - width - 2).max(work_left + 2));
+        if top < work_top + 2 {
+            top = (caret.bottom + gap).min((work_bottom - height - 2).max(work_top + 2));
+        }
+        top = top.clamp(work_top + 2, (work_bottom - height - 2).max(work_top + 2));
+    }
+    RECT {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
     }
 }
 
@@ -3886,7 +3940,12 @@ fn build_payload(app: &AppHandle, shown: &Shown, assist: &AssistPrefs) -> Option
         label: change_label(&offer.base, &offer.replacement),
         source: source_label(offer.origin).to_string(),
         secondary: secondary_for(shown),
-        font_px: shown.font_px / scale,
+        font_px: shown.font_px,
+        line_height_px: if shown.font_style.line_height_px > 0.0 {
+            shown.font_style.line_height_px
+        } else {
+            (shown.font_px * 1.35).clamp(14.0, 160.0)
+        },
         dark: shown.dark,
         fix,
         accept_label: KeyBinding::parse(&assist.accept_key).label(),
@@ -3896,17 +3955,17 @@ fn build_payload(app: &AppHandle, shown: &Shown, assist: &AssistPrefs) -> Option
         bold: assist.bold,
         color: assist.ghost_color.clone(),
         font_family: shown.font_style.family.clone(),
-        font_weight: if shown.font_style.weight == 0 {
-            400
-        } else {
-            shown.font_style.weight
-        },
+        font_weight: 400,
         italic: shown.font_style.italic,
         underline: shown.font_style.underline,
         ghost_left: 0.0,
         ghost_top: 0.0,
         ghost_width: 0.0,
         ghost_height: 0.0,
+        badge_left: 0.0,
+        badge_top: 0.0,
+        badge_width: 0.0,
+        badge_height: 0.0,
         chips: Vec::new(),
         window_rect: None,
     };
@@ -3918,6 +3977,9 @@ fn build_payload(app: &AppHandle, shown: &Shown, assist: &AssistPrefs) -> Option
     } else {
         Some(layout_ghost_box(caret, &payload, scale, caret_work))
     };
+    let badge_text = source_badge_text(offer.origin, shown.index, shown.offers.len());
+    let badge_box = layout_source_badge_box(caret, badge_text.chars().count(), scale, caret_work);
+    let mut chip_boxes = Vec::new();
     if !shown.chips.is_empty() {
         let anchors: Vec<Option<RECT>> = shown.chips.iter().map(|chip| chip.anchor).collect();
         let label_chars: Vec<usize> = shown
@@ -3930,7 +3992,7 @@ fn build_payload(app: &AppHandle, shown: &Shown, assist: &AssistPrefs) -> Option
             .map(|anchor| work_area_for_anchor(*anchor, caret))
             .collect();
         let gap = (4.0 * scale).round() as i32;
-        let boxes = layout_chip_boxes(
+        chip_boxes = layout_chip_boxes(
             &anchors,
             &label_chars,
             caret,
@@ -3950,48 +4012,46 @@ fn build_payload(app: &AppHandle, shown: &Shown, assist: &AssistPrefs) -> Option
                 height: 0.0,
             });
         }
-        let mut union: Option<RECT> = ghost_box;
-        for rect in &boxes {
-            union = Some(match union {
-                Some(previous) => merge_rect(previous, *rect),
-                None => *rect,
-            });
+    }
+    let mut union: Option<RECT> = ghost_box;
+    for rect in chip_boxes.iter().chain(std::iter::once(&badge_box)) {
+        union = Some(match union {
+            Some(previous) => merge_rect(previous, *rect),
+            None => *rect,
+        });
+    }
+    if let Some(mut overlay) = union {
+        if let Some((left, top, right, bottom)) = caret_work {
+            let width = (overlay.right - overlay.left).max(1);
+            let height = (overlay.bottom - overlay.top).max(1);
+            let x = overlay.left.clamp(left, (right - width).max(left));
+            let y = overlay.top.clamp(top, (bottom - height).max(top));
+            overlay = RECT {
+                left: x,
+                top: y,
+                right: x + width,
+                bottom: y + height,
+            };
         }
-        if let Some(mut overlay) = union {
-            if let Some((left, top, right, bottom)) = caret_work {
-                let width = (overlay.right - overlay.left).max(1);
-                let height = (overlay.bottom - overlay.top).max(1);
-                let x = overlay.left.clamp(left, (right - width).max(left));
-                let y = overlay.top.clamp(top, (bottom - height).max(top));
-                overlay = RECT {
-                    left: x,
-                    top: y,
-                    right: x + width,
-                    bottom: y + height,
-                };
-            }
-            let origin_x = overlay.left;
-            let origin_y = overlay.top;
-            if let Some(ghost) = ghost_box {
-                payload.ghost_left = (ghost.left - origin_x) as f64 / scale;
-                payload.ghost_top = (ghost.top - origin_y) as f64 / scale;
-                payload.ghost_width = (ghost.right - ghost.left) as f64 / scale;
-                payload.ghost_height = (ghost.bottom - ghost.top) as f64 / scale;
-            }
-            for (slot, rect) in payload.chips.iter_mut().zip(boxes.iter()) {
-                slot.left = (rect.left - origin_x) as f64 / scale;
-                slot.top = (rect.top - origin_y) as f64 / scale;
-                slot.width = (rect.right - rect.left) as f64 / scale;
-                slot.height = (rect.bottom - rect.top) as f64 / scale;
-            }
-            payload.window_rect = Some(overlay);
+        let origin_x = overlay.left;
+        let origin_y = overlay.top;
+        if let Some(ghost) = ghost_box {
+            payload.ghost_left = (ghost.left - origin_x) as f64 / scale;
+            payload.ghost_top = (ghost.top - origin_y) as f64 / scale;
+            payload.ghost_width = (ghost.right - ghost.left) as f64 / scale;
+            payload.ghost_height = (ghost.bottom - ghost.top) as f64 / scale;
         }
-    } else if let Some(ghost) = ghost_box {
-        payload.ghost_left = 0.0;
-        payload.ghost_top = 0.0;
-        payload.ghost_width = (ghost.right - ghost.left) as f64 / scale;
-        payload.ghost_height = (ghost.bottom - ghost.top) as f64 / scale;
-        payload.window_rect = Some(ghost);
+        for (slot, rect) in payload.chips.iter_mut().zip(chip_boxes.iter()) {
+            slot.left = (rect.left - origin_x) as f64 / scale;
+            slot.top = (rect.top - origin_y) as f64 / scale;
+            slot.width = (rect.right - rect.left) as f64 / scale;
+            slot.height = (rect.bottom - rect.top) as f64 / scale;
+        }
+        payload.badge_left = (badge_box.left - origin_x) as f64 / scale;
+        payload.badge_top = (badge_box.top - origin_y) as f64 / scale;
+        payload.badge_width = (badge_box.right - badge_box.left) as f64 / scale;
+        payload.badge_height = (badge_box.bottom - badge_box.top) as f64 / scale;
+        payload.window_rect = Some(overlay);
     }
     Some(payload)
 }
@@ -4491,7 +4551,19 @@ pub fn force_suggest(app: &AppHandle) {
         trace("force suggest ignored: assist is off");
         return;
     }
-    let Some(field) = read_focused_field() else {
+    // UIA focus handoffs can make the first read miss briefly right after the
+    // global chord. Retry boundedly on this worker; never delay the hook.
+    let mut field = None;
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        if let Some(focused) = read_focused_field() {
+            field = Some(focused);
+            break;
+        }
+    }
+    let Some(field) = field else {
         trace("force suggest ignored: no focused text field");
         return;
     };
@@ -5565,9 +5637,10 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         });
         return;
     }
-    if current_offer().is_some_and(|offer| ghost_text(&offer).1) {
-        // Keep a visible typo/grammar fix chip stable; no continuation
-        // (automatic or forced) may replace it mid-read.
+    if !force && current_offer().is_some_and(|offer| ghost_text(&offer).1) {
+        // Keep an automatic local typo/grammar fix chip stable. An explicit
+        // Suggest-now press may still append a model alternate without
+        // replacing the fix primary.
         diag_update(|value| value.ai_state = "paused-by-fix".into());
         return;
     }
@@ -5686,28 +5759,30 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         &length,
         &style,
     );
-    if let Some(cached) = ghost_cache_get(request_fingerprint) {
-        // Same surface, line, caret, context and style in this session: show
-        // the validated final answer without another network call.
-        if let Ok(mut last) = state().last_ai.lock() {
-            *last = Some(AiMemo {
-                at: Instant::now(),
-                key,
-            });
+    if !force {
+        if let Some(cached) = ghost_cache_get(request_fingerprint) {
+            // Same surface, line, caret, context and style in this session: show
+            // the validated final answer without another network call.
+            if let Ok(mut last) = state().last_ai.lock() {
+                *last = Some(AiMemo {
+                    at: Instant::now(),
+                    key,
+                });
+            }
+            let shown = show_ai_offer(
+                app,
+                cached,
+                field.caret,
+                field.font_px,
+                field.font_style.clone(),
+                field.dark,
+            );
+            if shown {
+                set_ghost_phase(GhostPhase::AiReady);
+                diag_update(|value| value.ai_state = "ready-cached".into());
+            }
+            return;
         }
-        let shown = show_ai_offer(
-            app,
-            cached,
-            field.caret,
-            field.font_px,
-            field.font_style.clone(),
-            field.dark,
-        );
-        if shown {
-            set_ghost_phase(GhostPhase::AiReady);
-            diag_update(|value| value.ai_state = "ready-cached".into());
-        }
-        return;
     }
     if state().ai_busy.swap(true, Ordering::SeqCst) {
         if force {
@@ -5717,6 +5792,15 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         diag_update(|value| value.ai_state = "busy".into());
         return;
     }
+    let existing_ai = current_offer()
+        .is_some_and(|offer| matches!(offer.origin, OfferOrigin::Ai | OfferOrigin::AiFix));
+    let variant = if force && existing_ai {
+        FORCE_AI_VARIANT
+            .fetch_add(1, Ordering::SeqCst)
+            .wrapping_add(1)
+    } else {
+        0
+    };
     let generation = state().generation.load(Ordering::SeqCst);
     if let Ok(mut last) = state().last_ai.lock() {
         *last = Some(AiMemo {
@@ -5745,7 +5829,35 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     if let Ok(mut metrics) = state().metrics.lock() {
         metrics.model_started = metrics.model_started.saturating_add(1);
     }
+    struct AiWorkerDone {
+        app: AppHandle,
+    }
+    impl Drop for AiWorkerDone {
+        fn drop(&mut self) {
+            // Keep the continuation slot owned until the result has been applied
+            // or rejected. Releasing it earlier let the 40 ms loop start another
+            // request that raced the queued explicit Suggest-now retry.
+            state().ai_busy.store(false, Ordering::SeqCst);
+            if !FORCE_AI_PENDING.swap(false, Ordering::SeqCst) {
+                return;
+            }
+            let app = self.app.clone();
+            let _ = std::thread::Builder::new()
+                .name("lekhok-ghost-force".into())
+                .spawn(move || {
+                    if let Some(field) = read_focused_field() {
+                        if field.writable
+                            && !field.field_kind.is_sensitive()
+                            && !app_disabled(&app, &field.app_id)
+                        {
+                            force_suggest(&app);
+                        }
+                    }
+                });
+        }
+    }
     std::thread::spawn(move || {
+        let _worker_done = AiWorkerDone { app: app.clone() };
         let started = Instant::now();
         let mut first_token_ms: Option<u64> = None;
         // Only animate the busy dots once a real token arrives. Requests that
@@ -5768,6 +5880,8 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             local,
             &length,
             &style,
+            variant,
+            force,
             &mut stream,
             &state().ai_cancel,
         );
@@ -5791,31 +5905,6 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
                 metrics.model_failed = metrics.model_failed.saturating_add(1);
             }
         }
-        state().ai_busy.store(false, Ordering::SeqCst);
-        struct PendingForceDrain {
-            app: AppHandle,
-        }
-        impl Drop for PendingForceDrain {
-            fn drop(&mut self) {
-                if !FORCE_AI_PENDING.swap(false, Ordering::SeqCst) {
-                    return;
-                }
-                let app = self.app.clone();
-                let _ = std::thread::Builder::new()
-                    .name("lekhok-ghost-force".into())
-                    .spawn(move || {
-                        if let Some(field) = read_focused_field() {
-                            if field.writable
-                                && !field.field_kind.is_sensitive()
-                                && !app_disabled(&app, &field.app_id)
-                            {
-                                force_suggest(&app);
-                            }
-                        }
-                    });
-            }
-        }
-        let _pending_force_drain = PendingForceDrain { app: app.clone() };
         let restore_local = || {
             if current_offer().is_some() {
                 set_ghost_phase(GhostPhase::LocalShown);
@@ -5857,8 +5946,9 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
                 restore_local();
                 return;
             }
-            if ghost_text(&current).1 {
-                // A local fix chip took the slot while the model was running.
+            if !force && ghost_text(&current).1 {
+                // A local fix chip took the slot while an automatic model
+                // request was running. Explicit Suggest-now thinks.
                 diag_update(|value| value.ai_state = "paused-by-fix".into());
                 restore_local();
                 return;
@@ -5905,6 +5995,23 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         ghost_cache_put(request_fingerprint, &offer);
         let shown = show_ai_offer(&app, offer, caret, font_px, font_style, dark);
         if shown {
+            if force {
+                let active_is_ai = state()
+                    .shown
+                    .lock()
+                    .ok()
+                    .and_then(|slot| {
+                        slot.as_ref().and_then(|current| {
+                            current.offers.get(current.index).map(|offer| {
+                                matches!(offer.origin, OfferOrigin::Ai | OfferOrigin::AiFix)
+                            })
+                        })
+                    })
+                    .unwrap_or(true);
+                if !active_is_ai {
+                    cycle(&app);
+                }
+            }
             set_ghost_phase(GhostPhase::AiReady);
         } else {
             restore_local();
@@ -7438,15 +7545,23 @@ fn run_ai(
     local: bool,
     length: &str,
     style: &str,
+    variant: u32,
+    force: bool,
     on_piece: &mut dyn FnMut(&str),
     cancel: &AtomicBool,
 ) -> Option<String> {
     let reference = tail_chars(reference, GHOST_CONTEXT_CHARS);
+    let mut instruction = assist_instruction(length, style);
+    if variant > 0 {
+        instruction.push_str(&format!(
+            " Offer a different natural continuation (alternative {variant})."
+        ));
+    }
     let request = AiActionRequest {
         action: AiAction::Continue,
         text: base.to_string(),
         context: (!reference.trim().is_empty()).then(|| reference.to_string()),
-        instruction: Some(assist_instruction(length, style)),
+        instruction: Some(instruction),
     };
     if local {
         // The downloaded pack runs on this machine and never touches a socket.
@@ -7458,7 +7573,20 @@ fn run_ai(
             streamed.push_str(piece);
             on_piece(&streamed);
         };
-        let result = runtime.run_streaming_with_limit(&request, 64, &mut stream, cancel);
+        let mut result = runtime.run_streaming_with_limit(&request, 64, &mut stream, cancel);
+        if force {
+            // An explicit Suggest-now press can land while a short local
+            // proofread still owns the single runtime slot. Wait boundedly for
+            // it instead of silently dropping the user's request.
+            let deadline = Instant::now() + Duration::from_millis(5_000);
+            while matches!(result, Err(crate::local_model::ModelPackError::Busy))
+                && !cancel.load(Ordering::SeqCst)
+                && Instant::now() < deadline
+            {
+                std::thread::sleep(Duration::from_millis(40));
+                result = runtime.run_streaming_with_limit(&request, 64, &mut stream, cancel);
+            }
+        }
         drop(stream);
         let result = match result {
             Ok(result) => result,
@@ -9417,12 +9545,16 @@ fn read_caret_surface(_read_selection_text: bool) -> Option<CaretSurface> {
 /// Host type, read from the caret's text range. Values are sanitised before
 /// they reach the overlay: a provider can return anything, including empty
 /// strings and weights outside the CSS range.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 struct FontStyle {
     family: String,
     weight: u32,
     italic: bool,
     underline: bool,
+    /// Host line box height in CSS logical pixels. Zero means the provider did
+    /// not expose a usable line rectangle; the overlay then falls back to a
+    /// ratio of the measured font size.
+    line_height_px: f64,
 }
 
 /// Keep a recognised face name, drop anything that is not a plain family.
@@ -9450,13 +9582,46 @@ fn sanitize_font_weight(raw: f64) -> u32 {
     }
 }
 
-/// UI Automation sizes are points; the overlay styles in CSS pixels.
+/// UI Automation sizes are points; 1pt = 4/3 CSS logical pixels. Live Chrome
+/// probing confirmed Chromium follows the spec (16 CSS px text reports 12pt).
 fn font_px_from_points(points: f64) -> Option<f64> {
-    if (8.0..=54.0).contains(&points) {
-        Some((points * 4.0 / 3.0).clamp(10.0, 42.0))
+    if (6.0..=72.0).contains(&points) {
+        Some((points * 4.0 / 3.0).clamp(8.0, 96.0))
     } else {
         None
     }
+}
+
+/// Convert a raw UIA FontSize value (points) into CSS logical pixels.
+fn uia_font_size_px(_app_id: &str, _class_name: &str, raw: f64) -> Option<f64> {
+    if !(6.0..=96.0).contains(&raw) {
+        return None;
+    }
+    font_px_from_points(raw)
+}
+
+/// Effective logical scale (physical pixels per CSS pixel) for the monitor
+/// containing `rect`. Used so host geometry in physical pixels and overlay CSS
+/// pixels stay consistent on 125%/150% and mixed-DPI setups.
+fn rect_scale(rect: Option<RECT>) -> f64 {
+    let Some(rect) = rect else {
+        return 1.0;
+    };
+    monitor_geometry(rect)
+        .and_then(|(_, dpi)| dpi.scale(96).ok())
+        .map(|scaled| scaled as f64 / 96.0)
+        .filter(|scale| (0.5..=4.0).contains(scale))
+        .unwrap_or(1.0)
+}
+
+fn line_height_css(rect: Option<RECT>, font_px: f64) -> f64 {
+    let from_rect = rect
+        .map(|rect| {
+            let physical = (rect.bottom - rect.top).max(1) as f64;
+            physical / rect_scale(Some(rect))
+        })
+        .filter(|height| (6.0..=160.0).contains(height));
+    from_rect.unwrap_or_else(|| (font_px * 1.35).clamp(12.0, 160.0))
 }
 
 #[derive(Debug, Clone)]
@@ -10048,7 +10213,7 @@ fn read_focused_field_inner(with_whole: bool, require_writable: bool) -> Option<
         context,
         exact,
         text_caret,
-        font_style,
+        mut font_style,
         font_px_hint,
         window_context,
         whole_text,
@@ -10056,7 +10221,7 @@ fn read_focused_field_inner(with_whole: bool, require_writable: bool) -> Option<
     ) = if let Ok(pattern) =
         unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
     {
-        match line_from_text_pattern(&pattern) {
+        match line_from_text_pattern(&pattern, &app_id, &class_name) {
             Some((line, suffix, context, rect, style, px)) => {
                 let window_context = if WINDOW_CONTEXT_ENABLED.load(Ordering::SeqCst)
                     && !field_kind.is_sensitive()
@@ -10148,6 +10313,9 @@ fn read_focused_field_inner(with_whole: bool, require_writable: bool) -> Option<
     let caret = text_caret.or_else(|| caret_rect(&element));
     let (caret_px, dark) = caret.map(text_metrics).unwrap_or((15.0, false));
     let font_px = font_px_hint.unwrap_or(caret_px);
+    if font_style.line_height_px <= 0.0 {
+        font_style.line_height_px = line_height_css(caret, font_px);
+    }
     clear_read_issue();
     Some(FocusedField {
         line,
@@ -10181,6 +10349,8 @@ fn read_focused_field() -> Option<FocusedField> {
 #[cfg(windows)]
 fn caret_font_style(
     range: &windows::Win32::UI::Accessibility::IUIAutomationTextRange,
+    app_id: &str,
+    class_name: &str,
 ) -> (FontStyle, Option<f64>) {
     use windows::Win32::UI::Accessibility::{
         UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_FontWeightAttributeId,
@@ -10204,10 +10374,11 @@ fn caret_font_style(
     if let Ok(value) = unsafe { range.GetAttributeValue(UIA_IS_UNDERLINE) } {
         style.underline = unsafe { variant_bool(&value) }.unwrap_or(false);
     }
-    let px = unsafe { range.GetAttributeValue(UIA_FontSizeAttributeId) }
+    let raw_size = unsafe { range.GetAttributeValue(UIA_FontSizeAttributeId) }
         .ok()
-        .and_then(|value| unsafe { variant_number(&value) })
-        .and_then(font_px_from_points);
+        .and_then(|value| unsafe { variant_number(&value) });
+    let px = raw_size.and_then(|raw| uia_font_size_px(app_id, class_name, raw));
+    let _ = (app_id, class_name);
     (style, px)
 }
 
@@ -10259,6 +10430,8 @@ unsafe fn variant_bool(value: &windows::Win32::System::Variant::VARIANT) -> Opti
 #[cfg(windows)]
 fn line_from_text_pattern(
     pattern: &windows::Win32::UI::Accessibility::IUIAutomationTextPattern,
+    app_id: &str,
+    class_name: &str,
 ) -> Option<(String, String, String, Option<RECT>, FontStyle, Option<f64>)> {
     use windows::Win32::UI::Accessibility::{
         TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
@@ -10297,7 +10470,12 @@ fn line_from_text_pattern(
             return None; // a real selection, not a caret
         }
         let caret_rect = caret_range_rect(&caret);
-        let (font_style, font_px) = caret_font_style(&caret);
+        let (mut font_style, font_px) = caret_font_style(&caret, app_id, class_name);
+        let fallback_font = caret_rect
+            .map(|rect| text_metrics(rect).0)
+            .or(font_px)
+            .unwrap_or(15.0);
+        font_style.line_height_px = line_height_css(caret_rect, fallback_font);
         let line = caret.Clone().ok()?;
         line.ExpandToEnclosingUnit(TextUnit_Line).ok()?;
         // In Notepad, Word and RichEdit the caret at the end of a line sits
@@ -10557,6 +10735,12 @@ fn read_scintilla_field(
     const SCI_POINTYFROMPOSITION: u32 = 2165;
     const SCI_LINEFROMPOSITION: u32 = 2166;
     const SCI_TEXTHEIGHT: u32 = 2279;
+    const SCI_GETSTYLEAT: u32 = 2010;
+    const SCI_STYLEGETBOLD: u32 = 2483;
+    const SCI_STYLEGETITALIC: u32 = 2484;
+    const SCI_STYLEGETSIZE: u32 = 2485;
+    const SCI_STYLEGETUNDERLINE: u32 = 2488;
+    const SCI_STYLEGETSIZEFRACTIONAL: u32 = 2062;
 
     unsafe {
         let mut class = [0u16; 96];
@@ -10643,7 +10827,26 @@ fn read_scintilla_field(
             Some(LPARAM(0)),
         )
         .0 as i32;
-        let height = height.clamp(10, 80);
+        let height = height.clamp(10, 120);
+        let style_at = SendMessageW(
+            hwnd,
+            SCI_GETSTYLEAT,
+            Some(WPARAM(position as usize)),
+            Some(LPARAM(0)),
+        )
+        .0 as usize;
+        let style_int = |message: u32| -> isize {
+            SendMessageW(hwnd, message, Some(WPARAM(style_at)), Some(LPARAM(0))).0 as isize
+        };
+        let style_bold = style_int(SCI_STYLEGETBOLD) != 0;
+        let style_italic = style_int(SCI_STYLEGETITALIC) != 0;
+        let style_underline = style_int(SCI_STYLEGETUNDERLINE) != 0;
+        let fractional = style_int(SCI_STYLEGETSIZEFRACTIONAL);
+        let points = if fractional > 0 {
+            fractional as f64 / 100.0
+        } else {
+            style_int(SCI_STYLEGETSIZE) as f64
+        };
         let mut point = POINT {
             x: SendMessageW(
                 hwnd,
@@ -10674,7 +10877,26 @@ fn read_scintilla_field(
         } else {
             (None, false)
         };
-        let (font_px, dark) = text_metrics(caret);
+        let scale = rect_scale(Some(caret));
+        let (fallback_px, dark) = text_metrics(caret);
+        // Scintilla style sizes are points (fractional hundredths when
+        // available); 1pt = 4/3 CSS px. LINEHEIGHT comes from SCI_TEXTHEIGHT
+        // in physical pixels and is converted to CSS logical pixels.
+        let font_px = if (6.0..=96.0).contains(&points) {
+            (points * 4.0 / 3.0).clamp(8.0, 96.0)
+        } else {
+            fallback_px
+        };
+        let font_style = FontStyle {
+            // Notepad++/SciTE's default editor style is Consolas; Scintilla's
+            // font-name getter needs a target-process buffer, so use the
+            // documented default face and exact size/metrics from the control.
+            family: "Consolas".to_string(),
+            weight: if style_bold { 700 } else { 400 },
+            italic: style_italic,
+            underline: style_underline,
+            line_height_px: (height as f64 / scale).clamp(8.0, 160.0),
+        };
         trace(format!(
             "scintilla line {} chars, suffix {} chars",
             line.chars().count(),
@@ -10697,7 +10919,7 @@ fn read_scintilla_field(
             window_title: window_title(target),
             field_kind: FieldKind::Normal,
             font_px,
-            font_style: FontStyle::default(),
+            font_style,
             dark,
             writable,
             exact: true,
@@ -10775,14 +10997,15 @@ fn caret_rect(element: &windows::Win32::UI::Accessibility::IUIAutomationElement)
     }
 }
 
-/// Text size and background brightness for the caret, so the ghost line can
-/// match the document instead of looking like a floating card.
+/// Fallback text size when the host exposes no font-size attribute. All font
+/// sizes in FocusedField and AssistPayload are CSS logical pixels; host rects
+/// are physical screen pixels and are divided by the caret monitor scale.
 fn text_metrics(caret: RECT) -> (f64, bool) {
     let height = (caret.bottom - caret.top) as f64;
-    // The caret box is a little taller than the glyphs; 0.85 lands on the
-    // font size the writer sees in Word, Notepad and browser fields.
-    let font_px = if (11.0..=64.0).contains(&height) {
-        (height * 0.85).clamp(10.0, 42.0)
+    let scale = rect_scale(Some(caret));
+    let css_height = height / scale;
+    let font_px = if (8.0..=80.0).contains(&css_height) {
+        (css_height * 0.85).clamp(10.0, 42.0)
     } else {
         15.0
     };
@@ -10813,14 +11036,6 @@ fn behind_is_dark(caret: RECT) -> bool {
 #[cfg(not(windows))]
 fn behind_is_dark(_caret: RECT) -> bool {
     false
-}
-
-fn secondary_display_chars(secondary: &SecondaryPayload) -> f64 {
-    if secondary.fix {
-        secondary.label.chars().count() as f64 + 12.0
-    } else {
-        secondary.text.chars().count() as f64 + 4.0
-    }
 }
 
 fn place_window(window: &tauri::WebviewWindow, _caret: RECT, payload: &AssistPayload) {
@@ -12533,6 +12748,43 @@ mod tests {
     }
 
     #[test]
+    fn host_font_units_are_calibrated_per_provider() {
+        let word = super::uia_font_size_px("winword", "Edit", 11.0).unwrap();
+        assert!((word - 14.666_666_666_666_666).abs() < 1e-9);
+        // Live Chrome probing showed a CSS 16px field reports 12pt over UIA.
+        assert_eq!(
+            super::uia_font_size_px("chrome", "Chrome_WidgetWin_1", 12.0),
+            Some(16.0)
+        );
+        assert_eq!(
+            super::uia_font_size_px("opencode-desktop", "RuneWindow", 12.0),
+            Some(16.0)
+        );
+        let notepad = super::uia_font_size_px("notepad", "Edit", 10.0).unwrap();
+        assert!((notepad - 13.333_333_333_333_334).abs() < 1e-9);
+        assert_eq!(super::uia_font_size_px("chrome", "", 0.0), None);
+        // Unknown hosts stay on the UIA spec (points).
+        assert_eq!(
+            super::uia_font_size_px("myapp", "TextBox", 12.0),
+            Some(16.0)
+        );
+    }
+
+    #[test]
+    fn line_height_fallback_stays_reasonable() {
+        let fallback = super::line_height_css(None, 16.0);
+        assert!((fallback - 21.6).abs() < 1e-6);
+        let rect = RECT {
+            left: 0,
+            top: 0,
+            right: 1,
+            bottom: 24,
+        };
+        let from_rect = super::line_height_css(Some(rect), 16.0);
+        assert!((from_rect - 24.0).abs() < 0.01);
+    }
+
+    #[test]
     fn prose_guard_blocks_links_addresses_and_identifiers() {
         assert!(prose_has_sensitive_data("see https://example.com/x"));
         assert!(prose_has_sensitive_data("open www.example.com"));
@@ -13688,6 +13940,50 @@ mod tests {
     }
 
     #[test]
+    fn source_badge_marks_local_or_ai_and_counts_alternatives() {
+        assert_eq!(super::source_badge_text(OfferOrigin::Local, 0, 1), "LOCAL");
+        assert_eq!(
+            super::source_badge_text(OfferOrigin::DictionaryLocal, 1, 3),
+            "LOCAL 2/3"
+        );
+        assert_eq!(super::source_badge_text(OfferOrigin::Ai, 0, 2), "AI 1/2");
+        assert_eq!(super::source_badge_text(OfferOrigin::AiFix, 0, 1), "AI");
+    }
+
+    #[test]
+    fn source_badge_box_sits_above_caret_and_clamps_to_work_area() {
+        let caret = RECT {
+            left: 100,
+            top: 100,
+            right: 101,
+            bottom: 118,
+        };
+        let above = super::layout_source_badge_box(caret, 5, 1.0, Some((0, 0, 800, 600)));
+        assert_eq!(above.left, 100);
+        assert!(above.bottom <= caret.top);
+        assert!(above.right > above.left);
+
+        let top_edge = RECT {
+            left: 10,
+            top: 2,
+            right: 11,
+            bottom: 20,
+        };
+        let flipped = super::layout_source_badge_box(top_edge, 5, 1.0, Some((0, 0, 800, 600)));
+        assert!(flipped.top >= top_edge.bottom);
+        assert!(flipped.top >= 0 && flipped.bottom <= 600);
+
+        let right_edge = RECT {
+            left: 795,
+            top: 100,
+            right: 796,
+            bottom: 118,
+        };
+        let clamped = super::layout_source_badge_box(right_edge, 9, 1.0, Some((0, 0, 800, 600)));
+        assert!(clamped.right <= 798);
+    }
+
+    #[test]
     fn shown_matches_is_stable_and_rejects_changed_offer_or_caret() {
         let local = offer("hello ", "hello there ");
         let shown = super::Shown {
@@ -13785,6 +14081,12 @@ mod tests {
         assert!(source.contains("lock_uia_access()"));
         assert!(source.contains("fn flush_learned_profile(_app: &AppHandle) {}"));
         assert!(source.contains("force suggest cycled local alternative"));
+        assert!(source.contains(".shadow(false)"));
+        assert!(source.contains("fn source_badge_text"));
+        assert!(source.contains("if !force {\n        if let Some(cached) = ghost_cache_get"));
+        assert!(source.contains("if !force && ghost_text(&current).1"));
+        assert!(source.contains("if force && existing_ai"));
+        assert!(source.contains("Offer a different natural continuation"));
         assert!(source.contains("line_ended_enter"));
         assert!(main.contains("assist::queue_force_suggest(app)"));
     }

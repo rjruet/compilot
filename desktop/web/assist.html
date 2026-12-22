@@ -14,18 +14,14 @@
         user-select: none;
         cursor: default;
       }
-      /* Not a card: the completion is drawn as a grey ghost line that starts
-         exactly at the caret, so it reads as part of the sentence being typed. */
+      /* Not a card: the completion is drawn as a faint inline ghost line that
+         starts at the caret, matching the playground ghost. */
       .ghost {
         position: absolute;
-        left: 1px;
-        top: 0;
-        right: 1px;
-        height: 100%;
         display: flex;
-        flex-direction: column;
         align-items: flex-start;
-        gap: 2px;
+        min-width: 0;
+        max-width: 100%;
         color: #9aa4ad;
         font-family: "Segoe UI Variable Text", "Segoe UI", "Nirmala UI",
           "Noto Sans Bengali", system-ui, sans-serif;
@@ -33,93 +29,45 @@
         line-height: 1.2;
         pointer-events: none;
       }
-      html[data-dark="true"] .ghost {
-        color: #89939e;
-      }
-      .primary,
-      .secondary {
-        display: flex;
-        align-items: flex-start;
-        min-width: 0;
-        max-width: 100%;
-      }
-      /* A fix is not a continuation: it names the exact change that Tab makes,
-         so it is drawn as a readable label instead of faint ghost text. */
-      .ghost[data-fix="true"] .text {
-        color: #dbe4ec;
-        font-weight: 600;
-      }
-      html[data-dark="true"] .ghost[data-fix="true"] .text {
-        color: #eef3f8;
-      }
-      /* A ranked list keeps the ghost tiny; this badge says which one is
-         painted and where it came from. */
-      .source,
-      .secondary-source {
-        margin-left: 6px;
-        padding: 0 4px;
-        border-radius: 4px;
-        background: rgba(120, 132, 145, 0.18);
-        font: 600 9px "Segoe UI", system-ui, sans-serif;
-        line-height: 1.5;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-        color: #9aa4ad;
-        white-space: nowrap;
-      }
-      .secondary-source {
-        margin-left: 0;
-      }
-      html[data-dark="true"] .source,
-      html[data-dark="true"] .secondary-source {
-        color: #8b95a1;
-        background: rgba(170, 180, 190, 0.16);
-      }
-      .alt {
-        margin-left: 6px;
-        font: 600 9px "Segoe UI", system-ui, sans-serif;
-        line-height: 1.45;
-        letter-spacing: 0.04em;
-        color: #9aa4ad;
-        opacity: 0.9;
-        white-space: nowrap;
-      }
-      html[data-dark="true"] .alt {
-        color: #8b95a1;
-      }
-      /* The suggestion continues the sentence, so a long line wraps inside the
-         same ghost instead of being cut off at the screen edge. */
-      .text {
+      .ghost .text {
         min-width: 0;
         max-width: 100%;
         white-space: pre-wrap;
         overflow-wrap: break-word;
+        font-weight: 400;
         opacity: 0;
         animation: ghost-in 90ms ease-out forwards;
       }
-      .secondary {
-        gap: 6px;
-        align-items: baseline;
-        color: #87919b;
-        font-size: 0.86em;
-        opacity: 0.9;
+      @keyframes ghost-in {
+        to {
+          opacity: var(--ghost-opacity, 1);
+        }
       }
-      html[data-dark="true"] .secondary {
-        color: #7f8993;
+      /* A small source tag above the caret so the writer can tell whether the
+         visible ghost came from local Tier 0 data or a model without putting
+         chrome beside the inline continuation. */
+      .source-badge {
+        position: absolute;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        height: 15px;
+        padding: 0 4px;
+        border-radius: 4px;
+        background: rgba(120, 132, 145, 0.16);
+        color: #6b7785;
+        font: 600 9px/15px "Segoe UI", system-ui, sans-serif;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        white-space: nowrap;
+        pointer-events: none;
       }
-      .secondary[data-fix="true"] .secondary-text {
-        color: #cbd5df;
-        font-weight: 600;
+      html[data-dark="true"] .source-badge {
+        color: #8b95a1;
+        background: rgba(170, 180, 190, 0.16);
       }
-      html[data-dark="true"] .secondary[data-fix="true"] .secondary-text {
-        color: #dce5ee;
-      }
-      .secondary-text {
-        min-width: 0;
-        white-space: pre-wrap;
-        overflow-wrap: break-word;
-      }
-      /* Fix chips anchored above their corrected word/span. */
+      /* Fix chips match the playground's square-bracket correction chips. */
       .chips {
         position: absolute;
         inset: 0;
@@ -130,59 +78,43 @@
         display: inline-flex;
         align-items: baseline;
         gap: 4px;
+        box-sizing: border-box;
         padding: 2px 6px;
-        border: 1px solid rgba(120, 132, 145, 0.7);
+        border: 1px solid #2563eb;
         border-radius: 7px;
         background: #f8fafc;
-        color: #1f2933;
-        font: 600 11px/1.35 "Cascadia Code", "Consolas", "Segoe UI", system-ui, sans-serif;
+        color: #0f172a;
+        font: 600 10.5px/1.35 "Cascadia Code", "Consolas", "Segoe UI",
+          system-ui, sans-serif;
         white-space: nowrap;
-        box-sizing: border-box;
         overflow: hidden;
-        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
       }
       html[data-dark="true"] .overlay-chip {
-        background: #1e2630;
-        color: #e6edf4;
-        border-color: rgba(170, 180, 190, 0.55);
+        border-color: #3b82f6;
+        background: #171a21;
+        color: #f8fafc;
       }
+      .overlay-chip[data-source="ai"],
       .overlay-chip[data-source="ai-fix"] {
         border-style: dashed;
       }
       .overlay-chip[data-active="true"] {
-        border-color: #3b82f6;
-        box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
+        box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.24),
+          0 1px 4px rgba(0, 0, 0, 0.14);
       }
       .overlay-chip small {
         font-size: 8px;
         font-weight: 700;
         letter-spacing: 0.05em;
         text-transform: uppercase;
-        opacity: 0.72;
+        color: #64748b;
       }
-      @keyframes ghost-in {
-        to {
-          opacity: var(--ghost-opacity, 1);
-        }
-      }
-      .key {
-        margin-left: 8px;
-        padding: 0 4px;
-        border: 1px solid rgba(130, 140, 150, 0.38);
-        border-bottom-width: 2px;
-        border-radius: 4px;
-        font: 600 10px "Segoe UI", system-ui, sans-serif;
-        line-height: 1.45;
-        color: #aeb7bf;
-        letter-spacing: 0.02em;
-        white-space: nowrap;
-      }
-      html[data-dark="true"] .key {
-        color: #8b95a1;
-        border-color: rgba(170, 180, 190, 0.26);
+      html[data-dark="true"] .overlay-chip small {
+        color: #94a3b8;
       }
       @media (prefers-reduced-motion: reduce) {
-        .text {
+        .ghost .text {
           animation: none;
           opacity: var(--ghost-opacity, 1);
         }
@@ -191,17 +123,9 @@
   </head>
   <body>
     <div class="ghost" id="ghost" hidden>
-      <div class="primary">
-        <span class="text" id="text"></span>
-        <span class="source" id="source" hidden></span>
-        <span class="alt" id="alt" hidden></span>
-        <span class="key" id="key">Tab</span>
-      </div>
-      <div class="secondary" id="secondary" hidden>
-        <span class="secondary-source" id="secondarySource">AI</span>
-        <span class="secondary-text" id="secondaryText"></span>
-      </div>
+      <span class="text" id="text"></span>
     </div>
+    <div class="source-badge" id="sourceBadge" hidden></div>
     <div class="chips" id="chips" hidden></div>
     <script>
       (function () {
@@ -209,23 +133,7 @@
         var ghost = document.getElementById("ghost");
         var chipsLayer = document.getElementById("chips");
         var text = document.getElementById("text");
-        var key = document.getElementById("key");
-        var alt = document.getElementById("alt");
-        var source = document.getElementById("source");
-        var secondary = document.getElementById("secondary");
-        var secondarySource = document.getElementById("secondarySource");
-        var secondaryText = document.getElementById("secondaryText");
-        // Seven color-blind-safe palettes plus auto. Each entry has a light and
-        // a dark value so the ghost keeps a readable contrast in both themes.
-        var COLORS = {
-          slate: { light: "#7d8791", dark: "#9aa5b0" },
-          blue: { light: "#5f7fa3", dark: "#8fb3d9" },
-          teal: { light: "#4f8d87", dark: "#7fc0b9" },
-          green: { light: "#5f8a5a", dark: "#93c48d" },
-          amber: { light: "#967a3f", dark: "#d6b878" },
-          violet: { light: "#7a6f9e", dark: "#b3a7dc" },
-          rose: { light: "#966d7c", dark: "#d6a8b8" },
-        };
+        var sourceBadge = document.getElementById("sourceBadge");
         var SOURCES = {
           local: "Local",
           "local-fix": "Local fix",
@@ -236,6 +144,29 @@
           phonetic: "Phonetic",
           review: "Review",
         };
+        // Faint theme-tinted tones, one light and one dark value per palette.
+        // Keep in sync with GHOST_COLOR_TONES in desktop/src/main.ts.
+        var GHOST_COLORS = {
+          auto: { light: "rgba(15, 23, 42, 0.30)", dark: "rgba(248, 250, 252, 0.32)" },
+          slate: { light: "rgba(71, 85, 105, 0.40)", dark: "rgba(148, 163, 184, 0.36)" },
+          blue: { light: "rgba(37, 99, 235, 0.36)", dark: "rgba(96, 165, 250, 0.36)" },
+          teal: { light: "rgba(13, 148, 136, 0.40)", dark: "rgba(45, 212, 191, 0.36)" },
+          green: { light: "rgba(22, 163, 74, 0.40)", dark: "rgba(74, 222, 128, 0.36)" },
+          amber: { light: "rgba(180, 83, 9, 0.38)", dark: "rgba(251, 191, 36, 0.36)" },
+          violet: { light: "rgba(124, 58, 237, 0.36)", dark: "rgba(167, 139, 250, 0.38)" },
+          rose: { light: "rgba(225, 29, 72, 0.36)", dark: "rgba(251, 113, 133, 0.38)" },
+        };
+
+        function sourceKind(source) {
+          return source === "ai" || source === "ai-fix" ? "AI" : "LOCAL";
+        }
+
+        function place(element, left, top, width, height) {
+          if (Number.isFinite(left)) element.style.left = left + "px";
+          if (Number.isFinite(top)) element.style.top = top + "px";
+          if (Number(width) > 0) element.style.width = width + "px";
+          if (Number(height) > 0) element.style.height = height + "px";
+        }
 
         function show(payload) {
           if (!payload || (!payload.text && !payload.fix)) {
@@ -243,55 +174,66 @@
             return;
           }
           var root = document.documentElement;
-          root.dataset.dark = payload.dark ? "true" : "false";
+          var dark = Boolean(payload.dark);
+          root.dataset.dark = dark ? "true" : "false";
           var size = Number(payload.fontPx);
           if (size >= 9 && size <= 64) {
             ghost.style.fontSize = size + "px";
+          }
+          var lineHeight = Number(payload.lineHeightPx);
+          if (lineHeight >= 6 && lineHeight <= 160) {
+            ghost.style.lineHeight = lineHeight + "px";
+            text.style.lineHeight = lineHeight + "px";
+          } else {
+            ghost.style.lineHeight = "";
+            text.style.lineHeight = "";
           }
           var opacity = Number(payload.opacity);
           ghost.style.setProperty(
             "--ghost-opacity",
             isFinite(opacity) ? String(Math.max(0.35, Math.min(1, opacity))) : "1"
           );
-          // Match the face the writer sees: family, weight, italic, underline.
-          // Values come sanitised from the host, but stay quoted as CSS.
+          // Match the host font face and size, but the ghost always uses the
+          // playground's regular weight and a faint theme-tinted color.
           var family = typeof payload.fontFamily === "string" ? payload.fontFamily : "";
           text.style.fontFamily = family ? '"' + family + '", sans-serif' : "";
-          var weight = Number(payload.fontWeight);
-          text.style.fontWeight = payload.bold
-            ? "600"
-            : weight >= 100 && weight <= 900
-              ? String(weight)
-              : "";
+          text.style.fontWeight = "400";
           text.style.fontStyle = payload.italic ? "italic" : "";
-          text.style.textDecoration = payload.underline ? "underline" : "";
-          var color = COLORS[payload.color];
-          text.style.color = color ? (payload.dark ? color.dark : color.light) : "";
-          var accept = payload.acceptLabel || "Tab";
-          var next = payload.secondary || null;
+          text.style.textDecoration = payload.underline ? "underline" : "none";
+          var palette = GHOST_COLORS[payload.color] || GHOST_COLORS.auto;
+          text.style.color = palette[dark ? "dark" : "light"];
+          var total = Number(payload.alternatives) || 1;
+          var index = Number(payload.alternativeIndex) || 0;
+          sourceBadge.textContent =
+            sourceKind(payload.source) + (total > 1 ? " " + (index + 1) + "/" + total : "");
+          sourceBadge.hidden = false;
+          place(
+            sourceBadge,
+            Number(payload.badgeLeft),
+            Number(payload.badgeTop),
+            Number(payload.badgeWidth),
+            Number(payload.badgeHeight)
+          );
           var chips = Array.isArray(payload.chips) ? payload.chips : [];
           chipsLayer.replaceChildren();
           if (chips.length) {
-            for (var index = 0; index < chips.length; index += 1) {
-              var chip = chips[index];
+            for (var i = 0; i < chips.length; i += 1) {
+              var chip = chips[i];
               var item = document.createElement("span");
               item.className = "overlay-chip";
               item.dataset.source = chip.source || "local-fix";
               item.dataset.active = chip.active ? "true" : "false";
-              item.style.left = (Number(chip.left) || 0) + "px";
-              item.style.top = (Number(chip.top) || 0) + "px";
-              var width = Number(chip.width);
-              if (isFinite(width) && width > 0) item.style.minWidth = width + "px";
-              item.textContent =
-                "[" + (chip.label || chip.source || "Fix") + "]";
+              place(
+                item,
+                Number(chip.left) || 0,
+                Number(chip.top) || 0,
+                Number(chip.width) || 0,
+                Number(chip.height) || 0
+              );
+              item.textContent = "[ " + (chip.label || chip.source || "Fix") + " ]";
               var badge = document.createElement("small");
               badge.textContent = SOURCES[chip.source] || chip.source || "";
               item.appendChild(badge);
-              if (chip.active) {
-                var keyHint = document.createElement("small");
-                keyHint.textContent = accept;
-                item.appendChild(keyHint);
-              }
               chipsLayer.appendChild(item);
             }
             chipsLayer.hidden = false;
@@ -300,66 +242,29 @@
           }
           var chipsOnly = Boolean(payload.fix) && chips.length > 0;
           if (Number(payload.ghostWidth) > 0 && !chipsOnly) {
-            ghost.style.left = (Number(payload.ghostLeft) || 0) + "px";
-            ghost.style.top = (Number(payload.ghostTop) || 0) + "px";
-            ghost.style.width = Number(payload.ghostWidth) + "px";
-            ghost.style.height = Number(payload.ghostHeight) + "px";
-            ghost.style.right = "auto";
+            place(
+              ghost,
+              Number(payload.ghostLeft) || 0,
+              Number(payload.ghostTop) || 0,
+              Number(payload.ghostWidth),
+              Number(payload.ghostHeight)
+            );
           } else {
             ghost.style.left = "";
             ghost.style.top = "";
             ghost.style.width = "";
             ghost.style.height = "";
-            ghost.style.right = "";
           }
           if (chipsOnly) {
             ghost.hidden = true;
             return;
           }
           if (payload.fix) {
-            // The label is built from the same base/replacement pair that
-            // accepting types, and displayed as a square-bracket chip.
-            text.textContent = payload.label ? "[" + payload.label + "]" : "[Fix this word]";
+            text.textContent = payload.label ? "[ " + payload.label + " ]" : "[ Fix ]";
             ghost.dataset.fix = "true";
-            key.textContent = accept + " to fix";
-            key.hidden = false;
           } else {
             text.textContent = payload.text;
             delete ghost.dataset.fix;
-            // The continuation is meant to read as the writer's own next words,
-            // not as a suggestion widget. Keep the shortcut hint out of the
-            // inline ghost; the shortcut is documented in Settings.
-            key.hidden = true;
-          }
-          var sourceLabel = SOURCES[payload.source] || "";
-          source.textContent = sourceLabel;
-          source.hidden = sourceLabel === "";
-          var total = Number(payload.alternatives) || 1;
-          var index = Number(payload.alternativeIndex) || 0;
-          if (total > 1) {
-            alt.textContent = index + 1 + "/" + total;
-            alt.hidden = false;
-          } else {
-            alt.hidden = true;
-          }
-          if (next) {
-            var state = String(next.state || "ready");
-            secondary.dataset.state = state;
-            if (next.fix) {
-              secondary.dataset.fix = "true";
-              secondarySource.textContent = next.source === "local-fix" ? "Local fix" : "AI fix";
-              secondaryText.textContent = "[" + (next.label || next.text || "Fix") + "]";
-            } else {
-              delete secondary.dataset.fix;
-              secondarySource.textContent = "AI";
-              secondaryText.textContent = next.text || "";
-            }
-            secondary.hidden = false;
-          } else {
-            secondary.hidden = true;
-            secondaryText.textContent = "";
-            delete secondary.dataset.fix;
-            delete secondary.dataset.state;
           }
           ghost.hidden = false;
         }
@@ -368,19 +273,16 @@
           ghost.hidden = true;
           chipsLayer.hidden = true;
           chipsLayer.replaceChildren();
+          sourceBadge.hidden = true;
+          sourceBadge.textContent = "";
           ghost.style.left = "";
           ghost.style.top = "";
           ghost.style.width = "";
           ghost.style.height = "";
-          ghost.style.right = "";
+          ghost.style.lineHeight = "";
+          text.style.lineHeight = "";
           text.textContent = "";
-          alt.hidden = true;
-          source.hidden = true;
-          secondary.hidden = true;
-          secondaryText.textContent = "";
           delete ghost.dataset.fix;
-          delete secondary.dataset.fix;
-          delete secondary.dataset.state;
         }
 
         if (bridge && bridge.event) {
