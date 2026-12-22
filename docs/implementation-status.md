@@ -97,6 +97,10 @@ See `docs/release-setup.md` for the secrets and signing setup.
   installed public-artifact/clean-profile checks remain pending; no workflow is
   **Verified**.
 
+## 2026-12-22 - v0.1.34-preview published
+
+- **Publication:** PR #131 merged as `4896ae4`; tag `v0.1.34-preview` pushed; release run **50958896833** succeeded (verify, Android APK/AAB, Windows installer and publish) and published a pre-release at https://github.com/rjruet/compilot-release/releases/tag/v0.1.34-preview (2026-12-22T03:06:38Z). Every downloaded asset matched `SHA256SUMS.txt`: installer `Lekhok_0.1.34-preview_x64-setup.exe` 11,967,842 bytes SHA-256 `29b0791a9d928c00bd1547cfd5bc8d0589a3f339814b4d7b7b872081ce7123d1`; portable ZIP `Lekhok_0.1.34-preview_x64-portable.zip` 6,346,048 bytes SHA-256 `0aaa6dacccd1e4349bad0d477dc90bb2f26f8458a9b56785c7a6588c8af1f10e` containing `lekhok-desktop.exe` 18,506,752 bytes; APK `Lekhok_0.1.34-preview_android-debug.apk` 20,151,217 bytes SHA-256 `697c50ae869ef4cc31b52172c0981357f21e986a91e695e5e8047908fe20b73a` containing `assets/local-models.json` and all three ABI core libs; standalone EXE `lekhok-desktop.exe` 18,506,752 bytes SHA-256 `539dc632d95f1bb3ef329f8b38c6a9391bd671adb4a7e9afc631b505d6e9fe4b`; `--build-info` reports `version=0.1.34-preview`/`ghost_model=gpt-6-luna`/`google_oauth_client=builtin`/`google_oauth_client_secret=embedded`; Authenticode `NotSigned` for EXE and installer; signing notes `WINDOWS-SIGNING.txt` (`Unsigned preview`) and `ANDROID-SIGNING.txt` (`Debug key (preview only)`). Preview only; full named-app/DPI matrix, installed clean-profile, multi-device Android instrumented, remote LAN, default reasoning Qwen3 timeout and signing remain pending; no workflow is **Verified**.
+
 ## 2026-12-22 - Async ghost runtime, stable overlay lifetime, Ctrl+Space and Enter learning
 
 - **Preserved UI:** `desktop/web/assist.html` keeps its own CSS, source badges (`Local`, `AI`, etc.), key hints, fix chips, secondary lane, popups and notifications unchanged; playground HTML/CSS was not modified.
