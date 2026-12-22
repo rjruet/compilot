@@ -18,6 +18,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -943,6 +944,100 @@ struct AiMemo {
 static STATE: OnceLock<AssistState> = OnceLock::new();
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static CARET_ICON: OnceLock<Mutex<Option<CaretIcon>>> = OnceLock::new();
+
+/// Lightweight command worker for pressing keys while a ghost is visible.
+/// The low-level hook must return to Windows immediately, so it only
+/// `try_send`s one of these fixed commands; accepted text waits for key
+/// release on a separate worker and cannot stall ordinary hide/cycle events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GhostCommand {
+    Hide,
+    Dismiss,
+    Cycle,
+    ForceSuggest,
+    Accept,
+    AcceptWord,
+}
+
+static GHOST_KEY_COMMANDS: OnceLock<SyncSender<GhostCommand>> = OnceLock::new();
+static GHOST_ACCEPT_COMMANDS: OnceLock<SyncSender<GhostCommand>> = OnceLock::new();
+static GHOST_WORKERS_INIT: Mutex<()> = Mutex::new(());
+static FORCE_AI_PENDING: AtomicBool = AtomicBool::new(false);
+
+fn ensure_ghost_workers(app: &AppHandle) {
+    if GHOST_KEY_COMMANDS.get().is_some() && GHOST_ACCEPT_COMMANDS.get().is_some() {
+        return;
+    }
+    let Ok(_guard) = GHOST_WORKERS_INIT.lock() else {
+        return;
+    };
+    if GHOST_KEY_COMMANDS.get().is_none() {
+        let (sender, receiver) = mpsc::sync_channel::<GhostCommand>(32);
+        let handle = app.clone();
+        let spawned = std::thread::Builder::new()
+            .name("lekhok-ghost-keys".into())
+            .spawn(move || {
+                while let Ok(command) = receiver.recv() {
+                    match command {
+                        GhostCommand::Hide => hide(&handle),
+                        GhostCommand::Dismiss => dismiss(&handle),
+                        GhostCommand::Cycle => cycle(&handle),
+                        GhostCommand::ForceSuggest => force_suggest(&handle),
+                        GhostCommand::Accept | GhostCommand::AcceptWord => {}
+                    }
+                }
+            });
+        if spawned.is_ok() {
+            let _ = GHOST_KEY_COMMANDS.set(sender);
+        }
+    }
+    if GHOST_ACCEPT_COMMANDS.get().is_none() {
+        let (sender, receiver) = mpsc::sync_channel::<GhostCommand>(8);
+        let handle = app.clone();
+        let spawned = std::thread::Builder::new()
+            .name("lekhok-ghost-accept".into())
+            .spawn(move || {
+                while let Ok(command) = receiver.recv() {
+                    match command {
+                        GhostCommand::Accept => accept(&handle),
+                        GhostCommand::AcceptWord => accept_word(&handle),
+                        _ => {}
+                    }
+                }
+            });
+        if spawned.is_ok() {
+            let _ = GHOST_ACCEPT_COMMANDS.set(sender);
+        }
+    }
+}
+
+fn send_ghost_command(app: &AppHandle, command: GhostCommand) {
+    ensure_ghost_workers(app);
+    let sender = match command {
+        GhostCommand::Accept | GhostCommand::AcceptWord => GHOST_ACCEPT_COMMANDS.get(),
+        _ => GHOST_KEY_COMMANDS.get(),
+    };
+    if let Some(sender) = sender {
+        let _ = sender.try_send(command);
+    }
+}
+
+/// Queue a command from the hook callback. Workers are started at app setup
+/// and this path never blocks, allocates or spawns a thread.
+fn send_hook_command(command: GhostCommand) {
+    let sender = match command {
+        GhostCommand::Accept | GhostCommand::AcceptWord => GHOST_ACCEPT_COMMANDS.get(),
+        _ => GHOST_KEY_COMMANDS.get(),
+    };
+    if let Some(sender) = sender {
+        let _ = sender.try_send(command);
+    }
+}
+
+/// Non-blocking entry point for the global "Suggest now" shortcut.
+pub fn queue_force_suggest(app: &AppHandle) {
+    send_ghost_command(app, GhostCommand::ForceSuggest);
+}
 /// The last sentence learned from an external app. Prevents the same UIA
 /// snapshot from being counted again when focus or context changes.
 
@@ -1940,6 +2035,7 @@ fn focused_read_only_surface(app: &AppHandle) -> bool {
     use windows::Win32::UI::Accessibility::{
         IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
     };
+    let _uia_guard = lock_uia_access();
     let Some(automation) = automation() else {
         return false;
     };
@@ -2222,6 +2318,7 @@ fn prewarm_ai(app: &AppHandle) {
 /// feature in Settings.
 pub fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    ensure_ghost_workers(app);
     prewarm_ai(app);
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -2245,6 +2342,7 @@ pub fn start(app: &AppHandle) {
         let mut learn_field_kind = FieldKind::default();
         let mut learn_changed_at = Instant::now();
         let mut learn_dirty = false;
+        let mut local_miss: Option<(u64, Instant)> = None;
         // Adaptive read cadence: keep the whole loop near TICK when UIA is
         // cheap, and avoid piling a fixed sleep on top of a slow UIA read.
         let mut adaptive_tick = TICK;
@@ -2457,6 +2555,7 @@ pub fn start(app: &AppHandle) {
             // had no answer.
             let line = field.line.trim_end_matches(['\r', '\n']).to_string();
             let suffix = field.suffix.trim_end_matches(['\r', '\n']).to_string();
+            let line_ended_enter = field.line.ends_with(['\r', '\n']);
             // Incremental habit learning: observe newly completed words and
             // short phrases on a pause or sentence punctuation, not only full
             // 4–60 word sentences at the end of a field.
@@ -2498,10 +2597,47 @@ pub fn start(app: &AppHandle) {
                 learn_prefix = line.clone();
                 learn_last_line = line.clone();
             } else {
+                if line_ended_enter
+                    && learn_last_line.starts_with(&learn_prefix)
+                    && learn_last_line.len() > learn_prefix.len()
+                {
+                    // Enter commits the pending word/phrase even when the host
+                    // exposes no literal newline in the next focused line.
+                    let trailing = learn_last_line[learn_prefix.len()..].trim();
+                    if !trailing.is_empty()
+                        && learn_typed_chunk_for(
+                            &handle,
+                            trailing,
+                            &field.app_id,
+                            field.field_kind,
+                            &learn_last_line,
+                        )
+                    {
+                        learn_dirty = true;
+                    }
+                    learn_prefix = learn_last_line.clone();
+                }
                 if line != learn_last_line {
                     if !line.starts_with(&learn_prefix) {
-                        // Text was edited before the observed point; skip the
-                        // already-present prefix and learn only later additions.
+                        // A newline/commit or an edit rewrote the observed line.
+                        // Finalize the uncommitted tail first so pressing Enter
+                        // in another app still feeds self-learning exactly once.
+                        if learn_last_line.len() > learn_prefix.len()
+                            && learn_last_line.starts_with(&learn_prefix)
+                        {
+                            let trailing = learn_last_line[learn_prefix.len()..].trim();
+                            if !trailing.is_empty()
+                                && learn_typed_chunk_for(
+                                    &handle,
+                                    trailing,
+                                    &field.app_id,
+                                    field.field_kind,
+                                    &learn_last_line,
+                                )
+                            {
+                                learn_dirty = true;
+                            }
+                        }
                         learn_prefix = line.clone();
                     }
                     learn_last_line = line.clone();
@@ -2535,7 +2671,7 @@ pub fn start(app: &AppHandle) {
             // normal minimum.
             if short_line && !phonetic && !short_completion_probe(&line) {
                 if current_offer().is_some() {
-                    hide(&handle);
+                    clear_offer_keep_window(&handle);
                 }
                 last_target = field.target;
                 last_line = line;
@@ -2571,6 +2707,7 @@ pub fn start(app: &AppHandle) {
                     last_context = field.context.clone();
                     last_change = Instant::now();
                     stable = 0;
+                    local_miss = None;
                     state().ai_cancel.store(true, Ordering::SeqCst);
                     state().proofread_cancel.store(true, Ordering::SeqCst);
                     clear_dismissed();
@@ -2578,7 +2715,7 @@ pub fn start(app: &AppHandle) {
                         .map(|offer| !offer_matches_line(&offer, &line, &suffix))
                         .unwrap_or(false);
                     if stale {
-                        hide(&handle);
+                        clear_offer_keep_window(&handle);
                     }
                 }
                 if window_changed {
@@ -2591,7 +2728,7 @@ pub fn start(app: &AppHandle) {
                     state().ai_cancel.store(true, Ordering::SeqCst);
                     state().proofread_cancel.store(true, Ordering::SeqCst);
                     if shown_has_ai_offer() {
-                        hide(&handle);
+                        clear_offer_keep_window(&handle);
                     }
                 }
                 diag_update(|value| {
@@ -2616,7 +2753,22 @@ pub fn start(app: &AppHandle) {
                     diag_update(|value| value.last_hide_reason = "dismissed".into());
                     continue;
                 }
-                if !show_local(
+                let probe = ghost_fingerprint(
+                    &field.app_id,
+                    field.target,
+                    &line,
+                    &suffix,
+                    &field.context,
+                    "local",
+                    "probe",
+                );
+                let cached_miss = local_miss.is_some_and(|(fingerprint, at)| {
+                    fingerprint == probe && at.elapsed() < Duration::from_millis(400)
+                });
+                if cached_miss {
+                    // Avoid re-running engine/dictionary/typo scans every 40 ms
+                    // while an AI continuation is pending for the same snapshot.
+                } else if !show_local(
                     &handle,
                     &line,
                     &suffix,
@@ -2630,6 +2782,7 @@ pub fn start(app: &AppHandle) {
                     &field.context,
                     field.field_kind,
                 ) {
+                    local_miss = Some((probe, Instant::now()));
                     // Leaving the local slot empty is expected while the model
                     // builds the continuation. Hiding here would bump the
                     // generation and discard the result that is about to paint.
@@ -2637,12 +2790,14 @@ pub fn start(app: &AppHandle) {
                         diag_update(|value| {
                             value.last_hide_reason = "no-local-offer-ai-off".into()
                         });
-                        hide(&handle);
+                        clear_offer_keep_window(&handle);
                     } else {
                         diag_update(|value| {
                             value.last_hide_reason = "no-local-offer-ai-waiting".into()
                         });
                     }
+                } else {
+                    local_miss = None;
                 }
             } else if missing {
                 diag_update(|value| {
@@ -3048,7 +3203,7 @@ fn assist_reserved(app: &AppHandle) -> Option<IconRect> {
         return None;
     }
     let window = app.get_webview_window("assist")?;
-    if !window.is_visible().ok()? {
+    if !assist_window_is_visible(&window) {
         return None;
     }
     let position = window.outer_position().ok()?;
@@ -3095,7 +3250,7 @@ fn take_offer() -> Option<Offer> {
     shown.offers.get(shown.index).cloned()
 }
 
-fn hide(app: &AppHandle) {
+fn clear_shown_state(app: &AppHandle) {
     if let Ok(mut slot) = PENDING_ACCEPT.lock() {
         *slot = None;
     }
@@ -3108,8 +3263,22 @@ fn hide(app: &AppHandle) {
     set_ghost_phase(GhostPhase::Idle);
     if let Some(window) = app.get_webview_window("assist") {
         let _ = window.emit("lekhok-assist-hide", ());
-        let _ = window.hide();
     }
+}
+
+fn hide(app: &AppHandle) {
+    clear_shown_state(app);
+    if let Some(window) = app.get_webview_window("assist") {
+        hide_assist_window(&window);
+    }
+    uninstall_hook();
+}
+
+/// Drop the stale offer content immediately while keeping a mapped transparent
+/// overlay in place for the same eligible field. This avoids a native hide/show
+/// flash on every keystroke; the keyboard hook is still removed immediately.
+fn clear_offer_keep_window(app: &AppHandle) {
+    clear_shown_state(app);
     uninstall_hook();
 }
 
@@ -3885,7 +4054,7 @@ fn show_offers(
     };
     let window_visible = app
         .get_webview_window("assist")
-        .and_then(|window| window.is_visible().ok())
+        .map(|window| assist_window_is_visible(&window))
         .unwrap_or(false);
     let same_visible = window_visible
         && state()
@@ -3964,7 +4133,7 @@ fn show_offers(
         if !hook_ready(Duration::from_millis(150)) {
             trace("hook not ready before show");
         }
-        let _ = window.show();
+        show_assist_window(&window);
     } else {
         trace("assist window missing");
     }
@@ -4341,6 +4510,19 @@ pub fn force_suggest(app: &AppHandle) {
         ));
         return;
     }
+    // A fresh `Ctrl+Space` while local alternatives are visible advances the
+    // ranked list immediately instead of repainting the same offer.
+    let can_cycle = state()
+        .shown
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|shown| shown.offers.len() > 1))
+        .unwrap_or(false);
+    if can_cycle {
+        cycle(app);
+        trace("force suggest cycled local alternative");
+        return;
+    }
     if show_local(
         app,
         &field.line,
@@ -4355,9 +4537,12 @@ pub fn force_suggest(app: &AppHandle) {
         &field.context,
         field.field_kind,
     ) {
-        // A local learned/dictionary suggestion paints instantly; only an
-        // explicit miss waits for AI auto-completion.
+        // A local learned/dictionary suggestion paints instantly; an enabled
+        // model may still be asked in the background for a further alternate.
         trace("force suggest used local suggestion without AI wait");
+        if ai_on {
+            maybe_ai_forced(app, &field);
+        }
         return;
     }
     if ai_on {
@@ -5144,13 +5329,11 @@ fn learning_delta(prefix: &str, line: &str) -> Option<(String, String)> {
 /// Observe a short user-authored chunk. This is the incremental path for
 /// words/phrases as the writer pauses; no model or injected text may pass the
 /// accepted-line guard, and sensitive fields/content stay silent.
-fn flush_learned_profile(app: &AppHandle) {
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(engine) = state.engine.lock() {
-            let _ = engine.save();
-        }
-    }
-}
+///
+/// The ordered learning worker saves each changed profile atomically from its
+/// own thread. The assist loop must never call `engine.save()` inline, or a
+/// UIA tick during typing could block on profile serialization/disk I/O.
+fn flush_learned_profile(_app: &AppHandle) {}
 
 fn learn_typed_chunk(
     app: &AppHandle,
@@ -5527,6 +5710,10 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         return;
     }
     if state().ai_busy.swap(true, Ordering::SeqCst) {
+        if force {
+            FORCE_AI_PENDING.store(true, Ordering::SeqCst);
+            trace("AI forced queued behind active request");
+        }
         diag_update(|value| value.ai_state = "busy".into());
         return;
     }
@@ -5605,6 +5792,30 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             }
         }
         state().ai_busy.store(false, Ordering::SeqCst);
+        struct PendingForceDrain {
+            app: AppHandle,
+        }
+        impl Drop for PendingForceDrain {
+            fn drop(&mut self) {
+                if !FORCE_AI_PENDING.swap(false, Ordering::SeqCst) {
+                    return;
+                }
+                let app = self.app.clone();
+                let _ = std::thread::Builder::new()
+                    .name("lekhok-ghost-force".into())
+                    .spawn(move || {
+                        if let Some(field) = read_focused_field() {
+                            if field.writable
+                                && !field.field_kind.is_sensitive()
+                                && !app_disabled(&app, &field.app_id)
+                            {
+                                force_suggest(&app);
+                            }
+                        }
+                    });
+            }
+        }
+        let _pending_force_drain = PendingForceDrain { app: app.clone() };
         let restore_local = || {
             if current_offer().is_some() {
                 set_ghost_phase(GhostPhase::LocalShown);
@@ -5851,6 +6062,15 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
     if current_offer().is_some_and(|offer| ghost_text(&offer).1) {
         return;
     }
+    let reference = ai_reference(field);
+    let key = format!("proofread\n{}", ai_key(field, &reference));
+    if let Ok(last) = state().last_proofread.lock() {
+        if let Some(memo) = last.as_ref() {
+            if memo.key == key || memo.at.elapsed() < PROOFREAD_MIN_INTERVAL {
+                return;
+            }
+        }
+    }
     let local_pending = app
         .try_state::<AppState>()
         .and_then(|state| {
@@ -5868,6 +6088,14 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
         })
         .unwrap_or(true);
     if local_pending {
+        // Remember this snapshot as "locally blocked" so the 40 ms loop does
+        // not rescan the line/dictionary until the text or eligibility changes.
+        if let Ok(mut last) = state().last_proofread.lock() {
+            *last = Some(AiMemo {
+                at: Instant::now(),
+                key,
+            });
+        }
         diag_update(|value| value.proofread_state = "local-pending".into());
         return;
     }
@@ -5875,9 +6103,10 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
     if focus_chars < AI_MIN_CHARS || app_disabled(app, &field.app_id) {
         return;
     }
-    if state().ai_busy.load(Ordering::SeqCst) {
-        // One model request at a time, so a local pack is not asked to run
-        // continuation and proofreading simultaneously.
+    // The cloud proofread lane is independent and may run beside a
+    // continuation. The single local runtime slot still serializes local
+    // continuation/proofread so a local pack is never asked twice at once.
+    if local && state().ai_busy.load(Ordering::SeqCst) {
         return;
     }
     if !local {
@@ -5887,7 +6116,6 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
             return;
         }
     }
-    let reference = ai_reference(field);
     let policy = PrivacyPolicy::default();
     let privacy_text = if reference.is_empty() {
         field.line.clone()
@@ -5901,14 +6129,6 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
     {
         diag_update(|value| value.proofread_state = "privacy-blocked".into());
         return;
-    }
-    let key = format!("proofread\n{}", ai_key(field, &reference));
-    if let Ok(last) = state().last_proofread.lock() {
-        if let Some(memo) = last.as_ref() {
-            if memo.key == key || memo.at.elapsed() < PROOFREAD_MIN_INTERVAL {
-                return;
-            }
-        }
     }
     if state().proofread_busy.swap(true, Ordering::SeqCst) {
         return;
@@ -8970,6 +9190,7 @@ fn text_pattern_caret_rect(
 fn read_caret_surface(read_selection_text: bool) -> Option<CaretSurface> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, UIA_TextPatternId};
+    let _uia_guard = lock_uia_access();
     let automation = automation().or_else(|| {
         trace("caret surface: UIA unavailable");
         note_icon_reason("uia-unavailable");
@@ -9296,6 +9517,17 @@ thread_local! {
     #[cfg(windows)]
     static AUTOMATION: std::cell::RefCell<Option<windows::Win32::UI::Accessibility::IUIAutomation>> =
         const { std::cell::RefCell::new(None) };
+}
+
+/// Serialize cross-process UIA calls from the ghost reader, caret icon and
+/// explicit shortcuts. Driving two COM trees at once makes Chromium/Office
+/// providers contend on their UI thread and is a major source of typing jank.
+#[cfg(windows)]
+static UIA_ACCESS: Mutex<()> = Mutex::new(());
+
+#[cfg(windows)]
+fn lock_uia_access() -> std::sync::MutexGuard<'static, ()> {
+    UIA_ACCESS.lock().unwrap_or_else(|error| error.into_inner())
 }
 
 #[cfg(windows)]
@@ -9649,6 +9881,7 @@ fn read_focused_field_inner(with_whole: bool, require_writable: bool) -> Option<
     use windows::Win32::UI::Accessibility::{
         IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
     };
+    let _uia_guard = lock_uia_access();
 
     let automation = automation().or_else(|| {
         trace("uia unavailable");
@@ -10594,10 +10827,85 @@ fn place_window(window: &tauri::WebviewWindow, _caret: RECT, payload: &AssistPay
     let Some(rect) = payload.window_rect else {
         return;
     };
-    let width = (rect.right - rect.left).max(1) as u32;
-    let height = (rect.bottom - rect.top).max(1) as u32;
-    let _ = window.set_size(tauri::PhysicalSize::new(width, height));
+    let width = (rect.right - rect.left).max(1);
+    let height = (rect.bottom - rect.top).max(1);
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
+        };
+        if unsafe {
+            SetWindowPos(
+                hwnd,
+                None,
+                rect.left,
+                rect.top,
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER,
+            )
+        }
+        .is_ok()
+        {
+            return;
+        }
+    }
+    let _ = window.set_size(tauri::PhysicalSize::new(width as u32, height as u32));
     let _ = window.set_position(tauri::PhysicalPosition::new(rect.left, rect.top));
+}
+
+#[cfg(windows)]
+fn assist_window_is_visible(window: &tauri::WebviewWindow) -> bool {
+    if let Ok(hwnd) = window.hwnd() {
+        return unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd).as_bool() };
+    }
+    window.is_visible().unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn assist_window_is_visible(window: &tauri::WebviewWindow) -> bool {
+    window.is_visible().unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn show_assist_window(window: &tauri::WebviewWindow) {
+    if assist_window_is_visible(window) {
+        return;
+    }
+    if let Ok(hwnd) = window.hwnd() {
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(
+                hwnd,
+                windows::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE,
+            );
+        }
+    } else {
+        let _ = window.show();
+    }
+}
+
+#[cfg(not(windows))]
+fn show_assist_window(window: &tauri::WebviewWindow) {
+    let _ = window.show();
+}
+
+#[cfg(windows)]
+fn hide_assist_window(window: &tauri::WebviewWindow) {
+    if let Ok(hwnd) = window.hwnd() {
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(
+                hwnd,
+                windows::Win32::UI::WindowsAndMessaging::SW_HIDE,
+            );
+        }
+    } else {
+        let _ = window.hide();
+    }
+}
+
+#[cfg(not(windows))]
+fn hide_assist_window(window: &tauri::WebviewWindow) {
+    let _ = window.hide();
 }
 
 // --- Keyboard: installed only while a suggestion is visible ----------------
@@ -10606,11 +10914,22 @@ fn place_window(window: &tauri::WebviewWindow, _caret: RECT, payload: &AssistPay
 static HOOK: AtomicIsize = AtomicIsize::new(0);
 #[cfg(windows)]
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
-static HOOK_STARTING: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static HOOK_REQUESTED: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static HOOK_UNHOOK_POSTED: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+enum HookCommand {
+    Install,
+}
+#[cfg(windows)]
+static HOOK_MANAGER_TX: OnceLock<SyncSender<HookCommand>> = OnceLock::new();
+#[cfg(windows)]
+const WM_APP_UNHOOK: u32 = 0x8000 + 0x4C;
 
-/// Wait for the asynchronous hook thread to become live. Showing the ghost
+/// Wait for the asynchronous hook install to become live. Showing the ghost
 /// only after this returns means the first accept key after a forced paint
-/// cannot race the hook's startup.
+/// cannot race hook setup.
 #[cfg(windows)]
 fn hook_ready(timeout: Duration) -> bool {
     let started = Instant::now();
@@ -10629,62 +10948,109 @@ fn hook_ready(_timeout: Duration) -> bool {
 }
 
 #[cfg(windows)]
-fn install_hook(app: AppHandle) {
-    if HOOK.load(Ordering::SeqCst) != 0 {
-        return;
+fn ensure_hook_manager() -> bool {
+    if HOOK_MANAGER_TX.get().is_some() {
+        return true;
     }
-    if HOOK_STARTING.swap(true, Ordering::SeqCst) {
-        return;
+    static INIT: Mutex<()> = Mutex::new(());
+    let Ok(_guard) = INIT.lock() else {
+        return HOOK_MANAGER_TX.get().is_some();
+    };
+    if HOOK_MANAGER_TX.get().is_some() {
+        return true;
     }
-    let _ = APP.set(app);
-    std::thread::spawn(|| {
-        use windows::Win32::System::Threading::GetCurrentThreadId;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage, MSG, WH_KEYBOARD_LL,
-        };
-        unsafe {
-            let hook = match SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), None, 0) {
-                Ok(hook) => hook,
-                Err(_) => {
-                    HOOK_STARTING.store(false, Ordering::SeqCst);
-                    return;
-                }
+    let (sender, receiver) = mpsc::sync_channel::<HookCommand>(4);
+    let spawned = std::thread::Builder::new()
+        .name("lekhok-assist-hook".into())
+        .spawn(move || unsafe {
+            use windows::Win32::System::Threading::GetCurrentThreadId;
+            use windows::Win32::UI::WindowsAndMessaging::{
+                DispatchMessageW, GetMessageW, PeekMessageW, SetWindowsHookExW, TranslateMessage,
+                UnhookWindowsHookEx, MSG, PM_NOREMOVE, WH_KEYBOARD_LL,
             };
+            // Create the thread message queue before reporting the thread id;
+            // PostThreadMessageW requires a queue even while no hook is live.
+            let mut init_message = MSG::default();
+            let _ = PeekMessageW(&mut init_message, None, 0, 0, PM_NOREMOVE);
             let thread_id = GetCurrentThreadId();
-            HOOK.store(hook.0 as isize, Ordering::SeqCst);
             HOOK_THREAD.store(thread_id, Ordering::SeqCst);
-            HOOK_STARTING.store(false, Ordering::SeqCst);
-            if current_offer().is_none() {
-                // The suggestion was dismissed while the hook was starting.
-                uninstall_hook();
+            while let Ok(HookCommand::Install) = receiver.recv() {
+                if !HOOK_REQUESTED.load(Ordering::SeqCst) {
+                    continue;
+                }
+                let hook = match SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), None, 0) {
+                    Ok(hook) => hook,
+                    Err(_) => {
+                        HOOK_REQUESTED.store(false, Ordering::SeqCst);
+                        continue;
+                    }
+                };
+                HOOK.store(hook.0 as isize, Ordering::SeqCst);
+                if !HOOK_REQUESTED.load(Ordering::SeqCst) || current_offer().is_none() {
+                    let _ = UnhookWindowsHookEx(hook);
+                    HOOK.store(0, Ordering::SeqCst);
+                    HOOK_UNHOOK_POSTED.store(false, Ordering::SeqCst);
+                    continue;
+                }
+                HOOK_UNHOOK_POSTED.store(false, Ordering::SeqCst);
+                let mut message = MSG::default();
+                loop {
+                    let result = GetMessageW(&mut message, None, 0, 0);
+                    if result.0 <= 0 {
+                        break;
+                    }
+                    if message.message == WM_APP_UNHOOK {
+                        break;
+                    }
+                    let _ = TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+                let _ = UnhookWindowsHookEx(hook);
+                HOOK.store(0, Ordering::SeqCst);
+                HOOK_UNHOOK_POSTED.store(false, Ordering::SeqCst);
             }
-            let mut message = MSG::default();
-            while GetMessageW(&mut message, None, 0, 0).as_bool() {
-                let _ = TranslateMessage(&message);
-                DispatchMessageW(&message);
-            }
-            let _ = windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook);
-            // Only clear the shared handle if it still belongs to this thread:
-            // a hide/show pair can install a new hook while the old thread is
-            // unwinding, and the old exit must not orphan the new hook.
-            let _ = HOOK.compare_exchange(hook.0 as isize, 0, Ordering::SeqCst, Ordering::SeqCst);
-            let _ = HOOK_THREAD.compare_exchange(thread_id, 0, Ordering::SeqCst, Ordering::SeqCst);
-        }
-    });
+            HOOK_THREAD.store(0, Ordering::SeqCst);
+        });
+    if spawned.is_err() {
+        return false;
+    }
+    let _ = HOOK_MANAGER_TX.set(sender);
+    true
+}
+
+#[cfg(windows)]
+fn install_hook(_app: AppHandle) {
+    if HOOK_REQUESTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if !ensure_hook_manager() {
+        HOOK_REQUESTED.store(false, Ordering::SeqCst);
+        return;
+    }
+    let sent = HOOK_MANAGER_TX
+        .get()
+        .is_some_and(|sender| sender.try_send(HookCommand::Install).is_ok());
+    if !sent {
+        HOOK_REQUESTED.store(false, Ordering::SeqCst);
+    }
 }
 
 #[cfg(not(windows))]
 fn install_hook(_app: AppHandle) {}
 
+/// Remove the OS hook immediately on hide/dismiss/pause/app switch. The manager
+/// thread stays parked without a hook so future shows do not spawn threads.
 #[cfg(windows)]
 fn uninstall_hook() {
-    use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
-    let hook = HOOK.swap(0, Ordering::SeqCst);
-    let thread = HOOK_THREAD.swap(0, Ordering::SeqCst);
-    if hook != 0 && thread != 0 {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
+    let was_requested = HOOK_REQUESTED.swap(false, Ordering::SeqCst);
+    let installed = HOOK.load(Ordering::SeqCst) != 0;
+    let thread = HOOK_THREAD.load(Ordering::SeqCst);
+    if was_requested && installed && thread != 0 && !HOOK_UNHOOK_POSTED.swap(true, Ordering::SeqCst)
+    {
         unsafe {
-            use windows::Win32::Foundation::{LPARAM, WPARAM};
-            let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
+            let _ = PostThreadMessageW(thread, WM_APP_UNHOOK, WPARAM(0), LPARAM(0));
         }
     }
 }
@@ -10948,9 +11314,7 @@ unsafe extern "system" fn keyboard_hook(
                 info.vkCode, ctrl, alt, shift, info.flags
             ));
             freeze_accept();
-            if let Some(app) = APP.get().cloned() {
-                std::thread::spawn(move || accept(&app));
-            }
+            send_hook_command(GhostCommand::Accept);
             return windows::Win32::Foundation::LRESULT(1);
         }
         // The next-word key takes only the next word, the way Typeahead does.
@@ -10958,21 +11322,15 @@ unsafe extern "system" fn keyboard_hook(
         // steals the normal caret movement at other times.
         if word_key.matches(info.vkCode, ctrl, alt, shift) {
             freeze_accept();
-            if let Some(app) = APP.get().cloned() {
-                std::thread::spawn(move || accept_word(&app));
-            }
+            send_hook_command(GhostCommand::AcceptWord);
             return windows::Win32::Foundation::LRESULT(1);
         }
         if dismiss_key.matches(info.vkCode, ctrl, alt, shift) {
-            if let Some(app) = APP.get().cloned() {
-                std::thread::spawn(move || dismiss(&app));
-            }
+            send_hook_command(GhostCommand::Dismiss);
             return windows::Win32::Foundation::LRESULT(1);
         }
         if cycle_key.matches(info.vkCode, ctrl, alt, shift) {
-            if let Some(app) = APP.get().cloned() {
-                std::thread::spawn(move || cycle(&app));
-            }
+            send_hook_command(GhostCommand::Cycle);
             return windows::Win32::Foundation::LRESULT(1);
         }
         // The global "Suggest now" chord is handled by the OS hotkey. Ignore
@@ -10981,9 +11339,7 @@ unsafe extern "system" fn keyboard_hook(
         if force_key.matches(info.vkCode, ctrl, alt, shift) {
             return CallNextHookEx(None, code, wparam, lparam);
         }
-        if let Some(app) = APP.get().cloned() {
-            std::thread::spawn(move || hide(&app));
-        }
+        send_hook_command(GhostCommand::Hide);
     }
     CallNextHookEx(None, code, wparam, lparam)
 }
@@ -13402,6 +13758,35 @@ mod tests {
         assert!(should_request_auto_ai(true, false));
         assert!(!should_request_auto_ai(true, true));
         assert!(!should_request_auto_ai(false, false));
+    }
+
+    #[test]
+    fn async_ghost_runtime_queues_keys_and_keeps_overlay_stable() {
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        let main = include_str!("main.rs").replace("\r\n", "\n");
+        let hook_start = source
+            .find("unsafe extern \"system\" fn keyboard_hook")
+            .expect("keyboard hook");
+        let hook_end = source[hook_start..]
+            .find("fn wait_for_accept_release")
+            .map(|offset| hook_start + offset)
+            .unwrap_or(source.len());
+        let hook = &source[hook_start..hook_end];
+        assert!(hook.contains("send_hook_command(GhostCommand::Accept)"));
+        assert!(hook.contains("send_hook_command(GhostCommand::Hide)"));
+        assert!(!hook.contains("std::thread::spawn"));
+        assert!(!hook.contains("read_focused_field"));
+        assert!(source.contains("lekhok-ghost-keys"));
+        assert!(source.contains("lekhok-ghost-accept"));
+        assert!(source.contains("lekhok-assist-hook"));
+        assert!(source.contains("send_assist_window") || source.contains("show_assist_window"));
+        assert!(source.contains("clear_offer_keep_window"));
+        assert!(source.contains("assist_window_is_visible"));
+        assert!(source.contains("lock_uia_access()"));
+        assert!(source.contains("fn flush_learned_profile(_app: &AppHandle) {}"));
+        assert!(source.contains("force suggest cycled local alternative"));
+        assert!(source.contains("line_ended_enter"));
+        assert!(main.contains("assist::queue_force_suggest(app)"));
     }
 
     #[test]

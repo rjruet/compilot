@@ -7118,7 +7118,7 @@ fn main() {
                         .map(|slot| *slot == Some(*shortcut))
                         .unwrap_or(false);
                     if is_force {
-                        assist::force_suggest(app);
+                        assist::queue_force_suggest(app);
                         return;
                     }
                     if *shortcut == caret_menu_shortcut() {

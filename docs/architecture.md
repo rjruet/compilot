@@ -475,7 +475,15 @@ immediately, skips redundant repaint/show work for an identical visible offer,
 and treats whole-window context churn as AI-reference-only. Transient UIA
 misses keep pending ghost/AI/proofread grace without extending it
 indefinitely; confirmed read-only icon detection uses a 300 ms hysteresis and
-explicit read-only evidence only. A true mid-stream memory-pressure pause
+explicit read-only evidence only. The external overlay keeps its own
+`assist.html` CSS, source badges, key hints and chips unchanged; keyboard and
+`Ctrl+Space` commands are queued to persistent bounded workers while a
+persistent hook manager installs the Windows hook only while an offer is
+visible and removes it on hide/dismiss/pause/app switch. Cross-process UIA
+calls share one serialization lock; stale/short-line clears keep the mapped
+transparent overlay for the same field while removing content and the hook, and
+local misses/proofread checks are cached to avoid repeated engine/dictionary
+scans during the 40 ms loop. A true mid-stream memory-pressure pause
 remains open.
 
 The Windows x64 bundle under `desktop/src-tauri/resources/runtime/` contains
