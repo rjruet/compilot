@@ -164,10 +164,8 @@ pub struct DictionaryStatus {
 #[derive(Default)]
 struct DictionaryCache {
     status: DictionaryStatus,
-    data: Option<Arc<DictionaryPackData>>,
     lexicon: Option<Arc<DictionaryLexicon>>,
     shared_status: DictionaryStatus,
-    shared_data: Option<Arc<DictionaryPackData>>,
     shared_lexicon: Option<Arc<DictionaryLexicon>>,
 }
 
@@ -200,14 +198,12 @@ impl DictionaryState {
                 parse_and_build(bytes, shared.as_deref().unwrap_or(Path::new(""))).ok()
             });
         if let Ok(mut cache) = self.cache.lock() {
-            if let Some((data, lexicon, status)) = loaded_primary {
+            if let Some((_data, lexicon, status)) = loaded_primary {
                 cache.status = status;
-                cache.data = Some(Arc::new(data));
                 cache.lexicon = Some(Arc::new(lexicon));
             }
-            if let Some((data, lexicon, status)) = loaded_shared {
+            if let Some((_data, lexicon, status)) = loaded_shared {
                 cache.shared_status = status;
-                cache.shared_data = Some(Arc::new(data));
                 cache.shared_lexicon = Some(Arc::new(lexicon));
             }
         }
@@ -261,7 +257,6 @@ impl DictionaryState {
         status.path = destination.to_string_lossy().into_owned();
         if let Ok(mut cache) = self.cache.lock() {
             cache.status = status.clone();
-            cache.data = Some(Arc::new(data));
             cache.lexicon = Some(Arc::new(lexicon));
         }
         Ok(status)
@@ -450,7 +445,6 @@ impl DictionaryState {
             status.path = destination.to_string_lossy().into_owned();
             if let Ok(mut cache) = self.cache.lock() {
                 cache.shared_status = status.clone();
-                cache.shared_data = Some(Arc::new(data));
                 cache.shared_lexicon = Some(Arc::new(lexicon));
             }
             Ok(status)
@@ -490,10 +484,9 @@ impl DictionaryState {
             return Ok(DictionaryStatus::default());
         }
         let bytes = fs::read(&path).map_err(|error| error.to_string())?;
-        let (data, lexicon, status) = parse_and_build(bytes, &path)?;
+        let (_data, lexicon, status) = parse_and_build(bytes, &path)?;
         if let Ok(mut cache) = self.cache.lock() {
             cache.status = status.clone();
-            cache.data = Some(Arc::new(data));
             cache.lexicon = Some(Arc::new(lexicon));
         }
         Ok(status)
@@ -512,7 +505,6 @@ impl DictionaryState {
     fn clear_cache(&self) {
         if let Ok(mut cache) = self.cache.lock() {
             cache.status = DictionaryStatus::default();
-            cache.data = None;
             cache.lexicon = None;
         }
     }
@@ -606,6 +598,11 @@ impl DictionaryState {
         self.lexicon()
             .map(|lexicon| lexicon.typo_fixes(text))
             .unwrap_or_default()
+    }
+
+    pub fn last_typo_fix(&self, text: &str) -> Option<DictionaryTypoFix> {
+        self.lexicon()
+            .and_then(|lexicon| lexicon.last_typo_fix(text))
     }
 }
 
@@ -730,12 +727,11 @@ mod tests {
     fn shared_lookup_uses_separate_shared_cache_only() {
         let state = DictionaryState::new();
         assert!(state.shared_lookup("receive").is_none());
-        let (data, lexicon, status) =
+        let (_data, lexicon, status) =
             parse_and_build(test_pack_json(), Path::new("shared.lekhokdict")).unwrap();
         {
             let mut cache = state.cache.lock().unwrap();
             cache.shared_status = status;
-            cache.shared_data = Some(Arc::new(data));
             cache.shared_lexicon = Some(Arc::new(lexicon));
         }
         let (found_status, entries) = state.shared_lookup("receive").expect("shared cache lookup");
@@ -750,12 +746,11 @@ mod tests {
     fn local_and_shared_prefix_completions_stay_separate() {
         let state = DictionaryState::new();
         assert!(state.complete_local("rec", 3).is_empty());
-        let (data, lexicon, status) =
+        let (_data, lexicon, status) =
             parse_and_build(test_pack_json(), Path::new("local")).unwrap();
         {
             let mut cache = state.cache.lock().unwrap();
             cache.status = status;
-            cache.data = Some(Arc::new(data));
             cache.lexicon = Some(Arc::new(lexicon));
         }
         assert_eq!(state.complete_local("rec", 3), vec!["receive"]);

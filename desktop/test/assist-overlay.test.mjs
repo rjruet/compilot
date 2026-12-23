@@ -15,8 +15,8 @@ test("assist overlay renders an inline faint ghost and a top-caret source badge"
   assert.match(overlay, /GHOST_COLORS/);
   assert.match(overlay, /sourceKind\(payload\.source\)/);
   assert.match(overlay, /text\.style\.fontWeight = "400"/);
-  assert.match(overlay, /Number\(payload\.lineHeightPx\)/);
-  assert.match(overlay, /ghost\.style\.lineHeight = lineHeight \+ "px"/);
+  assert.match(overlay, /var lineHeightValue = lineHeight \+ "px"/);
+  assert.match(overlay, /ghost\.style\.lineHeight = lineHeightValue/);
   assert.match(overlay, /payload\.badgeLeft/);
   assert.match(overlay, /Number\(payload\.ghostWidth\)/);
   assert.match(overlay, /payload\.chips/);
@@ -29,7 +29,14 @@ test("assist overlay renders an inline faint ghost and a top-caret source badge"
   assert.doesNotMatch(overlay, /id="source"/);
   assert.doesNotMatch(overlay, /id="alt"/);
   assert.doesNotMatch(overlay, /id="key"/);
-  assert.doesNotMatch(overlay, /Tab to fix|acceptLabel/);
+  // No fade-in animation or per-update opacity reset: updates replace the
+  // ghost content once with stable geometry so rapid typing cannot blink.
+  assert.doesNotMatch(overlay, /@keyframes ghost-in|animation:\s*ghost-in/);
+  assert.match(overlay, /opacity:\s*var\(--ghost-opacity,\s*1\)/);
+  assert.match(overlay, /lastPayloadKey/);
+  assert.match(overlay, /lastChipsKey/);
+  assert.match(overlay, /function visible\(\)/);
+  assert.match(overlay, /if \(!visible\(\)\) return;/);
 });
 
 test("ghost colors are faint and regular weight in both overlay and playground", () => {
@@ -86,6 +93,31 @@ test("host font size, line height and caret line box are measured per provider",
   assert.match(assistRust, /let mut y = caret\.top;/);
   assert.match(assistRust, /line_height_px: if shown\.font_style\.line_height_px > 0\.0/);
   assert.doesNotMatch(assistRust, /let mut y = \(caret\.bottom - font\.round\(\) as i32\)\.max\(0\)/);
+});
+
+test("local offers paint optimistically on first change and typo lookup is last-word only", () => {
+  const assist = readFileSync(new URL("../src-tauri/src/assist.rs", import.meta.url), "utf8");
+  const dictionary = readFileSync(new URL("../src-tauri/src/dictionary.rs", import.meta.url), "utf8");
+  const lexicon = readFileSync(new URL("../../core/src/lexicon.rs", import.meta.url), "utf8");
+  assert.match(assist, /Optimistic Tier 0/);
+  assert.match(assist, /if missing \{/);
+  assert.doesNotMatch(assist, /typing-quiet-wait/);
+  assert.match(assist, /dictionary\.last_typo_fix\(line\)/);
+  assert.match(assist, /Identical AI result: no DOM repaint\/payload churn/);
+  assert.match(dictionary, /pub fn last_typo_fix/);
+  assert.doesNotMatch(dictionary, /data: Option<Arc<DictionaryPackData>>/);
+  assert.match(lexicon, /pub fn last_typo_fix/);
+  assert.match(lexicon, /struct TypoCandidate/);
+  assert.match(lexicon, /typo_memo/);
+  assert.match(dictionary, /pub fn last_typo_fix/);
+  assert.match(assist, /lekhok-ghost-local/);
+  assert.match(assist, /fn local_job_fresh/);
+  assert.match(assist, /LOCAL_CACHE_TTL/);
+  assert.match(assist, /clear_shown_state_quiet/);
+  assert.match(assist, /fn present_assist_payload/);
+  assert.match(assist, /overlay_emit_skips/);
+  assert.match(assist, /overlay_place_skips/);
+  assert.match(assist, /finish_word_fix/);
 });
 
 test("assist overlay anchors external chips with UIA geometry and freezes pending AI", () => {

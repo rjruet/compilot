@@ -1372,7 +1372,7 @@ pub(crate) fn collect_inline_corrections(
 }
 
 #[tauri::command]
-fn inline_corrections(
+async fn inline_corrections(
     state: State<'_, AppState>,
     desktop: State<'_, DesktopState>,
     dictionary: State<'_, dictionary::DictionaryState>,
@@ -1380,13 +1380,13 @@ fn inline_corrections(
     context: Option<String>,
     field_kind: FieldKind,
     app_id: Option<String>,
-) -> Vec<TextCorrection> {
+) -> Result<Vec<TextCorrection>, String> {
     let typos_enabled = desktop
         .settings
         .lock()
         .map(|settings| settings.dictionary_typos)
         .unwrap_or(false);
-    collect_inline_corrections_with(
+    Ok(collect_inline_corrections_with(
         &state,
         typos_enabled,
         Some(&dictionary),
@@ -1394,7 +1394,7 @@ fn inline_corrections(
         context.as_deref(),
         field_kind,
         app_id.as_deref(),
-    )
+    ))
 }
 
 /// Remember an explicitly accepted local correction chip. AI-origin chips are
@@ -7177,6 +7177,7 @@ fn main() {
                 .build(),
         )
         .setup(|app| {
+            let setup_started = Instant::now();
             if let Some(window) = app.get_webview_window("main") {
                 clamp_window_to_work_area(&window);
             }
@@ -7218,6 +7219,7 @@ fn main() {
                 runtime.set_gpu_enabled(settings.gpu_offload);
             }
 
+            let profile_started = Instant::now();
             let mut engine = engine_with_profile(profile_path);
             let mut preferences = engine.preferences().clone();
             preferences.language = language_from(&settings.suggestion_language);
@@ -7227,6 +7229,10 @@ fn main() {
                 engine: Mutex::new(engine),
                 paint: PaintState::default(),
             });
+            assist::trace(format!(
+                "startup profile_ms={}",
+                profile_started.elapsed().as_millis()
+            ));
 
             // Keep the login item in step with the saved preference and repair
             // a missing/quoted-path-broken value after installs or updates.
@@ -7261,7 +7267,12 @@ fn main() {
             }
             app.manage(backup_state.clone());
             let dictionary_state = dictionary::DictionaryState::new();
+            let dictionary_started = Instant::now();
             dictionary_state.load_existing(app.handle());
+            assist::trace(format!(
+                "startup dictionary_ms={}",
+                dictionary_started.elapsed().as_millis()
+            ));
             app.manage(dictionary_state);
             learning::start(app.handle().clone());
             build_tray(app.handle())?;
@@ -7281,6 +7292,10 @@ fn main() {
             assist::start_caret_icon(app.handle());
             updater::start_auto_update_loop(app.handle().clone());
             spawn_backup_auto_sync(app.handle().clone(), backup_state);
+            assist::trace(format!(
+                "startup setup_ms={}",
+                setup_started.elapsed().as_millis()
+            ));
 
             // Ctrl+Alt+K opens or hides the floating typing bar from anywhere.
             let toggle = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK);

@@ -650,7 +650,7 @@ let inlineAiSeq = 0;
 let inlineAiBusy = false;
 let inlineAiPendingValue: string | null = null;
 let lastInlineAiValue = "";
-const INLINE_LOCAL_IDLE_MS = 300;
+const INLINE_LOCAL_IDLE_MS = 80;
 const INLINE_AI_IDLE_MS = 1800;
 const TYPING_QUIET_MS = 70;
 
@@ -7275,6 +7275,12 @@ interface WriteAnywhereDiagnostics {
   aiState: string;
   proofreadState: string;
   lastLocalUs: number;
+  lastLocalBuildUs: number;
+  localWorkerJobs: number;
+  localWorkerDrops: number;
+  localCacheHits: number;
+  overlayEmitSkips: number;
+  overlayPlaceSkips: number;
   lastUiaReadUs: number;
   lastAiFirstTokenMs: number;
   lastHideReason: string;
