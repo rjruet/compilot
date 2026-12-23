@@ -522,6 +522,83 @@ impl Engine {
         }
     }
 
+    /// Lightweight same-prefix spelling check for a finished word (for example
+    /// the word just before a trailing space). It applies the same privacy
+    /// gate and prefix-fix rules as `predict` but skips grammar scanning,
+    /// next-word ranking and suggestion sorting, so the desktop local path can
+    /// repair a finished word without running the whole predictor twice.
+    pub fn finish_word_fix(
+        &mut self,
+        request: &PredictRequest,
+    ) -> Result<Option<Suggestion>, BlockReason> {
+        if self.is_paused() {
+            return Err(BlockReason::Paused);
+        }
+        let privacy_text = match request.context.as_deref() {
+            Some(context) if !context.is_empty() => {
+                format!("{context}\n{}", request.text_before)
+            }
+            _ => request.text_before.clone(),
+        };
+        if let Some(reason) =
+            self.gate(request.field_kind, request.app_id.as_deref(), &privacy_text)
+        {
+            self.stats.blocked_events += 1;
+            return Err(reason);
+        }
+        let Some(prefix) = tokenizer::current_prefix(&request.text_before) else {
+            return Ok(None);
+        };
+        let typed_len = prefix.chars().count();
+        if typed_len < 2 {
+            return Ok(None);
+        }
+        let combined = match request.context.as_deref() {
+            Some(context) if !context.is_empty() => {
+                format!("{context}{}", request.text_before)
+            }
+            _ => request.text_before.clone(),
+        };
+        let context_text = &combined[..combined.len().saturating_sub(prefix.len())];
+        let context = tokenizer::last_words(context_text, 12);
+        let Some(fix) = self.predictor.spellfix(&prefix, &context) else {
+            return Ok(None);
+        };
+        let fixed_len = fix.text.chars().count();
+        let same_start = prefix
+            .chars()
+            .next()
+            .zip(fix.text.chars().next())
+            .is_some_and(|(typed, fixed)| typed.eq_ignore_ascii_case(&fixed));
+        let allowed = fixed_len > typed_len || (typed_len >= 4 && same_start);
+        let language = request.language.unwrap_or(self.preferences.language);
+        if language != Language::Auto {
+            let script = fix
+                .text
+                .split_whitespace()
+                .map(tokenizer::script_of)
+                .find(|script| *script != tokenizer::Script::Other);
+            let script_ok = match language {
+                Language::English => script == Some(tokenizer::Script::Latin),
+                Language::Bengali => script == Some(tokenizer::Script::Bengali),
+                Language::Auto => true,
+            };
+            if !script_ok {
+                return Ok(None);
+            }
+        }
+        if typed_len >= 3 && allowed {
+            Ok(Some(Suggestion {
+                text: fix.text,
+                kind: SuggestionKind::Correction,
+                confidence: 0.9,
+                replace_chars: typed_len,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
     /// Produce a Tier 0 prediction, run an optional Tier 1 reranker in shadow
     /// mode, and return both the visible prediction and the shadow outcome.
     ///
@@ -1707,6 +1784,30 @@ mod tests {
     fn review_line_leaves_a_clean_line_alone() {
         let engine = Engine::new();
         assert_eq!(engine.review_line("I went to the office today", None), None);
+    }
+
+    #[test]
+    fn finish_word_fix_matches_predict_prefix_rules() {
+        let mut engine = Engine::new();
+        let req = request("recieve");
+        let predicted = engine.predict(&req);
+        let expected = predicted
+            .suggestions
+            .iter()
+            .find(|suggestion| suggestion.kind == SuggestionKind::Correction)
+            .cloned();
+        assert_eq!(engine.finish_word_fix(&req).unwrap(), expected);
+        assert!(engine
+            .finish_word_fix(&request("receive"))
+            .unwrap()
+            .is_none());
+        let blocked = PredictRequest {
+            text_before: "recieve".into(),
+            field_kind: FieldKind::Password,
+            app_id: Some("notepad".into()),
+            ..Default::default()
+        };
+        assert!(engine.finish_word_fix(&blocked).is_err());
     }
 
     #[test]

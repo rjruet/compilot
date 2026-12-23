@@ -385,7 +385,7 @@ test("local-first suggestions use learned data, local/shared dictionary, then wa
   assert.match(assistRust, /should_request_auto_ai\(local_quiet, current_offer\(\)\.is_some\(\)\)/);
   assert.match(
     assistRust,
-    /if should_request_auto_ai\(local_quiet, current_offer\(\)\.is_some\(\)\) \{[\s\S]*?maybe_ai\(&handle, &field, ai_idle\);[\s\S]*?maybe_proofread\(&handle, &field, ai_idle\);/,
+    /if should_request_auto_ai\(local_quiet, current_offer\(\)\.is_some\(\)\)\s*&&\s*!local_work_pending\(\)\s*\{[\s\S]*?maybe_ai\(&handle, &field, ai_idle\);[\s\S]*?maybe_proofread\(&handle, &field, ai_idle\);/,
   );
   assert.match(coreLexicon, /pub fn complete_prefix\(&self, prefix: &str, limit: usize\)/);
   assert.match(dictionary, /pub fn complete_local\(&self, prefix: &str, limit: usize\)/);

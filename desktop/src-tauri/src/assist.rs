@@ -19,7 +19,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use lekhok_caret_icon::{
@@ -410,6 +410,8 @@ fn local_ai_delay(name: &str) -> Duration {
     }
 }
 
+/// Local Tier 0 offers paint immediately without waiting for an AI quiet
+/// window. This legacy helper remains for AI pacing tests/config labels.
 fn ghost_paint_idle(name: &str) -> Duration {
     match name {
         "instant" => LOCAL_GHOST_PAINT_INSTANT,
@@ -931,14 +933,389 @@ struct AssistState {
     phase: Mutex<GhostPhase>,
     ghost_cache: Mutex<Vec<GhostCacheEntry>>,
     /// The base line the writer dismissed with Esc. Local offers stay hidden
-    /// for this line until the text or caret changes, so the next 80 ms tick
+    /// for this line until the text or caret changes, so the next tick
     /// cannot immediately repaint what the writer just dismissed.
     dismissed: Mutex<String>,
+    /// Last payload sent to the overlay webview and its physical window box.
+    /// Keeping these lets repeated identical results skip Tauri IPC, DOM
+    /// rebuilds and SetWindowPos calls that would otherwise flicker.
+    last_payload: Mutex<Option<AssistPayload>>,
+    last_window_rect: Mutex<Option<RECT>>,
+    /// True after a show event until a hide event is emitted. Quiet stale
+    /// clears keep the mapped overlay's last pixels until a replacement or
+    /// empty local result arrives, avoiding a blank frame on every keystroke.
+    dom_visible: AtomicBool,
 }
 
 struct AiMemo {
     at: Instant,
     key: String,
+}
+
+/// Latest-wins local Tier 0 pipeline. The assist loop only enqueues a snapshot
+/// and immediately returns to UIA reading; one worker builds the local offers,
+/// drops superseded jobs, and paints the newest result. The 400 ms snapshot
+/// cache absorbs repeated polls after an empty result without re-scanning.
+const LOCAL_CACHE_TTL: Duration = Duration::from_millis(400);
+const LOCAL_CACHE_MAX: usize = 16;
+
+struct LocalJob {
+    seq: u64,
+    fingerprint: u64,
+    generation: u64,
+    queued_at: Instant,
+    line: String,
+    suffix: String,
+    caret: Option<RECT>,
+    font_px: f64,
+    font_style: FontStyle,
+    dark: bool,
+    exact: bool,
+    app_id: String,
+    target: isize,
+    context: String,
+    field_kind: FieldKind,
+}
+
+struct LocalCacheEntry {
+    fingerprint: u64,
+    at: Instant,
+    offers: Vec<Offer>,
+}
+
+struct LocalWorker {
+    pending: Mutex<Option<LocalJob>>,
+    active: Mutex<Option<(u64, u64)>>,
+    cache: Mutex<Vec<LocalCacheEntry>>,
+    wake: Condvar,
+    started: AtomicBool,
+}
+
+static LOCAL_WORKER: OnceLock<LocalWorker> = OnceLock::new();
+static LOCAL_WORKER_INIT: Mutex<()> = Mutex::new(());
+static LOCAL_LATEST_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn local_worker() -> &'static LocalWorker {
+    LOCAL_WORKER.get_or_init(|| LocalWorker {
+        pending: Mutex::new(None),
+        active: Mutex::new(None),
+        cache: Mutex::new(Vec::new()),
+        wake: Condvar::new(),
+        started: AtomicBool::new(false),
+    })
+}
+
+struct LocalActiveGuard;
+
+impl Drop for LocalActiveGuard {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = local_worker().active.lock() {
+            *slot = None;
+        }
+    }
+}
+
+fn local_job_fresh(
+    job_seq: u64,
+    latest_seq: u64,
+    job_generation: u64,
+    current_generation: u64,
+) -> bool {
+    job_seq == latest_seq && job_generation == current_generation
+}
+
+fn note_local_drop() {
+    diag_update(|value| value.local_worker_drops = value.local_worker_drops.saturating_add(1));
+}
+
+fn invalidate_local_work() {
+    LOCAL_LATEST_SEQ.fetch_add(1, Ordering::SeqCst);
+    if let Ok(mut slot) = local_worker().pending.lock() {
+        if slot.take().is_some() {
+            note_local_drop();
+        }
+    }
+}
+
+fn local_work_pending() -> bool {
+    let latest = LOCAL_LATEST_SEQ.load(Ordering::SeqCst);
+    let worker = local_worker();
+    if worker
+        .pending
+        .lock()
+        .ok()
+        .is_some_and(|slot| slot.as_ref().is_some_and(|job| job.seq == latest))
+    {
+        return true;
+    }
+    worker
+        .active
+        .lock()
+        .ok()
+        .is_some_and(|slot| slot.is_some_and(|(seq, _)| seq == latest))
+}
+
+fn local_work_for(fingerprint: u64) -> bool {
+    let latest = LOCAL_LATEST_SEQ.load(Ordering::SeqCst);
+    let worker = local_worker();
+    if worker.pending.lock().ok().is_some_and(|slot| {
+        slot.as_ref()
+            .is_some_and(|job| job.seq == latest && job.fingerprint == fingerprint)
+    }) {
+        return true;
+    }
+    worker.active.lock().ok().is_some_and(|slot| {
+        slot.is_some_and(|(seq, active_fingerprint)| {
+            seq == latest && active_fingerprint == fingerprint
+        })
+    })
+}
+
+fn clear_local_cache() {
+    if let Ok(mut cache) = local_worker().cache.lock() {
+        cache.clear();
+    }
+}
+
+fn local_cache_put(fingerprint: u64, offers: &[Offer]) {
+    if let Ok(mut cache) = local_worker().cache.lock() {
+        let now = Instant::now();
+        cache.retain(|entry| {
+            entry.fingerprint != fingerprint && now.duration_since(entry.at) < LOCAL_CACHE_TTL
+        });
+        cache.push(LocalCacheEntry {
+            fingerprint,
+            at: now,
+            offers: offers.to_vec(),
+        });
+        if cache.len() > LOCAL_CACHE_MAX {
+            let drop = cache.len() - LOCAL_CACHE_MAX;
+            cache.drain(..drop);
+        }
+    }
+}
+
+fn local_cache_get(fingerprint: u64) -> Option<Vec<Offer>> {
+    let mut cache = local_worker().cache.lock().ok()?;
+    let now = Instant::now();
+    cache.retain(|entry| now.duration_since(entry.at) < LOCAL_CACHE_TTL);
+    cache
+        .iter()
+        .find(|entry| entry.fingerprint == fingerprint)
+        .map(|entry| entry.offers.clone())
+}
+
+fn overlay_dom_visible() -> bool {
+    state().dom_visible.load(Ordering::SeqCst)
+}
+
+/// Snapshot identity for the Tier 0 path. Includes every input that can change
+/// local offers (text, caret suffix, context, field policy, phonetic/language
+/// settings and app/dictionary switches) so a cache hit is equivalent to a
+/// fresh computation.
+fn local_snapshot_fingerprint(
+    app: &AppHandle,
+    app_id: &str,
+    target: isize,
+    line: &str,
+    suffix: &str,
+    context: &str,
+    exact: bool,
+    field_kind: FieldKind,
+) -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    "local-tier0".hash(&mut hasher);
+    app_id.to_ascii_lowercase().hash(&mut hasher);
+    target.hash(&mut hasher);
+    line.hash(&mut hasher);
+    suffix.hash(&mut hasher);
+    context.hash(&mut hasher);
+    exact.hash(&mut hasher);
+    format!("{field_kind:?}").hash(&mut hasher);
+    phonetic_active(app).hash(&mut hasher);
+    format!("{:?}", ghost_language(app)).hash(&mut hasher);
+    app_disabled(app, app_id).hash(&mut hasher);
+    dictionary_typos_enabled(app).hash(&mut hasher);
+    hasher.finish()
+}
+
+fn ensure_local_worker(app: &AppHandle) {
+    if local_worker().started.load(Ordering::SeqCst) {
+        return;
+    }
+    let Ok(_guard) = LOCAL_WORKER_INIT.lock() else {
+        return;
+    };
+    if local_worker().started.load(Ordering::SeqCst) {
+        return;
+    }
+    local_worker().started.store(true, Ordering::SeqCst);
+    let handle = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("lekhok-ghost-local".into())
+        .spawn(move || local_worker_loop(handle));
+    if spawned.is_err() {
+        local_worker().started.store(false, Ordering::SeqCst);
+    }
+}
+
+fn queue_local_job(
+    app: &AppHandle,
+    fingerprint: u64,
+    line: &str,
+    suffix: &str,
+    caret: Option<RECT>,
+    font_px: f64,
+    font_style: FontStyle,
+    dark: bool,
+    exact: bool,
+    app_id: &str,
+    target: isize,
+    context: &str,
+    field_kind: FieldKind,
+) {
+    ensure_local_worker(app);
+    let seq = LOCAL_LATEST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let generation = state().generation.load(Ordering::SeqCst);
+    let job = LocalJob {
+        seq,
+        fingerprint,
+        generation,
+        queued_at: Instant::now(),
+        line: line.to_string(),
+        suffix: suffix.to_string(),
+        caret,
+        font_px,
+        font_style,
+        dark,
+        exact,
+        app_id: app_id.to_string(),
+        target,
+        context: context.to_string(),
+        field_kind,
+    };
+    let worker = local_worker();
+    let replaced = match worker.pending.lock() {
+        Ok(mut slot) => slot.replace(job).is_some(),
+        Err(poisoned) => poisoned.into_inner().replace(job).is_some(),
+    };
+    if replaced {
+        note_local_drop();
+    }
+    diag_update(|value| {
+        value.local_worker_jobs = value.local_worker_jobs.saturating_add(1);
+    });
+    if !state().ai_busy.load(Ordering::SeqCst) {
+        set_ghost_phase(GhostPhase::LocalResolving);
+    }
+    worker.wake.notify_one();
+}
+
+fn local_worker_loop(app: AppHandle) {
+    let worker = local_worker();
+    loop {
+        let job = {
+            let mut slot = match worker.pending.lock() {
+                Ok(slot) => slot,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            loop {
+                if let Some(job) = slot.take() {
+                    break job;
+                }
+                slot = match worker.wake.wait(slot) {
+                    Ok(slot) => slot,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+            }
+        };
+        if job.seq != LOCAL_LATEST_SEQ.load(Ordering::SeqCst) {
+            note_local_drop();
+            continue;
+        }
+        if let Ok(mut active) = worker.active.lock() {
+            *active = Some((job.seq, job.fingerprint));
+        }
+        let _active_guard = LocalActiveGuard;
+        if !state().ai_busy.load(Ordering::SeqCst) {
+            set_ghost_phase(GhostPhase::LocalResolving);
+        }
+        let build_started = Instant::now();
+        let result = prepare_local_offers(
+            &app,
+            &job.line,
+            &job.suffix,
+            &job.context,
+            job.exact,
+            &job.app_id,
+            job.target,
+            job.field_kind,
+        );
+        let build_us = build_started.elapsed().as_micros().min(u64::MAX as u128) as u64;
+        let fresh = local_job_fresh(
+            job.seq,
+            LOCAL_LATEST_SEQ.load(Ordering::SeqCst),
+            job.generation,
+            state().generation.load(Ordering::SeqCst),
+        ) && !dismissed_for(&job.line);
+        if !fresh {
+            note_local_drop();
+            continue;
+        }
+        let elapsed_us = job.queued_at.elapsed().as_micros().min(u64::MAX as u128) as u64;
+        match result {
+            Ok(offers) => {
+                let shown = present_local_offers(
+                    &app,
+                    offers.clone(),
+                    job.caret,
+                    job.font_px,
+                    job.font_style,
+                    job.dark,
+                    Some((job.seq, job.generation)),
+                );
+                diag_update(|value| {
+                    value.last_local_us = elapsed_us;
+                    value.last_local_build_us = build_us;
+                });
+                trace(format!(
+                    "local worker shown={shown} build_us={build_us} total_us={elapsed_us}"
+                ));
+                if shown {
+                    local_cache_put(job.fingerprint, &offers);
+                } else if !state().ai_busy.load(Ordering::SeqCst) {
+                    set_ghost_phase(GhostPhase::Idle);
+                    diag_update(|value| value.last_hide_reason = "local-show-failed".into());
+                }
+            }
+            Err(reason) => {
+                local_cache_put(job.fingerprint, &[]);
+                let ai_on = prefs(&app).ai_on;
+                diag_update(|value| {
+                    value.last_local_us = elapsed_us;
+                    value.last_local_build_us = build_us;
+                    value.last_hide_reason = reason.into();
+                });
+                trace(format!(
+                    "local worker empty reason={reason} build_us={build_us} total_us={elapsed_us}"
+                ));
+                if !state().ai_busy.load(Ordering::SeqCst) {
+                    set_ghost_phase(GhostPhase::Idle);
+                }
+                if !ai_on {
+                    clear_offer_keep_window(&app);
+                    diag_update(|value| value.last_hide_reason = "no-local-offer-ai-off".into());
+                } else {
+                    hide_stale_dom(&app);
+                    diag_update(|value| {
+                        value.last_hide_reason = "no-local-offer-ai-waiting".into()
+                    });
+                }
+            }
+        }
+    }
 }
 
 static STATE: OnceLock<AssistState> = OnceLock::new();
@@ -1093,7 +1470,7 @@ fn window_context_text(
 /// Diagnostics. Debug builds always write; release builds write only when
 /// `LEKHOK_TRACE=1` is set, so an installed build can be measured without
 /// shipping a chatty log by default.
-fn trace(message: impl AsRef<str>) {
+pub(crate) fn trace(message: impl AsRef<str>) {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let enabled = *ENABLED.get_or_init(|| {
         cfg!(debug_assertions) || std::env::var_os("LEKHOK_TRACE").is_some_and(|value| value == "1")
@@ -1130,6 +1507,9 @@ fn state() -> &'static AssistState {
         phase: Mutex::new(GhostPhase::Idle),
         ghost_cache: Mutex::new(Vec::new()),
         dismissed: Mutex::new(String::new()),
+        last_payload: Mutex::new(None),
+        last_window_rect: Mutex::new(None),
+        dom_visible: AtomicBool::new(false),
     })
 }
 
@@ -1201,7 +1581,7 @@ struct SecondaryPayload {
 
 /// Inline ghost line payload: only the continuation text and enough type
 /// information to sit on the writer's caret as if it were part of the text.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct AssistPayload {
     text: String,
@@ -1282,6 +1662,12 @@ pub struct WriteAnywhereDiagnostics {
     pub ghost_phase: String,
     pub proofread_state: String,
     pub last_local_us: u64,
+    pub last_local_build_us: u64,
+    pub local_worker_jobs: u64,
+    pub local_worker_drops: u64,
+    pub local_cache_hits: u64,
+    pub overlay_emit_skips: u64,
+    pub overlay_place_skips: u64,
     pub last_uia_read_us: u64,
     pub last_ai_first_token_ms: u64,
     pub last_hide_reason: String,
@@ -2331,6 +2717,7 @@ fn prewarm_ai(app: &AppHandle) {
 pub fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
     ensure_ghost_workers(app);
+    ensure_local_worker(app);
     prewarm_ai(app);
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -2354,7 +2741,6 @@ pub fn start(app: &AppHandle) {
         let mut learn_field_kind = FieldKind::default();
         let mut learn_changed_at = Instant::now();
         let mut learn_dirty = false;
-        let mut local_miss: Option<(u64, Instant)> = None;
         // Adaptive read cadence: keep the whole loop near TICK when UIA is
         // cheap, and avoid piling a fixed sleep on top of a slow UIA read.
         let mut adaptive_tick = TICK;
@@ -2369,9 +2755,11 @@ pub fn start(app: &AppHandle) {
                 }
                 state().ai_cancel.store(true, Ordering::SeqCst);
                 state().proofread_cancel.store(true, Ordering::SeqCst);
-                if current_offer().is_some() {
+                invalidate_local_work();
+                if current_offer().is_some() || overlay_dom_visible() {
                     hide(&handle);
                 }
+                clear_local_cache();
                 clear_context(&handle);
                 last_target = 0;
                 last_line.clear();
@@ -2437,7 +2825,9 @@ pub fn start(app: &AppHandle) {
                 let foreground = foreground_pid();
                 let pending_work = current_offer().is_some()
                     || state().ai_busy.load(Ordering::SeqCst)
-                    || state().proofread_busy.load(Ordering::SeqCst);
+                    || state().proofread_busy.load(Ordering::SeqCst)
+                    || local_work_pending()
+                    || overlay_dom_visible();
                 let within_grace = !own_window
                     && pending_work
                     && last_valid_pid.is_some()
@@ -2455,9 +2845,11 @@ pub fn start(app: &AppHandle) {
                 }
                 state().ai_cancel.store(true, Ordering::SeqCst);
                 state().proofread_cancel.store(true, Ordering::SeqCst);
-                if current_offer().is_some() {
+                invalidate_local_work();
+                if current_offer().is_some() || overlay_dom_visible() {
                     hide(&handle);
                 }
+                clear_local_cache();
                 clear_context(&handle);
                 last_target = 0;
                 last_line.clear();
@@ -2501,9 +2893,11 @@ pub fn start(app: &AppHandle) {
                 }
                 state().ai_cancel.store(true, Ordering::SeqCst);
                 state().proofread_cancel.store(true, Ordering::SeqCst);
-                if current_offer().is_some() {
+                invalidate_local_work();
+                if current_offer().is_some() || overlay_dom_visible() {
                     hide(&handle);
                 }
+                clear_local_cache();
                 clear_context(&handle);
                 last_target = 0;
                 last_line.clear();
@@ -2682,7 +3076,8 @@ pub fn start(app: &AppHandle) {
             // short line; keep AI out of this path until the line reaches the
             // normal minimum.
             if short_line && !phonetic && !short_completion_probe(&line) {
-                if current_offer().is_some() {
+                invalidate_local_work();
+                if current_offer().is_some() || overlay_dom_visible() {
                     clear_offer_keep_window(&handle);
                 }
                 last_target = field.target;
@@ -2719,7 +3114,7 @@ pub fn start(app: &AppHandle) {
                     last_context = field.context.clone();
                     last_change = Instant::now();
                     stable = 0;
-                    local_miss = None;
+                    invalidate_local_work();
                     state().ai_cancel.store(true, Ordering::SeqCst);
                     state().proofread_cancel.store(true, Ordering::SeqCst);
                     clear_dismissed();
@@ -2727,7 +3122,10 @@ pub fn start(app: &AppHandle) {
                         .map(|offer| !offer_matches_line(&offer, &line, &suffix))
                         .unwrap_or(false);
                     if stale {
-                        clear_offer_keep_window(&handle);
+                        // Drop the actionable offer and hook at once, but let
+                        // the soon-to-arrive local result replace the painted
+                        // ghost instead of blanking it for a frame.
+                        clear_shown_state_quiet(&handle);
                     }
                 }
                 if window_changed {
@@ -2760,61 +3158,72 @@ pub fn start(app: &AppHandle) {
                 .unwrap_or(true);
             let ghost_idle = ghost_paint_idle(&prefs(&handle).delay);
             let local_quiet = last_change.elapsed() >= ghost_idle;
-            if missing && local_quiet {
+            // Optimistic Tier 0: enqueue local work on the first observed
+            // changed snapshot instead of waiting for the AI idle delay. The
+            // latest-wins worker paints at once; only the automatic model pass
+            // waits for `local_quiet`.
+            if missing {
                 if dismissed_for(&line) {
                     diag_update(|value| value.last_hide_reason = "dismissed".into());
+                    hide_stale_dom(&handle);
                     continue;
                 }
-                let probe = ghost_fingerprint(
-                    &field.app_id,
-                    field.target,
-                    &line,
-                    &suffix,
-                    &field.context,
-                    "local",
-                    "probe",
-                );
-                let cached_miss = local_miss.is_some_and(|(fingerprint, at)| {
-                    fingerprint == probe && at.elapsed() < Duration::from_millis(400)
-                });
-                if cached_miss {
-                    // Avoid re-running engine/dictionary/typo scans every 40 ms
-                    // while an AI continuation is pending for the same snapshot.
-                } else if !show_local(
+                let probe = local_snapshot_fingerprint(
                     &handle,
-                    &line,
-                    &suffix,
-                    field.caret,
-                    field.font_px,
-                    field.font_style.clone(),
-                    field.dark,
-                    field.exact,
                     &field.app_id,
                     field.target,
+                    &line,
+                    &suffix,
                     &field.context,
+                    field.exact,
                     field.field_kind,
-                ) {
-                    local_miss = Some((probe, Instant::now()));
-                    // Leaving the local slot empty is expected while the model
-                    // builds the continuation. Hiding here would bump the
-                    // generation and discard the result that is about to paint.
-                    if !prefs(&handle).ai_on {
-                        diag_update(|value| {
-                            value.last_hide_reason = "no-local-offer-ai-off".into()
-                        });
-                        clear_offer_keep_window(&handle);
+                );
+                if let Some(cached) = local_cache_get(probe) {
+                    diag_update(|value| {
+                        value.local_cache_hits = value.local_cache_hits.saturating_add(1);
+                    });
+                    if cached.is_empty() {
+                        hide_stale_dom(&handle);
                     } else {
+                        let started = Instant::now();
+                        let shown = present_local_offers(
+                            &handle,
+                            cached,
+                            field.caret,
+                            field.font_px,
+                            field.font_style.clone(),
+                            field.dark,
+                            None,
+                        );
+                        let elapsed_us = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
                         diag_update(|value| {
-                            value.last_hide_reason = "no-local-offer-ai-waiting".into()
+                            value.last_local_us = elapsed_us;
+                            value.last_local_build_us = 0;
                         });
+                        if !shown {
+                            hide_stale_dom(&handle);
+                        }
                     }
+                } else if local_work_for(probe) {
+                    // The latest-wins worker already owns this exact snapshot;
+                    // leave the loop free to read the next keystroke.
                 } else {
-                    local_miss = None;
+                    queue_local_job(
+                        &handle,
+                        probe,
+                        &line,
+                        &suffix,
+                        field.caret,
+                        field.font_px,
+                        field.font_style.clone(),
+                        field.dark,
+                        field.exact,
+                        &field.app_id,
+                        field.target,
+                        &field.context,
+                        field.field_kind,
+                    );
                 }
-            } else if missing {
-                diag_update(|value| {
-                    value.last_hide_reason = "typing-quiet-wait".into();
-                });
             }
             // The hook is removed on every hide. If an offer is visible but
             // the handle was lost to an unwinding hook thread, reinstall it
@@ -2828,13 +3237,17 @@ pub fn start(app: &AppHandle) {
             // the immediate learned completion probe (AI is not called here).
             if !phonetic && !short_line {
                 let ai_idle = last_change.elapsed().min(last_window_change.elapsed());
-                if should_request_auto_ai(local_quiet, current_offer().is_some()) {
+                if should_request_auto_ai(local_quiet, current_offer().is_some())
+                    && !local_work_pending()
+                {
                     maybe_ai(&handle, &field, ai_idle);
                     maybe_proofread(&handle, &field, ai_idle);
                 } else if current_offer().is_some() {
                     // Local learned/dictionary suggestion won the snapshot;
                     // wait for an explicit action or a local miss before AI.
                     diag_update(|value| value.ai_state = "local-first".into());
+                } else if local_work_pending() {
+                    diag_update(|value| value.ai_state = "local-resolving".into());
                 }
             }
         }
@@ -3262,7 +3675,28 @@ fn take_offer() -> Option<Offer> {
     shown.offers.get(shown.index).cloned()
 }
 
-fn clear_shown_state(app: &AppHandle) {
+fn emit_assist_hide(app: &AppHandle) {
+    let was_visible = state().dom_visible.swap(false, Ordering::SeqCst);
+    if was_visible {
+        if let Some(window) = app.get_webview_window("assist") {
+            let _ = window.emit("lekhok-assist-hide", ());
+        }
+    }
+    if let Ok(mut slot) = state().last_payload.lock() {
+        *slot = None;
+    }
+}
+
+/// Hide a quiet-cleared stale DOM ghost without touching an in-flight AI
+/// request's generation or clearing the shared local snapshot cache.
+fn hide_stale_dom(app: &AppHandle) {
+    if overlay_dom_visible() {
+        emit_assist_hide(app);
+        uninstall_hook();
+    }
+}
+
+fn clear_shown_state_impl(app: &AppHandle, hide_dom: bool) {
     if let Ok(mut slot) = PENDING_ACCEPT.lock() {
         *slot = None;
     }
@@ -3272,14 +3706,28 @@ fn clear_shown_state(app: &AppHandle) {
         *slot = None;
     }
     state().generation.fetch_add(1, Ordering::SeqCst);
+    invalidate_local_work();
     set_ghost_phase(GhostPhase::Idle);
-    if let Some(window) = app.get_webview_window("assist") {
-        let _ = window.emit("lekhok-assist-hide", ());
+    if hide_dom {
+        emit_assist_hide(app);
     }
+}
+
+fn clear_shown_state(app: &AppHandle) {
+    clear_shown_state_impl(app, true);
+}
+
+/// Clear the actionable offer and remove the hook immediately, but keep the
+/// already-painted overlay pixels until the replacement local result (or an
+/// explicit empty result) arrives. This prevents a blank frame between keys.
+fn clear_shown_state_quiet(app: &AppHandle) {
+    clear_shown_state_impl(app, false);
+    uninstall_hook();
 }
 
 fn hide(app: &AppHandle) {
     clear_shown_state(app);
+    clear_local_cache();
     if let Some(window) = app.get_webview_window("assist") {
         hide_assist_window(&window);
     }
@@ -3678,6 +4126,7 @@ fn read_fix_span_rects(
         IUIAutomationTextPattern, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
         TextUnit_Character, UIA_TextPatternId,
     };
+    let _uia_guard = lock_uia_access();
     let mut out = vec![None; spans.len()];
     if spans.is_empty() {
         return out;
@@ -4059,73 +4508,66 @@ fn build_payload(app: &AppHandle, shown: &Shown, assist: &AssistPrefs) -> Option
 /// Show one ranked list of offers for the current caret. Keeping the list
 /// (rather than only the first result) is what makes the cycle key possible
 /// without asking the engine again.
-fn show_offers(
-    app: &AppHandle,
-    offers: Vec<Offer>,
-    caret: Option<RECT>,
-    font_px: f64,
-    font_style: FontStyle,
-    dark: bool,
-) -> bool {
-    let assist = prefs(app);
-    let limit = ghost_char_limit(&assist.length);
-    let offers: Vec<Offer> = offers
-        .into_iter()
-        .map(|offer| {
-            let mut offer = Offer {
-                replacement: clamp_continuation(&offer.base, &offer.replacement, limit),
-                ..offer
-            };
-            if offer.replacement != offer.base {
-                decorate_ghost_spacing(&mut offer);
-            }
-            offer
-        })
-        .filter(|offer| {
-            if offer.replacement == offer.base {
-                return false;
-            }
-            let (text, fix) = ghost_text(offer);
-            fix || !text.is_empty()
-        })
-        .collect();
-    if offers.is_empty() {
-        return false;
-    }
-    // A ghost with no caret rect would paint at whatever position the window
-    // last had. Suppress it instead of showing a suggestion in the wrong place.
-    let Some(caret) = caret else {
-        trace("ghost suppressed: caret unknown");
-        hide(app);
+/// Send a payload to the overlay only when it differs from the last emitted
+/// one, and reposition only when the physical window box changed or the window
+/// was hidden. Returns false only when the assist window is unavailable.
+fn present_assist_payload(app: &AppHandle, caret: RECT, payload: &AssistPayload) -> bool {
+    let Some(window) = app.get_webview_window("assist") else {
+        trace("assist window missing");
         return false;
     };
-    let chips = build_chips(&offers);
-    let shown = Shown {
-        offers,
-        index: 0,
-        caret,
-        font_px,
-        font_style,
-        dark,
-        chips,
-    };
-    let Some(payload) = build_payload(app, &shown, &assist) else {
-        return false;
-    };
-    let window_visible = app
-        .get_webview_window("assist")
-        .map(|window| assist_window_is_visible(&window))
-        .unwrap_or(false);
-    let same_visible = window_visible
-        && state()
-            .shown
+    let visible = assist_window_is_visible(&window);
+    let same_rect = payload.window_rect.is_some_and(|current| {
+        state()
+            .last_window_rect
             .lock()
             .ok()
-            .and_then(|slot| {
-                slot.as_ref()
-                    .map(|previous| shown_matches(previous, &shown))
-            })
-            .unwrap_or(false);
+            .and_then(|slot| *slot)
+            .is_some_and(|previous| previous == current)
+    });
+    if !visible || !same_rect {
+        place_window(&window, caret, payload);
+        if let Ok(mut slot) = state().last_window_rect.lock() {
+            *slot = payload.window_rect;
+        }
+    } else {
+        diag_update(|value| {
+            value.overlay_place_skips = value.overlay_place_skips.saturating_add(1);
+        });
+    }
+    let same_payload = visible
+        && state()
+            .last_payload
+            .lock()
+            .ok()
+            .is_some_and(|slot| slot.as_ref() == Some(payload));
+    if same_payload {
+        diag_update(|value| {
+            value.overlay_emit_skips = value.overlay_emit_skips.saturating_add(1);
+        });
+    } else {
+        let _ = window.emit("lekhok-assist-show", payload);
+        if let Ok(mut slot) = state().last_payload.lock() {
+            *slot = Some(payload.clone());
+        }
+        state().dom_visible.store(true, Ordering::SeqCst);
+    }
+    show_assist_window(&window);
+    true
+}
+
+fn expected_shown_fresh(expected: Option<(u64, u64)>) -> bool {
+    expected.is_none_or(|(seq, generation)| {
+        local_job_fresh(
+            seq,
+            LOCAL_LATEST_SEQ.load(Ordering::SeqCst),
+            generation,
+            state().generation.load(Ordering::SeqCst),
+        )
+    })
+}
+
+fn commit_shown_offer(shown: Shown, payload: &AssistPayload) {
     set_ghost_phase(
         if matches!(
             shown.offers[shown.index].origin,
@@ -4178,22 +4620,121 @@ fn show_offers(
     if let Ok(mut slot) = state().shown.lock() {
         *slot = Some(shown);
     }
+}
+
+fn show_offers(
+    app: &AppHandle,
+    offers: Vec<Offer>,
+    caret: Option<RECT>,
+    font_px: f64,
+    font_style: FontStyle,
+    dark: bool,
+) -> bool {
+    show_offers_with_check(app, offers, caret, font_px, font_style, dark, None)
+}
+
+fn show_offers_with_check(
+    app: &AppHandle,
+    offers: Vec<Offer>,
+    caret: Option<RECT>,
+    font_px: f64,
+    font_style: FontStyle,
+    dark: bool,
+    expected: Option<(u64, u64)>,
+) -> bool {
+    let assist = prefs(app);
+    let limit = ghost_char_limit(&assist.length);
+    let offers: Vec<Offer> = offers
+        .into_iter()
+        .map(|offer| {
+            let mut offer = Offer {
+                replacement: clamp_continuation(&offer.base, &offer.replacement, limit),
+                ..offer
+            };
+            if offer.replacement != offer.base {
+                decorate_ghost_spacing(&mut offer);
+            }
+            offer
+        })
+        .filter(|offer| {
+            if offer.replacement == offer.base {
+                return false;
+            }
+            let (text, fix) = ghost_text(offer);
+            fix || !text.is_empty()
+        })
+        .collect();
+    if offers.is_empty() {
+        return false;
+    }
+    if !expected_shown_fresh(expected) {
+        note_local_drop();
+        return false;
+    }
+    // A ghost with no caret rect would paint at whatever position the window
+    // last had. Suppress it instead of showing a suggestion in the wrong place.
+    let Some(caret) = caret else {
+        trace("ghost suppressed: caret unknown");
+        hide(app);
+        return false;
+    };
+    let chips = build_chips(&offers);
+    let shown = Shown {
+        offers,
+        index: 0,
+        caret,
+        font_px,
+        font_style,
+        dark,
+        chips,
+    };
+    let Some(payload) = build_payload(app, &shown, &assist) else {
+        return false;
+    };
+    let window_exists = app.get_webview_window("assist").is_some();
+    let window_visible = app
+        .get_webview_window("assist")
+        .map(|window| assist_window_is_visible(&window))
+        .unwrap_or(false);
+    let same_visible = window_visible
+        && state()
+            .shown
+            .lock()
+            .ok()
+            .and_then(|slot| {
+                slot.as_ref()
+                    .map(|previous| shown_matches(previous, &shown))
+            })
+            .unwrap_or(false);
     if same_visible {
         // Same visible payload and geometry: keep the existing window, hook
         // and webview state instead of re-showing/repositioning on every poll.
+        commit_shown_offer(shown, &payload);
         install_hook(app.clone());
+        diag_update(|value| {
+            value.overlay_emit_skips = value.overlay_emit_skips.saturating_add(1);
+        });
         return true;
     }
-    if let Some(window) = app.get_webview_window("assist") {
-        place_window(&window, caret, &payload);
-        let _ = window.emit("lekhok-assist-show", payload);
+    if window_exists {
         // Install the hook before painting: the window is the visible signal,
         // so a writer (or a test) may press Tab immediately after seeing it.
         install_hook(app.clone());
         if !hook_ready(Duration::from_millis(150)) {
             trace("hook not ready before show");
         }
-        show_assist_window(&window);
+        if !expected_shown_fresh(expected) {
+            note_local_drop();
+            uninstall_hook();
+            return false;
+        }
+    } else if !expected_shown_fresh(expected) {
+        note_local_drop();
+        return false;
+    }
+    commit_shown_offer(shown, &payload);
+    if window_exists {
+        present_assist_payload(app, caret, &payload);
     } else {
         trace("assist window missing");
     }
@@ -4284,9 +4825,7 @@ fn show_ai_offer(
                     match outcome {
                         AiOfferOutcome::Duplicate => {
                             keep = true;
-                            if let Some(payload) = build_payload(app, shown, &assist) {
-                                emit = Some((payload, shown.caret));
-                            }
+                            // Identical AI result: no DOM repaint/payload churn.
                         }
                         AiOfferOutcome::Updated { displayed } => {
                             keep = true;
@@ -4323,10 +4862,7 @@ fn show_ai_offer(
         return show_offers(app, vec![offer], caret, font_px, font_style, dark);
     }
     if let Some((payload, caret)) = emit {
-        if let Some(window) = app.get_webview_window("assist") {
-            place_window(&window, caret, &payload);
-            let _ = window.emit("lekhok-assist-show", payload);
-        }
+        present_assist_payload(app, caret, &payload);
     }
     keep
 }
@@ -4428,11 +4964,7 @@ fn show_ai_fixes(
         return show_offers(app, fixes, caret, font_px, font_style, dark);
     }
     if let Some((payload, caret)) = emit {
-        if let Some(window) = app.get_webview_window("assist") {
-            place_window(&window, caret, &payload);
-            let _ = window.emit("lekhok-assist-show", payload);
-        }
-        return true;
+        return present_assist_payload(app, caret, &payload);
     }
     false
 }
@@ -4472,13 +5004,64 @@ fn cycle(app: &AppHandle) {
             payload.alternative_index + 1,
             payload.alternatives
         ));
-        if let Some(window) = app.get_webview_window("assist") {
-            // The next alternative can be longer or a fix label, so the window
-            // must be sized and placed again, not only repainted.
-            place_window(&window, caret, &payload);
-            let _ = window.emit("lekhok-assist-show", payload);
-        }
+        // The next alternative can be longer or a fix label, so the window
+        // may need sizing, but unchanged payload/geometry still skips work.
+        present_assist_payload(app, caret, &payload);
     }
+}
+
+/// Build the ranked Tier 0 offers for one snapshot and apply the shared suffix
+/// and mid-word append guards. Kept free of UI and UIA work so the latest-wins
+/// worker can run it off the assist loop.
+fn prepare_local_offers(
+    app: &AppHandle,
+    line: &str,
+    suffix: &str,
+    context: &str,
+    exact: bool,
+    app_id: &str,
+    target: isize,
+    field_kind: FieldKind,
+) -> Result<Vec<Offer>, &'static str> {
+    let mut offers = build_local_offers(
+        app, line, suffix, context, exact, app_id, target, field_kind,
+    );
+    if offers.is_empty() {
+        return Err("local-empty");
+    }
+    for offer in &mut offers {
+        offer.suffix = suffix.to_string();
+    }
+    // A caret inside a word must not append: accepting `hel` → `hello` before
+    // `lo world` would produce `hellolo world`. Only a change that replaces
+    // typed text there is safe.
+    offers.retain(|offer| {
+        !(suffix.chars().next().is_some_and(char::is_alphanumeric)
+            && replacement_plan(line, &offer.replacement).0 == 0
+            && offer.replacement != line)
+    });
+    if offers.is_empty() {
+        trace("mid-word append offer refused");
+        return Err("mid-word-append-refused");
+    }
+    Ok(offers)
+}
+
+fn present_local_offers(
+    app: &AppHandle,
+    offers: Vec<Offer>,
+    caret: Option<RECT>,
+    font_px: f64,
+    font_style: FontStyle,
+    dark: bool,
+    expected: Option<(u64, u64)>,
+) -> bool {
+    let local_count = offers.len();
+    let shown = show_offers_with_check(app, offers, caret, font_px, font_style, dark, expected);
+    if shown {
+        diag_update(|value| value.local_offers = local_count);
+    }
+    shown
 }
 
 fn show_local(
@@ -4496,47 +5079,29 @@ fn show_local(
     field_kind: FieldKind,
 ) -> bool {
     let started = Instant::now();
+    invalidate_local_work();
     if !state().ai_busy.load(Ordering::SeqCst) {
         set_ghost_phase(GhostPhase::LocalResolving);
     }
-    let mut offers = build_local_offers(
+    let build_started = Instant::now();
+    let result = prepare_local_offers(
         app, line, suffix, context, exact, app_id, target, field_kind,
     );
-    // Corrections are first-class fix chips (`old → new`), not append ghosts.
-    // Local learned offers paint immediately even when AI is enabled; an
-    // asynchronous model pass is opt-in and may only add a final cycle alternate
-    // after local work is empty, never replace or relayout the local primary.
-    if offers.is_empty() {
-        if !state().ai_busy.load(Ordering::SeqCst) {
-            set_ghost_phase(GhostPhase::Idle);
+    let build_us = build_started.elapsed().as_micros().min(u64::MAX as u128) as u64;
+    let shown = match result {
+        Ok(offers) => present_local_offers(app, offers, caret, font_px, font_style, dark, None),
+        Err(reason) => {
+            if !state().ai_busy.load(Ordering::SeqCst) {
+                set_ghost_phase(GhostPhase::Idle);
+            }
+            diag_update(|value| value.last_hide_reason = reason.into());
+            false
         }
-        diag_update(|value| value.last_hide_reason = "local-empty".into());
-        return false;
-    }
-    for offer in &mut offers {
-        offer.suffix = suffix.to_string();
-    }
-    // A caret inside a word must not append: accepting `hel` → `hello` before
-    // `lo world` would produce `hellolo world`. Only a change that replaces
-    // typed text there is safe.
-    offers.retain(|offer| {
-        !(suffix.chars().next().is_some_and(char::is_alphanumeric)
-            && replacement_plan(line, &offer.replacement).0 == 0
-            && offer.replacement != line)
-    });
-    if offers.is_empty() {
-        trace("mid-word append offer refused");
-        diag_update(|value| value.last_hide_reason = "mid-word-append-refused".into());
-        return false;
-    }
-    let local_count = offers.len();
-    let shown = show_offers(app, offers, caret, font_px, font_style, dark);
+    };
     let elapsed_us = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
     diag_update(|value| {
         value.last_local_us = elapsed_us;
-        if shown {
-            value.local_offers = local_count;
-        }
+        value.last_local_build_us = build_us;
     });
     shown
 }
@@ -5165,6 +5730,18 @@ fn offer_from_suggestion(
     })
 }
 
+fn dictionary_typos_enabled(app: &AppHandle) -> bool {
+    app.try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop
+                .settings
+                .lock()
+                .ok()
+                .map(|settings| settings.dictionary_typos)
+        })
+        .unwrap_or(false)
+}
+
 /// Dictionary-backed typo chip for the external Write-anywhere ghost. Editor
 /// and external explicit checks share `collect_inline_corrections` in main.rs;
 /// this gives the external automatic ghost the same opt-in dictionary source.
@@ -5175,21 +5752,11 @@ fn dictionary_typo_offer(
     app_id: &str,
     target: isize,
 ) -> Option<Offer> {
-    let enabled = app
-        .try_state::<DesktopState>()
-        .and_then(|desktop| {
-            desktop
-                .settings
-                .lock()
-                .ok()
-                .map(|settings| settings.dictionary_typos)
-        })
-        .unwrap_or(false);
-    if !enabled {
+    if !dictionary_typos_enabled(app) {
         return None;
     }
     let dictionary = app.try_state::<dictionary::DictionaryState>()?;
-    let fix = dictionary.typo_fixes(line).into_iter().rev().next()?;
+    let fix = dictionary.last_typo_fix(line)?;
     let chars: Vec<char> = line.chars().collect();
     if fix.start >= fix.end || fix.end > chars.len() {
         return None;
@@ -5230,32 +5797,28 @@ fn fix_previous_word(
         return None;
     }
     let trimmed = line.trim_end_matches([' ', '\t']);
-    let state = app.try_state::<AppState>()?;
-    let mut engine = state.engine.lock().ok()?;
-    let prediction = engine.predict(&PredictRequest {
-        text_before: trimmed.to_string(),
-        context: Some(context.to_string()),
-        app_id: Some(app_id.to_string()),
-        field_kind,
-        max_words: None,
-        language: Some(ghost_language(app)),
-    });
-    if prediction.blocked.is_some() {
-        return None;
-    }
-    let found = prediction
-        .suggestions
-        .into_iter()
-        .find(|suggestion| suggestion.kind == lekhok_core::SuggestionKind::Correction);
-    // Without a correction from the live predictor, ask the spelling pass
-    // directly: a finished word may have a same-length slip ("teh" → "the")
-    // that the in-progress length guard deliberately refuses.
     let (word_start, word) = trimmed
         .char_indices()
         .rev()
         .find(|(_, ch)| ch.is_whitespace())
         .map(|(index, ch)| (index + ch.len_utf8(), &trimmed[index + ch.len_utf8()..]))
         .unwrap_or((0, trimmed));
+    let state = app.try_state::<AppState>()?;
+    let mut engine = state.engine.lock().ok()?;
+    let found = match engine.finish_word_fix(&PredictRequest {
+        text_before: trimmed.to_string(),
+        context: Some(context.to_string()),
+        app_id: Some(app_id.to_string()),
+        field_kind,
+        max_words: None,
+        language: Some(ghost_language(app)),
+    }) {
+        Ok(fix) => fix,
+        Err(_) => return None,
+    };
+    // Without a high-confidence prefix fix from the lightweight pass, ask the
+    // spelling table directly: a finished word may have a same-length slip
+    // ("teh" → "the") that the in-progress length guard deliberately refuses.
     let (keep_bytes, text) = match found {
         Some(fix) => {
             let keep_chars = trimmed.chars().count().saturating_sub(fix.replace_chars);
@@ -9670,7 +10233,7 @@ struct FocusedField {
 type RECT = windows::Win32::Foundation::RECT;
 
 #[cfg(not(windows))]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct RECT {
     left: i32,
     top: i32,
@@ -13592,6 +14155,14 @@ mod tests {
     }
 
     #[test]
+    fn local_worker_freshness_drops_superseded_or_cleared_jobs() {
+        assert!(super::local_job_fresh(7, 7, 3, 3));
+        assert!(!super::local_job_fresh(6, 7, 3, 3));
+        assert!(!super::local_job_fresh(7, 7, 2, 3));
+        assert!(!super::local_job_fresh(6, 7, 2, 3));
+    }
+
+    #[test]
     fn ghost_phase_and_session_fingerprint_are_stable() {
         assert_eq!(GhostPhase::Idle.as_str(), "idle");
         assert_eq!(GhostPhase::LocalResolving.as_str(), "local-resolving");
@@ -13699,6 +14270,12 @@ mod tests {
             ghost_phase: "ai-pending".into(),
             proofread_state: "idle".into(),
             last_local_us: 120,
+            last_local_build_us: 80,
+            local_worker_jobs: 3,
+            local_worker_drops: 1,
+            local_cache_hits: 2,
+            overlay_emit_skips: 4,
+            overlay_place_skips: 5,
             last_uia_read_us: 64,
             last_ai_first_token_ms: 842,
             last_hide_reason: String::new(),

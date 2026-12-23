@@ -313,7 +313,7 @@ let inlineAiSeq = 0;
 let inlineAiBusy = false;
 let inlineAiPendingValue = null;
 let lastInlineAiValue = "";
-const INLINE_LOCAL_IDLE_MS = 300;
+const INLINE_LOCAL_IDLE_MS = 80;
 const INLINE_AI_IDLE_MS = 1800;
 const TYPING_QUIET_MS = 70;
 // Phase 0 paint telemetry. Only keystroke-driven paints are sampled; an

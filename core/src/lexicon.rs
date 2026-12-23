@@ -5,6 +5,7 @@
 //! through explicit APIs. The core never reads files or opens sockets here.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
@@ -213,6 +214,14 @@ fn adjacency_bonus(typed: &[char], candidate: &[char]) -> u32 {
     bonus
 }
 
+#[derive(Debug, Clone)]
+struct TypoCandidate {
+    word: String,
+    chars: Vec<char>,
+    freq: u32,
+    script: ScriptKind,
+}
+
 /// In-memory read-only dictionary index. Built once after the shell verifies a
 /// pack and handed into core APIs; missing/invalid packs yield `None` in the
 /// shell so existing behavior is preserved.
@@ -220,8 +229,10 @@ fn adjacency_bonus(typed: &[char], candidate: &[char]) -> u32 {
 pub struct DictionaryLexicon {
     entries: HashMap<String, Vec<DictionaryEntry>>,
     valid: HashSet<String>,
-    frequency: HashMap<String, u32>,
-    by_length_and_first: HashMap<(usize, char), Vec<String>>,
+    /// Correction candidates pre-indexed by (character length, first char)
+    /// with their decoded characters/frequency cached so typo checks do not
+    /// allocate and re-decode every dictionary candidate on each keystroke.
+    by_length_and_first: HashMap<(usize, char), Vec<TypoCandidate>>,
     /// Deterministic prefix-completion order: frequency-ranked single words
     /// when the pack declares frequencies, otherwise sorted valid words.
     completion_words: Vec<String>,
@@ -229,6 +240,10 @@ pub struct DictionaryLexicon {
     /// the same ranked order. Prefix completion then scans only one bucket
     /// instead of every dictionary word on each ghost tick.
     completion_buckets: HashMap<String, Vec<usize>>,
+    /// Bounded session memo for OOV typo lookups. Earlier words in a line are
+    /// re-scanned on every keystroke; caching their result keeps only the
+    /// changed trailing word on the hot path.
+    typo_memo: Arc<Mutex<HashMap<String, Option<String>>>>,
     entry_count: usize,
 }
 
@@ -246,7 +261,6 @@ impl DictionaryLexicon {
         }
         let mut entries: HashMap<String, Vec<DictionaryEntry>> = HashMap::new();
         let mut valid: HashSet<String> = HashSet::new();
-        let mut by_length_and_first: HashMap<(usize, char), Vec<String>> = HashMap::new();
         let mut entry_count = 0usize;
         for entry in &data.entries {
             let key = normalize_text(&entry.headword);
@@ -264,32 +278,45 @@ impl DictionaryLexicon {
             }
             valid.insert(key);
         }
-        // Headwords are valid words too; index only those that can be typo
-        // targets (single token, reasonable length). `valid` is a set, so each
-        // form is placed into one length bucket once (no quadratic contains
-        // scan on large open-dictionary packs).
-        for key in &valid {
-            if key.contains(char::is_whitespace) || key.chars().count() > MAX_WORD_CHARS {
-                continue;
-            }
-            let Some(first) = key.chars().next() else {
-                continue;
-            };
-            let chars = key.chars().count();
-            by_length_and_first
-                .entry((chars, first))
-                .or_default()
-                .push(key.clone());
-        }
-        for bucket in by_length_and_first.values_mut() {
-            bucket.sort();
-        }
         let mut frequency = HashMap::new();
         for (word, rank) in &data.frequency {
             let key = normalize_text(word);
             if !key.is_empty() {
                 frequency.insert(key, *rank);
             }
+        }
+        // Headwords are valid words too; index only ranked single-token words
+        // that can be typo targets. Pre-decoding characters and frequency here
+        // keeps the hot typo loop allocation-free per candidate.
+        let mut by_length_and_first: HashMap<(usize, char), Vec<TypoCandidate>> = HashMap::new();
+        for key in &valid {
+            if key.contains(char::is_whitespace) || key.chars().count() > MAX_WORD_CHARS {
+                continue;
+            }
+            let Some(&freq) = frequency.get(key).filter(|value| **value > 0) else {
+                continue;
+            };
+            let script = word_script(key);
+            if !matches!(script, ScriptKind::Latin | ScriptKind::Bengali) {
+                continue;
+            }
+            let chars: Vec<char> = key.chars().collect();
+            let Some(&first) = chars.first() else {
+                continue;
+            };
+            let len = chars.len();
+            by_length_and_first
+                .entry((len, first))
+                .or_default()
+                .push(TypoCandidate {
+                    word: key.clone(),
+                    chars,
+                    freq,
+                    script,
+                });
+        }
+        for bucket in by_length_and_first.values_mut() {
+            bucket.sort_by(|left, right| left.word.cmp(&right.word));
         }
         let completion_words = if frequency.values().any(|rank| *rank > 0) {
             let mut ranked: Vec<(&String, &u32)> = frequency
@@ -327,10 +354,10 @@ impl DictionaryLexicon {
         Ok(Self {
             entries,
             valid,
-            frequency,
             by_length_and_first,
             completion_words,
             completion_buckets,
+            typo_memo: Arc::new(Mutex::new(HashMap::new())),
             entry_count,
         })
     }
@@ -419,6 +446,116 @@ impl DictionaryLexicon {
         out
     }
 
+    fn typo_fix_for_span(
+        &self,
+        chars: &[char],
+        start: usize,
+        end: usize,
+    ) -> Option<DictionaryTypoFix> {
+        let original: String = chars[start..end].iter().collect();
+        if original.contains('\'') || original.contains('\u{2019}') {
+            return None;
+        }
+        let before = start.checked_sub(1).and_then(|i| chars.get(i)).copied();
+        let after = chars.get(end).copied();
+        if matches!(before, Some('@' | '/' | '\\'))
+            || matches!(after, Some('@' | '/' | '\\'))
+            || (after == Some('.') && chars.get(end + 1).is_some_and(|ch| ch.is_alphanumeric()))
+            || (before == Some('.') && start >= 2 && chars[start - 2].is_alphanumeric())
+        {
+            // URL, email or domain fragment: never rewrite.
+            return None;
+        }
+        let len = end - start;
+        if !(MIN_TYPO_CHARS..=MAX_WORD_CHARS).contains(&len)
+            || has_digit(&original)
+            || has_upper(&original)
+        {
+            return None;
+        }
+        let script = word_script(&original);
+        if !matches!(script, ScriptKind::Latin | ScriptKind::Bengali) {
+            return None;
+        }
+        let lower = original.to_lowercase();
+        if self.valid.contains(&lower) {
+            return None;
+        }
+        if let Ok(memo) = self.typo_memo.lock() {
+            if let Some(cached) = memo.get(&lower) {
+                return cached.as_ref().map(|replacement| DictionaryTypoFix {
+                    start,
+                    end,
+                    original,
+                    replacement: replacement.clone(),
+                });
+            }
+        }
+        let typed: Vec<char> = lower.chars().collect();
+        let first = *typed.first()?;
+        let max_dist = if len >= 8 { 2 } else { 1 };
+        let mut best: Option<(usize, u32, u32, &str)> = None;
+        let mut tied = false;
+        let min_len = len.saturating_sub(max_dist).max(1);
+        let max_len = len + max_dist;
+        for candidate_len in min_len..=max_len {
+            // Keep the first character: it is a strong guard against
+            // rewriting unrelated words/romanized tokens that merely sit one
+            // edit away from a dictionary entry.
+            let Some(bucket) = self.by_length_and_first.get(&(candidate_len, first)) else {
+                continue;
+            };
+            for candidate in bucket {
+                if candidate.script != script {
+                    continue;
+                }
+                let distance = damerau_distance(&typed, &candidate.chars, max_dist);
+                if distance == 0 || distance > max_dist {
+                    continue;
+                }
+                let bonus = adjacency_bonus(&typed, &candidate.chars);
+                let better = match &best {
+                    None => true,
+                    Some((bd, bb, bf, _)) => {
+                        (
+                            distance,
+                            std::cmp::Reverse(bonus),
+                            std::cmp::Reverse(candidate.freq),
+                        ) < (*bd, std::cmp::Reverse(*bb), std::cmp::Reverse(*bf))
+                    }
+                };
+                if better {
+                    best = Some((distance, bonus, candidate.freq, candidate.word.as_str()));
+                    tied = false;
+                } else if let Some((bd, bb, bf, _)) = &best {
+                    if (distance, bonus, candidate.freq) == (*bd, *bb, *bf) {
+                        tied = true;
+                    }
+                }
+            }
+        }
+        let mut resolved = if tied {
+            None
+        } else {
+            best.and_then(|(_, _, _, replacement)| {
+                let replacement = apply_word_case(&original, replacement);
+                (replacement.to_lowercase() != lower).then_some(replacement)
+            })
+        };
+        if let Ok(mut memo) = self.typo_memo.lock() {
+            if memo.len() >= 1024 {
+                memo.clear();
+            }
+            memo.insert(lower, resolved.clone());
+        }
+        resolved.take().map(|replacement| DictionaryTypoFix {
+            start,
+            end,
+            original,
+            replacement,
+        })
+    }
+
     /// Deterministic dictionary typo candidates. OOV only; proper nouns,
     /// acronyms, digits, mixed-script tokens, contractions and valid words are
     /// untouched. Ties at the best weighted score produce no suggestion.
@@ -435,102 +572,35 @@ impl DictionaryLexicon {
             while index < chars.len() && is_word_char(chars[index]) {
                 index += 1;
             }
-            let end = index;
-            let original: String = chars[start..end].iter().collect();
-            if original.contains('\'') || original.contains('\u{2019}') {
-                continue;
-            }
-            let before = start.checked_sub(1).and_then(|i| chars.get(i)).copied();
-            let after = chars.get(end).copied();
-            if matches!(before, Some('@' | '/' | '\\'))
-                || matches!(after, Some('@' | '/' | '\\'))
-                || (after == Some('.') && chars.get(end + 1).is_some_and(|ch| ch.is_alphanumeric()))
-                || (before == Some('.') && start >= 2 && chars[start - 2].is_alphanumeric())
-            {
-                // URL, email or domain fragment: never rewrite.
-                continue;
-            }
-            let len = original.chars().count();
-            if !(MIN_TYPO_CHARS..=MAX_WORD_CHARS).contains(&len)
-                || has_digit(&original)
-                || has_upper(&original)
-            {
-                continue;
-            }
-            let script = word_script(&original);
-            if !matches!(script, ScriptKind::Latin | ScriptKind::Bengali) {
-                continue;
-            }
-            let lower = original.to_lowercase();
-            if self.valid.contains(&lower) {
-                continue;
-            }
-            let typed: Vec<char> = lower.chars().collect();
-            let Some(first) = typed.first().copied() else {
-                continue;
-            };
-            let max_dist = if len >= 8 { 2 } else { 1 };
-            let mut best: Option<(usize, u32, u32, String)> = None;
-            let mut tied = false;
-            let min_len = len.saturating_sub(max_dist).max(1);
-            let max_len = len + max_dist;
-            for candidate_len in min_len..=max_len {
-                // Keep the first character: it is a strong guard against
-                // rewriting unrelated words/romanized tokens that merely sit
-                // one edit away from a dictionary entry.
-                let Some(bucket) = self.by_length_and_first.get(&(candidate_len, first)) else {
-                    continue;
-                };
-                for candidate in bucket {
-                    if candidate.chars().next().map(script_of_char) != Some(script) {
-                        continue;
-                    }
-                    // Only frequency-ranked words are correction targets:
-                    // unranked guard words (for example romanized Bangla)
-                    // stay valid but never attract corrections.
-                    let Some(freq) = self.frequency.get(candidate).copied().filter(|v| *v > 0)
-                    else {
-                        continue;
-                    };
-                    let cand_chars: Vec<char> = candidate.chars().collect();
-                    let distance = damerau_distance(&typed, &cand_chars, max_dist);
-                    if distance == 0 || distance > max_dist {
-                        continue;
-                    }
-                    let bonus = adjacency_bonus(&typed, &cand_chars);
-                    let better = match &best {
-                        None => true,
-                        Some((bd, bb, bf, _)) => {
-                            (distance, std::cmp::Reverse(bonus), std::cmp::Reverse(freq))
-                                < (*bd, std::cmp::Reverse(*bb), std::cmp::Reverse(*bf))
-                        }
-                    };
-                    if better {
-                        best = Some((distance, bonus, freq, candidate.clone()));
-                        tied = false;
-                    } else if let Some((bd, bb, bf, _)) = &best {
-                        if (distance, bonus, freq) == (*bd, *bb, *bf) {
-                            tied = true;
-                        }
-                    }
-                }
-            }
-            if tied {
-                continue;
-            }
-            if let Some((_, _, _, replacement)) = best {
-                let replacement = apply_word_case(&original, &replacement);
-                if replacement.to_lowercase() != lower {
-                    fixes.push(DictionaryTypoFix {
-                        start,
-                        end,
-                        original,
-                        replacement,
-                    });
-                }
+            if let Some(fix) = self.typo_fix_for_span(&chars, start, index) {
+                fixes.push(fix);
             }
         }
         fixes
+    }
+
+    /// Last dictionary typo fix in the line, scanning from the caret backwards
+    /// and stopping at the first match. External ghost fix chips only show the
+    /// nearest/last fix, so this avoids evaluating every earlier word.
+    pub fn last_typo_fix(&self, text: &str) -> Option<DictionaryTypoFix> {
+        let chars: Vec<char> = text.chars().collect();
+        let mut index = chars.len();
+        while index > 0 {
+            while index > 0 && !is_word_char(chars[index - 1]) {
+                index -= 1;
+            }
+            if index == 0 {
+                break;
+            }
+            let end = index;
+            while index > 0 && is_word_char(chars[index - 1]) {
+                index -= 1;
+            }
+            if let Some(fix) = self.typo_fix_for_span(&chars, index, end) {
+                return Some(fix);
+            }
+        }
+        None
     }
 }
 
@@ -642,6 +712,20 @@ mod tests {
         assert!(lexicon.typo_fixes("Recieve it").is_empty());
         assert!(lexicon.typo_fixes("recieve@example.com").is_empty());
         assert!(lexicon.typo_fixes("recieve123").is_empty());
+        let last = lexicon
+            .last_typo_fix("I recieve it and recieve again")
+            .expect("last typo fix");
+        assert_eq!(last.original, "recieve");
+        assert_eq!(last.replacement, "receive");
+        assert!(lexicon.last_typo_fix("I receive it").is_none());
+        assert!(lexicon.last_typo_fix("recieve@example.com").is_none());
+        let before = lexicon.typo_memo.lock().unwrap().len();
+        let repeated = lexicon
+            .last_typo_fix("I recieve it and recieve again")
+            .expect("memoized fix");
+        assert_eq!(repeated.original, "recieve");
+        assert_eq!(repeated.replacement, "receive");
+        assert_eq!(lexicon.typo_memo.lock().unwrap().len(), before);
     }
 
     #[test]

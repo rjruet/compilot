@@ -370,10 +370,11 @@ flowchart LR
 
 1. Focus an eligible, non-sensitive field in another app and type.
 2. The UIA/Scintilla reader collects the line before the caret, suffix and nearby context.
-3. The local engine immediately paints a learned word/phrase completion as the primary ghost; fix chips are protected.
-4. If the learned engine has no offer, the trailing word prefix is completed from the installed local dictionary first, then the synced shared side dictionary (frequency-ranked local words, sorted shared words; the top-caret badge reports **LOCAL** / **AI**).
-5. Automatic AI ghost/proofread wait for a quiet line with no local learned/dictionary suggestion. A local suggestion stays primary and suppresses automatic AI until a local miss or explicit action; on a local miss with AI enabled, AI fills the single inline ghost when no local offer exists and otherwise adds a cycle alternate, never overwriting a local primary.
-6. The cycle key reaches an AI alternate when present; stale/cancelled AI results are dropped. The top-caret badge shows `LOCAL` or `AI` (with the active alternative count); fix chips keep their source badge.
+3. Local Tier 0 runs in a dedicated latest-wins worker: the first observed changed snapshot is queued immediately (no AI idle wait), stale work is dropped by sequence/generation checks, OOV typo scans only the nearest word with pre-decoded candidates and a bounded per-word memo, and a finished-word spelling pass avoids re-running full prediction. Fix chips are protected.
+4. An optimistic local result replaces the painted ghost without a fade animation or a blank hide/show frame; a quiet stale clear removes the hook immediately but keeps the mapped overlay's last pixels until the replacement or an empty result arrives. Identical payloads and unchanged window boxes skip repaint/reposition work, and unchanged DOM styles/chips are not rewritten.
+5. If the learned engine has no offer, the trailing word prefix is completed from the installed local dictionary first, then the synced shared side dictionary (frequency-ranked local words, sorted shared words; the top-caret badge reports **LOCAL** / **AI**).
+6. Automatic AI ghost/proofread wait for a quiet line with no local learned/dictionary suggestion. A local suggestion stays primary and suppresses automatic AI until a local miss or explicit action; on a local miss with AI enabled, AI fills the single inline ghost when no local offer exists and otherwise adds a cycle alternate, never overwriting a local primary.
+7. The cycle key reaches an AI alternate when present; stale/cancelled AI results are dropped. The top-caret badge shows `LOCAL` or `AI` (with the active alternative count); fix chips keep their source badge.
 
 ```mermaid
 flowchart LR

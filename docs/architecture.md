@@ -164,6 +164,25 @@ suffix-safe replacement the writer must accept, frozen until the validated final
 answer is ready. A visible fix chip is never overwritten by automatic AI;
 explicit Suggest-now may append an AI alternate without replacing the fix.
 
+Local Tier 0 work is optimistic and off the UIA loop. The assist loop queues a
+snapshot on the first observed change to a single latest-wins
+`lekhok-ghost-local` worker, which builds offers on its own thread and paints
+only if its sequence and generation are still current. A bounded 400 ms
+snapshot cache keys app, target, line, suffix, full context, field kind/exact,
+language/phonetic/app-enabled and dictionary-typo settings so repeated polls do
+not rescan. `DictionaryLexicon` pre-decodes frequency-ranked correction
+candidates, memoizes per-word typo results, and external automatic offers use
+`last_typo_fix` (nearest/last word) instead of scanning the whole line;
+`Engine::finish_word_fix` applies the same privacy gate and prefix-fix rules
+without a second full prediction, and `inline_corrections` runs as an async
+Tauri command so the editor webview stays responsive. `DictionaryState` keeps
+the verified lexicons in RAM without retaining duplicate parsed pack JSON. The
+local worker, cache and overlay paths report metadata-only diagnostic counters
+(`last_local_us`, `last_local_build_us`, `local_worker_jobs`,
+`local_worker_drops`, `local_cache_hits`, `overlay_emit_skips`,
+`overlay_place_skips`), and debug traces record metadata-only startup timing
+for profile and dictionary loading.
+
 A separate opt-in **Proofread with AI** lane waits for a longer idle pause and
 one-at-a-time model availability, then requests corrected text only when no
 local suggestion matched the quiet line. The alignment accepts exact single-token
@@ -476,12 +495,18 @@ user actions preempt background work and wait boundedly for the runtime slot; a
 forced Suggest-now request waits boundedly for a short local proofread
 occupying the runtime or queues behind the active continuation.
 The ghost loop uses exact CRLF-normalized offer identity preserving trailing
-spaces, waits for a quiet line before local repaint while hiding stale offers
-immediately, skips redundant repaint/show work for an identical visible offer,
-and treats whole-window context churn as AI-reference-only. Transient UIA
-misses keep pending ghost/AI/proofread grace without extending it
-indefinitely; confirmed read-only icon detection uses a 300 ms hysteresis and
-explicit read-only evidence only. The external overlay is a shadowless
+spaces. Local offers paint optimistically on the first changed snapshot while
+only automatic AI waits for a quiet line; stale or cleared offers lose the hook
+immediately but a quiet stale clear keeps the mapped overlay's previous pixels
+until the new result replaces it or an explicit empty result hides it, avoiding
+a blank frame between keystrokes. The external `assist.html` has no fade-in
+animation, caches the last payload/chips and only rewrites changed styles,
+badges and chips; native payload emission and `SetWindowPos` are skipped when
+the payload or physical window box is unchanged. The loop treats whole-window
+context churn as AI-reference-only. Transient UIA misses keep pending
+ghost/AI/proofread grace without extending it indefinitely; confirmed read-only
+icon detection uses a 300 ms hysteresis and explicit read-only evidence only.
+The external overlay is a shadowless
 transparent window rendered from `assist.html`: the inline ghost matches the
 playground's faint regular-weight theme-tinted colors (Auto or seven palettes,
 shared with the playground preview), while a top-caret badge names `LOCAL` or
@@ -496,10 +521,12 @@ line; `Ctrl+Space` cycles ranked offers or requests a fresh forced AI variant
 commands are queued to persistent bounded workers while a persistent hook
 manager installs the Windows hook only while an offer is visible and removes it
 on hide/dismiss/pause/app switch. Cross-process UIA calls share one
-serialization lock; stale/short-line clears keep the mapped transparent overlay
-for the same field while removing content and the hook, and local
-misses/proofread checks are cached to avoid repeated engine/dictionary scans
-during the 40 ms loop. A true mid-stream memory-pressure pause remains open.
+serialization lock; local deterministic typo/grammar work runs on the
+latest-wins worker with last-word lookup, pre-decoded/memoized candidates and
+a finished-word spelling pass, a 400 ms snapshot cache absorbs repeated polls,
+and short-line clears still remove content and the hook while keeping the mapped
+overlay for the same field. A true mid-stream memory-pressure pause remains
+open.
 
 The Windows x64 bundle under `desktop/src-tauri/resources/runtime/` contains
 llama.cpp `v1.0.0` / `b1b770d`. `scripts/build-windows-llama.ps1` rebuilds the

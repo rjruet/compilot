@@ -35,13 +35,7 @@
         white-space: pre-wrap;
         overflow-wrap: break-word;
         font-weight: 400;
-        opacity: 0;
-        animation: ghost-in 90ms ease-out forwards;
-      }
-      @keyframes ghost-in {
-        to {
-          opacity: var(--ghost-opacity, 1);
-        }
+        opacity: var(--ghost-opacity, 1);
       }
       /* A small source tag above the caret so the writer can tell whether the
          visible ghost came from local Tier 0 data or a model without putting
@@ -134,6 +128,8 @@
         var chipsLayer = document.getElementById("chips");
         var text = document.getElementById("text");
         var sourceBadge = document.getElementById("sourceBadge");
+        var lastPayloadKey = "";
+        var lastChipsKey = "";
         var SOURCES = {
           local: "Local",
           "local-fix": "Local fix",
@@ -161,11 +157,24 @@
           return source === "ai" || source === "ai-fix" ? "AI" : "LOCAL";
         }
 
+        function visible() {
+          return !ghost.hidden || !chipsLayer.hidden || !sourceBadge.hidden;
+        }
+
+        function setPx(element, prop, value) {
+          var next = value + "px";
+          if (element.style[prop] !== next) element.style[prop] = next;
+        }
+
+        function clearPx(element, prop) {
+          if (element.style[prop] !== "") element.style[prop] = "";
+        }
+
         function place(element, left, top, width, height) {
-          if (Number.isFinite(left)) element.style.left = left + "px";
-          if (Number.isFinite(top)) element.style.top = top + "px";
-          if (Number(width) > 0) element.style.width = width + "px";
-          if (Number(height) > 0) element.style.height = height + "px";
+          if (Number.isFinite(left)) setPx(element, "left", left);
+          if (Number.isFinite(top)) setPx(element, "top", top);
+          if (Number(width) > 0) setPx(element, "width", width);
+          if (Number(height) > 0) setPx(element, "height", height);
         }
 
         function show(payload) {
@@ -173,40 +182,63 @@
             hide();
             return;
           }
+          var payloadKey = JSON.stringify(payload);
+          if (visible() && payloadKey === lastPayloadKey) {
+            return;
+          }
+          lastPayloadKey = payloadKey;
           var root = document.documentElement;
           var dark = Boolean(payload.dark);
-          root.dataset.dark = dark ? "true" : "false";
+          var darkValue = dark ? "true" : "false";
+          if (root.dataset.dark !== darkValue) root.dataset.dark = darkValue;
           var size = Number(payload.fontPx);
           if (size >= 9 && size <= 64) {
-            ghost.style.fontSize = size + "px";
+            var sizeValue = size + "px";
+            if (ghost.style.fontSize !== sizeValue) {
+              ghost.style.fontSize = sizeValue;
+            }
           }
           var lineHeight = Number(payload.lineHeightPx);
           if (lineHeight >= 6 && lineHeight <= 160) {
-            ghost.style.lineHeight = lineHeight + "px";
-            text.style.lineHeight = lineHeight + "px";
+            var lineHeightValue = lineHeight + "px";
+            if (ghost.style.lineHeight !== lineHeightValue) {
+              ghost.style.lineHeight = lineHeightValue;
+            }
+            if (text.style.lineHeight !== lineHeightValue) {
+              text.style.lineHeight = lineHeightValue;
+            }
           } else {
-            ghost.style.lineHeight = "";
-            text.style.lineHeight = "";
+            clearPx(ghost, "lineHeight");
+            clearPx(text, "lineHeight");
           }
           var opacity = Number(payload.opacity);
-          ghost.style.setProperty(
-            "--ghost-opacity",
-            isFinite(opacity) ? String(Math.max(0.35, Math.min(1, opacity))) : "1"
-          );
+          var opacityValue = isFinite(opacity)
+            ? String(Math.max(0.35, Math.min(1, opacity)))
+            : "1";
+          if (ghost.style.getPropertyValue("--ghost-opacity") !== opacityValue) {
+            ghost.style.setProperty("--ghost-opacity", opacityValue);
+          }
           // Match the host font face and size, but the ghost always uses the
           // playground's regular weight and a faint theme-tinted color.
           var family = typeof payload.fontFamily === "string" ? payload.fontFamily : "";
-          text.style.fontFamily = family ? '"' + family + '", sans-serif' : "";
-          text.style.fontWeight = "400";
-          text.style.fontStyle = payload.italic ? "italic" : "";
-          text.style.textDecoration = payload.underline ? "underline" : "none";
+          var familyValue = family ? '"' + family + '", sans-serif' : "";
+          if (text.style.fontFamily !== familyValue) text.style.fontFamily = familyValue;
+          if (text.style.fontWeight !== "400") text.style.fontWeight = "400";
+          var italicValue = payload.italic ? "italic" : "";
+          if (text.style.fontStyle !== italicValue) text.style.fontStyle = italicValue;
+          var decorationValue = payload.underline ? "underline" : "none";
+          if (text.style.textDecoration !== decorationValue) {
+            text.style.textDecoration = decorationValue;
+          }
           var palette = GHOST_COLORS[payload.color] || GHOST_COLORS.auto;
-          text.style.color = palette[dark ? "dark" : "light"];
+          var colorValue = palette[dark ? "dark" : "light"];
+          if (text.style.color !== colorValue) text.style.color = colorValue;
           var total = Number(payload.alternatives) || 1;
           var index = Number(payload.alternativeIndex) || 0;
-          sourceBadge.textContent =
+          var badgeText =
             sourceKind(payload.source) + (total > 1 ? " " + (index + 1) + "/" + total : "");
-          sourceBadge.hidden = false;
+          if (sourceBadge.textContent !== badgeText) sourceBadge.textContent = badgeText;
+          if (sourceBadge.hidden) sourceBadge.hidden = false;
           place(
             sourceBadge,
             Number(payload.badgeLeft),
@@ -215,8 +247,10 @@
             Number(payload.badgeHeight)
           );
           var chips = Array.isArray(payload.chips) ? payload.chips : [];
-          chipsLayer.replaceChildren();
-          if (chips.length) {
+          var chipsKey = JSON.stringify(chips);
+          if (chipsKey !== lastChipsKey) {
+            lastChipsKey = chipsKey;
+            chipsLayer.replaceChildren();
             for (var i = 0; i < chips.length; i += 1) {
               var chip = chips[i];
               var item = document.createElement("span");
@@ -236,8 +270,10 @@
               item.appendChild(badge);
               chipsLayer.appendChild(item);
             }
+          }
+          if (chips.length && chipsLayer.hidden) {
             chipsLayer.hidden = false;
-          } else {
+          } else if (!chips.length && !chipsLayer.hidden) {
             chipsLayer.hidden = true;
           }
           var chipsOnly = Boolean(payload.fix) && chips.length > 0;
@@ -250,37 +286,44 @@
               Number(payload.ghostHeight)
             );
           } else {
-            ghost.style.left = "";
-            ghost.style.top = "";
-            ghost.style.width = "";
-            ghost.style.height = "";
+            clearPx(ghost, "left");
+            clearPx(ghost, "top");
+            clearPx(ghost, "width");
+            clearPx(ghost, "height");
           }
           if (chipsOnly) {
-            ghost.hidden = true;
-            return;
-          }
-          if (payload.fix) {
-            text.textContent = payload.label ? "[ " + payload.label + " ]" : "[ Fix ]";
-            ghost.dataset.fix = "true";
+            if (!ghost.hidden) ghost.hidden = true;
+          } else if (payload.fix) {
+            var fixText = payload.label ? "[ " + payload.label + " ]" : "[ Fix ]";
+            if (text.textContent !== fixText) text.textContent = fixText;
+            if (ghost.dataset.fix !== "true") ghost.dataset.fix = "true";
+            if (ghost.hidden) ghost.hidden = false;
           } else {
-            text.textContent = payload.text;
-            delete ghost.dataset.fix;
+            if (text.textContent !== payload.text) text.textContent = payload.text;
+            if (ghost.dataset.fix !== undefined) delete ghost.dataset.fix;
+            if (ghost.hidden) ghost.hidden = false;
           }
-          ghost.hidden = false;
         }
 
         function hide() {
+          lastPayloadKey = "";
+          lastChipsKey = "";
+          if (!visible()) return;
           ghost.hidden = true;
           chipsLayer.hidden = true;
           chipsLayer.replaceChildren();
           sourceBadge.hidden = true;
           sourceBadge.textContent = "";
-          ghost.style.left = "";
-          ghost.style.top = "";
-          ghost.style.width = "";
-          ghost.style.height = "";
-          ghost.style.lineHeight = "";
-          text.style.lineHeight = "";
+          clearPx(sourceBadge, "left");
+          clearPx(sourceBadge, "top");
+          clearPx(sourceBadge, "width");
+          clearPx(sourceBadge, "height");
+          clearPx(ghost, "left");
+          clearPx(ghost, "top");
+          clearPx(ghost, "width");
+          clearPx(ghost, "height");
+          clearPx(ghost, "lineHeight");
+          clearPx(text, "lineHeight");
           text.textContent = "";
           delete ghost.dataset.fix;
         }
