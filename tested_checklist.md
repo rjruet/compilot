@@ -1936,3 +1936,9 @@ history:    editor paint trace 69 samples p95 33.7 ms/p99 37.1 ms PASS; external
 - [x] Post-bump gate: core 218/2 ignored, mobile core 165, predict_bench 640/210/0 (p50 0.1458 / p95 0.1848 / mean 0.1260 ms), desktop Rust 229/5 ignored, npm build + 118 tests, bench 10+1 + `--check` PASS (175 samples p50 0.002 / p95 0.004 / p99 0.013 ms; LID 99.1%, typos/grammar 100%), langpacks 20/60 100/100, ablation +0.0, FFI 12/1+2, Windows IME 23 + release DLL, caret 23/2 ignored, contrast 174/0/12 PASS, fmt PASS, verify-version PASS (`0.1.37-preview`/137).
 - [x] Android fresh `:app:testDebugUnitTest` 33 tests / 0 failures; `:app:assembleDebug` + `:app:assembleDebugAndroidTest` BUILD SUCCESSFUL (JDK 21, APK 18,922,429 bytes, SHA-256 `830695ce080c7f1cab1f7471d5678d08eb5f516f51e2828bce63974ee36f6de5`); privacy guard PASS.
 - [ ] Release tag/publication and asset verification pending; Google Docs/Sheets/Slides canvas UIA unsupported; Android five-device FullCorpusInstrumentedTest pending; no workflow **Verified**.
+
+## 2026-12-24 - v0.1.37-preview published
+
+- [x] Annotated tag `v0.1.37-preview` pushed from merge commit `2bcd771`; release workflow run **51498615885** succeeded; public pre-release https://github.com/rjruet/compilot-release/releases/tag/v0.1.37-preview published with all 7 assets.
+- [x] Downloaded assets matched `SHA256SUMS.txt`: installer 12,001,398 bytes SHA-256 `23b4bca6...b5ca97` (NotSigned); portable ZIP 6,394,893 bytes SHA-256 `eaef4490...4b0f64`; APK 20,151,217 bytes SHA-256 `bcaded24...f814e`; standalone EXE 18,591,744 bytes SHA-256 `8da2fa0d...8cbfe`, `--build-info` `version=0.1.37-preview`/`ghost_model=gpt-6-luna`/builtin/embedded, Authenticode `NotSigned`; signing notes unchanged.
+- [ ] Preview only; no workflow **Verified**; stable release blocked by signing/unverified workflows; Google Docs/Sheets/Slides canvas UIA unsupported; Android five-device FullCorpusInstrumentedTest pending.
