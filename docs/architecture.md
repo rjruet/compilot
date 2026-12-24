@@ -701,3 +701,7 @@ instrumented suite covers API 26, 30, 34 phone, API 34 tablet and API 34 low-RAM
 plus a 23-case smoke snapshot. A full 175+50 case snapshot and test are in the
 tree and pass 1/1 on all five classes (2026-12-04); real-app Android workflows
 and on-device latency/memory remain unmeasured.
+
+## Keyboard shortcut catalog (v0.1.36)
+
+`desktop/src-tauri/src/shortcuts.rs` owns the canonical catalog of global, ghost-visible and editor/settings actions. `DesktopSettings.shortcutBindings` is the authoritative action-id map; `shortcutForced` persists explicit overrides and legacy fields stay synchronized for rollback/backup compatibility. Conflicts warn and require Force; hard Windows-reserved chords are rejected; external global registration failures fall back/default with a warning and support `local-only`. All global actions are registered once through this registry and dispatched by action ID. The visible-ghost hook reads a lock-free atomic table of registered global chords and passes them through without hiding an offer; only explicit ghost actions are consumed. Settings renders a dedicated left category menu and right searchable/filterable table with recorder, conflict warning, Force checkbox and reset-all. Editor/settings keys dispatch via `matchesShortcutAction`; caret-menu navigation keys remain fixed UI navigation.

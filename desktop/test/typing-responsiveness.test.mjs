@@ -98,7 +98,7 @@ test("correction priority is typo then grammar/punctuation then AI then ghost", 
   // Tab accepts chips before ghost suggestion.
   const keydownStart = main.indexOf('editor.addEventListener("keydown"');
   const keydown = main.slice(keydownStart, main.indexOf('editor.addEventListener("keyup"', keydownStart));
-  const tabStart = keydown.indexOf('event.key === "Tab"');
+  const tabStart = keydown.indexOf('matchesShortcutAction("editor.accept", event)');
   const chipAccept = keydown.indexOf("acceptInlineCorrection()", tabStart);
   const ghostAccept = keydown.indexOf("acceptSuggestion(false)", tabStart);
   assert.ok(tabStart >= 0 && chipAccept > tabStart && ghostAccept > chipAccept);

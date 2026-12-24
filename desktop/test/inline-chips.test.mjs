@@ -50,7 +50,7 @@ test("inline corrections are local-first with learned/grammar/typo/AI sources", 
 
 test("Tab accepts one correction chip before any ghost suggestion", () => {
   const keydown = main.slice(main.indexOf('editor.addEventListener("keydown"'));
-  const tabIndex = keydown.indexOf('event.key === "Tab"');
+  const tabIndex = keydown.indexOf('matchesShortcutAction("editor.accept", event)');
   const chipIndex = keydown.indexOf("acceptInlineCorrection()", tabIndex);
   const ghostIndex = keydown.indexOf("acceptSuggestion(false)", tabIndex);
   assert.ok(tabIndex >= 0 && chipIndex > tabIndex && ghostIndex > chipIndex);

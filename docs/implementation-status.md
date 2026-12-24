@@ -3564,3 +3564,9 @@ notes in `gaps.md` §2.5):
 
 Only a UI check can move a row to **Verified**. Update this page and
 `implementation-plan.md` §8 after each slice.
+
+## 2026-12-24 - Dedicated keyboard shortcut catalog/table + conflict Force override
+
+- **Implemented:** `desktop/src-tauri/src/shortcuts.rs` canonical catalog (11 global, 4 ghost, 5 editor/settings actions), legacy migration/sync (`shortcutBindings`, `shortcutForced`, `shortcutCatalogVersion`), cross-scope conflict validation, persisted Force override stealing/unbinding prior owners, hard OS-reserved blocks, soft app-chord warnings, external-registration fallback/local-only status, backup snapshot/merge support, global action dispatch by ID, `desktop_shortcut_catalog` command. Settings -> Keyboard shortcuts now has a dedicated left category menu + right searchable/filterable data table with recorder, live conflict warning, Force override checkbox, edit/save/cancel and reset-all; legacy controls remain hidden for compatibility. Ghost editor keys dispatch through `matchesShortcutAction`; `assist.rs` passes registered global chords through the visible hook via lock-free atomics without hiding.
+- **Gate:** core `--all-targets` 216 passed / 2 ignored; predict_bench 640/210/0 (p50 0.4356 / p95 0.9508 / mean 0.4702 ms); mobile 163; desktop Rust 228 / 5 ignored; npm build + 117 tests; bench 10+1 + --check PASS (175 samples p50 0.003 / p95 0.006 / p99 0.024 ms), langpacks 100%/100%, ablation +0.0; FFI 12/1+2; Windows IME 23 + release DLL; caret 23/2 ignored; Android 3-ABI core rebuilt/synced 0.1.36-preview + fresh 33 JVM + assembleDebug/AndroidTest BUILD SUCCESSFUL (JDK21, APK 18,906,041 bytes) + privacy PASS; contrast 174/0/12; fmt PASS; verify-version PASS (0.1.36-preview/136); debug exe 29,342,720 bytes.
+- **Limits:** named-app live shortcut table/Force override/restart checks pending; caret-menu navigation keys remain fixed UI navigation; no workflow **Verified**; preview only.

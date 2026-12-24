@@ -2963,3 +2963,104 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
     max-height: 55vh;
   }
 }
+
+/* Dedicated keyboard-shortcut workspace: left category menu + searchable table. */
+.shortcut-workspace {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 10px;
+}
+.shortcut-categories {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-content: start;
+}
+.shortcut-category {
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.shortcut-category.active,
+.shortcut-category:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.shortcut-main { min-width: 0; }
+.shortcut-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.shortcut-toolbar input[type="search"] {
+  flex: 1 1 220px;
+  min-width: 160px;
+}
+.shortcut-table-wrap {
+  overflow: auto;
+  max-height: 460px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.shortcut-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.shortcut-table th,
+.shortcut-table td {
+  text-align: left;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.shortcut-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-strong, var(--surface));
+  font-weight: 600;
+}
+.shortcut-table td strong { display: block; }
+.shortcut-table td small {
+  display: block;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.shortcut-status {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.shortcut-status-forced,
+.shortcut-status-local-only,
+.shortcut-status-fallback { color: var(--warn, #92400e); }
+.shortcut-status-disabled,
+.shortcut-status-unavailable { color: var(--muted); }
+.shortcut-editor {
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.shortcut-editor .shortcut-input { margin-top: 8px; }
+.shortcut-force {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+[data-tone="error"] { color: var(--danger, #b91c1c); }
+[data-tone="warn"] { color: var(--warn, #92400e); }
+@media (max-width: 720px) {
+  .shortcut-workspace { grid-template-columns: 1fr; }
+  .shortcut-categories { flex-direction: row; flex-wrap: wrap; }
+}

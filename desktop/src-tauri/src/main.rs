@@ -9,6 +9,7 @@ mod google_translate;
 mod issue_report;
 mod learning;
 mod local_model;
+mod shortcuts;
 mod site_rules;
 mod updater;
 mod voice;
@@ -934,6 +935,14 @@ struct DesktopSettings {
     force_key: String,
     /// Global shortcut that opens local word-meaning lookup in the editor.
     meaning_shortcut: String,
+    /// Canonical keyboard-shortcut catalog bindings (action id -> chord).
+    #[serde(default)]
+    shortcut_bindings: BTreeMap<String, String>,
+    /// Persisted Force metadata for explicit conflict overrides.
+    #[serde(default)]
+    shortcut_forced: BTreeMap<String, String>,
+    #[serde(default)]
+    shortcut_catalog_version: u32,
     /// Apps the writer explicitly enabled for Write anywhere. Used only when
     /// `suggest_all_apps` is off. The engine's own disabled list can still veto
     /// one. This is what makes the explicit-mode promise "only these apps"
@@ -1017,6 +1026,9 @@ impl Default for DesktopSettings {
             cycle_key: "alt+right".into(),
             force_key: DEFAULT_FORCE_SHORTCUT.into(),
             meaning_shortcut: DEFAULT_MEANING_SHORTCUT.into(),
+            shortcut_bindings: BTreeMap::new(),
+            shortcut_forced: BTreeMap::new(),
+            shortcut_catalog_version: 0,
             enabled_apps: Vec::new(),
             settings_version: 3,
             suggest_all_apps: true,
@@ -2875,6 +2887,7 @@ fn migrate_desktop_settings(mut settings: DesktopSettings) -> DesktopSettings {
     if settings.meaning_shortcut.trim().is_empty() {
         settings.meaning_shortcut = DEFAULT_MEANING_SHORTCUT.into();
     }
+    shortcuts::ensure_migrated(&mut settings);
     settings.meaning_ai_source =
         normalize_meaning_ai_source(&settings.meaning_ai_source).to_string();
     settings.drive_client_id = settings.drive_client_id.trim().chars().take(256).collect();
@@ -3371,6 +3384,9 @@ fn backup_settings_snapshot(settings: &DesktopSettings) -> serde_json::Value {
         "meaningShortcut": &settings.meaning_shortcut,
         "languageShortcut": &settings.language_shortcut,
         "layoutShortcut": &settings.layout_shortcut,
+        "shortcutBindings": &settings.shortcut_bindings,
+        "shortcutForced": &settings.shortcut_forced,
+        "shortcutCatalogVersion": settings.shortcut_catalog_version,
         "suggestAllApps": settings.suggest_all_apps,
         "enabledApps": &settings.enabled_apps,
         "disabledApps": &settings.disabled_apps,
@@ -3467,6 +3483,16 @@ fn merge_backup_settings(settings: &mut DesktopSettings, value: &serde_json::Val
     set_bool!(learning_ai_spelling, "learningAiSpelling");
     set_bool!(assist_window_context, "assistWindowContext");
     set_bool!(floating_ai_enabled, "floatingAiEnabled");
+    let legacy_before = (
+        settings.language_shortcut.clone(),
+        settings.layout_shortcut.clone(),
+        settings.force_key.clone(),
+        settings.meaning_shortcut.clone(),
+        settings.accept_key.clone(),
+        settings.word_key.clone(),
+        settings.dismiss_key.clone(),
+        settings.cycle_key.clone(),
+    );
     set_enum!(
         accept_key,
         "acceptKey",
@@ -3495,6 +3521,42 @@ fn merge_backup_settings(settings: &mut DesktopSettings, value: &serde_json::Val
     set_shortcut!(layout_shortcut, "layoutShortcut", parse_layout_shortcut);
     set_shortcut!(force_key, "forceKey", parse_force_shortcut);
     set_shortcut!(meaning_shortcut, "meaningShortcut", parse_meaning_shortcut);
+    let had_shortcut_map = obj.contains_key("shortcutBindings");
+    let legacy_changed = legacy_before
+        != (
+            settings.language_shortcut.clone(),
+            settings.layout_shortcut.clone(),
+            settings.force_key.clone(),
+            settings.meaning_shortcut.clone(),
+            settings.accept_key.clone(),
+            settings.word_key.clone(),
+            settings.dismiss_key.clone(),
+            settings.cycle_key.clone(),
+        );
+    if had_shortcut_map {
+        if let Some(map) = obj.get("shortcutBindings").and_then(|value| {
+            serde_json::from_value::<BTreeMap<String, String>>(value.clone()).ok()
+        }) {
+            if settings.shortcut_bindings != map {
+                settings.shortcut_bindings = map;
+                changed = true;
+            }
+            settings.shortcut_catalog_version = obj
+                .get("shortcutCatalogVersion")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(1) as u32;
+            if let Some(forced) = obj.get("shortcutForced").and_then(|value| {
+                serde_json::from_value::<BTreeMap<String, String>>(value.clone()).ok()
+            }) {
+                settings.shortcut_forced = forced;
+            }
+        }
+    } else if legacy_changed && settings.shortcut_catalog_version > 0 {
+        settings.shortcut_catalog_version = 0;
+        settings.shortcut_bindings.clear();
+        changed = true;
+    }
+    shortcuts::ensure_migrated(settings);
     set_bool!(suggest_all_apps, "suggestAllApps");
     set_bool!(dictionary_meanings, "dictionaryMeanings");
     set_bool!(dictionary_typos, "dictionaryTypos");
@@ -5623,32 +5685,9 @@ fn apply_desktop_settings(
     };
     settings.meaning_ai_source =
         normalize_meaning_ai_source(&settings.meaning_ai_source).to_string();
-    settings.accept_key =
-        assist::normalize_key_choice(&settings.accept_key, assist::ACCEPT_KEY_CHOICES, "tab");
-    settings.word_key =
-        assist::normalize_key_choice(&settings.word_key, assist::WORD_KEY_CHOICES, "right");
-    settings.dismiss_key =
-        assist::normalize_key_choice(&settings.dismiss_key, assist::DISMISS_KEY_CHOICES, "esc");
-    settings.cycle_key =
-        assist::normalize_key_choice(&settings.cycle_key, assist::CYCLE_KEY_CHOICES, "alt+right");
-    // One physical chord cannot mean two things to the hook; fall back rather
-    // than leave the writer with an accept key that also dismisses or cycles.
-    // `none` encodes as zero and never collides with another action.
-    let accept = assist::binding_id(&settings.accept_key);
-    let mut word = assist::binding_id(&settings.word_key);
-    let mut cycle = assist::binding_id(&settings.cycle_key);
-    let dismiss = assist::binding_id(&settings.dismiss_key);
-    if word != 0 && word == accept {
-        settings.word_key = "none".into();
-        word = 0;
-    }
-    if cycle != 0 && (cycle == accept || cycle == word) {
-        settings.cycle_key = "none".into();
-        cycle = 0;
-    }
-    if dismiss != 0 && (dismiss == accept || dismiss == word || dismiss == cycle) {
-        settings.dismiss_key = "esc".into();
-    }
+    // Shortcut bindings are validated and registered together below; retain
+    // the legacy fields but stop independently mutating them here.
+    shortcuts::ensure_migrated(&mut settings);
     // A manual proxy is opt-in. Validate only when the toggle is on; the saved
     // host/port are kept when it is off so the next toggle does not lose them.
     settings.proxy_host = settings.proxy_host.trim().to_string();
@@ -5684,83 +5723,11 @@ fn apply_desktop_settings(
         }
     }
     settings.assist_styles = styles;
-    // A taken accelerator must not throw away the other settings the writer
-    // just changed. Keep whichever shortcut is actually live, finish the save,
-    // and let Settings explain what happened.
-    match register_language_shortcut(app, &settings.language_shortcut) {
-        Ok(label) => settings.language_shortcut = label,
-        Err(error) => {
-            let active = LANGUAGE_SHORTCUT.lock().ok().and_then(|slot| *slot);
-            settings.language_shortcut = active
-                .map(accelerator_label)
-                .unwrap_or_else(|| DEFAULT_LANGUAGE_SHORTCUT.to_string());
-            remember_shortcut_warning(match active {
-                Some(shortcut) => format!(
-                    "{error} {} is still active.",
-                    accelerator_label(shortcut)
-                ),
-                None => format!(
-                    "{error} No language shortcut is active - pick a free combination and save again."
-                ),
-            });
-        }
-    }
-
-    match register_force_shortcut(app, &settings.force_key) {
-        Ok(label) => settings.force_key = label,
-        Err(error) => {
-            let active = FORCE_SHORTCUT.lock().ok().and_then(|slot| *slot);
-            settings.force_key = active
-                .map(accelerator_label)
-                .unwrap_or_else(|| DEFAULT_FORCE_SHORTCUT.to_string());
-            remember_shortcut_warning(match active {
-                Some(shortcut) => format!(
-                    "{error} {} is still active.",
-                    accelerator_label(shortcut)
-                ),
-                None => format!(
-                    "{error} No suggest-now shortcut is active - pick a free combination and save again."
-                ),
-            });
-        }
-    }
-
-    match register_meaning_shortcut(app, &settings.meaning_shortcut) {
-        Ok(label) => settings.meaning_shortcut = label,
-        Err(error) => {
-            let active = MEANING_SHORTCUT.lock().ok().and_then(|slot| *slot);
-            settings.meaning_shortcut = active
-                .map(accelerator_label)
-                .unwrap_or_else(|| DEFAULT_MEANING_SHORTCUT.to_string());
-            remember_shortcut_warning(match active {
-                Some(shortcut) => format!(
-                    "{error} {} is still active.",
-                    accelerator_label(shortcut)
-                ),
-                None => format!(
-                    "{error} No meaning shortcut is active - pick a free combination and save again."
-                ),
-            });
-        }
-    }
-
-    match register_layout_shortcut(app, &settings.layout_shortcut) {
-        Ok(label) => settings.layout_shortcut = label,
-        Err(error) => {
-            let active = LAYOUT_SHORTCUT.lock().ok().and_then(|slot| *slot);
-            settings.layout_shortcut = active
-                .map(accelerator_label)
-                .unwrap_or_else(|| DEFAULT_LAYOUT_SHORTCUT.to_string());
-            remember_shortcut_warning(match active {
-                Some(shortcut) => format!(
-                    "{error} {} is still active.",
-                    accelerator_label(shortcut)
-                ),
-                None => format!(
-                    "{error} No Bengali layout shortcut is active - pick a free combination and save again."
-                ),
-            });
-        }
+    // Validate conflicts, apply Force overrides and register every global
+    // shortcut through the dedicated catalog registry.
+    let shortcut_warnings = shortcuts::apply_shortcuts(app, &mut settings)?;
+    if !shortcut_warnings.is_empty() {
+        remember_shortcut_warning(shortcut_warnings.join(" "));
     }
 
     let previous_startup = desktop
@@ -5978,6 +5945,16 @@ fn desktop_bengali_compose(scheme: String) -> Vec<(String, String)> {
 
 /// Diagnostic: the accelerators the global-shortcut plugin actually holds.
 /// Returns labels only; it never exposes a key, token, or user text.
+#[tauri::command]
+fn desktop_shortcut_catalog(state: State<'_, DesktopState>) -> shortcuts::ShortcutCatalogView {
+    let settings = state
+        .settings
+        .lock()
+        .map(|settings| settings.clone())
+        .unwrap_or_default();
+    shortcuts::catalog_view(&settings)
+}
+
 #[tauri::command]
 fn desktop_shortcut_state() -> Vec<String> {
     fn label(slot: &Mutex<Option<Shortcut>>) -> String {
@@ -7097,82 +7074,34 @@ fn main() {
                     if event.state() != tauri_plugin_global_shortcut::ShortcutState::Pressed {
                         return;
                     }
-                    let is_language = LANGUAGE_SHORTCUT
-                        .lock()
-                        .map(|slot| *slot == Some(*shortcut))
-                        .unwrap_or(false);
-                    if is_language {
-                        cycle_language(app);
+                    let Some(action) = shortcuts::global_action_for(*shortcut) else {
                         return;
-                    }
-                    let is_layout = LAYOUT_SHORTCUT
-                        .lock()
-                        .map(|slot| *slot == Some(*shortcut))
-                        .unwrap_or(false);
-                    if is_layout {
-                        cycle_bengali_layout(app);
-                        return;
-                    }
-                    let is_force = FORCE_SHORTCUT
-                        .lock()
-                        .map(|slot| *slot == Some(*shortcut))
-                        .unwrap_or(false);
-                    if is_force {
-                        assist::queue_force_suggest(app);
-                        return;
-                    }
-                    if *shortcut == caret_menu_shortcut() {
-                        assist::toggle_caret_menu(app);
-                        return;
-                    }
-                    if *shortcut == grammar_check_shortcut() {
-                        trigger_inline_check(app, "grammar");
-                        return;
-                    }
-                    if *shortcut == typo_check_shortcut() {
-                        trigger_inline_check(app, "typo");
-                        return;
-                    }
-                    let is_meaning = MEANING_SHORTCUT
-                        .lock()
-                        .map(|slot| *slot == Some(*shortcut))
-                        .unwrap_or(false);
-                    if is_meaning {
-                        trigger_meaning_shortcut(app);
-                        return;
-                    }
-                    let is_assist =
-                        Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP);
-                    if *shortcut == is_assist {
-                        toggle_assist(app);
-                        return;
-                    }
-                    // Ctrl+Alt+A opens the explicit AI Assist panel. It does
-                    // not read the focused app; the user selects or pastes text.
-                    let is_ai_assist =
-                        Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA);
-                    if *shortcut == is_ai_assist {
-                        open_ai_assist(app);
-                        return;
-                    }
-                    // Ctrl+Alt+F: check the focused line right now — spelling,
-                    // grammar, and (when enabled) an AI continuation.
-                    let is_review =
-                        Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyF);
-                    if *shortcut == is_review {
-                        assist::force_review(app);
-                        return;
-                    }
-                    let visible = app
-                        .get_webview_window("main")
-                        .and_then(|window| window.is_visible().ok())
-                        .unwrap_or(false);
-                    let mode = if visible && BAR_MODE.load(Ordering::SeqCst) {
-                        "tray"
-                    } else {
-                        "bar"
                     };
-                    let _ = apply_window_mode(app, mode);
+                    match action.as_str() {
+                        "global.language" => cycle_language(app),
+                        "global.layout" => cycle_bengali_layout(app),
+                        "global.force" => assist::queue_force_suggest(app),
+                        "global.pause_ghost" => toggle_assist(app),
+                        "global.review_line" => assist::force_review(app),
+                        "global.ai_assist" => open_ai_assist(app),
+                        "global.caret_menu" => assist::toggle_caret_menu(app),
+                        "global.grammar_check" => trigger_inline_check(app, "grammar"),
+                        "global.typo_check" => trigger_inline_check(app, "typo"),
+                        "global.meaning" => trigger_meaning_shortcut(app),
+                        "global.toggle_bar" => {
+                            let visible = app
+                                .get_webview_window("main")
+                                .and_then(|window| window.is_visible().ok())
+                                .unwrap_or(false);
+                            let mode = if visible && BAR_MODE.load(Ordering::SeqCst) {
+                                "tray"
+                            } else {
+                                "bar"
+                            };
+                            let _ = apply_window_mode(app, mode);
+                        }
+                        _ => {}
+                    }
                 })
                 .build(),
         )
@@ -7204,9 +7133,13 @@ fn main() {
                 runtime.start_idle_monitor();
                 app.manage(runtime);
             }
-            let settings = load_desktop_settings(app.handle());
+            let mut settings = load_desktop_settings(app.handle());
             google_translate::cleanup_legacy_credentials(app.handle());
             apply_proxy(&settings);
+            let initial_warnings = shortcuts::apply_shortcuts(app.handle(), &mut settings)?;
+            if !initial_warnings.is_empty() {
+                remember_shortcut_warning(initial_warnings.join(" "));
+            }
             assist::bind_keys(
                 &settings.accept_key,
                 &settings.word_key,
@@ -7297,92 +7230,8 @@ fn main() {
                 setup_started.elapsed().as_millis()
             ));
 
-            // Ctrl+Alt+K opens or hides the floating typing bar from anywhere.
-            let toggle = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK);
-            let _ = app.global_shortcut().register(toggle);
-
-            // Ctrl+Shift+Space opens or closes the caret action panel.
-            let _ = app.global_shortcut().register(caret_menu_shortcut());
-
-            // Ctrl+Shift+G checks grammar; Ctrl+Shift+T checks typos. Both
-            // show inline bracket chips and never open the action popup.
-            let _ = app.global_shortcut().register(grammar_check_shortcut());
-            let _ = app.global_shortcut().register(typo_check_shortcut());
-            if let Err(error) = register_meaning_shortcut(app.handle(), &settings.meaning_shortcut)
-            {
-                if settings.meaning_shortcut != DEFAULT_MEANING_SHORTCUT
-                    && register_meaning_shortcut(app.handle(), DEFAULT_MEANING_SHORTCUT).is_ok()
-                {
-                    crate::report_issue(
-                        app.handle(),
-                        "shortcut.meaning",
-                        "warning",
-                        &format!(
-                            "Saved meaning shortcut was unavailable; restored {DEFAULT_MEANING_SHORTCUT}."
-                        ),
-                        "shortcuts",
-                        "",
-                    );
-                } else {
-                    crate::report_issue(
-                        app.handle(),
-                        "shortcut.meaning",
-                        "warning",
-                        &format!("Meaning shortcut is unavailable: {error}"),
-                        "shortcuts",
-                        "",
-                    );
-                }
-            }
-
-            // Ctrl+Alt+P pauses or resumes the ghost line from anywhere.
-            let assist_toggle =
-                Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP);
-            let _ = app.global_shortcut().register(assist_toggle);
-
-            // Ctrl+Alt+F checks the focused line on demand: spelling, grammar,
-            // and an AI continuation when AI is enabled and the line is clean.
-            let review = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyF);
-            let _ = app.global_shortcut().register(review);
-
-            // Ctrl+Alt+A opens the explicit AI Assist panel for selected or
-            // pasted text. It never reads the focused app in the background.
-            let ai_assist = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA);
-            let _ = app.global_shortcut().register(ai_assist);
-
-            // The user's language shortcut (Ctrl+Alt+L by default) cycles
-            // Auto → English → বাংলা. If a saved combination can no longer be
-            // registered, fall back to the default without blocking startup
-            // and leave a note for Settings.
-            if let Err(error) =
-                register_language_shortcut(app.handle(), &settings.language_shortcut)
-            {
-                remember_shortcut_warning(
-                    match register_language_shortcut(app.handle(), DEFAULT_LANGUAGE_SHORTCUT) {
-                        Ok(_) => format!("{error} {DEFAULT_LANGUAGE_SHORTCUT} is active instead."),
-                        Err(fallback) => fallback,
-                    },
-                );
-            }
-
-            if let Err(error) = register_force_shortcut(app.handle(), &settings.force_key) {
-                remember_shortcut_warning(
-                    match register_force_shortcut(app.handle(), DEFAULT_FORCE_SHORTCUT) {
-                        Ok(_) => format!("{error} {DEFAULT_FORCE_SHORTCUT} is active instead."),
-                        Err(fallback) => fallback,
-                    },
-                );
-            }
-
-            if let Err(error) = register_layout_shortcut(app.handle(), &settings.layout_shortcut) {
-                remember_shortcut_warning(
-                    match register_layout_shortcut(app.handle(), DEFAULT_LAYOUT_SHORTCUT) {
-                        Ok(_) => format!("{error} {DEFAULT_LAYOUT_SHORTCUT} is active instead."),
-                        Err(fallback) => fallback,
-                    },
-                );
-            }
-
+            // All global shortcuts, including formerly fixed chords, are
+            // registered from the dedicated catalog above.
             // `--updated` is passed by the update helper so the restarted app
             // shows its window even when Start minimized is enabled.
             let updated_launch = std::env::args().any(|argument| argument == "--updated");
@@ -7521,6 +7370,7 @@ fn main() {
             open_google_api_disclosure,
             desktop_open_settings,
             desktop_shortcut_state,
+            desktop_shortcut_catalog,
             desktop_take_shortcut_warning,
             desktop_transliterate,
             desktop_bengali_convert,
