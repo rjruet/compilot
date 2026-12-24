@@ -102,6 +102,7 @@ test("local offers paint optimistically on first change and typo lookup is last-
   assert.match(assist, /Optimistic Tier 0/);
   assert.match(assist, /if missing \{/);
   assert.doesNotMatch(assist, /typing-quiet-wait/);
+  assert.match(assist, /commit_shown_offer\(shown, &payload\);\s*if window_exists \{\s*\/\/ Install the hook/);
   assert.match(assist, /dictionary\.last_typo_fix\(line\)/);
   assert.match(assist, /Identical AI result: no DOM repaint\/payload churn/);
   assert.match(dictionary, /pub fn last_typo_fix/);
@@ -148,6 +149,22 @@ test("assist overlay anchors external chips with UIA geometry and freezes pendin
   assert.doesNotMatch(assistRust, /fn paint_partial|fn update_ai_draft|ai_draft/);
   assert.match(assistRust, /ghost_cache_put/);
   assert.match(assistRust, /ghost_cache_get/);
+});
+
+test("embedded WebView2 focus bridge, NBSP word ends and hex-digest context are guarded", () => {
+  const assist = readFileSync(new URL("../src-tauri/src/assist.rs", import.meta.url), "utf8");
+  const engine = readFileSync(new URL("../../core/src/engine.rs", import.meta.url), "utf8");
+  const privacy = readFileSync(new URL("../../core/src/privacy.rs", import.meta.url), "utf8");
+  assert.match(assist, /fn foreground_child_webview_pids/);
+  assert.match(assist, /fn focused_webview_child/);
+  assert.match(assist, /UIA_HasKeyboardFocusPropertyId/);
+  assert.match(assist, /line_from_text_pattern\(&pattern, &app_id, &class_name, !used_webview\)/);
+  assert.match(assist, /phonetic_offer_treats_browser_nbsp_as_a_finished_word_boundary/);
+  assert.match(assist, /trim_end_matches\(char::is_whitespace\)/);
+  assert.match(engine, /fn gate_local/);
+  assert.match(engine, /contains_context_secret/);
+  assert.match(privacy, /fn is_lower_hex_digest/);
+  assert.match(privacy, /pub fn contains_context_secret/);
 });
 
 test("assist overlay inline script parses", () => {

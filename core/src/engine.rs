@@ -333,6 +333,25 @@ impl Engine {
             .check(field, app_id, text, self.preferences.enabled)
     }
 
+    /// Local Tier 0 gate. The current line keeps the full secret screen while
+    /// earlier context uses the narrower context screen (strong runs and
+    /// opaque tokens, not routine lowercase hex digests).
+    fn gate_local(
+        &self,
+        field: FieldKind,
+        app_id: Option<&str>,
+        text_before: &str,
+        context: Option<&str>,
+    ) -> Option<BlockReason> {
+        if let Some(reason) = self.gate(field, app_id, text_before) {
+            return Some(reason);
+        }
+        context
+            .filter(|value| !value.is_empty())
+            .filter(|value| self.privacy.contains_context_secret(value))
+            .map(|_| BlockReason::SensitiveContent)
+    }
+
     /// Produce ranked suggestions, or a block reason. Privacy is checked
     /// here, before any model or profile data is touched.
     pub fn predict(&mut self, request: &PredictRequest) -> Prediction {
@@ -353,18 +372,15 @@ impl Engine {
         }
 
         // The preceding field context is now sent to the core so the next-word
-        // model can use more than one line. It must pass the same privacy gate
-        // as the text immediately before the caret, otherwise a card number on
-        // the previous line could shape a local suggestion or reach BYOK AI.
-        let privacy_text = match request.context.as_deref() {
-            Some(context) if !context.is_empty() => {
-                format!("{context}\n{}", request.text_before)
-            }
-            _ => request.text_before.clone(),
-        };
-        if let Some(reason) =
-            self.gate(request.field_kind, request.app_id.as_deref(), &privacy_text)
-        {
+        // model can use more than one line. It must pass the privacy gate, but
+        // uses the context screen so a commit hash above a line does not block
+        // every local suggestion in the rest of the document.
+        if let Some(reason) = self.gate_local(
+            request.field_kind,
+            request.app_id.as_deref(),
+            &request.text_before,
+            request.context.as_deref(),
+        ) {
             self.stats.blocked_events += 1;
             return Prediction {
                 suggestions: Vec::new(),
@@ -534,15 +550,12 @@ impl Engine {
         if self.is_paused() {
             return Err(BlockReason::Paused);
         }
-        let privacy_text = match request.context.as_deref() {
-            Some(context) if !context.is_empty() => {
-                format!("{context}\n{}", request.text_before)
-            }
-            _ => request.text_before.clone(),
-        };
-        if let Some(reason) =
-            self.gate(request.field_kind, request.app_id.as_deref(), &privacy_text)
-        {
+        if let Some(reason) = self.gate_local(
+            request.field_kind,
+            request.app_id.as_deref(),
+            &request.text_before,
+            request.context.as_deref(),
+        ) {
             self.stats.blocked_events += 1;
             return Err(reason);
         }
@@ -652,11 +665,7 @@ impl Engine {
         field_kind: FieldKind,
         app_id: Option<&str>,
     ) -> Vec<TextCorrection> {
-        let privacy_text = match context {
-            Some(prefix) if !prefix.is_empty() => format!("{prefix}\n{text}"),
-            _ => text.to_string(),
-        };
-        if self.gate(field_kind, app_id, &privacy_text).is_some() {
+        if self.gate_local(field_kind, app_id, text, context).is_some() {
             return Vec::new();
         }
         let mut edits: Vec<(usize, usize, String, String, &'static str)> = Vec::new();
@@ -1709,6 +1718,18 @@ mod tests {
         });
         assert_eq!(prediction.blocked, Some(BlockReason::SensitiveContent));
         assert!(prediction.suggestions.is_empty());
+    }
+
+    #[test]
+    fn hex_digest_context_does_not_block_local_prediction() {
+        let mut engine = Engine::new();
+        let digest = "0123456789abcdef0123456789abcdef01234567\n";
+        let prediction = engine.predict(&PredictRequest {
+            text_before: "I will send the ".into(),
+            context: Some(digest.into()),
+            ..Default::default()
+        });
+        assert_eq!(prediction.blocked, None);
     }
 
     #[test]
