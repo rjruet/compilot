@@ -102,10 +102,13 @@ interface DesktopSettings {
   proxyHost: string;
   proxyPort: number;
   assistStyles: Record<string, string>;
-  acceptKey: "tab" | "enter" | "shift+tab" | "ctrl+enter" | "backtick";
-  wordKey: "right" | "ctrl+right" | "backtick" | "none";
-  dismissKey: "esc" | "shift+esc" | "backtick" | "none";
-  cycleKey: "alt+right" | "ctrl+right" | "backtick" | "none";
+  acceptKey: string;
+  wordKey: string;
+  dismissKey: string;
+  cycleKey: string;
+  shortcutBindings?: Record<string, string>;
+  shortcutForced?: Record<string, string>;
+  shortcutCatalogVersion?: number;
   /// Global "Suggest now" shortcut. Free-form accelerator string.
   forceKey: string;
   /// Global dictionary meaning lookup shortcut.
@@ -439,6 +442,20 @@ const openDeveloperLinkedin = element<HTMLButtonElement>("openDeveloperLinkedin"
 const meaningShortcut = element<HTMLInputElement>("meaningShortcut");
 const meaningShortcutReset = element<HTMLButtonElement>("meaningShortcutReset");
 const meaningShortcutHint = element<HTMLElement>("meaningShortcutHint");
+const shortcutCategoryMenu = element<HTMLElement>("shortcutCategoryMenu");
+const shortcutTableSearch = element<HTMLInputElement>("shortcutTableSearch");
+const shortcutStatusFilter = element<HTMLSelectElement>("shortcutStatusFilter");
+const shortcutResetAll = element<HTMLButtonElement>("shortcutResetAll");
+const shortcutTableBody = element<HTMLTableSectionElement>("shortcutTableBody");
+const shortcutTableStatus = element<HTMLElement>("shortcutTableStatus");
+const shortcutEditPanel = element<HTMLElement>("shortcutEditPanel");
+const shortcutEditTitle = element<HTMLElement>("shortcutEditTitle");
+const shortcutEditHint = element<HTMLElement>("shortcutEditHint");
+const shortcutRecorderInput = element<HTMLInputElement>("shortcutRecorderInput");
+const shortcutForceOverride = element<HTMLInputElement>("shortcutForceOverride");
+const shortcutEditSave = element<HTMLButtonElement>("shortcutEditSave");
+const shortcutEditCancel = element<HTMLButtonElement>("shortcutEditCancel");
+const shortcutConflictWarning = element<HTMLElement>("shortcutConflictWarning");
 const meaningPopup = element<HTMLElement>("meaningPopup");
 const meaningWord = element<HTMLElement>("meaningWord");
 const meaningSource = element<HTMLElement>("meaningSource");
@@ -862,6 +879,434 @@ async function refreshShortcutLiveState(): Promise<void> {
   }
 }
 
+// --- Dedicated keyboard shortcut catalog / data table ---------------------
+interface ShortcutCatalogRow {
+  id: string;
+  category: string;
+  scope: string;
+  label: string;
+  description: string;
+  defaultBinding: string;
+  defaultDisplay: string;
+  binding: string;
+  displayBinding: string;
+  forced: string;
+  status: string;
+  editable: boolean;
+  allowNone: boolean;
+}
+interface ShortcutCatalogView {
+  rows: ShortcutCatalogRow[];
+  categories: Array<{ id: string; label: string; count: number }>;
+  activeCount: number;
+  forcedCount: number;
+}
+const SHORTCUT_DEFAULT_BINDINGS: Record<string, string> = {
+  "global.language": "ctrl+alt+l",
+  "global.layout": "ctrl+alt+b",
+  "global.meaning": "ctrl+shift+backtick",
+  "global.force": "ctrl+space",
+  "global.toggle_bar": "ctrl+alt+k",
+  "global.pause_ghost": "ctrl+alt+p",
+  "global.review_line": "ctrl+alt+f",
+  "global.ai_assist": "ctrl+alt+a",
+  "global.caret_menu": "ctrl+shift+space",
+  "global.grammar_check": "ctrl+shift+g",
+  "global.typo_check": "ctrl+shift+t",
+  "ghost.accept": "tab",
+  "ghost.word": "right",
+  "ghost.dismiss": "esc",
+  "ghost.cycle": "alt+right",
+  "editor.accept": "tab",
+  "editor.next_word": "right",
+  "editor.dismiss": "esc",
+  "editor.commit": "enter",
+  "settings.search": "ctrl+f",
+};
+const SOFT_APP_SHORTCUTS = new Set([
+  "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+a", "ctrl+s", "ctrl+p",
+  "ctrl+o", "ctrl+n", "ctrl+w", "ctrl+t", "ctrl+y", "ctrl+shift+z",
+]);
+const HARD_RESERVED_SHORTCUTS = new Set([
+  "alt+f4", "win+l", "win+d", "alt+tab", "ctrl+alt+delete",
+  "ctrl+shift+esc", "ctrl+esc", "alt+esc",
+]);
+let shortcutCatalogView: ShortcutCatalogView = {
+  rows: [],
+  categories: [],
+  activeCount: 0,
+  forcedCount: 0,
+};
+let shortcutCategory = "all";
+let shortcutEditingRow: ShortcutCatalogRow | null = null;
+let shortcutCandidate = "";
+let shortcutForceCandidate = false;
+
+function shortcutBindingFor(id: string): string {
+  return desktopSettings.shortcutBindings?.[id] ?? SHORTCUT_DEFAULT_BINDINGS[id] ?? "";
+}
+
+function canonicalShortcutFromEvent(event: KeyboardEvent): string | null {
+  const keyRaw = event.key;
+  if (["Control", "Alt", "Shift", "Meta", "OS"].includes(keyRaw)) return null;
+  const keyMap: Record<string, string> = {
+    " ": "space",
+    Spacebar: "space",
+    Tab: "tab",
+    Enter: "enter",
+    Escape: "esc",
+    ArrowRight: "right",
+    ArrowLeft: "left",
+    ArrowUp: "up",
+    ArrowDown: "down",
+    Backspace: "backspace",
+    Delete: "delete",
+    Home: "home",
+    End: "end",
+    PageUp: "pageup",
+    PageDown: "pagedown",
+    Insert: "insert",
+    "`": "backtick",
+    "-": "minus",
+    "=": "equal",
+    ",": "comma",
+    ".": "period",
+    "/": "slash",
+    ";": "semicolon",
+    "'": "quote",
+    "[": "bracketleft",
+    "]": "bracketright",
+    "\\": "backslash",
+  };
+  let key = keyMap[keyRaw];
+  if (!key && /^[a-zA-Z0-9]$/.test(keyRaw)) key = keyRaw.toLowerCase();
+  if (!key && /^F([1-9]|1[0-2])$/.test(keyRaw)) key = keyRaw.toLowerCase();
+  if (!key) return null;
+  const parts: string[] = [];
+  if (event.ctrlKey) parts.push("ctrl");
+  if (event.altKey) parts.push("alt");
+  if (event.shiftKey) parts.push("shift");
+  if (event.metaKey) parts.push("win");
+  parts.push(key);
+  return parts.join("+");
+}
+
+function displayShortcutBinding(canonical: string): string {
+  if (!canonical || canonical === "none") return "None";
+  const labels: Record<string, string> = {
+    ctrl: "Ctrl", alt: "Alt", shift: "Shift", win: "Win",
+    space: "Space", tab: "Tab", enter: "Enter", esc: "Esc",
+    right: "→", left: "←", up: "↑", down: "↓",
+    backtick: "`", backspace: "Backspace", delete: "Delete",
+    home: "Home", end: "End", pageup: "PageUp", pagedown: "PageDown",
+    insert: "Insert", minus: "-", equal: "=", comma: ",", period: ".",
+    slash: "/", semicolon: ";", quote: "'", bracketleft: "[",
+    bracketright: "]", backslash: "\\",
+  };
+  return canonical
+    .split("+")
+    .filter(Boolean)
+    .map((part) => labels[part] ?? part.toUpperCase())
+    .join("+");
+}
+
+function matchesShortcutAction(actionId: string, event: KeyboardEvent): boolean {
+  const chord = canonicalShortcutFromEvent(event);
+  const binding = shortcutBindingFor(actionId);
+  return chord !== null && binding !== "" && binding !== "none" && chord === binding;
+}
+
+function shortcutScopesOverlap(left: string, right: string): boolean {
+  return left === right || left === "global" || right === "global";
+}
+
+function validateShortcutCandidate(
+  row: ShortcutCatalogRow,
+  chord: string,
+): { kind: "ok" | "warn" | "blocked"; message: string; conflictIds: string[]; forceKind: string } {
+  if (!chord || chord === "none") {
+    if (!row.allowNone) {
+      return { kind: "blocked", message: "This action needs a key combination.", conflictIds: [], forceKind: "" };
+    }
+    return { kind: "ok", message: "", conflictIds: [], forceKind: "" };
+  }
+  const parts = chord.split("+");
+  const key = parts[parts.length - 1];
+  const hasModifier = parts.some((part) => ["ctrl", "alt", "shift", "win"].includes(part));
+  if (row.scope === "global" && !hasModifier) {
+    return { kind: "blocked", message: "Global shortcuts need Ctrl, Alt, Shift or Win so normal typing is not captured.", conflictIds: [], forceKind: "" };
+  }
+  if (row.scope !== "global" && !hasModifier && /^[a-z0-9]$/.test(key)) {
+    return { kind: "blocked", message: "Use a navigation key or a modifier; a plain letter would be swallowed while typing.", conflictIds: [], forceKind: "" };
+  }
+  if (HARD_RESERVED_SHORTCUTS.has(chord)) {
+    return { kind: "blocked", message: `${displayShortcutBinding(chord)} is reserved by Windows and cannot be overridden.`, conflictIds: [], forceKind: "" };
+  }
+  const conflicts = shortcutCatalogView.rows.filter(
+    (other) =>
+      other.id !== row.id &&
+      other.binding === chord &&
+      other.binding !== "none" &&
+      shortcutScopesOverlap(row.scope, other.scope),
+  );
+  if (conflicts.length > 0) {
+    const names = conflicts.map((other) => other.label).join(", ");
+    if (conflicts.some((other) => other.forced)) {
+      return {
+        kind: "blocked",
+        message: `${displayShortcutBinding(chord)} is already forced by ${names}. Reset that row first.`,
+        conflictIds: conflicts.map((other) => other.id),
+        forceKind: "",
+      };
+    }
+    return {
+      kind: "warn",
+      message: `${displayShortcutBinding(chord)} is already used by ${names}. Choose another key or enable Force override to take the chord and disable the previous action.`,
+      conflictIds: conflicts.map((other) => other.id),
+      forceKind: "override",
+    };
+  }
+  if (SOFT_APP_SHORTCUTS.has(chord) && chord !== row.defaultBinding) {
+    return {
+      kind: "warn",
+      message: `${displayShortcutBinding(chord)} is commonly used by other applications. Enable Force override to use it anyway.`,
+      conflictIds: [],
+      forceKind: "soft",
+    };
+  }
+  return { kind: "ok", message: "", conflictIds: [], forceKind: "" };
+}
+
+function updateShortcutEditorState(): void {
+  if (!shortcutEditingRow) return;
+  const chord = shortcutCandidate || "none";
+  const result = validateShortcutCandidate(shortcutEditingRow, chord);
+  shortcutRecorderInput.value = shortcutCandidate
+    ? displayShortcutBinding(shortcutCandidate)
+    : "Press keys...";
+  shortcutForceOverride.disabled = result.kind === "blocked";
+  if (result.kind === "blocked") {
+    shortcutForceOverride.checked = false;
+    shortcutForceCandidate = false;
+  }
+  shortcutConflictWarning.textContent = result.message;
+  shortcutConflictWarning.dataset.tone = result.kind === "blocked" ? "error" : result.kind === "warn" ? "warn" : "";
+  const canSave =
+    result.kind === "ok" ||
+    (result.kind === "warn" &&
+      (shortcutForceOverride.checked || shortcutForceCandidate));
+  shortcutEditSave.disabled = !canSave;
+}
+
+function closeShortcutEditor(): void {
+  shortcutEditingRow = null;
+  shortcutCandidate = "";
+  shortcutForceCandidate = false;
+  shortcutEditPanel.hidden = true;
+  shortcutConflictWarning.textContent = "";
+  shortcutRecorderInput.value = "";
+}
+
+function openShortcutEditor(row: ShortcutCatalogRow): void {
+  shortcutEditingRow = row;
+  shortcutCandidate = row.binding;
+  shortcutForceCandidate = Boolean(row.forced);
+  shortcutEditPanel.hidden = false;
+  shortcutEditTitle.textContent = `Edit ${row.label}`;
+  shortcutEditHint.textContent = "Press the keys you want. Esc cancels; Backspace/Delete clears if allowed.";
+  shortcutForceOverride.checked = Boolean(row.forced);
+  updateShortcutEditorState();
+  shortcutRecorderInput.focus();
+}
+
+function renderShortcutWorkspace(): void {
+  const categoryMenu = shortcutCategoryMenu;
+  categoryMenu.replaceChildren();
+  const allButton = document.createElement("button");
+  allButton.type = "button";
+  allButton.className = "shortcut-category" + (shortcutCategory === "all" ? " active" : "");
+  allButton.dataset.category = "all";
+  allButton.textContent = `All shortcuts ${shortcutCatalogView.rows.length}`;
+  categoryMenu.append(allButton);
+  for (const category of shortcutCatalogView.categories) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "shortcut-category" + (shortcutCategory === category.id ? " active" : "");
+    button.dataset.category = category.id;
+    button.textContent = `${category.label} ${category.count}`;
+    categoryMenu.append(button);
+  }
+  const query = shortcutTableSearch.value.trim().toLowerCase();
+  const statusFilter = shortcutStatusFilter.value;
+  const rows = shortcutCatalogView.rows.filter((row) => {
+    if (shortcutCategory !== "all" && row.category !== shortcutCategory) return false;
+    if (statusFilter !== "all") {
+      const forced = row.forced === "local-only" ? "forced" : row.forced ? "forced" : row.status;
+      if (statusFilter === "forced" && !row.forced) return false;
+      if (statusFilter !== "forced" && statusFilter !== "disabled") {
+        if (row.status === "disabled" || row.status === "unavailable") return false;
+      }
+      if (statusFilter === "disabled" && row.status !== "disabled" && row.status !== "unavailable") return false;
+      if (statusFilter === "active" && !["active", "fallback", "local-only", "forced"].includes(forced) && !["active", "fallback", "local-only", "forced"].includes(row.status)) return false;
+    }
+    if (
+      query &&
+      !`${row.label} ${row.description} ${row.id} ${row.displayBinding} ${row.defaultDisplay} ${row.scope}`.toLowerCase().includes(query)
+    ) return false;
+    return true;
+  });
+  shortcutTableBody.replaceChildren();
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    const action = document.createElement("td");
+    const strong = document.createElement("strong");
+    strong.textContent = row.label;
+    const small = document.createElement("small");
+    small.textContent = row.description;
+    action.append(strong, small);
+    const scope = document.createElement("td");
+    scope.textContent = row.scope;
+    const binding = document.createElement("td");
+    binding.textContent = row.displayBinding;
+    const def = document.createElement("td");
+    def.textContent = row.defaultDisplay;
+    const status = document.createElement("td");
+    status.textContent = row.forced
+      ? row.forced === "local-only" ? "Forced — local only" : `Forced (${row.forced})`
+      : row.status;
+    status.className = `shortcut-status shortcut-status-${row.status}`;
+    const edit = document.createElement("td");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ghost shortcut-edit-btn";
+    button.dataset.actionId = row.id;
+    button.textContent = "Edit";
+    button.disabled = !row.editable;
+    edit.append(button);
+    tr.append(action, scope, binding, def, status, edit);
+    shortcutTableBody.append(tr);
+  }
+  shortcutTableStatus.textContent = `Active ${shortcutCatalogView.activeCount} · Forced ${shortcutCatalogView.forcedCount} · Showing ${rows.length} of ${shortcutCatalogView.rows.length} shortcuts.`;
+}
+
+async function loadShortcutCatalog(): Promise<void> {
+  if (!window.__TAURI__) return;
+  try {
+    shortcutCatalogView = await invoke<ShortcutCatalogView>("desktop_shortcut_catalog");
+    renderShortcutWorkspace();
+  } catch (error) {
+    shortcutTableStatus.textContent = `Shortcut catalog unavailable: ${String(error)}`;
+  }
+}
+
+async function saveShortcutBinding(): Promise<void> {
+  const row = shortcutEditingRow;
+  if (!row) return;
+  const chord = shortcutCandidate || "none";
+  const force = shortcutForceOverride.checked;
+  const validation = validateShortcutCandidate(row, chord);
+  if (validation.kind === "blocked" || (validation.kind === "warn" && !force)) {
+    shortcutConflictWarning.textContent = validation.message || "Enable Force override to save this combination.";
+    return;
+  }
+  const bindings: Record<string, string> = {};
+  const forced: Record<string, string> = {};
+  for (const entry of shortcutCatalogView.rows) {
+    bindings[entry.id] = entry.binding;
+    if (entry.forced) forced[entry.id] = entry.forced;
+  }
+  bindings[row.id] = chord;
+  if (force && validation.forceKind) forced[row.id] = validation.forceKind;
+  else delete forced[row.id];
+  if (force && validation.conflictIds.length > 0) {
+    for (const conflictId of validation.conflictIds) {
+      bindings[conflictId] = "none";
+      delete forced[conflictId];
+    }
+  }
+  const previousBindings = { ...(desktopSettings.shortcutBindings ?? {}) };
+  const previousForced = { ...(desktopSettings.shortcutForced ?? {}) };
+  desktopSettings.shortcutBindings = bindings;
+  desktopSettings.shortcutForced = forced;
+  desktopSettings.shortcutCatalogVersion = 1;
+  try {
+    await saveDesktopSettings(true);
+    closeShortcutEditor();
+    await loadShortcutCatalog();
+  } catch (error) {
+    desktopSettings.shortcutBindings = previousBindings;
+    desktopSettings.shortcutForced = previousForced;
+    shortcutConflictWarning.textContent = String(error);
+    shortcutConflictWarning.dataset.tone = "error";
+  }
+}
+
+async function resetAllShortcuts(): Promise<void> {
+  const bindings: Record<string, string> = {};
+  for (const row of shortcutCatalogView.rows) bindings[row.id] = row.defaultBinding;
+  desktopSettings.shortcutBindings = bindings;
+  desktopSettings.shortcutForced = {};
+  desktopSettings.shortcutCatalogVersion = 1;
+  try {
+    await saveDesktopSettings(true);
+    closeShortcutEditor();
+    await loadShortcutCatalog();
+  } catch (error) {
+    shortcutTableStatus.textContent = String(error);
+  }
+}
+
+function wireShortcutWorkspace(): void {
+  shortcutCategoryMenu.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>(".shortcut-category");
+    if (!button?.dataset.category) return;
+    shortcutCategory = button.dataset.category;
+    renderShortcutWorkspace();
+  });
+  shortcutTableSearch.addEventListener("input", () => renderShortcutWorkspace());
+  shortcutStatusFilter.addEventListener("change", () => renderShortcutWorkspace());
+  shortcutResetAll.addEventListener("click", () => void resetAllShortcuts());
+  shortcutTableBody.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>(".shortcut-edit-btn");
+    const id = button?.dataset.actionId;
+    if (!id) return;
+    const row = shortcutCatalogView.rows.find((entry) => entry.id === id);
+    if (row?.editable) openShortcutEditor(row);
+  });
+  shortcutRecorderInput.addEventListener("keydown", (event) => {
+    if (!shortcutEditingRow) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      closeShortcutEditor();
+      return;
+    }
+    if (event.key === "Backspace" || event.key === "Delete") {
+      if (!event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+        if (shortcutEditingRow.allowNone) {
+          shortcutCandidate = "none";
+          shortcutForceCandidate = false;
+          shortcutForceOverride.checked = false;
+          updateShortcutEditorState();
+        }
+        return;
+      }
+    }
+    const chord = canonicalShortcutFromEvent(event);
+    if (!chord) return;
+    shortcutCandidate = chord;
+    shortcutForceCandidate = false;
+    shortcutForceOverride.checked = false;
+    updateShortcutEditorState();
+  });
+  shortcutForceOverride.addEventListener("change", () => {
+    shortcutForceCandidate = shortcutForceOverride.checked;
+    updateShortcutEditorState();
+  });
+  shortcutEditSave.addEventListener("click", () => void saveShortcutBinding());
+  shortcutEditCancel.addEventListener("click", closeShortcutEditor);
+}
+
 /**
  * Write anywhere settings stay visible but inert until the ghost line is on,
  * and the model source only matters once the AI pass is on as well.
@@ -1181,6 +1626,7 @@ function renderDesktopSettings(settings: DesktopSettings): void {
     `input[name="language"][value="${settings.suggestionLanguage}"]`,
   );
   if (language) language.checked = true;
+  void loadShortcutCatalog();
 }
 
 /**
@@ -1311,6 +1757,9 @@ function collectDesktopSettings(): DesktopSettings {
     meaningShortcut: meaningShortcut.dataset.value || DEFAULT_MEANING_SHORTCUT,
     // The app toggles update the live set; do not let a later Save sheet
     // round-trip an older allow-list back over them.
+    shortcutBindings: { ...(desktopSettings.shortcutBindings ?? {}) },
+    shortcutForced: { ...(desktopSettings.shortcutForced ?? {}) },
+    shortcutCatalogVersion: desktopSettings.shortcutCatalogVersion ?? 1,
     enabledApps: [...enabledApps],
     settingsVersion: 3,
     suggestAllApps,
@@ -5977,6 +6426,7 @@ function wireDragHandles(): void {
 
 function wireEvents(): void {
   wireSettingsNavigation();
+  wireShortcutWorkspace();
   wireGhostColorPicker();
   wireBackupEvents();
   startupRepair.addEventListener("click", () => {
@@ -6234,7 +6684,7 @@ function wireEvents(): void {
       }
       return;
     }
-    if (event.key === "Tab") {
+    if (matchesShortcutAction("editor.accept", event)) {
       if (inlineCorrections.length > 0) {
         event.preventDefault();
         acceptInlineCorrection();
@@ -6246,14 +6696,14 @@ function wireEvents(): void {
       }
       return;
     }
-    if (event.key === "ArrowRight") {
+    if (matchesShortcutAction("editor.next_word", event)) {
       if (currentSuggestion && editor.selectionStart === editor.value.length) {
         event.preventDefault();
         void acceptSuggestion(true);
       }
       return;
     }
-    if (event.key === "Escape") {
+    if (matchesShortcutAction("editor.dismiss", event)) {
       if (inlineCorrections.length > 0) {
         event.preventDefault();
         if (inlineLocalTimer !== null) {
@@ -6275,7 +6725,7 @@ function wireEvents(): void {
       }
       return;
     }
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (matchesShortcutAction("editor.commit", event) && !event.shiftKey) {
       const caret = editor.selectionStart;
       const lineStart = editor.value.lastIndexOf("\n", caret - 1) + 1;
       const line = editor.value.slice(lineStart, caret).trim();
@@ -6795,11 +7245,7 @@ function wireEvents(): void {
 
   document.addEventListener("keydown", (event) => {
     if (settingsSheet.hidden) return;
-    if (
-      (event.ctrlKey || event.metaKey) &&
-      !event.altKey &&
-      event.key.toLowerCase() === "f"
-    ) {
+    if (matchesShortcutAction("settings.search", event)) {
       event.preventDefault();
       settingsSearch.focus();
       settingsSearch.select();

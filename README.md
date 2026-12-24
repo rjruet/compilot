@@ -1335,3 +1335,7 @@ onto the Rust core.
 
 Lekhok is released under the [MIT License](LICENSE). The Windows release
 binaries are signed under the [code signing policy](CODE_SIGNING_POLICY.md).
+
+## Dedicated keyboard shortcut table (v0.1.36-preview)
+
+Settings -> Keyboard shortcuts now provides a dedicated catalog workspace: a left category menu (All, Global/system, Ghost overlay, Editor & Settings) and a searchable/filterable right data table. Every global shortcut (including formerly fixed Ctrl+Alt+K/P/F/A and Ctrl+Shift+Space/G/T), ghost-visible key and editor/settings key can be reconfigured with a key recorder. Conflicts with existing Lekhok shortcuts warn and require a persisted **Force override**; Force transfers the chord and unbinds the previous owner. Common application shortcuts warn; Windows-reserved combinations are always blocked. Other-app global hotkey collisions keep a fallback and explain local-only use. The ghost hook passes registered global chords through without hiding an offer. Caret-menu navigation keys remain fixed UI navigation.

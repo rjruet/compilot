@@ -2711,3 +2711,9 @@ release assets against a rebuild on another machine, and it covers
 code changed, only a lockfile patch to `url`.
 
 No compatibility row moves to **Verified** from this gate.
+
+## Revision 67 (2026-12-24, v0.1.36-preview dedicated keyboard shortcut catalog/table + conflict Force override - Partial)
+
+- **Closed/advanced:** Dedicated shortcuts workspace (left category menu + searchable/filterable right data table, recorder, reset all) backed by `shortcuts.rs` canonical catalog; global/ghost/editor/settings defaults preserved; legacy migration/sync and backup metadata; all global (including formerly fixed) and ghost chords rebindable; conflict warnings + persisted Force override (steals chord/unbinds prior owner); hard OS reserved chords blocked; soft app chords require Force; external global registration fallback/local-only status; editor/settings dispatch via shared bindings; visible ghost hook passes registered globals through lock-free atomics without hiding.
+- **Remaining limits:** live named-app table/recording/Force/restart verification pending; caret-menu navigation keys remain fixed UI navigation; no workflow Verified; preview only.
+- **Evidence:** core 216/2 ignored, predict_bench 640/210/0 (p50 0.4356/p95 0.9508/mean 0.4702 ms); mobile 163; desktop Rust 228/5 ignored; npm build +117 tests; bench 10+1 + --check PASS (p50 0.003/p95 0.006/p99 0.024 ms), langpacks 100/100, ablation 0.0; FFI 12/1+2; IME 23 + release DLL; caret 23/2 ignored; Android 3-ABI sync 0.1.36-preview + fresh 33 JVM + APK 18,906,041 bytes + privacy PASS; contrast 174/0/12; fmt PASS; verify-version 0.1.36-preview/136; debug exe 29,342,720 bytes.

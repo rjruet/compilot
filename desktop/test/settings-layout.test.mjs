@@ -229,7 +229,7 @@ test("settings navigation and global search are wired without backend changes", 
   ]) {
     assert.ok(main.includes(token), `main.ts includes ${token}`);
   }
-  assert.match(main, /event\.key\.toLowerCase\(\) === "f"/);
+  assert.match(main, /matchesShortcutAction\("settings\.search", event\)/);
   assert.match(main, /Escape[\s\S]{0,260}clearSettingsSearch\(true\)/);
   assert.match(main, /updates: "update"/);
   assert.match(main, /local: "local-ai"/);

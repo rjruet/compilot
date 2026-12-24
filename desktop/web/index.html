@@ -738,6 +738,44 @@
             </section>
 
             <section class="settings-panel" data-settings-panel="shortcuts" role="region" aria-label="Keyboard shortcuts" hidden>
+              <section class="shortcut-workspace" id="shortcutWorkspace" aria-label="Shortcut catalog workspace">
+                <aside class="shortcut-categories" id="shortcutCategoryMenu" role="tablist" aria-label="Shortcut categories"></aside>
+                <div class="shortcut-main">
+                  <div class="shortcut-toolbar">
+                    <input id="shortcutTableSearch" type="search" placeholder="Search shortcuts, actions, keys..." spellcheck="false" aria-label="Search keyboard shortcuts" />
+                    <select id="shortcutStatusFilter" class="bar-select" aria-label="Filter shortcuts by status">
+                      <option value="all">All statuses</option>
+                      <option value="active">Active</option>
+                      <option value="forced">Forced</option>
+                      <option value="disabled">Disabled</option>
+                    </select>
+                    <button class="ghost" id="shortcutResetAll" type="button">Reset all to defaults</button>
+                  </div>
+                  <div class="shortcut-table-wrap">
+                    <table class="shortcut-table">
+                      <thead>
+                        <tr><th>Action</th><th>Scope</th><th>Binding</th><th>Default</th><th>Status</th><th>Edit</th></tr>
+                      </thead>
+                      <tbody id="shortcutTableBody"></tbody>
+                    </table>
+                  </div>
+                  <p class="shortcut-live" id="shortcutTableStatus" role="status" aria-live="polite"></p>
+                  <section class="shortcut-editor" id="shortcutEditPanel" hidden aria-label="Edit shortcut">
+                    <div class="shortcut-label">
+                      <strong id="shortcutEditTitle">Edit shortcut</strong>
+                      <small id="shortcutEditHint">Press the keys you want. Esc cancels.</small>
+                    </div>
+                    <div class="shortcut-input">
+                      <input id="shortcutRecorderInput" type="text" readonly spellcheck="false" aria-label="Shortcut key recorder" />
+                      <label class="shortcut-force"><input id="shortcutForceOverride" type="checkbox" /> Force override</label>
+                      <button class="ghost" id="shortcutEditSave" type="button">Save shortcut</button>
+                      <button class="ghost" id="shortcutEditCancel" type="button">Cancel</button>
+                    </div>
+                    <p class="ai-note" id="shortcutConflictWarning" role="alert"></p>
+                  </section>
+                </div>
+              </section>
+              <div id="shortcutLegacyControls" hidden>
               <section class="sheet-section">
                 <div class="sheet-section-head">
                   <h3>Language &amp; layout</h3>
@@ -1077,6 +1115,7 @@
               </section>
 
               <p class="shortcut-live" id="shortcutLiveState" role="status" aria-live="polite">Checking active shortcuts…</p>
+              </div>
             </section>
 
             <section class="settings-panel" data-settings-panel="startup" role="region" aria-label="Startup &amp; window" hidden>

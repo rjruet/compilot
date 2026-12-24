@@ -259,10 +259,20 @@ impl KeyBinding {
                 "tab" => binding.vk = 0x09,
                 "enter" | "return" => binding.vk = 0x0D,
                 "esc" | "escape" => binding.vk = 0x1B,
-                "right" => binding.vk = 0x27,
-                "left" => binding.vk = 0x25,
+                "right" | "arrowright" => binding.vk = 0x27,
+                "left" | "arrowleft" => binding.vk = 0x25,
+                "up" | "arrowup" => binding.vk = 0x26,
+                "down" | "arrowdown" => binding.vk = 0x28,
+                "home" => binding.vk = 0x24,
+                "end" => binding.vk = 0x23,
+                "pageup" => binding.vk = 0x21,
+                "pagedown" => binding.vk = 0x22,
+                "insert" => binding.vk = 0x2D,
+                "delete" | "del" => binding.vk = 0x2E,
+                "backspace" => binding.vk = 0x08,
                 "space" => binding.vk = 0x20,
-                "backtick" => binding.vk = 0xC0,
+                "backtick" | "backquote" | "`" => binding.vk = 0xC0,
+                "win" | "super" | "meta" => {}
                 _ => {
                     // Letters, digits and F1-F12 are accepted so the global
                     // "Suggest now" chord can also be ignored by the hook.
@@ -344,6 +354,46 @@ static CYCLE_KEY: AtomicU32 = AtomicU32::new(0x27 | (1 << 9));
 /// The global "Suggest now" chord. The hook ignores it instead of treating
 /// its letter as a normal key that hides the offer the chord just asked for.
 static FORCE_KEY: AtomicU32 = AtomicU32::new(0x47 | (1 << 8) | (1 << 9));
+/// Registered global shortcut chords, encoded atomically so the hook never
+/// takes a lock. Matching keys pass straight through without hiding an offer;
+/// this keeps global shortcuts responsive while a ghost is visible.
+static GLOBAL_KEYS: [AtomicU32; 16] = [
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+];
+
+/// Publish the effective global shortcut chords for lock-free hook pass-through.
+pub fn bind_global_keys(keys: &[String]) {
+    for (index, slot) in GLOBAL_KEYS.iter().enumerate() {
+        let encoded = keys
+            .get(index)
+            .filter(|value| value.as_str() != "none")
+            .map(|value| KeyBinding::parse(value).encode())
+            .unwrap_or(0);
+        slot.store(encoded, Ordering::SeqCst);
+    }
+}
+
+fn is_registered_global_key(vk: u32, ctrl: bool, alt: bool, shift: bool) -> bool {
+    GLOBAL_KEYS.iter().any(|slot| {
+        let encoded = slot.load(Ordering::SeqCst);
+        encoded != 0 && KeyBinding::decode(encoded).matches(vk, ctrl, alt, shift)
+    })
+}
 
 /// The choices Settings may store. Keeping them here means validation and the
 /// hook cannot drift apart.
@@ -12071,6 +12121,9 @@ unsafe extern "system" fn keyboard_hook(
         let dismiss_key = KeyBinding::decode(DISMISS_KEY.load(Ordering::SeqCst));
         let cycle_key = KeyBinding::decode(CYCLE_KEY.load(Ordering::SeqCst));
         let force_key = KeyBinding::decode(FORCE_KEY.load(Ordering::SeqCst));
+        if is_registered_global_key(info.vkCode, ctrl, alt, shift) {
+            return CallNextHookEx(None, code, wparam, lparam);
+        }
         // Synthetic keys are not the writer. The app's own injected text must
         // never re-enter the hook, and a stuck test key must not accept by
         // itself. Tests may opt in for the accept/dismiss keys only via

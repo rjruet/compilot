@@ -1910,3 +1910,11 @@ notepad:    Bijoy/Avro/English clipboard-codepoint checks PASS; caret icon visib
 pending:    keyed Zen/Go inference, full Notepad/Gmail/Word workflows, clean-profile installer, desktop pack UI, caret Word/Chrome/password fields, RSS/battery/ARM64/signatures/quality corpus
 history:    editor paint trace 69 samples p95 33.7 ms/p99 37.1 ms PASS; external/native trace pending
 ```
+
+## 2026-12-24 - v0.1.36-preview dedicated keyboard shortcut catalog/table + conflict Force override
+
+- [x] Dedicated two-pane Keyboard shortcuts workspace: left category menu + right searchable/filterable data table; recorder, conflict warning, persisted Force override, reset all; legacy controls/IDs preserved hidden.
+- [x] Canonical catalog/registry (`shortcuts.rs`) makes all 11 global (including formerly fixed) and 4 ghost actions rebindable; editor accept/word/dismiss/commit and Settings search dispatch from the same map; legacy fields/backup compatibility retained.
+- [x] Conflicts warn and require Force; Force transfers chord and unbinds prior owner; hard OS chords blocked; external global failures fall back with local-only explanation. Visible ghost hook passes registered global chords through via lock-free atomics without hiding.
+- [x] Gate: core 216/2 ignored + predict_bench 640/210/0 (p50 0.4356/p95 0.9508/mean 0.4702 ms); mobile 163; desktop Rust 228/5 ignored; npm build + 117 tests; bench 10+1 + --check PASS p50 0.003/p95 0.006/p99 0.024 ms (175), langpacks 100%/100%, ablation +0.0; FFI 12/1+2; IME 23 + release DLL; caret 23/2 ignored; Android 3-ABI core synced 0.1.36-preview + fresh 33 JVM + assembleDebug/AndroidTest SUCCESSFUL (JDK21, APK 18,906,041 bytes, SHA-256 bacf381f...11f2b) + privacy PASS; contrast 174/0/12; fmt PASS; verify-version PASS (0.1.36-preview/136); debug exe 29,342,720 bytes.
+- [ ] Live named-app recording/conflict/Force/restart verification pending; caret-menu navigation keys remain fixed UI navigation; no workflow **Verified**.

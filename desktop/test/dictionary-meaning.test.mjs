@@ -262,7 +262,7 @@ test("Keyboard shortcuts panel exposes configurable meaning shortcut and registr
   assert.match(rustMain, /fn register_meaning_shortcut/);
   assert.match(rustMain, /meaning_shortcut: String/);
   assert.match(rustMain, /meaning_shortcut: DEFAULT_MEANING_SHORTCUT/);
-  assert.match(rustMain, /register_meaning_shortcut\((?:&app|app), &settings\.meaning_shortcut\)/);
+  assert.match(rustMain, /shortcuts::apply_shortcuts\(app, &mut settings\)/);
   // Catalog install enables local dictionary meanings.
   assert.match(rustMain, /fn enable_dictionary_meanings/);
   assert.match(rustMain, /enable_dictionary_meanings\(&app\)/);
