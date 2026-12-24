@@ -1339,3 +1339,11 @@ binaries are signed under the [code signing policy](CODE_SIGNING_POLICY.md).
 ## Dedicated keyboard shortcut table (v0.1.36-preview)
 
 Settings -> Keyboard shortcuts now provides a dedicated catalog workspace: a left category menu (All, Global/system, Ghost overlay, Editor & Settings) and a searchable/filterable right data table. Every global shortcut (including formerly fixed Ctrl+Alt+K/P/F/A and Ctrl+Shift+Space/G/T), ghost-visible key and editor/settings key can be reconfigured with a key recorder. Conflicts with existing Lekhok shortcuts warn and require a persisted **Force override**; Force transfers the chord and unbinds the previous owner. Common application shortcuts warn; Windows-reserved combinations are always blocked. Other-app global hotkey collisions keep a fallback and explain local-only use. The ghost hook passes registered global chords through without hiding an offer. Caret-menu navigation keys remain fixed UI navigation.
+
+## Ghost shortcut and embedded editor fixes (v0.1.37-preview)
+
+- **OpenCode and UIA apps:** the visible ghost state is committed before the keyboard hook installs, so Tab/accept and the other ghost shortcuts no longer race hook startup.
+- **WhatsApp desktop (WinUI/WebView2):** the focused edit inside the foreground app's child WebView2 window is resolved with strict ownership checks; no cross-page chat context or whole-page text is read.
+- **Chrome contenteditables:** U+00A0 trailing spaces inserted by web editors are treated as word boundaries for phonetic/typo suggestions and learning.
+- **Notepad++ / code editors:** lowercase hex commit/checksum hashes in earlier context no longer block local Tier 0 suggestions; current-line, AI and storage secret checks remain strict.
+- **Canvas limitation:** Google Docs, Sheets and Slides canvas surfaces expose no UIA text/caret pattern and remain unsupported without prohibited OCR/screenshots/background capture or a permanent hook; Google Keep and the real Google Sheets web UI were not live-verified.
