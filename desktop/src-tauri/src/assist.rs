@@ -2848,7 +2848,64 @@ pub fn start(app: &AppHandle) {
             // reader is not useful (own windows are skipped by policy). Avoid
             // the COM read entirely and keep the loop light so typing stays
             // responsive.
-            let own_window = foreground_pid() == Some(std::process::id());
+            let foreground = foreground_pid();
+            let own_window = foreground == Some(std::process::id());
+            let foreground_name = if own_window {
+                None
+            } else {
+                foreground.and_then(process_name)
+            };
+            if let Some(app) = foreground_name
+                .as_deref()
+                .filter(|app| app_disabled(&handle, app))
+            {
+                // An opted-out app must never be read or polled at 25 Hz.
+                // Clear stale local/AI work and wake slowly until focus moves.
+                if learn_dirty {
+                    flush_learned_profile(&handle);
+                    learn_dirty = false;
+                }
+                state().ai_cancel.store(true, Ordering::SeqCst);
+                state().proofread_cancel.store(true, Ordering::SeqCst);
+                invalidate_local_work();
+                if current_offer().is_some() || overlay_dom_visible() {
+                    hide(&handle);
+                }
+                clear_local_cache();
+                clear_context(&handle);
+                last_target = 0;
+                last_line.clear();
+                last_suffix.clear();
+                last_context.clear();
+                last_window.clear();
+                stable = 0;
+                last_valid_pid = None;
+                learn_prefix.clear();
+                learn_last_line.clear();
+                learn_target = -1;
+                learn_app.clear();
+                let app_id = app.to_string();
+                let app_display = app_name(app);
+                diag_update(|value| {
+                    value.enabled = true;
+                    value.app_id = app_id;
+                    value.app_name = app_display;
+                    value.field_kind.clear();
+                    value.reader = "none".into();
+                    value.gate = "app-disabled".into();
+                    value.line_chars = 0;
+                    value.has_caret = false;
+                    value.exact = false;
+                    value.local_offers = 0;
+                    value.alternatives = 0;
+                    value.active_source.clear();
+                    value.ai_state = "app-disabled".into();
+                    value.proofread_state = "app-disabled".into();
+                    value.last_hide_reason = "app-disabled".into();
+                });
+                adaptive_tick = Duration::from_millis(250);
+                continue;
+            }
             let read_started = Instant::now();
             let field_result = if own_window {
                 note_read_issue("own-window");
@@ -3101,7 +3158,7 @@ pub fn start(app: &AppHandle) {
                 }
                 let due = learn_changed_at.elapsed() >= LEARN_IDLE
                     || line.ends_with(['.', '!', '?', '।', '\n', '\r'])
-                    || line.ends_with([' ', '\t']);
+                    || line.ends_with(char::is_whitespace);
                 if due {
                     if let Some((candidate, new_prefix)) = learning_delta(&learn_prefix, &line) {
                         learn_prefix = new_prefix;
@@ -5490,7 +5547,7 @@ fn finished_word_offer_with(scheme: &str, line: &str, exact: bool) -> Option<Off
     if !exact {
         return None;
     }
-    let trimmed = line.trim_end_matches([' ', '\t']);
+    let trimmed = line.trim_end_matches(char::is_whitespace);
     if trimmed.len() == line.len() {
         return None;
     }
@@ -5749,7 +5806,7 @@ fn offer_from_suggestion(
     let mut replacement = line[..keep_bytes].to_string();
     if suggestion.replace_chars == 0
         && !replacement.is_empty()
-        && !replacement.ends_with([' ', '\t'])
+        && !replacement.ends_with(char::is_whitespace)
         && !text.starts_with(' ')
         && !starts_with_attached_punctuation(text)
     {
@@ -5844,10 +5901,10 @@ fn fix_previous_word(
     target: isize,
     field_kind: FieldKind,
 ) -> Option<Offer> {
-    if !line.ends_with([' ', '\t']) {
+    if !line.ends_with(char::is_whitespace) {
         return None;
     }
-    let trimmed = line.trim_end_matches([' ', '\t']);
+    let trimmed = line.trim_end_matches(char::is_whitespace);
     let (word_start, word) = trimmed
         .char_indices()
         .rev()
@@ -9751,6 +9808,131 @@ fn editable_descendant_raw(
     None
 }
 
+/// Collect the browser processes of a WebView2 embedded by the foreground app.
+/// WinUI hosts (WhatsApp desktop) put keyboard focus on a composition Pane in
+/// the host process, while the actual editable UIA tree lives in a sibling
+/// WebView2 top-level window owned by a child `msedgewebview2.exe`. Only direct
+/// child processes of the foreground app are considered so another app's
+/// WebView2 content can never be read.
+#[cfg(windows)]
+fn foreground_child_webview_pids(host_pid: u32) -> Vec<u32> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+
+    let mut pids = Vec::new();
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {
+            return pids;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        if Process32FirstW(snapshot, &mut entry) != 0 {
+            loop {
+                if entry.th32ParentProcessID == host_pid {
+                    let end = entry
+                        .szExeFile
+                        .iter()
+                        .position(|&unit| unit == 0)
+                        .unwrap_or(entry.szExeFile.len());
+                    let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
+                    if name.eq_ignore_ascii_case("msedgewebview2.exe") {
+                        pids.push(entry.th32ProcessID);
+                    }
+                }
+                if Process32NextW(snapshot, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    pids
+}
+
+#[cfg(windows)]
+struct WebviewWindowSearch {
+    pids: Vec<u32>,
+    windows: Vec<windows_sys::Win32::Foundation::HWND>,
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn collect_webview_windows(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    lparam: windows_sys::Win32::Foundation::LPARAM,
+) -> windows_sys::Win32::Foundation::BOOL {
+    let search = &mut *(lparam as *mut WebviewWindowSearch);
+    let mut pid = 0u32;
+    windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, &mut pid);
+    if search.pids.contains(&pid) {
+        search.windows.push(hwnd);
+    }
+    1
+}
+
+/// Resolve the focused editable element inside a WebView2 owned by the
+/// foreground app when UIA only reports the WinUI composition Pane.
+#[cfg(windows)]
+fn focused_webview_child(
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+) -> Option<windows::Win32::UI::Accessibility::IUIAutomationElement> {
+    use windows::Win32::Foundation::{HWND, VARIANT_TRUE};
+    use windows::Win32::System::Variant::{VARIANT, VT_BOOL};
+    use windows::Win32::UI::Accessibility::{
+        TreeScope_Descendants, UIA_HasKeyboardFocusPropertyId,
+    };
+
+    let host_pid = foreground_pid()?;
+    let pids = foreground_child_webview_pids(host_pid);
+    if pids.is_empty() {
+        return None;
+    }
+    let mut search = WebviewWindowSearch {
+        pids,
+        windows: Vec::new(),
+    };
+    unsafe {
+        let _ = windows_sys::Win32::UI::WindowsAndMessaging::EnumWindows(
+            Some(collect_webview_windows),
+            &mut search as *mut WebviewWindowSearch as isize,
+        );
+    }
+    if search.windows.is_empty() {
+        return None;
+    }
+    let mut focus_value = VARIANT::default();
+    unsafe {
+        let body = &mut *focus_value.Anonymous.Anonymous;
+        body.vt = VT_BOOL;
+        body.Anonymous.boolVal = VARIANT_TRUE;
+    }
+    let condition =
+        unsafe { automation.CreatePropertyCondition(UIA_HasKeyboardFocusPropertyId, &focus_value) }
+            .ok()?;
+    for raw in search.windows {
+        let hwnd = HWND(raw as *mut core::ffi::c_void);
+        let Ok(root) = (unsafe { automation.ElementFromHandle(hwnd) }) else {
+            continue;
+        };
+        let Ok(focused) = (unsafe { root.FindFirst(TreeScope_Descendants, &condition) }) else {
+            continue;
+        };
+        if !has_editable_pattern(&focused) {
+            continue;
+        }
+        let Ok(pid) = (unsafe { focused.CurrentProcessId() }) else {
+            continue;
+        };
+        if search.pids.contains(&(pid as u32)) {
+            return Some(focused);
+        }
+    }
+    None
+}
+
 /// Resolve the Scintilla child that owns the caret when UIA only exposes a
 /// Group/Pane for the editor. Returns no surface for non-Scintilla apps.
 #[cfg(windows)]
@@ -10031,7 +10213,11 @@ fn read_caret_surface(read_selection_text: bool) -> Option<CaretSurface> {
         }
         match editable_descendant(&automation, &element)
             .or_else(|| editable_descendant_raw(&automation, &element))
-        {
+            .or_else(|| {
+                (pid == foreground_pid().unwrap_or(0))
+                    .then(|| focused_webview_child(&automation))
+                    .flatten()
+            }) {
             Some(child) => {
                 element = child;
                 surface_hwnd = unsafe { element.CurrentNativeWindowHandle().ok() }
@@ -10656,6 +10842,22 @@ fn read_whole_text_from_pattern(
 }
 
 #[cfg(windows)]
+fn read_whole_text_from_value(
+    element: &windows::Win32::UI::Accessibility::IUIAutomationElement,
+) -> (Option<String>, bool) {
+    use windows::Win32::UI::Accessibility::{IUIAutomationValuePattern, UIA_ValuePatternId};
+    let Ok(pattern) =
+        (unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) })
+    else {
+        return (None, false);
+    };
+    let Ok(value) = (unsafe { pattern.CurrentValue() }) else {
+        return (None, false);
+    };
+    bound_menu_text(&value.to_string())
+}
+
+#[cfg(windows)]
 fn read_focused_field_inner(with_whole: bool, require_writable: bool) -> Option<FocusedField> {
     use windows::Win32::UI::Accessibility::{
         IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
@@ -10750,6 +10952,7 @@ fn read_focused_field_inner(with_whole: bool, require_writable: bool) -> Option<
     // Any control type is eligible when it exposes an editable text/value
     // pattern. Pane/Group wrappers are searched for the real editable child.
     let mut access_hwnd = native_hwnd;
+    let mut used_webview = false;
     if !has_editable_pattern(&element) {
         if has_text_or_value_pattern(&element) {
             if require_writable {
@@ -10760,9 +10963,18 @@ fn read_focused_field_inner(with_whole: bool, require_writable: bool) -> Option<
             if !require_writable {
                 return None;
             }
-            match editable_descendant(&automation, &element)
-                .or_else(|| editable_descendant_raw(&automation, &element))
-            {
+            let descendant = editable_descendant(&automation, &element)
+                .or_else(|| editable_descendant_raw(&automation, &element));
+            let child = match descendant {
+                Some(child) => Some(child),
+                None if pid == foreground_pid().unwrap_or(0) => {
+                    let webview = focused_webview_child(&automation);
+                    used_webview = webview.is_some();
+                    webview
+                }
+                None => None,
+            };
+            match child {
                 Some(child) => {
                     element = child;
                     access_hwnd = unsafe { element.CurrentNativeWindowHandle().ok() }
@@ -10835,9 +11047,15 @@ fn read_focused_field_inner(with_whole: bool, require_writable: bool) -> Option<
     ) = if let Ok(pattern) =
         unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
     {
-        match line_from_text_pattern(&pattern, &app_id, &class_name) {
+        match line_from_text_pattern(&pattern, &app_id, &class_name, !used_webview) {
             Some((line, suffix, context, rect, style, px)) => {
-                let window_context = if WINDOW_CONTEXT_ENABLED.load(Ordering::SeqCst)
+                // WinUI's embedded WebView2 TextPattern exposes the whole page
+                // as the context window while the focused Edit represents only
+                // the composer. Keep the composer line/whole value; never pull
+                // surrounding conversation text into context or AI reference.
+                let context = if used_webview { String::new() } else { context };
+                let window_context = if !used_webview
+                    && WINDOW_CONTEXT_ENABLED.load(Ordering::SeqCst)
                     && !field_kind.is_sensitive()
                 {
                     window_context_text(&pattern)
@@ -10845,7 +11063,11 @@ fn read_focused_field_inner(with_whole: bool, require_writable: bool) -> Option<
                     String::new()
                 };
                 let (whole_text, whole_text_too_long) = if with_whole {
-                    read_whole_text_from_pattern(&pattern)
+                    if used_webview {
+                        read_whole_text_from_value(&element)
+                    } else {
+                        read_whole_text_from_pattern(&pattern)
+                    }
                 } else {
                     (None, false)
                 };
@@ -11046,6 +11268,7 @@ fn line_from_text_pattern(
     pattern: &windows::Win32::UI::Accessibility::IUIAutomationTextPattern,
     app_id: &str,
     class_name: &str,
+    read_context: bool,
 ) -> Option<(String, String, String, Option<RECT>, FontStyle, Option<f64>)> {
     use windows::Win32::UI::Accessibility::{
         TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
@@ -11121,38 +11344,42 @@ fn line_from_text_pattern(
             // Earlier text in the same field. Move back by characters first so
             // the engine always receives at least the useful focus window, even
             // when the current line is short. Fall back to whole words for
-            // providers that do not implement character ranges.
+            // providers that do not implement character ranges. Embedded
+            // WebView2 pages skip this read entirely: their TextPattern window
+            // can span unrelated page content outside the composer.
             let mut context = String::new();
-            if let Ok(window) = caret.Clone() {
-                let moved = window
-                    .MoveEndpointByUnit(
-                        TextPatternRangeEndpoint_Start,
-                        TextUnit_Character,
-                        -FOCUS_CONTEXT_CHARS,
-                    )
-                    .is_ok()
-                    || window
-                        .MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Word, -640)
-                        .is_ok();
-                if moved {
-                    if let Ok(text) = window.GetText(MAX_CONTEXT_CHARS as i32) {
-                        let text = text.to_string();
-                        context = match text.strip_suffix(&before) {
-                            Some(prefix) => prefix.to_string(),
-                            // The window did not line up with the line prefix;
-                            // an empty context is safer than duplicated words.
-                            None => String::new(),
-                        };
+            if read_context {
+                if let Ok(window) = caret.Clone() {
+                    let moved = window
+                        .MoveEndpointByUnit(
+                            TextPatternRangeEndpoint_Start,
+                            TextUnit_Character,
+                            -FOCUS_CONTEXT_CHARS,
+                        )
+                        .is_ok()
+                        || window
+                            .MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Word, -640)
+                            .is_ok();
+                    if moved {
+                        if let Ok(text) = window.GetText(MAX_CONTEXT_CHARS as i32) {
+                            let text = text.to_string();
+                            context = match text.strip_suffix(&before) {
+                                Some(prefix) => prefix.to_string(),
+                                // The window did not line up with the line prefix;
+                                // an empty context is safer than duplicated words.
+                                None => String::new(),
+                            };
+                        }
                     }
                 }
-            }
-            let context = context.trim_end_matches(['\r', '\n']).to_string();
-            if !context.trim().is_empty() {
-                trace(format!(
-                    "earlier-field context: {} words, {} chars",
-                    context.split_whitespace().count(),
-                    context.chars().count()
-                ));
+                context = context.trim_end_matches(['\r', '\n']).to_string();
+                if !context.trim().is_empty() {
+                    trace(format!(
+                        "earlier-field context: {} words, {} chars",
+                        context.split_whitespace().count(),
+                        context.chars().count()
+                    ));
+                }
             }
             Some((before, suffix, context, caret_rect, font_style, font_px))
         }
@@ -12747,6 +12974,14 @@ mod tests {
         assert!(finished_word_offer_with("phonetic", "তোমার ", true).is_none());
         // Without the text up to the caret there is nothing safe to rewrite.
         assert!(finished_word_offer_with("phonetic", "tomar nam ki ", false).is_none());
+    }
+
+    #[test]
+    fn phonetic_offer_treats_browser_nbsp_as_a_finished_word_boundary() {
+        let offer = finished_word_offer_with("phonetic", "pore ami\u{00A0}", true)
+            .expect("Chrome contenteditables use NBSP for the trailing space");
+        assert_ne!(offer.replacement, offer.base);
+        assert!(offer.replacement.ends_with('\u{00A0}'));
     }
 
     #[test]
