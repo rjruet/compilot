@@ -4766,6 +4766,10 @@ fn show_offers_with_check(
         });
         return true;
     }
+    // Commit the shown offer BEFORE installing the hook: the hook manager
+    // verifies `current_offer().is_some()` and immediately unhooks if it runs
+    // before the state is committed.
+    commit_shown_offer(shown, &payload);
     if window_exists {
         // Install the hook before painting: the window is the visible signal,
         // so a writer (or a test) may press Tab immediately after seeing it.
@@ -4775,17 +4779,14 @@ fn show_offers_with_check(
         }
         if !expected_shown_fresh(expected) {
             note_local_drop();
-            uninstall_hook();
             return false;
         }
-    } else if !expected_shown_fresh(expected) {
-        note_local_drop();
-        return false;
-    }
-    commit_shown_offer(shown, &payload);
-    if window_exists {
         present_assist_payload(app, caret, &payload);
     } else {
+        if !expected_shown_fresh(expected) {
+            note_local_drop();
+            return false;
+        }
         trace("assist window missing");
     }
     true

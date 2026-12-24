@@ -102,6 +102,7 @@ test("local offers paint optimistically on first change and typo lookup is last-
   assert.match(assist, /Optimistic Tier 0/);
   assert.match(assist, /if missing \{/);
   assert.doesNotMatch(assist, /typing-quiet-wait/);
+  assert.match(assist, /commit_shown_offer\(shown, &payload\);\s*if window_exists \{\s*\/\/ Install the hook/);
   assert.match(assist, /dictionary\.last_typo_fix\(line\)/);
   assert.match(assist, /Identical AI result: no DOM repaint\/payload churn/);
   assert.match(dictionary, /pub fn last_typo_fix/);
