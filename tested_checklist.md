@@ -1966,3 +1966,9 @@ history:    editor paint trace 69 samples p95 33.7 ms/p99 37.1 ms PASS; external
 - [x] Post-bump gate: core 218/2 ignored, mobile core 165, predict_bench 640/210/0 (p50 0.1455 / p95 0.1900 / mean 0.1272 ms), desktop Rust 236/5 ignored, npm build + 119 tests, bench `--check` PASS (175 samples p50 0.004 / p95 0.009 / p99 0.020 ms; LID 99.1%, typos/grammar 100%), FFI 12/1+2, Windows IME 23, caret 23/1 ignored, fmt PASS six manifests, verify-version PASS (`0.1.38-preview`/138), Android privacy PASS.
 - [x] Android fresh `:app:testDebugUnitTest --rerun-tasks` **33 tests / 0 failures**; `:app:assembleDebug` + `:app:assembleDebugAndroidTest` BUILD SUCCESSFUL (JDK 21, debug APK 18,922,425 bytes SHA-256 `e5fcdac1...c3c8b3`).
 - [ ] Release tag/publication and asset verification pending; Word 2007 remaining matrix, canvas/elevated limits and Android five-device FullCorpusInstrumentedTest remain pending; no workflow **Verified**.
+
+## 2026-12-27 - v0.1.38-preview published
+
+- [x] Annotated tag `v0.1.38-preview` pushed from merge `de37044` (PR #141); release run **52050225299** succeeded; public pre-release https://github.com/rjruet/compilot-release/releases/tag/v0.1.38-preview published 2026-12-27T03:32:51Z.
+- [x] All 7 downloaded assets matched `SHA256SUMS.txt`: installer 12,014,022 bytes SHA-256 `e2fca964...cf230f` (NotSigned); portable ZIP 6,399,054 bytes `868d11de...639fa8a` containing `lekhok-desktop.exe` 18,545,152 bytes `7a16f914...f97f792`; APK 20,151,217 bytes `851614ce...efa924d`; standalone EXE same exe hash with `--build-info` `0.1.38-preview`/`gpt-6-luna`/builtin/embedded, Authenticode NotSigned; signing notes `Unsigned preview` and `Debug key (preview only)` unchanged.
+- [ ] Word 2007 remaining matrix, canvas/Google Docs/Sheets/Slides/WPS/elevated limits, Google Keep/real Sheets UI and Android five-device FullCorpusInstrumentedTest remain pending; no workflow **Verified**; stable release blocked by signing/unverified workflows.
