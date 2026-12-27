@@ -167,6 +167,24 @@ test("embedded WebView2 focus bridge, NBSP word ends and hex-digest context are 
   assert.match(privacy, /pub fn contains_context_secret/);
 });
 
+test("legacy Word 2007 reader is isolated, read-only and fail-closed", () => {
+  const assist = readFileSync(new URL("../src-tauri/src/assist.rs", import.meta.url), "utf8");
+  const word = readFileSync(new URL("../src-tauri/src/legacy_word.rs", import.meta.url), "utf8");
+  assert.match(assist, /app_id\.eq_ignore_ascii_case\("winword"\)/);
+  assert.match(assist, /class_name\.eq_ignore_ascii_case\("_WwG"\)/);
+  assert.match(assist, /crate::legacy_word::read_focused\([\s\S]{0,120}fresh_legacy_word/);
+  assert.match(assist, /fn read_focused_field_poll\(\)/);
+  assert.match(word, /WORD_2007_VERSION/);
+  assert.match(word, /OpusApp/);
+  assert.match(word, /GetActiveObject/);
+  assert.match(word, /WORD_READ_TIMEOUT/);
+  assert.match(word, /WORD_POLL_INTERVAL/);
+  assert.match(word, /DocumentBlocked/);
+  assert.match(word, /WORD_MAIN_TEXT_STORY/);
+  assert.doesNotMatch(word, /trace\(|LEKHOK_ALLOW_INJECTED|SendInput|keybd_event/);
+  assert.doesNotMatch(word, /SetWindowText|PrintWindow|BitBlt|GetPixels/);
+});
+
 test("assist overlay inline script parses", () => {
   const match = overlay.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(match, "inline script exists");

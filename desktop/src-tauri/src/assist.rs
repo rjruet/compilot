@@ -39,11 +39,11 @@ const TICK: Duration = Duration::from_millis(40);
 /// is read-only and backs off as soon as no editable field is focused.
 const STABLE_TICKS: u32 = 1;
 const MIN_CHARS: usize = 4;
-const MAX_LINE_CHARS: usize = 600;
+pub(crate) const MAX_LINE_CHARS: usize = 600;
 /// Earlier text kept for statistical context. The whole preceding field text
 /// is passed in, up to this bound, so earlier paragraphs can shape the next
 /// word or sentence; the cap only guards memory on very long documents.
-const MAX_CONTEXT_CHARS: usize = 8000;
+pub(crate) const MAX_CONTEXT_CHARS: usize = 8000;
 /// Explicitly move the UIA reading window back by this many characters. A
 /// whole-line read alone can be shorter than the useful focus context; this
 /// covers the entire document up to `MAX_CONTEXT_CHARS`.
@@ -97,7 +97,7 @@ const CARET_MENU_HEIGHT: f64 = 436.0;
 /// selection. Keep that memory-only snapshot bounded to the shared AI input
 /// budget; a longer field opens the panel with an explanation and asks for a
 /// shorter selection instead of silently truncating or replacing too much.
-const MENU_FIELD_MAX_CHARS: usize = 8_000;
+pub(crate) const MENU_FIELD_MAX_CHARS: usize = 8_000;
 /// Preview/Apply result bound for whole-field actions. The core already caps a
 /// response at 20,000 characters; keep the same ceiling in the panel.
 const MENU_RESULT_MAX_CHARS: usize = 20_000;
@@ -2911,7 +2911,7 @@ pub fn start(app: &AppHandle) {
                 note_read_issue("own-window");
                 None
             } else {
-                read_focused_field()
+                read_focused_field_poll()
             };
             let read_us = read_started.elapsed().as_micros().min(u64::MAX as u128) as u64;
             let busy = Duration::from_micros(read_us);
@@ -10767,7 +10767,20 @@ fn focused_selection_text() -> Option<String> {
 
 #[cfg(windows)]
 fn read_focused_field() -> Option<FocusedField> {
-    let field = read_focused_field_inner(false, true)?;
+    let field = read_focused_field_inner(false, true, true)?;
+    if !field.writable {
+        note_read_issue("read-only-field");
+        return None;
+    }
+    Some(field)
+}
+
+/// Background polling variant: only the legacy Word 2007 COM reader may serve
+/// a short-lived cached snapshot between polls. Explicit actions and accept
+/// validation still call `read_focused_field` for a fresh read.
+#[cfg(windows)]
+fn read_focused_field_poll() -> Option<FocusedField> {
+    let field = read_focused_field_inner(false, true, false)?;
     if !field.writable {
         note_read_issue("read-only-field");
         return None;
@@ -10779,7 +10792,7 @@ fn read_focused_field() -> Option<FocusedField> {
 /// allowed here; automatic ghost/icon/menu readers remain writable-only.
 #[cfg(windows)]
 fn read_focused_field_for_meaning() -> Option<FocusedField> {
-    if let Some(field) = read_focused_field_inner(false, false) {
+    if let Some(field) = read_focused_field_inner(false, false, true) {
         return Some(field);
     }
     // Notepad++/SciTE may expose a Pane wrapper without the Scintilla child as
@@ -10812,7 +10825,7 @@ fn read_focused_field_for_meaning() -> Option<FocusedField> {
 /// `MENU_FIELD_MAX_CHARS`. The background ghost loop never calls this.
 #[cfg(windows)]
 fn read_focused_field_whole() -> Option<FocusedField> {
-    let mut field = read_focused_field_inner(true, true)?;
+    let mut field = read_focused_field_inner(true, true, true)?;
     if !field.writable {
         note_read_issue("read-only-field");
         return None;
@@ -10858,7 +10871,11 @@ fn read_whole_text_from_value(
 }
 
 #[cfg(windows)]
-fn read_focused_field_inner(with_whole: bool, require_writable: bool) -> Option<FocusedField> {
+fn read_focused_field_inner(
+    with_whole: bool,
+    require_writable: bool,
+    fresh_legacy_word: bool,
+) -> Option<FocusedField> {
     use windows::Win32::UI::Accessibility::{
         IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
     };
@@ -11016,11 +11033,64 @@ fn read_focused_field_inner(with_whole: bool, require_writable: bool) -> Option<
                     }
                 }
                 None => {
+                    if app_id.eq_ignore_ascii_case("winword")
+                        && class_name.eq_ignore_ascii_case("_WwG")
+                    {
+                        match crate::legacy_word::read_focused(pid, with_whole, fresh_legacy_word) {
+                            Ok(field) => {
+                                let legacy_kind = classify_field_text("winword", "", "", "_WwG");
+                                if legacy_kind.is_sensitive() {
+                                    trace("sensitive legacy word field");
+                                    note_read_issue("sensitive-field");
+                                    return None;
+                                }
+                                let site = crate::site_rules::classify(
+                                    &app_id,
+                                    &field.title,
+                                    "",
+                                    legacy_kind,
+                                );
+                                if site.blocked {
+                                    trace(format!("site rule blocked: {}", site.label));
+                                    note_read_issue("site-blocked");
+                                    return None;
+                                }
+                                let caret = field.caret;
+                                let (font_px, dark) = text_metrics(caret);
+                                let mut font_style = FontStyle::default();
+                                font_style.line_height_px = line_height_css(Some(caret), font_px);
+                                clear_read_issue();
+                                return Some(FocusedField {
+                                    line: field.line,
+                                    selection: None,
+                                    context: field.context,
+                                    window_context: String::new(),
+                                    suffix: field.suffix,
+                                    whole_text: field.whole_text,
+                                    whole_text_too_long: field.whole_text_too_long,
+                                    caret: Some(caret),
+                                    target: field.target,
+                                    app_id,
+                                    window_title: field.title,
+                                    field_kind: legacy_kind,
+                                    font_px,
+                                    font_style,
+                                    dark,
+                                    writable: field.writable,
+                                    exact: field.exact,
+                                });
+                            }
+                            Err(issue) => {
+                                note_read_issue(issue.label());
+                            }
+                        }
+                    } else {
+                        note_read_issue("no-editable-pattern");
+                    }
                     let control = unsafe { element.CurrentControlType().ok() }
                         .map(|value| value.0)
                         .unwrap_or(0);
                     trace(format!("no editable pattern (control type {control})"));
-                    note_read_issue("no-editable-pattern");
                     return None;
                 }
             }
@@ -13790,8 +13860,9 @@ mod tests {
         // Automatic icon/ghost/menu readers keep their writable evidence.
         assert!(source.contains("if !surface_writable {\n        return None;"));
         assert!(source.contains("if require_writable && !access.writable"));
-        assert!(source.contains("let field = read_focused_field_inner(false, true)?;"));
-        assert!(source.contains("let mut field = read_focused_field_inner(true, true)?;"));
+        assert!(source.contains("let field = read_focused_field_inner(false, true, true)?;"));
+        assert!(source.contains("let mut field = read_focused_field_inner(true, true, true)?;"));
+        assert!(source.contains("fn read_focused_field_poll()"));
         assert!(source.contains("fn wait_for_shortcut_key_release()"));
         assert!(source.contains("std::thread::sleep(Duration::from_millis(120));"));
         assert!(source.contains("if foreground_process_id() != Some(expected_pid)"));
