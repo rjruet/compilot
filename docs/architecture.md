@@ -663,13 +663,22 @@ while append ghosts are suppressed when suffix text is present. Microsoft Word
 2007's `_WwG` document body exposes no UIA `TextPattern`/`ValuePattern`; an
 isolated `legacy_word.rs` worker attaches read-only to the active
 `Word.Application` COM object only when `winword` and `_WwG` are focused under
-UIA miss, validates version `12.0`, foreground `OpusApp`/caption match,
-writable/unprotected main-text collapsed selection, reads bounded line/context/
-suffix ranges and `Window.GetPoint` caret geometry, and fails closed on any
-timeout or mismatch (80 ms worker wait, 70 ms poll cache, fresh reads for
-explicit actions and accept validation). It never writes Word, installs hooks,
-reads pixels/OCR, uses the network, or logs text; other apps remain on the UIA
-path. Chromium contenteditables such as
+UIA miss, validates version `12.0`, foreground `OpusApp`/caption match, and
+writable/unprotected state; for the ghost/menu readers it requires a collapsed
+main-text selection, reads bounded line/context/suffix ranges and
+`Window.GetPoint` caret geometry, and fails closed on any timeout or mismatch.
+The same worker serves a metadata-only caret-icon surface (no text read), an
+explicit selection read for the menu/meaning shortcut, and a revalidated
+whole-field selection for explicit caret-menu Apply; only that explicit Apply
+may select/write, after re-reading and matching the pinned preview, while
+ghost/icon reads remain read-only. The worker enforces an 80 ms read wait (70 ms
+poll cache, fresh reads for explicit actions/accept validation) and a 500 ms
+bounded write selection; it installs no hooks, reads no pixels/OCR, uses no
+network, and logs no text; other apps remain on the UIA path. The automatic AI
+ghost on OpenCode Go tries the configured lane model then keeps `gpt-6-luna`
+as fallback under a 512-token/5 s ghost budget; a token-budget miss cools down
+only that model for 60 s while auth/quota failures keep their longer cooldowns.
+Chromium contenteditables such as
 WhatsApp Web get a bounded raw-view fallback (48 nodes) when the control view
 has no editable pattern; WhatsApp's "Type a message" composer classifies as
 Chat, while the same privacy/site gates still run before reading. Diagnostics

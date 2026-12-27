@@ -181,6 +181,23 @@ test("legacy Word 2007 reader is isolated, read-only and fail-closed", () => {
   assert.match(word, /WORD_POLL_INTERVAL/);
   assert.match(word, /DocumentBlocked/);
   assert.match(word, /WORD_MAIN_TEXT_STORY/);
+  assert.match(word, /WORD_SELECTION_NORMAL/);
+  assert.match(assist, /fn legacy_word_caret_surface\(/);
+  assert.match(assist, /crate::legacy_word::read_metadata\(pid\)/);
+  assert.match(assist, /crate::legacy_word::read_selection\(pid\)/);
+  assert.match(assist, /crate::legacy_word::select_whole_field\(/);
+  assert.match(assist, /fn read_menu_field\(\)[\s\S]{0,600}read_selection_field\(\)/);
+  assert.match(assist, /fn ghost_model_chain\(/);
+  assert.match(assist, /block_ai_ghost_all\(/);
+  assert.match(word, /pub\(crate\) fn read_metadata\(/);
+  assert.match(word, /pub\(crate\) fn read_selection\(/);
+  assert.match(word, /pub\(crate\) fn select_whole_field\(/);
+  const metadata = word.slice(
+    word.indexOf("fn read_word_metadata_com("),
+    word.indexOf("fn read_word_selection_com("),
+  );
+  assert.ok(metadata.length > 0, "metadata COM reader exists");
+  assert.doesNotMatch(metadata, /range_text|prop_string|GetText/);
   assert.doesNotMatch(word, /trace\(|LEKHOK_ALLOW_INJECTED|SendInput|keybd_event/);
   assert.doesNotMatch(word, /SetWindowText|PrintWindow|BitBlt|GetPixels/);
 });
