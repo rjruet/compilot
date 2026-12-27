@@ -659,8 +659,17 @@ source through an explicit checkbox. The Scintilla reader (`read_scintilla_field
 now reads bounded text before the caret and the suffix after it, plus the active
 style size/italic/underline and `SCI_TEXTHEIGHT` line height, so Notepad++ and
 SciTE receive span-safe mid-line fix chips and a matching-font inline ghost
-while append ghosts are suppressed when suffix text is present. Chromium
-contenteditables such as
+while append ghosts are suppressed when suffix text is present. Microsoft Word
+2007's `_WwG` document body exposes no UIA `TextPattern`/`ValuePattern`; an
+isolated `legacy_word.rs` worker attaches read-only to the active
+`Word.Application` COM object only when `winword` and `_WwG` are focused under
+UIA miss, validates version `12.0`, foreground `OpusApp`/caption match,
+writable/unprotected main-text collapsed selection, reads bounded line/context/
+suffix ranges and `Window.GetPoint` caret geometry, and fails closed on any
+timeout or mismatch (80 ms worker wait, 70 ms poll cache, fresh reads for
+explicit actions and accept validation). It never writes Word, installs hooks,
+reads pixels/OCR, uses the network, or logs text; other apps remain on the UIA
+path. Chromium contenteditables such as
 WhatsApp Web get a bounded raw-view fallback (48 nodes) when the control view
 has no editable pattern; WhatsApp's "Type a message" composer classifies as
 Chat, while the same privacy/site gates still run before reading. Diagnostics

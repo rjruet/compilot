@@ -8,6 +8,8 @@ mod drive_sync;
 mod google_translate;
 mod issue_report;
 mod learning;
+#[cfg(windows)]
+mod legacy_word;
 mod local_model;
 mod shortcuts;
 mod site_rules;
