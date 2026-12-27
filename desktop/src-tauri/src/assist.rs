@@ -123,7 +123,7 @@ const GHOST_MEDIUM: usize = 480;
 const GHOST_LONG: usize = 900;
 /// A ghost is one short continuation. 96 tokens leaves room for a sentence
 /// while keeping the local model and the endpoint from generating a paragraph.
-const GHOST_MAX_TOKENS: u32 = 96;
+const GHOST_MAX_TOKENS: u32 = 512;
 /// Ghost context is the current line plus the last sentence or two. Sending the
 /// whole 8k field adds prompt latency without improving a one-sentence
 /// continuation.
@@ -169,9 +169,51 @@ fn block_ai_ghost(config: &AiConfig, duration: Duration) {
     }
 }
 
+fn block_ai_ghost_all(configs: &[AiConfig], duration: Duration) {
+    if let Ok(mut blocks) = ai_ghost_blocks().lock() {
+        let until = Instant::now() + duration;
+        for config in configs {
+            blocks.insert(ai_ghost_block_key(config), until);
+        }
+    }
+}
+
+fn clear_ai_ghost_block(config: &AiConfig) {
+    if let Ok(mut blocks) = ai_ghost_blocks().lock() {
+        blocks.remove(&ai_ghost_block_key(config));
+    }
+}
+
 pub(crate) fn clear_ai_ghost_blocks() {
     if let Ok(mut blocks) = ai_ghost_blocks().lock() {
         blocks.clear();
+    }
+}
+
+/// Ordered model candidates for the inline ghost. OpenCode Go tries the
+/// writer's configured fast lane model first and keeps `gpt-6-luna` as the
+/// fallback; other providers have a single configured model.
+fn ghost_model_chain(config: &AiConfig) -> Vec<String> {
+    if config.provider == AiProvider::OpenCode && config.opencode_lane == OpenCodeLane::Go {
+        let mut models = Vec::new();
+        let configured = config.opencode_go_model.trim();
+        if !configured.is_empty() {
+            models.push(configured.to_string());
+        }
+        if !models
+            .iter()
+            .any(|model| model.eq_ignore_ascii_case(GHOST_GO_MODEL))
+        {
+            models.push(GHOST_GO_MODEL.to_string());
+        }
+        models
+    } else {
+        let model = config.active_model().trim();
+        if model.is_empty() {
+            Vec::new()
+        } else {
+            vec![model.to_string()]
+        }
     }
 }
 
@@ -183,15 +225,22 @@ fn ai_ghost_failure_duration(error: &ai::AiError) -> Option<Duration> {
         return Some(Duration::from_secs(30 * 60));
     }
     match error {
+        // A reasoning model spending a short ghost budget is model-specific:
+        // cool that candidate down briefly and try the next model instead of
+        // silently disabling the AI ghost for half an hour.
         ai::AiError::EmptyResponse {
             reason: ai::EmptyReason::TokenLimit,
             ..
-        } => Some(Duration::from_secs(30 * 60)),
+        } => Some(Duration::from_secs(60)),
+        ai::AiError::EmptyResponse {
+            reason: ai::EmptyReason::Empty,
+            ..
+        } => Some(Duration::from_secs(60)),
         ai::AiError::EmptyResponse {
             reason: ai::EmptyReason::Refusal,
             ..
         } => Some(Duration::from_secs(10 * 60)),
-        ai::AiError::Request(_) => Some(Duration::from_secs(15 * 60)),
+        ai::AiError::Request(_) => Some(Duration::from_secs(5 * 60)),
         ai::AiError::Disabled
         | ai::AiError::MissingKey
         | ai::AiError::MissingModel
@@ -1738,6 +1787,10 @@ fn note_icon_state(visible: bool, reason: &str) {
     let previous = ICON_VISIBLE.swap(visible, Ordering::SeqCst);
     if previous != visible {
         ICON_TRANSITIONS.fetch_add(1, Ordering::SeqCst);
+        trace(format!(
+            "caret icon state={} reason={reason}",
+            if visible { "visible" } else { "hidden" }
+        ));
     }
     if let Ok(mut slot) = ICON_REASON.get_or_init(|| Mutex::new(String::new())).lock() {
         slot.clear();
@@ -7740,6 +7793,17 @@ fn apply_whole_field(
     if !field.writable {
         return Err("This field is read-only.".to_string());
     }
+    if field.app_id.eq_ignore_ascii_case("winword")
+        && crate::legacy_word::is_legacy_word_window(field.target)
+    {
+        crate::legacy_word::select_whole_field(field.target, original).map_err(|issue| {
+            format!(
+                "The Word document could not be verified for replacement ({}). Nothing was applied.",
+                issue.label()
+            )
+        })?;
+        return insert_accepted_text(replacement, false);
+    }
     if !field.exact {
         return set_value_pattern_field(&field.app_id, original, replacement);
     }
@@ -8315,117 +8379,141 @@ fn run_ai(
         trace("AI skipped: no key in Credential Manager");
         return None;
     }
-    let mut call_config = config.clone();
-    call_config.max_tokens = call_config.max_tokens.min(GHOST_MAX_TOKENS);
-    call_config.timeout_secs = call_config.timeout_secs.min(GHOST_TIMEOUT_SECS);
-    if call_config.provider == AiProvider::OpenCode && call_config.opencode_lane == OpenCodeLane::Go
-    {
-        call_config.opencode_go_model = GHOST_GO_MODEL.to_string();
-    }
-    if ai_ghost_blocked(&call_config) {
-        trace("AI ghost paused after a provider/auth/quota or reasoning-budget failure");
-        return None;
-    }
-    trace(format!(
-        "AI request model={:?} max_tokens={} timeout={}s base_chars={}",
-        call_config.active_model(),
-        call_config.max_tokens,
-        call_config.timeout_secs,
-        call_config.active_base_url().chars().count()
-    ));
-    if let Err(error) = ai::prepare(&call_config, &key, &request) {
-        trace(format!("AI prepare failed: {error}"));
-        if let Some(duration) = ai_ghost_failure_duration(&error) {
-            block_ai_ghost(&call_config, duration);
+    let mut base_call = config.clone();
+    base_call.max_tokens = base_call.max_tokens.min(GHOST_MAX_TOKENS);
+    base_call.timeout_secs = base_call.timeout_secs.min(GHOST_TIMEOUT_SECS);
+    let mut candidates = Vec::new();
+    for model in ghost_model_chain(&config) {
+        let mut candidate = base_call.clone();
+        if candidate.provider == AiProvider::OpenCode && candidate.opencode_lane == OpenCodeLane::Go
+        {
+            candidate.opencode_go_model = model;
         }
+        candidates.push(candidate);
+    }
+    if candidates.is_empty() {
+        trace("AI skipped: no ghost model");
         return None;
     }
-    config.begin_request(unix_now()).ok()?;
-    let last_partial = std::cell::RefCell::new(String::new());
-    let stream_result = {
-        let mut stream = |piece: &str| {
-            last_partial.borrow_mut().push_str(piece);
-            on_piece(piece);
-        };
-        ai::execute_streaming_ghost(&call_config, &key, &request, &mut stream, cancel)
-    };
-    let mut result = match stream_result {
-        Ok(result) => result,
-        Err(error) => {
-            trace(format!("AI stream failed: {error}"));
+    let mut attempted = false;
+    let mut counted = false;
+    let mut merged_result: Option<String> = None;
+    'models: for candidate in &candidates {
+        if cancel.load(Ordering::SeqCst) {
+            trace("AI request cancelled before send");
+            return None;
+        }
+        if ai_ghost_blocked(candidate) {
+            continue;
+        }
+        attempted = true;
+        trace(format!(
+            "AI request model={:?} max_tokens={} timeout={}s base_chars={}",
+            candidate.active_model(),
+            candidate.max_tokens,
+            candidate.timeout_secs,
+            request.text.chars().count()
+        ));
+        if let Err(error) = ai::prepare(candidate, &key, &request) {
+            trace(format!("AI prepare failed: {error}"));
             if let Some(duration) = ai_ghost_failure_duration(&error) {
-                block_ai_ghost(&call_config, duration);
-            }
-            // A stream that delivered a partial is still useful. Keep the
-            // longest text we actually saw instead of hiding the ghost.
-            let partial = last_partial.borrow().clone();
-            if !partial.trim().is_empty() {
-                return merge_ai(base, &partial);
-            }
-            if should_stop_ai_fallback(&error) {
-                return None;
-            }
-            // The endpoint may not support SSE, or the fast ghost model may
-            // be unavailable. Retry once without streaming using the
-            // writer's configured model and the same short ghost budget.
-            let mut fallback = call_config.clone();
-            fallback.opencode_go_model = config.opencode_go_model.clone();
-            match ai::execute_ghost(&fallback, &key, &request) {
-                Ok(result) => result,
-                Err(error) => {
-                    trace(format!("AI execute failed: {error}"));
-                    if let Some(duration) = ai_ghost_failure_duration(&error) {
-                        block_ai_ghost(&fallback, duration);
-                    }
-                    if error.is_reportable_issue() {
-                        crate::report_issue(
-                            app,
-                            "ai.request_failed",
-                            "error",
-                            &format!("Cloud request failed: {error}"),
-                            "ai",
-                            "",
-                        );
-                    }
-                    return None;
+                block_ai_ghost(candidate, duration);
+                if error.is_auth() || error.is_quota() {
+                    block_ai_ghost_all(&candidates, duration);
+                    break 'models;
                 }
             }
+            continue 'models;
         }
-    };
-    if result.text.trim().is_empty() {
-        // A completed stream with no content is a failure, not a blank ghost.
-        // Use the partial we painted, or retry once with the configured model.
-        let partial = last_partial.borrow().clone();
-        if !partial.trim().is_empty() {
-            result.text = partial;
-        } else {
-            trace("AI stream returned empty; retrying with the configured model");
-            let mut fallback = call_config.clone();
-            fallback.opencode_go_model = config.opencode_go_model.clone();
-            match ai::execute_ghost(&fallback, &key, &request) {
-                Ok(retry) => result = retry,
-                Err(error) => {
-                    trace(format!("AI empty retry failed: {error}"));
-                    if let Some(duration) = ai_ghost_failure_duration(&error) {
-                        block_ai_ghost(&fallback, duration);
-                    }
-                    if error.is_reportable_issue() {
-                        crate::report_issue(
-                            app,
-                            "ai.empty_response",
-                            "error",
-                            "Cloud returned no text. Check the key, quota, model access, or proxy.",
-                            "ai",
-                            "",
-                        );
-                    }
+        if !counted {
+            config.begin_request(unix_now()).ok()?;
+            counted = true;
+        }
+        let last_partial = std::cell::RefCell::new(String::new());
+        let stream_result = {
+            let mut stream = |piece: &str| {
+                last_partial.borrow_mut().push_str(piece);
+                on_piece(piece);
+            };
+            ai::execute_streaming_ghost(candidate, &key, &request, &mut stream, cancel)
+        };
+        let (mut text, stream_error) = match stream_result {
+            Ok(result) => (result.text, None),
+            Err(error) => {
+                trace(format!("AI stream failed: {error}"));
+                if matches!(error, ai::AiError::Cancelled) || cancel.load(Ordering::SeqCst) {
+                    trace("AI ghost cancelled");
                     return None;
                 }
+                if let Some(duration) = ai_ghost_failure_duration(&error) {
+                    block_ai_ghost(candidate, duration);
+                    if error.is_auth() || error.is_quota() {
+                        block_ai_ghost_all(&candidates, duration);
+                        break 'models;
+                    }
+                }
+                let partial = last_partial.borrow().clone();
+                if !partial.trim().is_empty() {
+                    (partial, None)
+                } else {
+                    (String::new(), Some(error))
+                }
+            }
+        };
+        if text.trim().is_empty() {
+            let retry_error = stream_error.as_ref();
+            let can_non_stream_retry =
+                retry_error.is_none_or(|error| !should_stop_ai_fallback(error));
+            if can_non_stream_retry {
+                match ai::execute_ghost(candidate, &key, &request) {
+                    Ok(result) => text = result.text,
+                    Err(error) => {
+                        trace(format!("AI execute failed: {error}"));
+                        if let Some(duration) = ai_ghost_failure_duration(&error) {
+                            block_ai_ghost(candidate, duration);
+                            if error.is_auth() || error.is_quota() {
+                                block_ai_ghost_all(&candidates, duration);
+                            }
+                        }
+                        if error.is_reportable_issue() {
+                            crate::report_issue(
+                                app,
+                                "ai.request_failed",
+                                "error",
+                                &format!("Cloud request failed: {error}"),
+                                "ai",
+                                "",
+                            );
+                        }
+                        if error.is_auth() || error.is_quota() {
+                            break 'models;
+                        }
+                        continue 'models;
+                    }
+                }
+            } else {
+                continue 'models;
             }
         }
+        if text.trim().is_empty() {
+            trace("AI returned empty text; trying next model");
+            continue 'models;
+        }
+        if let Some(merged) = merge_ai(base, &text) {
+            clear_ai_ghost_block(candidate);
+            merged_result = Some(merged);
+            break 'models;
+        }
+        trace("AI output rejected; trying next model");
     }
+    let Some(result) = merged_result else {
+        if !attempted {
+            trace("AI ghost paused after a provider/auth/quota or reasoning-budget failure");
+        }
+        return None;
+    };
     let _ = save_ai_config(app, &config);
-    merge_ai(base, &result.text)
+    Some(result)
 }
 
 fn merge_ai(base: &str, output: &str) -> Option<String> {
@@ -8732,6 +8820,12 @@ fn read_menu_field() -> Option<FocusedField> {
     if let Some(field) = read_focused_field_whole() {
         return Some(field);
     }
+    // A selected range may be the only readable state (legacy Word 2007 has no
+    // UIA TextPattern for selections, and a read-only selection is menu-copy
+    // only). Capture it before the caret-surface path.
+    if let Some(field) = read_selection_field() {
+        return Some(field);
+    }
     let surface = read_caret_surface(true)?;
     let mut field = menu_field_from_surface(&surface);
     if field
@@ -8796,49 +8890,83 @@ fn read_selection_field() -> Option<FocusedField> {
     let pattern = unsafe {
         element
             .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
-            .ok()?
+            .ok()
     };
-    let selection = unsafe { pattern.GetSelection().ok()? };
-    if unsafe { selection.Length().ok()? } < 1 {
-        return None;
+    if let Some(pattern) = pattern {
+        let selection = unsafe { pattern.GetSelection().ok()? };
+        if unsafe { selection.Length().ok()? } < 1 {
+            return None;
+        }
+        let range = unsafe { selection.GetElement(0).ok()? };
+        let order = unsafe {
+            range.CompareEndpoints(
+                windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_Start,
+                &range,
+                windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_End,
+            )
+        }
+        .ok()?;
+        if order == 0 {
+            return None;
+        }
+        let rect = unsafe { range_rect(&range) }?;
+        let text = unsafe { range.GetText(ai::MAX_INPUT_CHARS as i32 + 1).ok()? }.to_string();
+        if text.trim().is_empty() {
+            return None;
+        }
+        let (_, dark) = text_metrics(rect);
+        return Some(FocusedField {
+            line: String::new(),
+            selection: Some(text),
+            context: String::new(),
+            window_context: String::new(),
+            suffix: String::new(),
+            whole_text: None,
+            whole_text_too_long: false,
+            caret: Some(rect),
+            target,
+            app_id,
+            window_title: title,
+            field_kind,
+            font_px: 15.0,
+            font_style: FontStyle::default(),
+            dark,
+            writable,
+            exact: false,
+        });
     }
-    let range = unsafe { selection.GetElement(0).ok()? };
-    let order = unsafe {
-        range.CompareEndpoints(
-            windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_Start,
-            &range,
-            windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_End,
-        )
+    if app_id.eq_ignore_ascii_case("winword") && class_name.eq_ignore_ascii_case("_WwG") {
+        if let Ok(selection) = crate::legacy_word::read_selection(pid) {
+            let legacy_kind = classify_field_text("winword", "", "", "_WwG");
+            if legacy_kind.is_sensitive()
+                || PrivacyPolicy::default().app_blocked(Some("winword"))
+                || crate::site_rules::classify("winword", &selection.title, "", legacy_kind).blocked
+            {
+                return None;
+            }
+            let (_, dark) = text_metrics(selection.caret);
+            return Some(FocusedField {
+                line: String::new(),
+                selection: Some(selection.text),
+                context: String::new(),
+                window_context: String::new(),
+                suffix: String::new(),
+                whole_text: None,
+                whole_text_too_long: false,
+                caret: Some(selection.caret),
+                target: selection.target,
+                app_id,
+                window_title: selection.title,
+                field_kind: legacy_kind,
+                font_px: 15.0,
+                font_style: FontStyle::default(),
+                dark,
+                writable: selection.writable,
+                exact: false,
+            });
+        }
     }
-    .ok()?;
-    if order == 0 {
-        return None;
-    }
-    let rect = unsafe { range_rect(&range) }?;
-    let text = unsafe { range.GetText(ai::MAX_INPUT_CHARS as i32 + 1).ok()? }.to_string();
-    if text.trim().is_empty() {
-        return None;
-    }
-    let (_, dark) = text_metrics(rect);
-    Some(FocusedField {
-        line: String::new(),
-        selection: Some(text),
-        context: String::new(),
-        window_context: String::new(),
-        suffix: String::new(),
-        whole_text: None,
-        whole_text_too_long: false,
-        caret: Some(rect),
-        target,
-        app_id,
-        window_title: title,
-        field_kind,
-        font_px: 15.0,
-        font_style: FontStyle::default(),
-        dark,
-        writable,
-        exact: false,
-    })
+    None
 }
 
 #[cfg(not(windows))]
@@ -10015,6 +10143,37 @@ fn scintilla_caret_surface(target: isize, app_id: &str) -> Option<CaretSurface> 
     })
 }
 
+/// Metadata-only Word 2007 surface for the caret icon. The COM worker validates
+/// the foreground OpusApp window, version 12.0, and editable unprotected main
+/// text, then returns only caret geometry; it never reads document text.
+#[cfg(windows)]
+fn legacy_word_caret_surface(pid: u32) -> Option<CaretSurface> {
+    let metadata = match crate::legacy_word::read_metadata(pid) {
+        Ok(metadata) => metadata,
+        Err(issue) => {
+            note_icon_reason(issue.label());
+            return None;
+        }
+    };
+    let field_kind = classify_field_text("winword", "", "", "_WwG");
+    if field_kind.is_sensitive() || PrivacyPolicy::default().app_blocked(Some("winword")) {
+        return None;
+    }
+    if crate::site_rules::classify("winword", &metadata.title, "", field_kind).blocked {
+        return None;
+    }
+    let (_, dark) = text_metrics(metadata.caret);
+    Some(CaretSurface {
+        caret: metadata.caret,
+        app_id: "winword".to_string(),
+        field_kind,
+        dark,
+        selection: None,
+        target: metadata.target,
+        writable: metadata.writable,
+    })
+}
+
 /// Read focused-surface metadata needed to place the AI icon. Selection text
 /// is read only when `read_selection_text` is true (menu open/click); the
 /// background icon loop stays metadata-only.
@@ -10249,6 +10408,12 @@ fn read_caret_surface(read_selection_text: bool) -> Option<CaretSurface> {
                 }
             }
             None => {
+                if app_id.eq_ignore_ascii_case("winword") && class_name.eq_ignore_ascii_case("_WwG")
+                {
+                    if let Some(surface) = legacy_word_caret_surface(pid) {
+                        return Some(surface);
+                    }
+                }
                 let control = unsafe { element.CurrentControlType().ok() }
                     .map(|value| value.0)
                     .unwrap_or(0);
@@ -12924,20 +13089,22 @@ mod tests {
         change_label, changed_span_chars, clamp_continuation, classify_field_text,
         clipboard_fallback_allowed, field_matches_pending, finished_word_offer_with,
         first_word_offer, font_px_from_points, ghost_char_limit, ghost_fingerprint,
-        ghost_mode_label, ghost_paint_idle, ghost_text, is_learnable_text, language_from_name,
-        last_finished_sentence, layout_chip_boxes, learning_candidate, learning_delta,
-        line_without_linebreaks, local_accept_learning_text, local_ai_delay, match_completion_case,
-        menu_action_can_apply, menu_field_from_surface, menu_target_lost, merge_ai, merge_ai_offer,
-        merge_field_extension, normalize_key_choice, normalize_theme, offer_matches_line,
-        preceding_value_context, prose_has_sensitive_data, read_only_should_hide, replacement_plan,
-        resolve_writable, resolve_writable_with_active_edit, same_offer_line, sanitize_font_family,
+        ghost_mode_label, ghost_model_chain, ghost_paint_idle, ghost_text, is_learnable_text,
+        language_from_name, last_finished_sentence, layout_chip_boxes, learning_candidate,
+        learning_delta, line_without_linebreaks, local_accept_learning_text, local_ai_delay,
+        match_completion_case, menu_action_can_apply, menu_field_from_surface, menu_target_lost,
+        merge_ai, merge_ai_offer, merge_field_extension, normalize_key_choice, normalize_theme,
+        offer_matches_line, preceding_value_context, prose_has_sensitive_data,
+        read_only_should_hide, replacement_plan, resolve_writable,
+        resolve_writable_with_active_edit, same_offer_line, sanitize_font_family,
         sanitize_font_weight, short_completion_probe, should_request_auto_ai,
         should_start_auto_local_ai, should_stop_ai_fallback, shown_matches, style_for_app,
         tail_chars, trailing_completion_prefix, AiOfferOutcome, BusyCounter, CaretSurface, Dpi,
         ExplicitAiGuard, FocusedField, FontStyle, GhostMetrics, GhostPhase, KeyBinding, Offer,
         OfferOrigin, PendingMenuAction, PendingMenuResult, Point, WritableEvidence,
         ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES,
-        MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, RECT, WORD_KEY_CHOICES,
+        GHOST_GO_MODEL, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, RECT,
+        WORD_KEY_CHOICES,
     };
     use lekhok_core::ai;
     use lekhok_core::{FieldKind, Language};
@@ -13164,6 +13331,30 @@ mod tests {
         assert!(!auth.is_reportable_issue());
         assert!(!quota.is_reportable_issue());
         assert!(ai::AiError::Parse("bad json".into()).is_reportable_issue());
+        assert_eq!(
+            ai_ghost_failure_duration(&token_limit),
+            Some(Duration::from_secs(60)),
+            "a reasoning/model budget miss cools down briefly, not for 30 minutes"
+        );
+    }
+
+    #[test]
+    fn ghost_model_chain_prefers_configured_model_and_keeps_fallback() {
+        let mut config = ai::AiConfig::default();
+        config.provider = ai::AiProvider::OpenCode;
+        config.opencode_lane = ai::OpenCodeLane::Go;
+        config.opencode_go_model = "fast-lane-model".into();
+        assert_eq!(
+            ghost_model_chain(&config),
+            vec!["fast-lane-model".to_string(), GHOST_GO_MODEL.to_string()]
+        );
+        config.opencode_go_model = GHOST_GO_MODEL.into();
+        assert_eq!(ghost_model_chain(&config), vec![GHOST_GO_MODEL.to_string()]);
+        config.opencode_go_model.clear();
+        assert_eq!(ghost_model_chain(&config), vec![GHOST_GO_MODEL.to_string()]);
+        config.opencode_lane = ai::OpenCodeLane::Zen;
+        config.opencode_zen_model = "zen-model".into();
+        assert_eq!(ghost_model_chain(&config), vec!["zen-model".to_string()]);
     }
 
     #[test]
