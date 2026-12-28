@@ -48,6 +48,20 @@ test("inline corrections are local-first with learned/grammar/typo/AI sources", 
   assert.match(main, /split\(\/\\s\+\/\)\.length < 2/);
 });
 
+test("optional parallel proofread keeps local fixes primary and non-overlapping", () => {
+  assert.match(index, /id="assistParallelProofread"/);
+  assert.match(main, /assistParallelProofread: boolean/);
+  assert.match(main, /assistParallelProofread: false/);
+  assert.match(main, /assistParallelProofread\.checked = Boolean\(settings\.assistParallelProofread\)/);
+  assert.match(main, /assistParallelProofread: assistParallelProofread\.checked/);
+  assert.match(main, /inlineLocal\.length > 0 && !assistParallelProofread\.checked/);
+  assert.match(main, /inlineLocal\.length === 0 \|\| assistParallelProofread\.checked/);
+  // Local fixes are merged first and AI spans overlapping them are dropped.
+  assert.match(main, /const merged = \[\.\.\.inlineLocal\]/);
+  assert.match(main, /candidate\.start < item\.end && item\.start < candidate\.end/);
+  assert.match(main, /Local fixes always stay first\/primary/);
+});
+
 test("Tab accepts one correction chip before any ghost suggestion", () => {
   const keydown = main.slice(main.indexOf('editor.addEventListener("keydown"'));
   const tabIndex = keydown.indexOf('matchesShortcutAction("editor.accept", event)');

@@ -918,8 +918,14 @@ struct DesktopSettings {
     /// default; local dictionary first, validated spelling-only output.
     learning_ai_spelling: bool,
     /// Opt-in: send the visible text of the focused control as read-only context.
-    /// Off by default; never read in incognito, sensitive fields or disabled apps.
+    /// Off by default; used only for explicit caret-menu AI actions and never
+    /// read in incognito, sensitive fields or disabled apps. Automatic ghost and
+    /// proofread calls exclude it so page repaints never cancel or stall them.
     assist_window_context: bool,
+    /// Opt-in: run automatic AI grammar/typo proofread beside local corrections.
+    /// Local fixes stay primary and AI only adds non-overlapping alternates.
+    /// Off by default; preserves the local-first hierarchy.
+    assist_parallel_proofread: bool,
     /// Try the Vulkan llama.cpp runtime and offload layers. Falls back to CPU
     /// when the runtime or device is unavailable.
     gpu_offload: bool,
@@ -1019,6 +1025,7 @@ impl Default for DesktopSettings {
             assist_learning: false,
             learning_ai_spelling: false,
             assist_window_context: false,
+            assist_parallel_proofread: false,
             gpu_offload: false,
             assist_styles: BTreeMap::new(),
             assist_ai_source: "remote".into(),
@@ -1460,41 +1467,12 @@ async fn inline_ai_grammar(
         context,
         instruction: None,
     };
-    if local {
-        return tauri::async_runtime::spawn_blocking(move || {
-            let runtime = app
-                .try_state::<Arc<local_model::LocalModelRuntime>>()
-                .ok_or_else(|| "Local model runtime is unavailable.".to_string())?;
-            let result = runtime
-                .run(&request)
-                .map_err(|error| format!("Local model: {error}"))?;
-            let out = local_model::clean_local_output(&result.text);
-            if out.trim().is_empty() {
-                Err("The local model returned no text.".into())
-            } else {
-                Ok(out)
-            }
-        })
-        .await
-        .map_err(|error| format!("AI task failed: {error}"))?;
-    }
+    // Same fast bounded proofread lane as Write-anywhere: 512 tokens, 5 s,
+    // streaming cancellation, and the shared ghost model fallback chain.
     tauri::async_runtime::spawn_blocking(move || {
-        let mut config = load_ai_config(&app);
-        if !config.enabled {
-            return Err(AiError::Disabled.to_string());
-        }
-        if config.active_model().trim().is_empty() {
-            return Err(AiError::MissingModel.to_string());
-        }
-        let key = read_ai_key().unwrap_or_default();
-        let session = config.opencode_session_id.clone();
-        ai::prepare_with_session(&config, &key, &request, &session).map_err(|e| e.to_string())?;
-        config
-            .begin_request(unix_now())
-            .map_err(|e| e.to_string())?;
-        let result = ai::execute_with_session(&config, &key, &request, &session);
-        let _ = save_ai_config(&app, &config);
-        result.map(|result| result.text).map_err(|e| e.to_string())
+        let cancel = AtomicBool::new(false);
+        crate::assist::run_proofread_ai(&app, &request, local, &cancel)
+            .map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| format!("AI task failed: {error}"))?
@@ -3376,6 +3354,7 @@ fn backup_settings_snapshot(settings: &DesktopSettings) -> serde_json::Value {
         "assistLearning": settings.assist_learning,
         "learningAiSpelling": settings.learning_ai_spelling,
         "assistWindowContext": settings.assist_window_context,
+        "assistParallelProofread": settings.assist_parallel_proofread,
         "assistStyles": &settings.assist_styles,
         "floatingAiEnabled": settings.floating_ai_enabled,
         "acceptKey": &settings.accept_key,
@@ -3484,6 +3463,7 @@ fn merge_backup_settings(settings: &mut DesktopSettings, value: &serde_json::Val
     set_bool!(assist_learning, "assistLearning");
     set_bool!(learning_ai_spelling, "learningAiSpelling");
     set_bool!(assist_window_context, "assistWindowContext");
+    set_bool!(assist_parallel_proofread, "assistParallelProofread");
     set_bool!(floating_ai_enabled, "floatingAiEnabled");
     let legacy_before = (
         settings.language_shortcut.clone(),
@@ -7670,6 +7650,29 @@ mod shortcut_tests {
             &serde_json::json!({ "learningAiSpelling": "yes" })
         ));
         assert!(!unchanged.learning_ai_spelling);
+    }
+
+    #[test]
+    fn parallel_proofread_setting_defaults_off_and_backs_up_explicitly() {
+        assert!(!DesktopSettings::default().assist_parallel_proofread);
+        let settings = DesktopSettings {
+            assist_parallel_proofread: true,
+            ..DesktopSettings::default()
+        };
+        let snapshot = backup_settings_snapshot(&settings);
+        assert_eq!(snapshot["assistParallelProofread"], true);
+        let mut restored = DesktopSettings::default();
+        assert!(merge_backup_settings(
+            &mut restored,
+            &serde_json::json!({ "assistParallelProofread": true })
+        ));
+        assert!(restored.assist_parallel_proofread);
+        let mut unchanged = DesktopSettings::default();
+        assert!(!merge_backup_settings(
+            &mut unchanged,
+            &serde_json::json!({ "assistParallelProofread": "yes" })
+        ));
+        assert!(!unchanged.assist_parallel_proofread);
     }
 
     #[test]

@@ -1191,7 +1191,23 @@
                       only after local learned and deterministic fixes. The focused text
                       and read-only context are sent to the model source selected below.
                       A downloaded local model keeps it on this computer; a cloud key
-                      sends it to your endpoint.
+                      sends it to your endpoint. While a request runs, the AI caret
+                      icon shows a smooth busy indicator; typing and shortcuts are
+                      never blocked.
+                    </small>
+                  </span>
+                </label>
+                <label class="toggle-row">
+                  <input id="assistParallelProofread" type="checkbox" />
+                  <span>
+                    <strong>Run AI grammar and typo checks beside local fixes</strong>
+                    <small>
+                      Off by default. When on, automatic AI grammar/typo proofread
+                      still runs while local fixes are visible. Local fixes stay
+                      primary and are never replaced; AI only adds non-overlapping
+                      fix chips. Requests use a short bounded stream and stop as
+                      soon as the focused text changes. Incognito, sensitive fields
+                      and disabled apps still block every model call.
                     </small>
                   </span>
                 </label>
@@ -1565,16 +1581,19 @@
                     <strong>Use the window around the caret</strong>
                     <small>
                       Off by default. When on, the visible text of the focused control
-                      (up to 1,200 characters) is sent as read-only context to the
-                      model. It is never read in incognito, sensitive fields or apps
-                      that are off, and never stored. Preview the exact block below.
+                      (up to 1,200 characters) is sent as read-only reference to
+                      explicit AI actions from the caret menu. Automatic ghost and
+                      proofread requests skip it, so background page repaints never
+                      cancel or stall them. It is never read in incognito, sensitive
+                      fields or apps that are off, and never stored. Preview the
+                      exact block below.
                     </small>
                   </span>
                 </label>
                 <div class="shortcut-row">
                   <div class="shortcut-label">
                     <strong>Preview context</strong>
-                    <small>The exact reference block the next model call would receive.</small>
+                    <small>The exact reference block explicit AI actions would receive. Automatic ghost and proofread calls skip the window block.</small>
                   </div>
                   <div class="shortcut-input">
                     <button class="ghost" id="assistContextPreviewButton" type="button">

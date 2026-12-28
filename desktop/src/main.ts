@@ -97,6 +97,9 @@ interface DesktopSettings {
   assistLearning: boolean;
   learningAiSpelling: boolean;
   assistWindowContext: boolean;
+  /// Opt-in: automatic AI grammar/typo proofread runs beside local fixes;
+  /// local fixes stay primary and AI only adds non-overlapping alternates.
+  assistParallelProofread: boolean;
   gpuOffload: boolean;
   useProxy: boolean;
   proxyHost: string;
@@ -530,6 +533,7 @@ const assistIncognito = element<HTMLInputElement>("assistIncognito");
 const assistLearning = element<HTMLInputElement>("assistLearning");
 const learningAiSpelling = element<HTMLInputElement>("learningAiSpelling");
 const assistWindowContext = element<HTMLInputElement>("assistWindowContext");
+const assistParallelProofread = element<HTMLInputElement>("assistParallelProofread");
 const assistContextPreviewButton = element<HTMLButtonElement>("assistContextPreviewButton");
 const assistContextPreview = element<HTMLPreElement>("assistContextPreview");
 const acceptKey = element<HTMLSelectElement>("acceptKey");
@@ -729,6 +733,7 @@ let desktopSettings: DesktopSettings = {
   assistLearning: false,
   learningAiSpelling: false,
   assistWindowContext: false,
+  assistParallelProofread: false,
   gpuOffload: false,
   useProxy: false,
   proxyHost: "",
@@ -1316,6 +1321,7 @@ function refreshAssistTuning(): void {
   // AI stays a separate opt-in; enabling Write anywhere must not turn it on.
   assistAi.disabled = !assistOn;
   assistAiSource.disabled = !assistOn || !assistAi.checked;
+  assistParallelProofread.disabled = !assistOn || !assistAi.checked;
   [
     assistLength,
     assistOpacity,
@@ -1581,6 +1587,7 @@ function renderDesktopSettings(settings: DesktopSettings): void {
   assistLearning.checked = Boolean(settings.assistLearning);
   learningAiSpelling.checked = Boolean(settings.learningAiSpelling);
   assistWindowContext.checked = Boolean(settings.assistWindowContext);
+  assistParallelProofread.checked = Boolean(settings.assistParallelProofread);
   gpuOffload.checked = Boolean(settings.gpuOffload);
   useProxy.checked = Boolean(settings.useProxy);
   proxyHost.value = settings.proxyHost ?? "";
@@ -1744,6 +1751,7 @@ function collectDesktopSettings(): DesktopSettings {
     assistLearning: assistLearning.checked,
     learningAiSpelling: learningAiSpelling.checked,
     assistWindowContext: assistWindowContext.checked,
+    assistParallelProofread: assistParallelProofread.checked,
     gpuOffload: gpuOffload.checked,
     useProxy: useProxy.checked,
     proxyHost: proxyHost.value.trim(),
@@ -5547,6 +5555,8 @@ function clearInlineChips(): void {
 }
 
 function mergeInlineLists(): void {
+  // Local fixes always stay first/primary; AI candidates are only appended
+  // when their span does not overlap any kept local or AI correction.
   const merged = [...inlineLocal];
   for (const candidate of inlineAi) {
     if (
@@ -6004,7 +6014,10 @@ function scheduleAutoAiInline(value: string): void {
     inlineAiTimer = null;
   }
   if (!inlineAiAllowed() || compositionActive) return;
-  if (inlineLocal.length > 0) return;
+  // Default local-first: wait until no local fix exists. The opt-in parallel
+  // proofread setting lets the AI check run beside local fixes; mergeInlineLists
+  // still keeps local fixes primary and drops overlapping AI candidates.
+  if (inlineLocal.length > 0 && !assistParallelProofread.checked) return;
   if (!value.trim() || value === lastInlineAiValue) return;
   if (codePoints(value).length > 8000) return;
   if (value.trim().split(/\s+/).length < 2) return;
@@ -6012,7 +6025,7 @@ function scheduleAutoAiInline(value: string): void {
     inlineAiTimer = null;
     if (document.hidden || compositionActive) return;
     if (editor.value !== value || document.activeElement !== editor) return;
-    if (inlineLocal.length > 0) return;
+    if (inlineLocal.length > 0 && !assistParallelProofread.checked) return;
     void runAiInline();
   }, INLINE_AI_IDLE_MS);
 }
@@ -6024,7 +6037,7 @@ async function runAiInline(): Promise<void> {
     renderInlineChips();
     return;
   }
-  if (inlineLocal.length > 0) return;
+  if (inlineLocal.length > 0 && !assistParallelProofread.checked) return;
   if (inlineAiBusy || compositionActive || document.hidden) return;
   const value = editor.value;
   if (!value.trim() || value === lastInlineAiValue) return;
@@ -6095,7 +6108,10 @@ async function runExplicitInline(mode: "grammar" | "typo"): Promise<void> {
     inlineAiTimer = null;
   }
   await runLocalInline(mode);
-  if (inlineAiAllowed() && inlineLocal.length === 0) {
+  if (
+    inlineAiAllowed() &&
+    (inlineLocal.length === 0 || assistParallelProofread.checked)
+  ) {
     lastInlineAiValue = "";
     await runAiInline();
   }

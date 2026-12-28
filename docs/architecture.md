@@ -156,13 +156,21 @@ otherwise sorted valid words, and offers use `OfferOrigin::DictionaryLocal` /
 `DictionaryShared` (`local-dictionary` / `shared-dictionary`).
 
 Automatic AI ghost and proofread requests wait for a quiet line and are gated by
-`should_request_auto_ai(local_quiet, has_local_offer)`: they start only when no
-local learned/dictionary offer is present. A visible local offer stays primary
-and suppresses automatic AI until a local miss or explicit action; when AI does
-run it sends focused text plus read-only nearby context and offers only a
-suffix-safe replacement the writer must accept, frozen until the validated final
-answer is ready. A visible fix chip is never overwritten by automatic AI;
-explicit Suggest-now may append an AI alternate without replacing the fix.
+`should_request_auto_ai(local_quiet, has_local_offer)`: by default they start
+only when no local learned/dictionary offer is present. A visible local offer
+stays primary and suppresses automatic AI until a local miss or explicit action;
+when AI does run it sends focused text plus read-only earlier-field context and
+offers only a suffix-safe replacement the writer must accept, frozen until the
+validated final answer is ready. Automatic ghost/proofread exclude opt-in
+visible-window text (`automatic_ai_reference`), so background page repaints do
+not cancel in-flight requests or poison memo/fingerprint keys; explicit
+caret-menu actions and the Settings preview keep the full opt-in reference.
+A visible fix chip is never overwritten by automatic AI; explicit Suggest-now
+may append an AI alternate without replacing the fix. The opt-in
+`assistParallelProofread` setting lets automatic proofread run beside local
+fixes while local fixes stay primary: AI fixes whose changed span overlaps a
+local offer are dropped before display, and both external offers and editor
+inline chips merge local first, AI only for non-overlapping spans.
 
 Local Tier 0 work is optimistic and off the UIA loop. The assist loop queues a
 snapshot on the first observed change to a single latest-wins
@@ -185,11 +193,18 @@ for profile and dictionary loading.
 
 A separate opt-in **Proofread with AI** lane waits for a longer idle pause and
 one-at-a-time model availability, then requests corrected text only when no
-local suggestion matched the quiet line. The alignment accepts exact single-token
-replacements, emits them as `[ old → new ]` span-scoped fix chips matching the
-playground correction-chip style, and rejects token-count rewrites, no-ops,
-cross-script changes, value-only fields, sensitive content and stale results. AI
-fix offers keep `OfferOrigin::AiFix`, so accepting one never learns model text.
+local suggestion matched the quiet line (or alongside visible local fixes when
+the opt-in parallel setting is on, with overlapping AI spans dropped). It uses
+the same fast ghost model/fallback chain and bounded budget (512 tokens, 5 s)
+through a streaming cancellable request, so a proofread stops promptly when the
+focused line/suffix/app/target changes or an explicit action preempts it. The
+alignment accepts exact single-token replacements, emits them as
+`[ old → new ]` span-scoped fix chips matching the playground correction-chip
+style, and rejects token-count rewrites, no-ops, cross-script changes,
+value-only fields, sensitive content and stale results. AI fix offers keep
+`OfferOrigin::AiFix`, so accepting one never learns model text. The editor's
+inline AI grammar pass uses the same bounded proofread helper; its local chips
+stay primary in parallel mode and AI chips are merged only when non-overlapping.
 The inline ghost stays a single playground-style continuation line: regular
 weight, faint theme-tinted palette, host family/size, with no inline source pill,
 key hint or secondary line. A small badge above the caret reports `LOCAL` or `AI`
@@ -502,8 +517,12 @@ until the new result replaces it or an explicit empty result hides it, avoiding
 a blank frame between keystrokes. The external `assist.html` has no fade-in
 animation, caches the last payload/chips and only rewrites changed styles,
 badges and chips; native payload emission and `SetWindowPos` are skipped when
-the payload or physical window box is unchanged. The loop treats whole-window
-context churn as AI-reference-only. Transient UIA misses keep pending
+the payload or physical window box is unchanged. The loop records whole-window
+context churn for diagnostics only: automatic ghost/proofread no longer use it
+as reference, so a background page repaint never cancels an in-flight request
+or drops a valid AI offer; focused line, suffix, app, field target or explicit
+action changes still cancel and stale-check results. Explicit caret-menu actions
+keep opt-in window context as reference text. Transient UIA misses keep pending
 ghost/AI/proofread grace without extending it indefinitely; confirmed read-only
 icon detection uses a 300 ms hysteresis and explicit read-only evidence only.
 The external overlay is a shadowless
@@ -648,10 +667,14 @@ cannot close a freshly opened popup. The hook is suspended and the popup hidden
 before Apply injects text. Apply validates again after hiding the popup and
 fails closed if the field cannot be verified. A whole-field acceptance keeps
 the app out of incremental learning for the 30 s guard window. The native icon
-runs its busy-dot animation on a 90 ms timer only after an AI request produces
-its first token (reference-counted across overlapping requests, so cancelled
-or cold-load automatic requests do not flash) and stops the timer when hidden
-or idle. After a line-end accept, the native shell
+starts logical busy at AI request start (reference-counted across overlapping
+ghost, proofread and explicit requests), morphs smoothly between the sparkle
+and three dots over 100 ms, and holds a 180 ms minimum dwell so rapid
+cancellations never flash; consecutive requests keep the dots continuous. The
+worker uses a 20 ms timer only during the short transition/dwell and the 90 ms
+animation timer while steadily busy, stops when hidden/idle, and keeps all
+`SetBusy` work off the keyboard hook path (requests originate on worker threads;
+the icon window stays `WS_EX_NOACTIVATE`). After a line-end accept, the native shell
 verifies through UIA that the target caret advanced with the inserted text and
 sends End once only when it positively sees the text sitting after an unmoved
 caret; it never changes text. An empty field can use the clipboard as the
