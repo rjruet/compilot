@@ -256,7 +256,7 @@ dependencies = [
 
 [[package]]
 name = "lekhok-core"
-version = "0.1.38-preview"
+version = "0.1.39-preview"
 dependencies = [
  "serde",
  "serde_json",
