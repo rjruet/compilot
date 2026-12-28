@@ -82,6 +82,10 @@ const LEARN_IDLE: Duration = Duration::from_millis(700);
 /// delay and only runs when the explicit opt-in is enabled.
 const PROOFREAD_IDLE: Duration = Duration::from_millis(650);
 const PROOFREAD_MIN_INTERVAL: Duration = Duration::from_millis(1_200);
+/// Grammar/typo proofread is a single-line correction, not a rewrite. Keep its
+/// request short and cancellable so it can finish while the writer pauses.
+const PROOFREAD_MAX_TOKENS: u32 = 512;
+const PROOFREAD_TIMEOUT_SECS: u64 = 5;
 const AI_MIN_CHARS: usize = 6;
 const ASSIST_WIDTH: f64 = 450.0;
 const ASSIST_HEIGHT: f64 = 72.0;
@@ -587,17 +591,6 @@ fn shown_matches(left: &Shown, right: &Shown) -> bool {
         })
 }
 
-fn shown_has_ai_offer() -> bool {
-    state().shown.lock().ok().is_some_and(|slot| {
-        slot.as_ref().is_some_and(|shown| {
-            shown
-                .offers
-                .iter()
-                .any(|offer| matches!(offer.origin, OfferOrigin::Ai | OfferOrigin::AiFix))
-        })
-    })
-}
-
 /// Automatic AI ghost/proofread is strictly a fallback: only after the local
 /// learned/dictionary pipeline has been evaluated for the quiet line and left
 /// no visible offer.
@@ -741,6 +734,10 @@ struct AssistPrefs {
     bold: bool,
     ghost_color: String,
     accept_key: String,
+    /// Opt-in: automatic AI grammar/typo proofread runs even while local
+    /// corrections are visible. Local fixes stay primary; AI only adds
+    /// non-overlapping alternates. Off by default.
+    parallel_proofread: bool,
 }
 
 fn prefs(app: &AppHandle) -> AssistPrefs {
@@ -757,6 +754,7 @@ fn prefs(app: &AppHandle) -> AssistPrefs {
                 bold: settings.assist_bold,
                 ghost_color: settings.assist_ghost_color.clone(),
                 accept_key: settings.accept_key.clone(),
+                parallel_proofread: settings.assist_parallel_proofread,
             })
         })
         .unwrap_or(AssistPrefs {
@@ -770,6 +768,7 @@ fn prefs(app: &AppHandle) -> AssistPrefs {
             bold: false,
             ghost_color: "auto".into(),
             accept_key: "tab".into(),
+            parallel_proofread: false,
         })
 }
 
@@ -2268,6 +2267,7 @@ struct AiBusyGuard;
 impl AiBusyGuard {
     fn begin() -> Self {
         if AI_BUSY_COUNT.acquire() {
+            trace("AI busy on");
             set_caret_busy(true);
         }
         Self
@@ -2277,8 +2277,19 @@ impl AiBusyGuard {
 impl Drop for AiBusyGuard {
     fn drop(&mut self) {
         if AI_BUSY_COUNT.release() {
+            trace("AI busy off");
             set_caret_busy(false);
         }
+    }
+}
+
+/// Clears the single automatic-proofread slot even on early returns, panics,
+/// or cancellation inside the worker thread.
+struct ProofreadBusyGuard;
+
+impl Drop for ProofreadBusyGuard {
+    fn drop(&mut self) {
+        state().proofread_busy.store(false, Ordering::SeqCst);
     }
 }
 
@@ -2835,7 +2846,6 @@ pub fn start(app: &AppHandle) {
         let mut last_context = String::new();
         let mut last_window = String::new();
         let mut last_change = Instant::now();
-        let mut last_window_change = Instant::now();
         let mut stable: u32 = 0;
         let mut learn_prefix = String::new();
         let mut learn_last_line = String::new();
@@ -3246,7 +3256,6 @@ pub fn start(app: &AppHandle) {
                 last_context = field.context.clone();
                 last_window = field.window_context.clone();
                 last_change = Instant::now();
-                last_window_change = Instant::now();
                 stable = 0;
                 diag_update(|value| value.last_hide_reason = "short-line".into());
                 continue;
@@ -3290,24 +3299,15 @@ pub fn start(app: &AppHandle) {
                 }
                 if window_changed {
                     last_window = field.window_context.clone();
-                    last_window_change = Instant::now();
-                    // Whole-window context is reference text for AI only. A
-                    // window repaint must not cancel a stable local ghost or
-                    // clear a user dismissal; drop any AI offer because its
-                    // reference context changed.
-                    state().ai_cancel.store(true, Ordering::SeqCst);
-                    state().proofread_cancel.store(true, Ordering::SeqCst);
-                    if shown_has_ai_offer() {
-                        clear_offer_keep_window(&handle);
-                    }
+                    // Automatic ghost/proofread no longer use window_context
+                    // as a reference, so a background page repaint must not
+                    // cancel an in-flight request or drop a valid AI offer.
+                    // Only a changed focused line/suffix/app/target cancels.
+                    trace("window context changed; active suggestion kept");
                 }
-                diag_update(|value| {
-                    value.last_hide_reason = if edit_changed {
-                        "line-changed".into()
-                    } else {
-                        "window-context-changed".into()
-                    };
-                });
+                if edit_changed {
+                    diag_update(|value| value.last_hide_reason = "line-changed".into());
+                }
             }
             stable = stable.saturating_add(1);
             if stable < STABLE_TICKS {
@@ -3396,18 +3396,26 @@ pub fn start(app: &AppHandle) {
             // one thing phonetic mode must never show. Short lines keep only
             // the immediate learned completion probe (AI is not called here).
             if !phonetic && !short_line {
-                let ai_idle = last_change.elapsed().min(last_window_change.elapsed());
+                let ai_idle = last_change.elapsed();
                 if should_request_auto_ai(local_quiet, current_offer().is_some())
                     && !local_work_pending()
                 {
                     maybe_ai(&handle, &field, ai_idle);
                     maybe_proofread(&handle, &field, ai_idle);
-                } else if current_offer().is_some() {
-                    // Local learned/dictionary suggestion won the snapshot;
-                    // wait for an explicit action or a local miss before AI.
-                    diag_update(|value| value.ai_state = "local-first".into());
-                } else if local_work_pending() {
-                    diag_update(|value| value.ai_state = "local-resolving".into());
+                } else {
+                    // Opt-in parallel proofread: local fixes stay primary, and
+                    // AI grammar/typo chips may run beside them without
+                    // replacing a local offer. Off by default (local-first).
+                    if !local_work_pending() && prefs(&handle).parallel_proofread {
+                        maybe_proofread(&handle, &field, ai_idle);
+                    }
+                    if current_offer().is_some() {
+                        // Local learned/dictionary suggestion won the snapshot;
+                        // wait for an explicit action or a local miss before AI.
+                        diag_update(|value| value.ai_state = "local-first".into());
+                    } else if local_work_pending() {
+                        diag_update(|value| value.ai_state = "local-resolving".into());
+                    }
                 }
             }
         }
@@ -5028,6 +5036,31 @@ fn show_ai_offer(
     keep
 }
 
+fn spans_overlap(left: (usize, usize), right: (usize, usize)) -> bool {
+    left.0 < right.1 && right.0 < left.1
+}
+
+/// In optional parallel-proofread mode a local fix stays primary. Drop any AI
+/// fix whose changed span overlaps an existing non-AI offer so AI never
+/// competes with or overwrites the local correction for the same text.
+fn retain_non_overlapping_ai_fixes(existing: &[Offer], fixes: Vec<Offer>) -> Vec<Offer> {
+    let local_spans: Vec<(usize, usize)> = existing
+        .iter()
+        .filter(|offer| !matches!(offer.origin, OfferOrigin::Ai | OfferOrigin::AiFix))
+        .filter_map(|offer| changed_span_chars(&offer.base, &offer.replacement))
+        .collect();
+    if local_spans.is_empty() {
+        return fixes;
+    }
+    fixes
+        .into_iter()
+        .filter(|fix| {
+            changed_span_chars(&fix.base, &fix.replacement)
+                .is_none_or(|span| !local_spans.iter().any(|local| spans_overlap(*local, span)))
+        })
+        .collect()
+}
+
 /// Add or replace the proofreading fix alternates for the same line. Unlike
 /// the continuation offer, multiple AI fixes can coexist; replacing them
 /// never touches local offers, a local primary, or the continuation alternate.
@@ -5061,6 +5094,10 @@ fn show_ai_fixes(
                 !same_offer_line(&existing.base, &fixes[0].base)
                     || !same_offer_line(&existing.suffix, &fixes[0].suffix)
             }) {
+                return false;
+            }
+            let fixes = retain_non_overlapping_ai_fixes(&shown.offers, fixes.clone());
+            if fixes.is_empty() {
                 return false;
             }
             if shown
@@ -6264,13 +6301,13 @@ fn accepted_chunk_skip(app_id: &str) -> bool {
         && mark.at.elapsed() < Duration::from_secs(5)
 }
 
-fn ai_reference(field: &FocusedField) -> String {
+fn ai_reference_with_window(field: &FocusedField, include_window: bool) -> String {
     let mut out = String::new();
     if !field.context.trim().is_empty() {
         out.push_str("Earlier field text:\n");
         out.push_str(field.context.trim_end());
     }
-    if !field.window_context.trim().is_empty() {
+    if include_window && !field.window_context.trim().is_empty() {
         if !out.is_empty() {
             out.push_str("\n\n");
         }
@@ -6285,6 +6322,19 @@ fn ai_reference(field: &FocusedField) -> String {
         out.push_str(field.suffix.trim_start());
     }
     out
+}
+
+/// Full reference block used by explicit caret-menu actions and the Settings
+/// context preview. Window context is opt-in reference text for those actions.
+fn ai_reference(field: &FocusedField) -> String {
+    ai_reference_with_window(field, true)
+}
+
+/// Automatic ghost and grammar proofread never send visible-window text. The
+/// window repaints on dynamic pages; excluding it keeps automatic requests
+/// stable and keeps peer window text out of speculative calls.
+fn automatic_ai_reference(field: &FocusedField) -> String {
+    ai_reference_with_window(field, false)
 }
 
 /// Keep the tail of a reference string on a UTF-8 boundary. The ghost only
@@ -6438,7 +6488,7 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         return;
     }
 
-    let reference = ai_reference(field);
+    let reference = automatic_ai_reference(field);
     let policy = PrivacyPolicy::default();
     let privacy_text = if reference.is_empty() {
         field.line.clone()
@@ -6543,7 +6593,6 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     let font_style = field.font_style.clone();
     let dark = field.dark;
     let allow_replace = field.exact;
-    let window_context = field.window_context.clone();
     state().ai_cancel.store(false, Ordering::SeqCst);
     // Freeze whatever is already visible (a local ghost, fix chips, or an
     // empty slot). Pending AI never paints a placeholder or token-by-token
@@ -6582,14 +6631,15 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
     }
     std::thread::spawn(move || {
         let _worker_done = AiWorkerDone { app: app.clone() };
+        // Logical busy starts at request start (0 ms), not at first token. The
+        // native icon performs a short smooth morph and holds a minimum dwell so
+        // fast cancellations never flash. The guard stays active across model
+        // fallback candidates and releases on every exit path.
+        let _busy = AiBusyGuard::begin();
         let started = Instant::now();
         let mut first_token_ms: Option<u64> = None;
-        // Only animate the busy dots once a real token arrives. Requests that
-        // cancel during debounce/cold load never flash the icon.
-        let busy = std::cell::RefCell::new(None::<AiBusyGuard>);
         let mut stream = |_partial: &str| {
             if first_token_ms.is_none() {
-                *busy.borrow_mut() = Some(AiBusyGuard::begin());
                 first_token_ms = Some(started.elapsed().as_millis() as u64);
                 let token_ms = first_token_ms.unwrap_or(0);
                 // First-token time is diagnostics only. The visible ghost is
@@ -6610,7 +6660,6 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             &state().ai_cancel,
         );
         drop(stream);
-        drop(busy.into_inner());
         trace(format!(
             "AI done ok={} first_token={:?} total={}ms",
             result.is_some(),
@@ -6687,7 +6736,6 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             || fresh.target != target
             || !same_offer_line(&fresh.line, &base)
             || line_without_linebreaks(&fresh.suffix) != line_without_linebreaks(&suffix)
-            || fresh.window_context != window_context
         {
             diag_update(|value| value.ai_state = "stale".into());
             restore_local();
@@ -6890,11 +6938,15 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
             return;
         }
     }
-    if current_offer().is_some_and(|offer| ghost_text(&offer).1) {
+    let parallel = assist.parallel_proofread;
+    if !parallel && current_offer().is_some_and(|offer| ghost_text(&offer).1) {
         return;
     }
-    let reference = ai_reference(field);
-    let key = format!("proofread\n{}", ai_key(field, &reference));
+    let reference = automatic_ai_reference(field);
+    let key = format!(
+        "proofread|parallel={parallel}\n{}",
+        ai_key(field, &reference)
+    );
     if let Ok(last) = state().last_proofread.lock() {
         if let Some(memo) = last.as_ref() {
             if memo.key == key || memo.at.elapsed() < PROOFREAD_MIN_INTERVAL {
@@ -6902,33 +6954,35 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
             }
         }
     }
-    let local_pending = app
-        .try_state::<AppState>()
-        .and_then(|state| {
-            let engine = state.engine.lock().ok()?;
-            Some(
-                !engine
-                    .inline_corrections(
-                        &field.line,
-                        Some(&field.context),
-                        field.field_kind,
-                        Some(&field.app_id),
-                    )
-                    .is_empty(),
-            )
-        })
-        .unwrap_or(true);
-    if local_pending {
-        // Remember this snapshot as "locally blocked" so the 40 ms loop does
-        // not rescan the line/dictionary until the text or eligibility changes.
-        if let Ok(mut last) = state().last_proofread.lock() {
-            *last = Some(AiMemo {
-                at: Instant::now(),
-                key,
-            });
+    if !parallel {
+        let local_pending = app
+            .try_state::<AppState>()
+            .and_then(|state| {
+                let engine = state.engine.lock().ok()?;
+                Some(
+                    !engine
+                        .inline_corrections(
+                            &field.line,
+                            Some(&field.context),
+                            field.field_kind,
+                            Some(&field.app_id),
+                        )
+                        .is_empty(),
+                )
+            })
+            .unwrap_or(true);
+        if local_pending {
+            // Remember this snapshot as "locally blocked" so the 40 ms loop does
+            // not rescan the line/dictionary until the text or eligibility changes.
+            if let Ok(mut last) = state().last_proofread.lock() {
+                *last = Some(AiMemo {
+                    at: Instant::now(),
+                    key,
+                });
+            }
+            diag_update(|value| value.proofread_state = "local-pending".into());
+            return;
         }
-        diag_update(|value| value.proofread_state = "local-pending".into());
-        return;
     }
     let focus_chars = field.line.chars().count() + field.context.chars().count();
     if focus_chars < AI_MIN_CHARS || app_disabled(app, &field.app_id) {
@@ -6980,19 +7034,28 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
     let font_px = field.font_px;
     let font_style = field.font_style.clone();
     let dark = field.dark;
-    let window_context = field.window_context.clone();
     state().proofread_cancel.store(false, Ordering::SeqCst);
     let prompt_reference = tail_chars(&reference, GHOST_CONTEXT_CHARS).to_string();
     diag_update(|value| value.proofread_state = "requesting".into());
     std::thread::spawn(move || {
+        let _done = ProofreadBusyGuard;
+        // Proofread now shows the same 0 ms logical busy state as the ghost;
+        // the native icon fades smoothly and holds its minimum dwell.
+        let _busy = AiBusyGuard::begin();
         let request = AiActionRequest {
             action: AiAction::Grammar,
             text: base.clone(),
             context: (!prompt_reference.trim().is_empty()).then_some(prompt_reference),
             instruction: None,
         };
-        let result = run_caret_ai_background(&app, &request).ok();
-        state().proofread_busy.store(false, Ordering::SeqCst);
+        let started = Instant::now();
+        let result = run_proofread_ai(&app, &request, local, &state().proofread_cancel).ok();
+        trace(format!(
+            "proofread AI done ok={} cancelled={} total={}ms",
+            result.is_some(),
+            state().proofread_cancel.load(Ordering::SeqCst),
+            started.elapsed().as_millis()
+        ));
         if state().proofread_cancel.load(Ordering::SeqCst) {
             diag_update(|value| value.proofread_state = "cancelled".into());
             return;
@@ -7023,7 +7086,6 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
             || fresh.target != target
             || !same_offer_line(&fresh.line, &base)
             || line_without_linebreaks(&fresh.suffix) != line_without_linebreaks(&suffix)
-            || fresh.window_context != window_context
         {
             diag_update(|value| value.proofread_state = "stale".into());
             return;
@@ -8128,6 +8190,136 @@ pub(crate) fn run_caret_ai_background(
 ) -> Result<String, ai::AiError> {
     let local = assist_ai_source_is_local(app);
     run_caret_ai_with_source(app, request, local, false)
+}
+
+/// Dedicated fast grammar/typo proofread lane. Uses the same bounded ghost
+/// budget (512 tokens, 5 s), model fallback chain, and cancellation flag so a
+/// proofread returns quickly, stops as soon as the field changes, and shares
+/// the provider cooldown state with the ghost. Explicit caret-menu actions
+/// still use the configured model and full budget via `run_caret_ai`.
+pub(crate) fn run_proofread_ai(
+    app: &AppHandle,
+    request: &AiActionRequest,
+    local: bool,
+    cancel: &AtomicBool,
+) -> Result<String, ai::AiError> {
+    if local {
+        let runtime = app
+            .try_state::<std::sync::Arc<crate::local_model::LocalModelRuntime>>()
+            .ok_or_else(|| {
+                ai::AiError::InvalidConfig("Local model runtime is unavailable.".into())
+            })?;
+        if EXPLICIT_AI_ACTIVE.load(Ordering::SeqCst) > 0 {
+            return Err(ai::AiError::Upstream(
+                "Local model is serving an explicit user action.".into(),
+            ));
+        }
+        let result = runtime
+            .run_streaming_with_limit(request, PROOFREAD_MAX_TOKENS as usize, &mut |_| {}, cancel)
+            .map_err(|error| ai::AiError::Upstream(format!("Local model: {error}")))?;
+        let text = crate::local_model::clean_local_output(&result.text);
+        if text.trim().is_empty() {
+            return Err(ai::AiError::EmptyResponse {
+                reason: ai::EmptyReason::Empty,
+                message: "The local model returned no text.".into(),
+            });
+        }
+        return Ok(text);
+    }
+    let mut config = crate::load_ai_config(app);
+    if !config.enabled {
+        return Err(ai::AiError::Disabled);
+    }
+    if config.active_model().trim().is_empty() {
+        return Err(ai::AiError::MissingModel);
+    }
+    let key = read_ai_key().unwrap_or_default();
+    if key.trim().is_empty() && !ai::endpoint_accepts_keyless(&config) {
+        return Err(ai::AiError::MissingKey);
+    }
+    let mut base_call = config.clone();
+    base_call.max_tokens = base_call.max_tokens.min(PROOFREAD_MAX_TOKENS);
+    base_call.timeout_secs = base_call.timeout_secs.min(PROOFREAD_TIMEOUT_SECS);
+    let mut candidates = Vec::new();
+    for model in ghost_model_chain(&config) {
+        let mut candidate = base_call.clone();
+        if candidate.provider == AiProvider::OpenCode && candidate.opencode_lane == OpenCodeLane::Go
+        {
+            candidate.opencode_go_model = model;
+        }
+        candidates.push(candidate);
+    }
+    if candidates.is_empty() {
+        return Err(ai::AiError::MissingModel);
+    }
+    let mut counted = false;
+    let mut last_error: Option<ai::AiError> = None;
+    'models: for candidate in &candidates {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(ai::AiError::Cancelled);
+        }
+        if ai_ghost_blocked(candidate) {
+            continue;
+        }
+        if let Err(error) = ai::prepare(candidate, &key, request) {
+            trace(format!("proofread AI prepare failed: {error}"));
+            if let Some(duration) = ai_ghost_failure_duration(&error) {
+                block_ai_ghost(candidate, duration);
+                if error.is_auth() || error.is_quota() {
+                    block_ai_ghost_all(&candidates, duration);
+                    last_error = Some(error);
+                    break 'models;
+                }
+            }
+            last_error = Some(error);
+            continue 'models;
+        }
+        if !counted {
+            config.begin_request(unix_now())?;
+            counted = true;
+        }
+        trace(format!(
+            "proofread AI request model={:?} max_tokens={} timeout={}s chars={}",
+            candidate.active_model(),
+            candidate.max_tokens,
+            candidate.timeout_secs,
+            request.text.chars().count()
+        ));
+        let mut stream = |_piece: &str| {};
+        match ai::execute_streaming_ghost(candidate, &key, request, &mut stream, cancel) {
+            Ok(result) if !result.text.trim().is_empty() => {
+                clear_ai_ghost_block(candidate);
+                let _ = save_ai_config(app, &config);
+                return Ok(result.text);
+            }
+            Ok(_) => {
+                last_error = Some(ai::AiError::EmptyResponse {
+                    reason: ai::EmptyReason::Empty,
+                    message: "The model returned no text.".into(),
+                });
+                continue 'models;
+            }
+            Err(error) => {
+                trace(format!("proofread AI failed: {error}"));
+                if matches!(error, ai::AiError::Cancelled) || cancel.load(Ordering::SeqCst) {
+                    return Err(ai::AiError::Cancelled);
+                }
+                if let Some(duration) = ai_ghost_failure_duration(&error) {
+                    block_ai_ghost(candidate, duration);
+                    if error.is_auth() || error.is_quota() {
+                        block_ai_ghost_all(&candidates, duration);
+                        last_error = Some(error);
+                        break 'models;
+                    }
+                }
+                last_error = Some(error);
+                continue 'models;
+            }
+        }
+    }
+    Err(last_error.unwrap_or(ai::AiError::Upstream(
+        "Proofread paused after a recent provider failure.".into(),
+    )))
 }
 
 /// Independent meaning/translation AI fallback (separate from the ghost's
@@ -13084,20 +13276,20 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 mod tests {
     use super::{
         accepted_chunk_skip, accepted_line_guard, accepted_line_matches, ai_ghost_failure_duration,
-        ai_reference, assist_instruction, binding_id, bound_clipboard_text, bound_menu_text,
-        caret_icon_anchor, caret_instruction, caret_is_continuation, caret_stuck_before_insert,
-        change_label, changed_span_chars, clamp_continuation, classify_field_text,
-        clipboard_fallback_allowed, field_matches_pending, finished_word_offer_with,
-        first_word_offer, font_px_from_points, ghost_char_limit, ghost_fingerprint,
-        ghost_mode_label, ghost_model_chain, ghost_paint_idle, ghost_text, is_learnable_text,
-        language_from_name, last_finished_sentence, layout_chip_boxes, learning_candidate,
-        learning_delta, line_without_linebreaks, local_accept_learning_text, local_ai_delay,
-        match_completion_case, menu_action_can_apply, menu_field_from_surface, menu_target_lost,
-        merge_ai, merge_ai_offer, merge_field_extension, normalize_key_choice, normalize_theme,
-        offer_matches_line, preceding_value_context, prose_has_sensitive_data,
+        ai_reference, assist_instruction, automatic_ai_reference, binding_id, bound_clipboard_text,
+        bound_menu_text, caret_icon_anchor, caret_instruction, caret_is_continuation,
+        caret_stuck_before_insert, change_label, changed_span_chars, clamp_continuation,
+        classify_field_text, clipboard_fallback_allowed, field_matches_pending,
+        finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
+        ghost_fingerprint, ghost_mode_label, ghost_model_chain, ghost_paint_idle, ghost_text,
+        is_learnable_text, language_from_name, last_finished_sentence, layout_chip_boxes,
+        learning_candidate, learning_delta, line_without_linebreaks, local_accept_learning_text,
+        local_ai_delay, match_completion_case, menu_action_can_apply, menu_field_from_surface,
+        menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension, normalize_key_choice,
+        normalize_theme, offer_matches_line, preceding_value_context, prose_has_sensitive_data,
         read_only_should_hide, replacement_plan, resolve_writable,
-        resolve_writable_with_active_edit, same_offer_line, sanitize_font_family,
-        sanitize_font_weight, short_completion_probe, should_request_auto_ai,
+        resolve_writable_with_active_edit, retain_non_overlapping_ai_fixes, same_offer_line,
+        sanitize_font_family, sanitize_font_weight, short_completion_probe, should_request_auto_ai,
         should_start_auto_local_ai, should_stop_ai_fallback, shown_matches, style_for_app,
         tail_chars, trailing_completion_prefix, AiOfferOutcome, BusyCounter, CaretSurface, Dpi,
         ExplicitAiGuard, FocusedField, FontStyle, GhostMetrics, GhostPhase, KeyBinding, Offer,
@@ -13566,6 +13758,94 @@ mod tests {
         assert!(reference.contains("Earlier paragraph"));
         assert!(reference.contains("Quoted thread text"));
         assert!(!reference.contains("Please review"));
+    }
+
+    #[test]
+    fn automatic_reference_excludes_window_context() {
+        let field = FocusedField {
+            line: "Please review".into(),
+            selection: None,
+            context: "Earlier paragraph".into(),
+            window_context: "Quoted thread text".into(),
+            suffix: String::new(),
+            whole_text: None,
+            whole_text_too_long: false,
+            caret: None,
+            target: 1,
+            app_id: "notepad".into(),
+            window_title: String::new(),
+            field_kind: FieldKind::Normal,
+            font_px: 15.0,
+            font_style: FontStyle::default(),
+            dark: false,
+            writable: true,
+            exact: true,
+        };
+        let automatic = automatic_ai_reference(&field);
+        assert!(automatic.contains("Earlier paragraph"));
+        assert!(!automatic.contains("Quoted thread text"));
+        assert!(!automatic.contains("Please review"));
+        // Explicit caret-menu actions and the Settings preview keep opt-in
+        // window context as reference text.
+        assert!(ai_reference(&field).contains("Quoted thread text"));
+    }
+
+    #[test]
+    fn parallel_proofread_keeps_local_fixes_and_drops_overlapping_ai_only() {
+        let local = offer("teh cat sat", "the cat sat");
+        let overlapping =
+            super::proofread_offers("teh cat sat", "", "the cat sat", true, "notepad", 1);
+        let separate =
+            super::proofread_offers("teh cat sat", "", "teh cat set", true, "notepad", 1);
+        assert_eq!(overlapping.len(), 1);
+        assert_eq!(separate.len(), 1);
+        assert!(
+            retain_non_overlapping_ai_fixes(std::slice::from_ref(&local), overlapping).is_empty()
+        );
+        let kept = retain_non_overlapping_ai_fixes(&[local], separate);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].replacement, "teh cat set");
+    }
+
+    #[test]
+    fn busy_starts_at_request_begin_and_window_repaints_do_not_cancel() {
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        let production = &source[..source.rfind("mod tests {").unwrap_or(source.len())];
+        // Window-context-only repaint must not cancel in-flight ghost/proofread.
+        let window_block = source
+            .split("if window_changed {")
+            .nth(1)
+            .expect("window_changed block");
+        let window_block = &window_block[..window_block.len().min(600)];
+        assert!(!window_block.contains("ai_cancel"));
+        assert!(!window_block.contains("proofread_cancel"));
+        assert!(!window_block.contains("clear_offer_keep_window"));
+        assert!(!production.contains("fresh.window_context !="));
+        assert!(production.contains("window context changed; active suggestion kept"));
+        // Busy guard begins before the model call starts in both lanes.
+        let ai_stack = source
+            .split("fn maybe_ai_with(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn maybe_proofread(").next())
+            .expect("maybe_ai_with body");
+        let guard_at = ai_stack
+            .find("let _busy = AiBusyGuard::begin();")
+            .expect("ghost busy guard");
+        let run_at = ai_stack.find("let result = run_ai(").expect("ghost run_ai");
+        assert!(guard_at < run_at);
+        let proof_stack = source
+            .split("fn maybe_proofread(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn assist_instruction(").next())
+            .expect("maybe_proofread body");
+        let proof_guard = proof_stack
+            .find("let _busy = AiBusyGuard::begin();")
+            .expect("proofread busy guard");
+        let proof_call = proof_stack
+            .find("run_proofread_ai(")
+            .expect("proofread fast call");
+        assert!(proof_guard < proof_call);
+        assert!(proof_stack.contains("ProofreadBusyGuard"));
     }
 
     #[test]
@@ -15153,7 +15433,11 @@ mod tests {
         assert!(source.contains("run_caret_ai_with_source(app, request, local, true)"));
         assert!(source.contains("run_caret_ai_with_source(app, request, local, false)"));
         assert!(source.contains("run_meaning_ai"));
-        assert!(source.contains("run_caret_ai_background(&app, &request)"));
+        assert!(
+            source.contains("run_proofread_ai(&app, &request, local, &state().proofread_cancel)")
+        );
+        assert!(source.contains("run_streaming_with_limit("));
+        assert!(source.contains("execute_streaming_ghost(candidate, &key, request"));
         assert!(source.contains("let _explicit = ExplicitAiGuard::begin();"));
         assert!(source.contains("offer_matches_line(&offer, &line, &suffix)"));
         assert!(source.contains("if same_visible {"));

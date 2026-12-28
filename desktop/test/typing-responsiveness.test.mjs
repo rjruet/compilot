@@ -53,7 +53,7 @@ test("composition, idle timers and AI checks cannot interrupt typing", () => {
   assert.match(main, /"compositionend"/);
   assert.match(main, /if \(compositionActive \|\| document\.hidden\) return;/);
   assert.match(main, /function scheduleAutoAiInline/);
-  assert.match(main, /if \(inlineLocal\.length > 0\) return;/);
+  assert.match(main, /if \(inlineLocal\.length > 0 && !assistParallelProofread\.checked\) return;/);
   assert.match(main, /if \(editor\.value !== value \|\| document\.activeElement !== editor\) return;/);
   assert.match(main, /const INLINE_LOCAL_IDLE_MS = 80;/);
   assert.match(main, /const INLINE_AI_IDLE_MS = 1800;/);
@@ -64,7 +64,8 @@ test("composition, idle timers and AI checks cannot interrupt typing", () => {
   assert.doesNotMatch(scheduleInline, /inlineAiTimer = window\.setTimeout/);
   assert.match(scheduleInline, /document\.hidden \|\| compositionActive/);
   assert.match(scheduleInline, /document\.activeElement !== editor/);
-  // AI must not be scheduled at the same time as local corrections.
+  // AI waits for the local result; default local-first skips AI while local
+  // fixes exist, and opt-in parallel still keeps local fixes primary.
   const localStart = main.indexOf("async function runLocalInline");
   const localEnd = main.indexOf("interface TextToken", localStart);
   const local = main.slice(localStart, localEnd);
