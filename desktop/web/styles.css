@@ -764,7 +764,7 @@ textarea#editor::placeholder { color: var(--placeholder); }
 .field { display: flex; flex-direction: column; gap: 7px; font-size: 12px; color: var(--muted); min-width: 0; }
 .field output { color: var(--text); font-variant-numeric: tabular-nums; }
 
-select, input[type="text"], input[type="password"], input[type="number"] {
+select, input[type="text"], input[type="search"], input[type="password"], input[type="number"], textarea {
   appearance: none;
   width: 100%;
   background: var(--field-bg);
@@ -777,8 +777,67 @@ select, input[type="text"], input[type="password"], input[type="number"] {
   outline: none;
 }
 
-select:focus, input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:focus {
+textarea {
+  resize: vertical;
+}
+
+select::placeholder, input::placeholder, textarea::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
+}
+
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+select:focus, input[type="text"]:focus, input[type="search"]:focus, input[type="password"]:focus, input[type="number"]:focus, textarea:focus {
   border-color: var(--focus-border);
+}
+
+.search-field {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.search-field input {
+  padding-right: 34px;
+}
+
+.search-clear {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.search-clear:hover {
+  background: var(--button-hover);
+  color: var(--text);
+}
+
+.search-clear:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 1px;
+}
+
+.search-clear[hidden] {
+  display: none;
 }
 
 input[type="range"] {
@@ -815,19 +874,30 @@ input[type="range"]::-webkit-slider-thumb {
 
 .pause-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-button.ghost {
-  background: var(--button-bg);
-  color: var(--button-text);
+button.ghost,
+button.primary {
   border: 1px solid var(--line);
   border-radius: 9px;
   padding: 7px 12px;
   font: inherit;
   font-size: 12px;
+  line-height: 1.25;
   cursor: pointer;
 }
 
+button.ghost {
+  background: var(--button-bg);
+  color: var(--button-text);
+}
+
 button.ghost:hover { border-color: var(--focus-border); background: var(--button-hover); }
-button.ghost:active { transform: translateY(1px); }
+button.ghost:active,
+button.primary:active { transform: translateY(1px); }
+button.ghost:focus-visible,
+button.primary:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 2px;
+}
 
 .offline-badge {
   font-size: 11px;
@@ -1175,18 +1245,30 @@ body[data-window="bar"] .bar-context { display: none; }
 .bar-select {
   width: auto;
   min-width: 104px;
+  cursor: pointer;
+}
+
+.bar-select:focus-visible {
+  border-color: var(--focus-border);
+  outline: 2px solid var(--focus-border);
+  outline-offset: 1px;
+}
+
+body[data-window="bar"] .bar-select {
   height: 32px;
   padding: 0 10px;
   border: 0;
   border-radius: 8px;
-  background: #f8fafc;
-  color: #0f172a;
+  background: var(--bar-input-bg);
+  color: var(--bar-input-text);
   font: 600 13px/1 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  cursor: pointer;
   outline: none;
 }
 
-.bar-select:focus-visible { box-shadow: 0 0 0 2px var(--bar-focus); }
+body[data-window="bar"] .bar-select:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--bar-focus);
+}
 
 /* The bar carries language + Bengali board in one picker. Cap the width so the
    three long labels still leave room for the mic and power controls. */
@@ -3160,10 +3242,10 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
 .shortcut-category {
   text-align: left;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
-  color: var(--ink);
+  color: var(--text);
   font: inherit;
   cursor: pointer;
 }
@@ -3180,14 +3262,14 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
   align-items: center;
   margin-bottom: 10px;
 }
-.shortcut-toolbar input[type="search"] {
+.shortcut-toolbar .search-field {
   flex: 1 1 220px;
   min-width: 160px;
 }
 .shortcut-table-wrap {
   overflow: auto;
   max-height: 460px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
 }
@@ -3200,13 +3282,13 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
 .shortcut-table td {
   text-align: left;
   padding: 7px 9px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
 .shortcut-table th {
   position: sticky;
   top: 0;
-  background: var(--surface-strong, var(--surface));
+  background: var(--surface);
   font-weight: 600;
 }
 .shortcut-table td strong { display: block; }
@@ -3221,13 +3303,13 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
 }
 .shortcut-status-forced,
 .shortcut-status-local-only,
-.shortcut-status-fallback { color: var(--warn, #92400e); }
+.shortcut-status-fallback { color: var(--amber); }
 .shortcut-status-disabled,
 .shortcut-status-unavailable { color: var(--muted); }
 .shortcut-editor {
   margin-top: 12px;
   padding: 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
 }
@@ -3238,8 +3320,8 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
   gap: 5px;
   font-size: 12px;
 }
-[data-tone="error"] { color: var(--danger, #b91c1c); }
-[data-tone="warn"] { color: var(--warn, #92400e); }
+[data-tone="error"] { color: var(--danger); }
+[data-tone="warn"] { color: var(--amber); }
 @media (max-width: 720px) {
   .shortcut-workspace { grid-template-columns: 1fr; }
   .shortcut-categories { flex-direction: row; flex-wrap: wrap; }

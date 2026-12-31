@@ -658,7 +658,10 @@ repository:
   names, control labels, helper text and options, highlights matches in the
   sidebar, and jumps to and briefly highlights the control; `Ctrl+F` focuses
   search and `Esc` clears it before closing Settings. All controls keep their
-  existing behavior and IDs.
+  existing behavior and IDs. Buttons, search fields and their clear buttons,
+  selects, textareas and the shortcut workspace all use the active theme's
+  tokens across the six desktop themes; the floating bar keeps its own bar
+  tokens.
 - **Responsive typing with correction priority.** Ghost prediction, grammar
   checks, typo checks and chip rendering never run synchronously on a
   keystroke: input hides stale visuals immediately, prediction is coalesced

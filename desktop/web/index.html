@@ -802,10 +802,13 @@
                   encrypted at rest with Windows DPAPI.
                 </p>
                 <p class="profile-path" id="learnedDataProfilePath">profile not configured</p>
-                <div class="row">
-                  <input id="learnedDataSearch" type="search" placeholder="Search learned words, phrases, corrections…" aria-label="Search learned data" />
+                <div class="row learned-data-actions">
+                  <div class="search-field">
+                    <input id="learnedDataSearch" type="search" placeholder="Search learned words, phrases, corrections…" aria-label="Search learned data" autocomplete="off" spellcheck="false" />
+                    <button class="search-clear" id="learnedDataSearchClear" type="button" aria-label="Clear learned data search" hidden>&times;</button>
+                  </div>
                   <button class="ghost" id="learnedDataRefresh" type="button">Refresh</button>
-          <button class="primary" id="learnedDataCleanCorrect" type="button">Clean &amp; correct learned data</button>
+                  <button class="ghost primary" id="learnedDataCleanCorrect" type="button">Clean &amp; correct learned data</button>
                 </div>
                 <div class="learned-repair-panel" id="learnedRepairPanel" hidden>
                   <div class="sheet-section-head">
@@ -817,7 +820,7 @@
                   </p>
                   <div class="learned-data-list" id="learnedRepairList"></div>
                   <div class="row">
-                    <button class="primary" id="learnedRepairApply" type="button">Apply clean &amp; correct</button>
+                    <button class="ghost primary" id="learnedRepairApply" type="button">Apply clean &amp; correct</button>
                     <button class="ghost" id="learnedRepairCancel" type="button">Cancel</button>
                     <button class="ghost" id="learnedRepairRestore" type="button" hidden>Restore last backup</button>
                   </div>
@@ -847,7 +850,10 @@
                 <aside class="shortcut-categories" id="shortcutCategoryMenu" role="tablist" aria-label="Shortcut categories"></aside>
                 <div class="shortcut-main">
                   <div class="shortcut-toolbar">
-                    <input id="shortcutTableSearch" type="search" placeholder="Search shortcuts, actions, keys..." spellcheck="false" aria-label="Search keyboard shortcuts" />
+                    <div class="search-field">
+                      <input id="shortcutTableSearch" type="search" placeholder="Search shortcuts, actions, keys..." spellcheck="false" aria-label="Search keyboard shortcuts" autocomplete="off" />
+                      <button class="search-clear" id="shortcutSearchClear" type="button" aria-label="Clear shortcut search" hidden>&times;</button>
+                    </div>
                     <select id="shortcutStatusFilter" class="bar-select" aria-label="Filter shortcuts by status">
                       <option value="all">All statuses</option>
                       <option value="active">Active</option>
