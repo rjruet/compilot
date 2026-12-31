@@ -130,8 +130,11 @@ const GHOST_LONG: usize = 900;
 /// line plus the writer's chosen continuation length.
 const GHOST_MAX_TOKENS: u32 = 512;
 
-/// Token budget for one correction-aware ghost answer: enough to restate the
-/// corrected line plus the chosen continuation length, never a paragraph.
+/// Local-model token budget for one correction-aware ghost answer: enough to
+/// restate the corrected line plus the chosen continuation length, never a
+/// paragraph. Cloud endpoints keep the full `GHOST_MAX_TOKENS` ceiling because
+/// reasoning models can spend a small budget before returning visible text
+/// (live 2026-12-31: 63 tokens gave an empty TokenLimit answer).
 fn ghost_token_budget(base: &str, length: &str) -> u32 {
     let continuation = match length {
         "short" => 16,
@@ -142,8 +145,9 @@ fn ghost_token_budget(base: &str, length: &str) -> u32 {
     (echo + continuation).clamp(32, GHOST_MAX_TOKENS)
 }
 
-/// Budget for a proofread/assist answer: the echoed corrected line plus a
-/// small margin, bounded by `PROOFREAD_MAX_TOKENS`.
+/// Local-model budget for a proofread/assist answer: the echoed corrected
+/// line plus a small margin. Cloud endpoints keep `PROOFREAD_MAX_TOKENS` for
+/// the same reasoning-budget reason as the ghost.
 fn proofread_token_budget(text: &str) -> u32 {
     let echo = ((text.chars().count() + 2) / 3) as u32 + 32;
     echo.clamp(96, PROOFREAD_MAX_TOKENS)
@@ -1611,6 +1615,26 @@ pub(crate) fn trace_meaning(message: impl AsRef<str>) {
     trace(format!("meaning {}", message.as_ref()));
 }
 
+/// True while an accept worker is deleting/retyping in the target field. The
+/// assist loop skips intermediate text so it cannot spawn AI/local suggestions
+/// on half-deleted text or learn it.
+static ACCEPTING: AtomicBool = AtomicBool::new(false);
+
+struct AcceptingGuard;
+
+impl AcceptingGuard {
+    fn begin() -> Self {
+        ACCEPTING.store(true, Ordering::SeqCst);
+        AcceptingGuard
+    }
+}
+
+impl Drop for AcceptingGuard {
+    fn drop(&mut self) {
+        ACCEPTING.store(false, Ordering::SeqCst);
+    }
+}
+
 fn state() -> &'static AssistState {
     STATE.get_or_init(|| AssistState {
         shown: Mutex::new(None),
@@ -2881,6 +2905,13 @@ pub fn start(app: &AppHandle) {
         let mut last_valid_pid: Option<u32> = None;
         loop {
             std::thread::sleep(adaptive_tick);
+            // An accept worker is rewriting the focused field right now.
+            // Intermediate delete/paste states must not feed local/AI offers
+            // or learning; the final line is read on the next tick.
+            if ACCEPTING.load(Ordering::SeqCst) {
+                adaptive_tick = TICK;
+                continue;
+            }
             if !assist_enabled(&handle) {
                 if learn_dirty {
                     flush_learned_profile(&handle);
@@ -8366,9 +8397,7 @@ pub(crate) fn run_proofread_ai(
         return Err(ai::AiError::MissingKey);
     }
     let mut base_call = config.clone();
-    base_call.max_tokens = base_call
-        .max_tokens
-        .min(proofread_token_budget(&request.text));
+    base_call.max_tokens = base_call.max_tokens.min(PROOFREAD_MAX_TOKENS);
     base_call.timeout_secs = base_call.timeout_secs.min(PROOFREAD_TIMEOUT_SECS);
     let mut candidates = Vec::new();
     for model in ghost_model_chain(&config) {
@@ -8709,7 +8738,7 @@ fn run_ai(
         return None;
     }
     let mut base_call = config.clone();
-    base_call.max_tokens = base_call.max_tokens.min(ghost_token_budget(base, length));
+    base_call.max_tokens = base_call.max_tokens.min(GHOST_MAX_TOKENS);
     base_call.timeout_secs = base_call.timeout_secs.min(GHOST_TIMEOUT_SECS);
     let mut candidates = Vec::new();
     for model in ghost_model_chain(&config) {
@@ -13247,8 +13276,11 @@ fn apply_offer(app: &AppHandle, offer: &Offer) -> bool {
             whole_field: false,
         });
     }
+    // Freeze offer/AI polling on the intermediate field text while the
+    // delete-and-insert sequence runs; the guard clears on every exit path.
+    let _accepting = AcceptingGuard::begin();
     if backspaces > 0 {
-        if let Err(error) = send_backspaces(backspaces) {
+        if let Err(error) = delete_for_accept(backspaces, offer) {
             // Inserting now would leave the old and the new spelling side by
             // side. Keep the line as it was; the next Tab can try again.
             trace(format!("backspaces failed: {error}"));
@@ -13507,6 +13539,80 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
     Err("OS-wide assist is implemented on Windows only.".to_string())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeleteProgress {
+    Applied,
+    Pending,
+    OverDeleted,
+    Stalled,
+}
+
+fn delete_progress(current: usize, want: usize, timed_out: bool) -> DeleteProgress {
+    if current == want {
+        DeleteProgress::Applied
+    } else if current < want {
+        DeleteProgress::OverDeleted
+    } else if timed_out {
+        DeleteProgress::Stalled
+    } else {
+        DeleteProgress::Pending
+    }
+}
+
+/// Delete `backspaces` characters before typing the replacement. Some hosts
+/// (Windows 11 Notepad) apply a rapid burst of synthetic Backspaces slowly
+/// and drop part of it when a clipboard paste follows immediately, which left
+/// mixed old/new text. Send small chunks and wait for UIA to show each chunk
+/// applied before sending the next; nothing is inserted unless the field
+/// reaches the expected length.
+fn delete_for_accept(backspaces: usize, offer: &Offer) -> Result<(), String> {
+    if backspaces == 0 {
+        return Ok(());
+    }
+    let base_chars = offer.base.chars().count();
+    let expected = base_chars.saturating_sub(backspaces);
+    let mut remaining = backspaces;
+    while remaining > 0 {
+        let chunk = remaining.min(3);
+        send_backspaces(chunk)?;
+        remaining -= chunk;
+        let want = expected + remaining;
+        let deadline = Instant::now() + Duration::from_millis(1_200);
+        let mut unreadable = false;
+        loop {
+            std::thread::sleep(Duration::from_millis(25));
+            let Some(field) = read_focused_field() else {
+                unreadable = true;
+                break;
+            };
+            if field.app_id != offer.app_id || (offer.target != 0 && field.target != offer.target) {
+                return Err("focus moved while deleting".to_string());
+            }
+            let current = field.line.chars().count();
+            let timed_out = Instant::now() >= deadline;
+            match delete_progress(current, want, timed_out) {
+                DeleteProgress::Applied => break,
+                DeleteProgress::OverDeleted => {
+                    return Err(format!(
+                        "field deleted past the expected length ({current} < {want})"
+                    ));
+                }
+                DeleteProgress::Stalled => {
+                    return Err(format!(
+                        "delete chunk not applied in time (field_chars={current}, expected={want})"
+                    ));
+                }
+                DeleteProgress::Pending => {}
+            }
+        }
+        if unreadable {
+            // No readable pattern: allow a short settle delay per chunk.
+            std::thread::sleep(Duration::from_millis(35));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -13514,20 +13620,21 @@ mod tests {
         ai_reference, analyze_assist, assist_instruction, automatic_ai_reference, binding_id,
         bound_clipboard_text, bound_menu_text, caret_icon_anchor, caret_instruction,
         caret_is_continuation, caret_stuck_before_insert, change_label, changed_span_chars,
-        clamp_continuation, classify_field_text, clipboard_fallback_allowed, field_matches_pending,
-        finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
-        ghost_fingerprint, ghost_mode_label, ghost_model_chain, ghost_paint_idle, ghost_text,
-        ghost_token_budget, is_learnable_text, language_from_name, last_finished_sentence,
-        layout_chip_boxes, learning_candidate, learning_delta, line_without_linebreaks,
-        local_accept_learning_text, local_ai_delay, match_completion_case, menu_action_can_apply,
-        menu_field_from_surface, menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension,
-        normalize_key_choice, normalize_theme, offer_matches_line, preceding_value_context,
-        proofread_token_budget, prose_has_sensitive_data, read_only_should_hide, replacement_plan,
-        resolve_writable, resolve_writable_with_active_edit, retain_non_overlapping_ai_fixes,
-        same_offer_line, sanitize_font_family, sanitize_font_weight, short_completion_probe,
-        should_request_auto_ai, should_start_auto_local_ai, should_stop_ai_fallback, shown_matches,
-        style_for_app, tail_chars, trailing_completion_prefix, AiOfferOutcome, BusyCounter,
-        CaretSurface, Dpi, ExplicitAiGuard, FocusedField, FontStyle, GhostMetrics, GhostPhase,
+        clamp_continuation, classify_field_text, clipboard_fallback_allowed, delete_progress,
+        field_matches_pending, finished_word_offer_with, first_word_offer, font_px_from_points,
+        ghost_char_limit, ghost_fingerprint, ghost_mode_label, ghost_model_chain, ghost_paint_idle,
+        ghost_text, ghost_token_budget, is_learnable_text, language_from_name,
+        last_finished_sentence, layout_chip_boxes, learning_candidate, learning_delta,
+        line_without_linebreaks, local_accept_learning_text, local_ai_delay, match_completion_case,
+        menu_action_can_apply, menu_field_from_surface, menu_target_lost, merge_ai, merge_ai_offer,
+        merge_field_extension, normalize_key_choice, normalize_theme, offer_matches_line,
+        preceding_value_context, proofread_token_budget, prose_has_sensitive_data,
+        read_only_should_hide, replacement_plan, resolve_writable,
+        resolve_writable_with_active_edit, retain_non_overlapping_ai_fixes, same_offer_line,
+        sanitize_font_family, sanitize_font_weight, short_completion_probe, should_request_auto_ai,
+        should_start_auto_local_ai, should_stop_ai_fallback, shown_matches, style_for_app,
+        tail_chars, trailing_completion_prefix, AiOfferOutcome, BusyCounter, CaretSurface,
+        DeleteProgress, Dpi, ExplicitAiGuard, FocusedField, FontStyle, GhostMetrics, GhostPhase,
         KeyBinding, Offer, OfferOrigin, PendingMenuAction, PendingMenuResult, Point,
         WritableEvidence, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES,
         DISMISS_KEY_CHOICES, GHOST_GO_MODEL, GHOST_MAX_TOKENS, MAX_LINE_CHARS,
@@ -14396,6 +14503,32 @@ mod tests {
     }
 
     #[test]
+    fn delete_progress_classifies_partial_chunks_without_resending_blindly() {
+        // A chunk is only complete when the field reaches the expected length
+        // for the chunk just sent; anything shorter is over-deletion, anything
+        // longer is still pending until the per-chunk timeout marks it stalled.
+        assert_eq!(delete_progress(20, 20, false), DeleteProgress::Applied);
+        assert_eq!(delete_progress(23, 20, false), DeleteProgress::Pending);
+        assert_eq!(delete_progress(23, 20, true), DeleteProgress::Stalled);
+        assert_eq!(delete_progress(18, 20, false), DeleteProgress::OverDeleted);
+        assert_eq!(delete_progress(3, 3, true), DeleteProgress::Applied);
+    }
+
+    #[test]
+    fn accept_pauses_assist_reads_and_deletes_in_verified_chunks() {
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        assert!(source.contains("if ACCEPTING.load(Ordering::SeqCst) {"));
+        assert!(source.contains("let _accepting = AcceptingGuard::begin();"));
+        let delete = source
+            .split("fn delete_for_accept(")
+            .nth(1)
+            .and_then(|rest| rest.split("\n#[cfg(test)]").next())
+            .expect("delete_for_accept body");
+        assert!(delete.contains("let chunk = remaining.min(3);"));
+        assert!(delete.contains("delete_progress(current, want, timed_out)"));
+    }
+
+    #[test]
     fn assist_token_budgets_are_bounded_and_length_aware() {
         let short = ghost_token_budget("The report is", "short");
         let medium = ghost_token_budget("The report is", "medium");
@@ -14408,6 +14541,16 @@ mod tests {
         assert_eq!(
             proofread_token_budget(&"a".repeat(4000)),
             PROOFREAD_MAX_TOKENS
+        );
+
+        // Cloud requests keep the reasoning-safe ceilings; only local packs
+        // use the line-sized budgets.
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        assert!(source.contains(".min(GHOST_MAX_TOKENS)"));
+        assert!(source.contains(".min(PROOFREAD_MAX_TOKENS)"));
+        assert!(source.contains("let local_tokens = ghost_token_budget(base, length);"));
+        assert!(
+            source.contains("let token_budget = proofread_token_budget(&request.text) as usize;")
         );
     }
 

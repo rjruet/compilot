@@ -1,6 +1,6 @@
 # Lekhok — all-platform tested checklist
 
-**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-23; **latest live matrix:** 2026-12-12 (debug launch metadata trace 2026-12-23; no workflow Verified).
+**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-31; **latest live matrix:** 2026-12-31 (BYOK smoke in Notepad/Notepad++; no workflow Verified).
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
@@ -821,21 +821,26 @@ installed release uses `94CC8642...97DA0B` (see above). No compatibility row is
 
 ---
 
-## 2026-12-31 — correction-aware fast AI suggestions (local)
+## 2026-12-31 — correction-aware fast AI suggestions (local + BYOK smoke in Notepad/Notepad++)
 
-Run on Windows 11 x64, Rust 1.100.0, Node 26.13.0. Local code/build record only; no compatibility row becomes **Verified**.
+Run on Windows 11 x64, Rust 1.100.0, Node 26.13.0, debug build 29,698,048 bytes (2026-12-31 16:23), OpenCode Go `deepseek-v4.1-flash-fast` (BYOK). No compatibility row becomes **Verified**.
 
 - [x] Core tests: **222 passed / 2 ignored** (`cargo test --manifest-path core/Cargo.toml --all-targets`).
-- [x] Desktop Rust tests: **246 passed / 5 ignored** (`cargo test --manifest-path desktop/src-tauri/Cargo.toml`).
+- [x] Desktop Rust tests: **248 passed / 5 ignored** (`cargo test --manifest-path desktop/src-tauri/Cargo.toml`).
 - [x] Editor build + npm tests: `npm run build` PASS, **121 tests passed**.
 - [x] `split_assist` rejects rewrites, token splits, script switches and no-ops, and returns span edits + continuation for English and Bengali.
 - [x] OS ghost uses one correction-aware `AiAction::Assist` request; AI fix chips are span-scoped, non-overlapping with local fixes, and the continuation is cached under the corrected line only.
 - [x] Editor AI chips/continuation use the corrected tail; the AI ghost appears only with no local suggestion, no pending chip and editor text equal to the corrected form; typing/Esc clears it; Tab appends the exact previewed suffix.
 - [x] Instruction parity: cloud `Assist` and local `Assist` use the supplied ghost instruction; Qwen3 `/no_think` stays at the end of the user turn; `Continue` keeps its built-in task and appends custom text.
-- [x] Token budgets are bounded and length-aware (`ghost_token_budget`, `proofread_token_budget`).
-- [ ] Live BYOK cloud measurement (first-token/total latency, requests per pause, rendered chips and continuation) in Notepad/Chrome/Word.
+- [x] Local packs use bounded line-sized budgets (`ghost_token_budget`, `proofread_token_budget`); cloud keeps the 512-token ceilings after a live 63-token budget produced empty `TokenLimit` answers from `deepseek-v4.1-flash-fast` and `gpt-6-luna`.
+- [x] Accept delete-phase hardening: chunked UIA-verified Backspaces (`delete_for_accept`/`delete_progress`) and assist polling paused during an accept (`ACCEPTING`/`AcceptingGuard`); unit tests added.
+- [x] Live BYOK OS ghost (2026-12-31): `AI request model="deepseek-v4.1-flash-fast" max_tokens=512` → `AI done ok=true first_token=Some(1108–1217 ms) total=1167–1273 ms` in steady runs (one cold run `6093 / 6117 ms`), one request per pause; Notepad 11 overlay showed `[ Their → They're ] AI FIX` above `Their going to the park`.
+- [x] Live Notepad++ 8.6.2: Tab accept applied `Their going to the park` → `They're going to the park` exactly (Scintilla line lengths 23→20→17→14→11→8→5→3 then 25); next automatic request (base 25) completed `ok=true first_token=1346 ms total=1356 ms` and offered the closing period from the corrected text.
+- [x] Notepad 11 accept caveat recorded: the host dropped part of the synthetic Backspace burst; accept now deletes in verified 3-key chunks but Notepad 11 synthetic accept remains unverified (scratch document was closed without saving).
+- [x] Gate: mobile core 165; FFI 12 / 1 ignored + 2 conformance; windows-ime 23; bench 10 tests + `--check` PASS (175 samples p50 0.005 / p95 0.059 / p99 0.276 ms; typos/grammar 100%, LID 99.1%); Android `:app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL (JDK 21); privacy, Android core sync, `verify-version 0.1.39-preview`, `cargo fmt --check` (six) PASS.
 - [ ] Live local-model measurement (no `.lekhokmodel` pack installed on this host).
-- [ ] Named-app UI check of correction chips + corrected-text continuation; no row Verified.
+- [ ] Full-window editor live UI check, Chrome/Word checks, and a clean-profile installed-artifact run; no row Verified.
+- [ ] Windows 11 Notepad AI-fix accept reliability beyond the Notepad++ result.
 
 ---
 
