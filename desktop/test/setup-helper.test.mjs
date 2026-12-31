@@ -10,6 +10,18 @@ const rustMain = readFileSync(
   "utf8",
 );
 
+const BASIC_PANELS = [
+  "appearance",
+  "ghost-appearance",
+  "writing-language",
+  "dictionary",
+  "shortcuts",
+  "startup",
+  "google-translate",
+  "network",
+  "apps",
+];
+
 test("setup helper markup offers Basic and Advanced with wizard navigation", () => {
   for (const id of [
     "setupProgress",
@@ -19,11 +31,13 @@ test("setup helper markup offers Basic and Advanced with wizard navigation", () 
     "setupNext",
     "setupFinish",
     "setupSkip",
+    "setupBasicJumps",
     "settingsOpenSetupHelper",
   ]) {
     assert.match(index, new RegExp(`id="${id}"`));
   }
   assert.match(index, /data-setup-step="choose"/);
+  assert.match(index, /data-setup-step="basic"/);
   assert.match(index, /data-setup-step="ai-choice"/);
   assert.match(index, /input type="radio" name="setupMode" value="basic"/);
   assert.match(index, /input type="radio" name="setupMode" value="advanced"/);
@@ -32,10 +46,12 @@ test("setup helper markup offers Basic and Advanced with wizard navigation", () 
   assert.match(index, /input type="radio" name="setupAiChoice" value="cloud"/);
   assert.match(index, /Show on start up/);
   assert.match(index, /<span>Setup helper<\/span>/);
-  // Basic and Advanced reuse the real Settings panels instead of duplicating forms.
-  assert.match(index, /data-settings-panel="appearance"/);
-  assert.match(index, /data-settings-panel="writing-language"/);
-  assert.match(index, /data-settings-panel="startup"/);
+  assert.match(index, /Theme, ghost, language\/keyboard, dictionary, shortcuts, startup, Google Translate, network\/proxy and app permissions\./);
+  assert.match(index, /App permission changes, shortcut save\/reset and dictionary pack changes apply immediately/);
+  for (const key of BASIC_PANELS) {
+    assert.match(index, new RegExp(`data-setup-jump="${key}"`));
+    assert.match(index, new RegExp(`data-settings-panel="${key}"`));
+  }
   assert.match(index, /data-settings-panel="local-ai"/);
   assert.match(index, /data-settings-panel="cloud-ai"/);
 });
@@ -48,6 +64,9 @@ test("setup helper styles keep the sheet full-width until advanced all-settings"
   assert.match(styles, /\.setup-option:has\(input:checked\)/);
   assert.match(styles, /\.settings-foot-status\s*\{/);
   assert.match(styles, /\.setup-progress\s*\{/);
+  assert.match(styles, /\.setup-basic-jumps\s*\{/);
+  assert.match(styles, /\.setup-basic-jumps \.chip\s*\{/);
+  assert.match(styles, /\.settings-sheet\.setup-mode \.settings-panel\s*\{\s*scroll-margin-top:/);
 });
 
 test("setup helper controller has first-run, navigation, busy guard and finish/skip paths", () => {
@@ -57,7 +76,10 @@ test("setup helper controller has first-run, navigation, busy guard and finish/s
   assert.match(main, /function setupStepsFor\(/);
   assert.match(main, /steps\.push\("advanced-all"\)/);
   assert.match(main, /function setupNavBusy\(/);
-  assert.match(main, /catalogInstalling !== "" \|\| localPackInstalling/);
+  assert.match(main, /catalogInstalling !== ""/);
+  assert.match(main, /localPackInstalling/);
+  assert.match(main, /dictionaryDownloading !== ""/);
+  assert.match(main, /dictionaryInstalling/);
   assert.match(main, /function refreshSetupNav\(/);
   assert.match(main, /function showSetupStep\(/);
   assert.match(main, /async function openSetupHelper\(/);
@@ -74,6 +96,7 @@ test("setup helper controller has first-run, navigation, busy guard and finish/s
   assert.match(main, /setupNext\.addEventListener\("click"/);
   assert.match(main, /setupFinish\.addEventListener\("click"/);
   assert.match(main, /setupSkip\.addEventListener\("click"/);
+  assert.match(main, /setupBasicJumps\?\.addEventListener\("click"/);
   assert.match(main, /const isLast =\s*setupStep !== "choose" && index === steps\.length - 1/);
   assert.match(main, /"Setup · Choose"/);
   assert.match(main, /settingsOpenSetupHelper\.addEventListener\("click"/);
@@ -83,17 +106,29 @@ test("setup helper controller has first-run, navigation, busy guard and finish/s
   assert.match(main, /setupHelperCompleted:\s*setupHelperActive/);
 });
 
-test("setup helper reuses existing Basic, Local and Cloud panels without auto AI actions", () => {
+test("setup helper Basic includes all requested non-AI panels and jump links", () => {
+  const listStart = main.indexOf("const BASIC_SETUP_PANEL_KEYS = [");
+  assert.ok(listStart >= 0, "Basic panel list exists");
+  const listEnd = main.indexOf("] as const;", listStart) + "] as const;".length;
+  const basicList = main.slice(listStart, listEnd);
+  for (const key of BASIC_PANELS) {
+    assert.match(basicList, new RegExp(`"${key}"`));
+  }
+  assert.doesNotMatch(basicList, /lekhok-ai|local-ai|cloud-ai|learned-data|sync|backup|update|diagnostics|issues/);
   const block = main.slice(
     main.indexOf("function showSetupStep("),
     main.indexOf("async function openSetupHelper("),
   );
-  assert.match(block, /key === "appearance"/);
-  assert.match(block, /key === "writing-language"/);
-  assert.match(block, /key === "startup"/);
+  assert.match(block, /BASIC_SETUP_PANEL_KEYS as readonly string\[\]\)\.includes\(key\)/);
   assert.match(block, /key === "local-ai"/);
   assert.match(block, /key === "cloud-ai"/);
   assert.match(block, /activateSettingsPanel\(activeSettingsPanel\)/);
+  assert.match(main, /Theme, ghost, keyboard, dictionary, shortcuts, startup, Google Translate, network and app permissions\./);
+  assert.match(main, /panel\.scrollIntoView\(/);
+  assert.match(main, /\[data-setup-jump\]/);
+});
+
+test("setup helper loads all Basic panel data and reuses AI panels without auto AI actions", () => {
   const openBlock = main.slice(
     main.indexOf("async function openSetupHelper("),
     main.indexOf("async function setupGoNext("),
@@ -101,9 +136,15 @@ test("setup helper reuses existing Basic, Local and Cloud panels without auto AI
   assert.match(openBlock, /loadAiConfig\(\)/);
   assert.match(openBlock, /loadLocalPacks\(false\)/);
   assert.match(openBlock, /loadCatalog\(false\)/);
+  assert.match(openBlock, /loadShortcutCatalog\(\)/);
+  assert.match(openBlock, /loadDictionaryStatus\(\)/);
+  assert.match(openBlock, /loadDictionaryCatalog\(\)/);
+  assert.match(openBlock, /loadSharedDictionaryStatus\(\)/);
+  assert.match(openBlock, /loadSharedSuggestions\(\)/);
+  assert.match(openBlock, /loadDisabledApps\(\)/);
   assert.doesNotMatch(
     openBlock,
-    /ai_run|ai_list_models|model_catalog_install|local_model_install|saveAiConfig|testAi|installCatalogModel|installLocalPack/,
+    /ai_run|ai_list_models|model_catalog_install|local_model_install|saveAiConfig|testAi|installCatalogModel|installLocalPack|dictionary_download_install|dictionary_install|shared_dictionary_sync/,
   );
   const nextBlock = main.slice(
     main.indexOf("async function setupGoNext("),
@@ -117,9 +158,29 @@ test("setup helper reuses existing Basic, Local and Cloud panels without auto AI
   );
   assert.match(finishBlock, /setupHelperMode === "advanced" && setupStep === "advanced-all"/);
   assert.match(finishBlock, /await saveAiConfig\(false\)/);
+  assert.match(finishBlock, /await saveDesktopSettings\(false, true\)/);
   assert.doesNotMatch(finishBlock, /ai_run|ai_list_models|testAi/);
-  assert.match(main, /localPackInstalling = true;/);
-  assert.match(main, /localPackInstalling = false;/);
+});
+
+test("setup Basic panel actions preserve helper state and guard dictionary work", () => {
+  assert.match(main, /function collectDesktopSettings\(commitSetup = false\): DesktopSettings/);
+  assert.match(main, /setupHelperActive && commitSetup/);
+  assert.match(main, /async function saveDesktopSettings\(\s*announce = false,\s*commitSetup = false,\s*\)/);
+  const saveBlock = main.slice(
+    main.indexOf("async function saveDesktopSettings("),
+    main.indexOf("interface StartupStatusView"),
+  );
+  assert.match(saveBlock, /const stagedShowOnStartup = setupHelperActive/);
+  assert.match(saveBlock, /if \(setupHelperActive && !commitSetup\)/);
+  assert.match(saveBlock, /setupShowOnStartup\.checked = stagedShowOnStartup;/);
+  // Dictionary downloads/imports disable wizard navigation until they finish.
+  assert.match(main, /dictionaryDownloading = id;[\s\S]{0,100}refreshSetupNav\(\);/);
+  assert.match(main, /dictionaryInstalling = true;\s*refreshSetupNav\(\);/);
+  assert.match(main, /finally \{\s*dictionaryInstalling = false;\s*refreshSetupNav\(\);\s*\}/);
+  // Installing a dictionary auto-enables meanings/typos in backend settings;
+  // update the staged checkboxes without re-rendering the whole setup form.
+  assert.match(main, /if \(setupHelperActive\) \{\s*dictionaryMeanings\.checked = true;\s*dictionaryTypos\.checked = true;/);
+  assert.match(main, /if \(!setupHelperActive\) \{\s*await loadDesktopSettings\(\);\s*\}\s*await loadSharedSuggestions\(\);/);
 });
 
 test("backend tracks setup helper state, migration and window reveal", () => {

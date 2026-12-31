@@ -386,6 +386,7 @@ const settingsBody = element<HTMLDivElement>("settingsBody");
 const setupProgress = element<HTMLDivElement>("setupProgress");
 const setupShowOnStartupRow = element<HTMLLabelElement>("setupShowOnStartupRow");
 const setupShowOnStartup = element<HTMLInputElement>("setupShowOnStartup");
+const setupBasicJumps = document.querySelector<HTMLElement>("setupBasicJumps");
 const setupBack = element<HTMLButtonElement>("setupBack");
 const setupNext = element<HTMLButtonElement>("setupNext");
 const setupFinish = element<HTMLButtonElement>("setupFinish");
@@ -808,6 +809,17 @@ type SetupStep =
   | "ai-local"
   | "ai-cloud"
   | "advanced-all";
+const BASIC_SETUP_PANEL_KEYS = [
+  "appearance",
+  "ghost-appearance",
+  "writing-language",
+  "dictionary",
+  "shortcuts",
+  "startup",
+  "google-translate",
+  "network",
+  "apps",
+] as const;
 let setupHelperActive = false;
 let setupHelperMode: SetupMode | null = null;
 let setupAiChoice: SetupAiChoice = "off";
@@ -1772,7 +1784,7 @@ async function finishLivePhoneticWord(): Promise<void> {
   scheduleRefresh(true);
 }
 
-function collectDesktopSettings(): DesktopSettings {
+function collectDesktopSettings(commitSetup = false): DesktopSettings {
   const theme = (radioValue("theme") ?? desktopSettings.theme) as Theme;
   const suggestionLanguage = (radioValue("language") ??
     desktopSettings.suggestionLanguage) as WritingLanguage;
@@ -1835,12 +1847,14 @@ function collectDesktopSettings(): DesktopSettings {
       Number(driveSyncInterval.value),
     ),
     driveRememberPassphrase: driveRememberPassphrase.checked,
-    setupHelperCompleted: setupHelperActive
-      ? true
-      : Boolean(desktopSettings.setupHelperCompleted),
-    showSetupOnStartup: setupHelperActive
-      ? setupShowOnStartup.checked
-      : Boolean(desktopSettings.showSetupOnStartup),
+    setupHelperCompleted:
+      setupHelperActive && commitSetup
+        ? true
+        : Boolean(desktopSettings.setupHelperCompleted),
+    showSetupOnStartup:
+      setupHelperActive && commitSetup
+        ? setupShowOnStartup.checked
+        : Boolean(desktopSettings.showSetupOnStartup),
   };
 }
 
@@ -3031,6 +3045,7 @@ interface DictionaryDownloadEvent {
 
 let dictionaryCatalog: DictionaryCatalogEntryView[] = [];
 let dictionaryDownloading = "";
+let dictionaryInstalling = false;
 
 interface DictionaryEntryView {
   headword: string;
@@ -3167,6 +3182,7 @@ async function downloadDictionaryFromCatalog(id: string): Promise<void> {
   if (!window.__TAURI__ || dictionaryDownloading) return;
   dictionaryDownloading = id;
   renderDictionaryCatalog();
+  refreshSetupNav();
   dictionaryDownloadProgress.hidden = false;
   dictionaryDownloadBar.style.width = "0%";
   dictionaryDownloadText.textContent = "Starting download…";
@@ -3180,12 +3196,21 @@ async function downloadDictionaryFromCatalog(id: string): Promise<void> {
     dictionaryHint.textContent = `Downloaded and installed ${status.id} ${status.version}.`;
     await loadDictionaryCatalog();
     dictionaryCatalogStatus.textContent = `Installed ${status.id} ${status.version}. Offline dictionary meanings and dictionary typo suggestions are now on; you can turn either off in Settings.`;
-    await loadDesktopSettings();
+    if (setupHelperActive) {
+      dictionaryMeanings.checked = true;
+      dictionaryTypos.checked = true;
+      desktopSettings.dictionaryMeanings = true;
+      desktopSettings.dictionaryTypos = true;
+    } else {
+      await loadDesktopSettings();
+    }
+    refreshSetupNav();
   } catch (error) {
     dictionaryDownloading = "";
     dictionaryDownloadProgress.hidden = true;
     dictionaryCatalogStatus.textContent = String(error);
     renderDictionaryCatalog();
+    refreshSetupNav();
   }
 }
 
@@ -3207,6 +3232,7 @@ function handleDictionaryDownload(event: DictionaryDownloadEvent): void {
     dictionaryDownloadProgress.hidden = true;
     dictionaryCatalogStatus.textContent = event.message ?? "Dictionary download failed.";
     renderDictionaryCatalog();
+    refreshSetupNav();
   }
 }
 
@@ -3236,6 +3262,8 @@ async function loadDictionaryStatus(announce = false): Promise<void> {
 
 async function installDictionaryPack(): Promise<void> {
   if (!window.__TAURI__) return;
+  dictionaryInstalling = true;
+  refreshSetupNav();
   try {
     const path = await invoke<string | null>("dictionary_pick");
     if (!path) return;
@@ -3244,9 +3272,19 @@ async function installDictionaryPack(): Promise<void> {
     renderDictionaryStatus(status);
     dictionaryHint.textContent = `Installed ${status.id} ${status.version}. Offline dictionary meanings and dictionary typo suggestions are now on; you can turn either off in Settings.`;
     void loadDictionaryCatalog();
-    void loadDesktopSettings();
+    if (setupHelperActive) {
+      dictionaryMeanings.checked = true;
+      dictionaryTypos.checked = true;
+      desktopSettings.dictionaryMeanings = true;
+      desktopSettings.dictionaryTypos = true;
+    } else {
+      void loadDesktopSettings();
+    }
   } catch (error) {
     dictionaryHint.textContent = String(error);
+  } finally {
+    dictionaryInstalling = false;
+    refreshSetupNav();
   }
 }
 
@@ -3365,7 +3403,9 @@ async function syncSharedDictionary(): Promise<void> {
     sharedDictionaryProgress.hidden = true;
     renderSharedDictionary(info);
     sharedDictionaryHint.textContent = `Synced ${info.id} ${info.version}. Lookups now check the installed pack, then this shared dictionary, then optional AI.`;
-    await loadDesktopSettings();
+    if (!setupHelperActive) {
+      await loadDesktopSettings();
+    }
     await loadSharedSuggestions();
   } catch (error) {
     sharedDictionarySyncing = false;
@@ -4680,12 +4720,23 @@ function tryUnibijoyKey(event: KeyboardEvent): boolean {
   return true;
 }
 
-async function saveDesktopSettings(announce = false): Promise<DesktopSettings> {
-  const settings = collectDesktopSettings();
+async function saveDesktopSettings(
+  announce = false,
+  commitSetup = false,
+): Promise<DesktopSettings> {
+  const stagedShowOnStartup = setupHelperActive
+    ? setupShowOnStartup.checked
+    : false;
+  const settings = collectDesktopSettings(commitSetup);
   const saved = await invoke<DesktopSettings>("desktop_save_settings", {
     settings,
   });
   renderDesktopSettings(saved);
+  if (setupHelperActive && !commitSetup) {
+    // Intermediate panel saves (for example shortcut save/reset) must not close
+    // the helper, mark it completed, or drop the staged Show on start up choice.
+    setupShowOnStartup.checked = stagedShowOnStartup;
+  }
   void loadStartupStatus();
   const warning = await takeShortcutWarning();
   if (warning) {
@@ -5338,7 +5389,7 @@ const SETUP_STEP_INFO: Record<
   basic: {
     title: "Basic settings",
     description:
-      "Common preferences for writing, appearance and startup.",
+      "Theme, ghost, keyboard, dictionary, shortcuts, startup, Google Translate, network and app permissions.",
   },
   "ai-choice": {
     title: "AI setup",
@@ -5373,7 +5424,12 @@ function setupStepsFor(
 }
 
 function setupNavBusy(): boolean {
-  return catalogInstalling !== "" || localPackInstalling;
+  return (
+    catalogInstalling !== "" ||
+    localPackInstalling ||
+    dictionaryDownloading !== "" ||
+    dictionaryInstalling
+  );
 }
 
 function refreshSetupNav(): void {
@@ -5458,9 +5514,8 @@ function showSetupStep(step: SetupStep): void {
         let show = false;
         if (setupStep === "basic") {
           show =
-            key === "appearance" ||
-            key === "writing-language" ||
-            key === "startup";
+            key !== undefined &&
+            (BASIC_SETUP_PANEL_KEYS as readonly string[]).includes(key);
         } else if (setupStep === "ai-local") {
           show = key === "local-ai";
         } else if (setupStep === "ai-cloud") {
@@ -5517,7 +5572,12 @@ async function openSetupHelper(reload = true): Promise<void> {
   clearSettingsSearch(false);
   buildSettingsSearchIndex();
   void refreshShortcutLiveState();
+  void loadShortcutCatalog();
   void loadDictionaryStatus();
+  void loadDictionaryCatalog();
+  void loadSharedDictionaryStatus();
+  void loadSharedSuggestions();
+  void loadDisabledApps();
   void loadLearnedData();
   void loadAiConfig();
   void loadLocalPacks(false);
@@ -5568,7 +5628,7 @@ async function finishSetupHelper(): Promise<void> {
     if (setupHelperMode === "advanced" && setupStep === "advanced-all") {
       await saveAiConfig(false);
     }
-    await saveDesktopSettings(false);
+    await saveDesktopSettings(false, true);
   } catch (error) {
     settingsStatus.textContent = String(error).slice(0, 240);
     return;
@@ -7672,6 +7732,25 @@ function wireEvents(): void {
 
   setupSkip.addEventListener("click", () => {
     void skipSetupHelper();
+  });
+
+  setupBasicJumps?.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
+      "[data-setup-jump]",
+    );
+    const key = button?.dataset.setupJump;
+    if (!key) return;
+    const panel = settingsBody.querySelector<HTMLElement>(
+      `.settings-panel[data-settings-panel="${key}"]`,
+    );
+    if (!panel) return;
+    const reducedMotion =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ??
+      false;
+    panel.scrollIntoView({
+      behavior: reducedMotion ? "auto" : "smooth",
+      block: "start",
+    });
   });
 
   document

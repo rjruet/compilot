@@ -429,14 +429,14 @@
                     <input type="radio" name="setupMode" value="basic" />
                     <span>
                       <strong>Basic</strong>
-                      <small>Everyday essentials: theme, writing language, Bengali keyboard and startup preferences.</small>
+                      <small>Theme, ghost, language/keyboard, dictionary, shortcuts, startup, Google Translate, network/proxy and app permissions.</small>
                     </span>
                   </label>
                   <label class="setup-option">
                     <input type="radio" name="setupMode" value="advanced" />
                     <span>
                       <strong>Advanced</strong>
-                      <small>Basic settings plus AI setup (Local or Cloud BYOK) and every advanced setting.</small>
+                      <small>Basic settings plus AI setup (Local or Cloud BYOK) and every remaining advanced setting.</small>
                     </span>
                   </label>
                 </div>
@@ -480,6 +480,23 @@
                   Local model downloads start only when you press an Install or Import button. Cloud configuration saves only when you save or continue; a connectivity test runs only when you press Test.
                 </p>
               </section>
+            </section>
+
+            <section class="setup-step-panel" data-setup-step="basic" hidden>
+              <nav class="setup-basic-jumps" id="setupBasicJumps" aria-label="Basic settings sections">
+                <button type="button" class="chip" data-setup-jump="appearance">Appearance</button>
+                <button type="button" class="chip" data-setup-jump="ghost-appearance">Ghost</button>
+                <button type="button" class="chip" data-setup-jump="writing-language">Language</button>
+                <button type="button" class="chip" data-setup-jump="dictionary">Dictionary</button>
+                <button type="button" class="chip" data-setup-jump="shortcuts">Shortcuts</button>
+                <button type="button" class="chip" data-setup-jump="startup">Startup</button>
+                <button type="button" class="chip" data-setup-jump="google-translate">Translate</button>
+                <button type="button" class="chip" data-setup-jump="network">Network</button>
+                <button type="button" class="chip" data-setup-jump="apps">Apps</button>
+              </nav>
+              <p class="ai-note setup-basic-note">
+                App permission changes, shortcut save/reset and dictionary pack changes apply immediately; other settings save when you press Save &amp; finish.
+              </p>
             </section>
 
             <section class="settings-panel" data-settings-panel="appearance" role="region" aria-label="Appearance">
