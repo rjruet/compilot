@@ -1,8 +1,20 @@
 # Lekhok — all-platform tested checklist
 
-**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-31; **latest live matrix:** 2026-12-31 (caret-menu Apply paths: terminal read-only Copy-only, Notepad++, Notepad, Word 2007, Win32 EDIT ValuePattern, RichEdit Copy-only, Chromium Edge/Chrome, canvas; Gmail/WhatsApp composer/IntelliJ opt-out untested; no workflow Verified).
+**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-31; **latest live matrix:** 2026-12-31 (caret-menu Apply: terminal read-only Copy-only, Notepad++, Notepad, Word 2007, Win32 EDIT ValuePattern, RichEdit Copy-only, Chromium Edge/Chrome, Gmail live, WhatsApp WebView2 composer keyboard flow, canvas; IntelliJ skipped per user opt-out, modern Word not installed; no workflow Verified).
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
+
+## 2026-12-31 — Gmail/Chrome/WhatsApp live matrix and WebView2 composer Apply fix (local + live)
+
+Run on Windows 11 x64; Gmail/Chrome live on build `c0b41fc` (debug exe 29,704,192 bytes at 18:05:38), WhatsApp on fix branch build 29,718,016 bytes at 18:57:51; OpenCode Go `deepseek-v4.1-flash-fast`; scratch drafts/fields only; no compatibility row becomes **Verified**.
+
+- [x] **Gmail live** (user's logged-in Chrome, Compose only, scratch draft discarded, nothing sent): Subject 58 → 61 chars exact; Message Body contenteditable 66 → 88 chars exact; both `scope=field`; Apply wrote previewed text; draft discarded; Gmail window closed; user's Facebook window untouched.
+- [x] **Chrome final-build re-check** (clean test profile): textarea whole 60 → 75 exact; selection 75 → 73 exact; contenteditable 76 → 90 exact.
+- [x] **WebView2 composer writer fix:** `read_focused_field_inner` uses `ApplyPath::ValuePattern` for `used_webview`; `value_pattern_target` resolves host/WebView2 child with ownership/password/foreground checks (`process_parent_pid`); `set_value_pattern_field` keeps host `SetValue` and for WebView2 children uses verified `send_select_all()` + `insert_accepted_text` + ValuePattern polling; `caret_apply` metadata-only ok/failure trace and mismatch diagnostics.
+- [x] **Live WhatsApp Desktop** (2.2649.103.0, user-paired, self "Message yourself" chat, draft restored, nothing sent): `whatsapp.root` `scope=field chars=18`; preview `Hello, how are you?` (19); keyboard Enter Run then Enter Apply → `clipboard paste chars=19`, `caret apply ok`; composer read-back exactly 19 chars; draft restored.
+- [x] New test `webview_composer_uses_value_pattern_writer`; desktop Rust **254 passed / 5 ignored**; core `--all-targets` 222 / 2 ignored; mobile 165; FFI 12 / 1 ignored + 2 conformance; windows-ime 23; bench 10 + `--check` PASS (175 samples p50 0.005 / p95 0.009 / p99 0.016 ms, mismatches next=137 typos=0 grammar=0); Android unit + `assembleDebug` BUILD SUCCESSFUL (JDK 21); npm build + 122 tests; privacy/sync/verify-version/fmt (six) PASS.
+- [ ] WhatsApp mouse-click Apply: clicking the menu's Run/Apply buttons activates the panel on this WinUI host; the WebView2 composer loses keyboard focus and Apply fails with `The field did not accept the full replacement.` (field unchanged). Verified path is keyboard (chord → Enter → Enter).
+- [ ] IntelliJ IDEA (skipped per user request; `idea64` in saved `disabledApps`); modern Microsoft Word (not installed; only Word 2007 tested); no workflow row **Verified**; no version bump/tag/release.
 
 ## 2026-12-31 — caret-menu Apply live matrix and terminal read-only fix (local + live)
 
@@ -20,9 +32,9 @@ Run on Windows 11 x64, Rust 1.100.0, Node 26.13.0, final debug exe 29,704,192 by
 - [x] Chrome (clean profile, earlier build 29,701,632 bytes at 17:10, same Apply code before terminal guard): textarea whole-field, selection-scope and contenteditable applied the previewed text.
 - [x] Canvas custom-drawn surface: read-only notice, no whole-field menu.
 - [x] Gate: core `--all-targets` **222 passed / 2 ignored**; mobile core **165**; FFI **12 / 1 ignored + 2 conformance**; windows-ime **23**; bench **10 tests + `--check` PASS** (175 samples p50 0.002 / p95 0.004 / p99 0.008 ms, mismatches next=137 typos=0 grammar=0); Android `:app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL (JDK 21); npm build + **122 tests**; Android privacy, core sync, `verify-version 0.1.39-preview`, `cargo fmt --check` (six manifests) PASS. Parallel: desktop/npm/scripts, core/mobile, FFI/IME, Android; bench ran alone for latency isolation; Git serial.
-- [ ] Gmail live (requires a Google account; user browser profile not used; Chromium textarea/contenteditable stand-ins passed).
-- [ ] WhatsApp Desktop 2.2649.103.0 composer (app loads at QR sign-in screen, logged out; pairing/account not performed; WebView2 composer not tested).
-- [ ] IntelliJ IDEA 2026.2.1 editor (`idea64` is in saved `disabledApps` opt-out; toggle refused by design; custom-drawn surface covered by canvas).
+- [x] Gmail live (completed in the section above: Subject 58→61 and Body 66→88 exact; draft discarded, nothing sent).
+- [x] WhatsApp Desktop 2.2649.103.0 composer (completed in the section above via keyboard flow; mouse-click Apply gap recorded there).
+- [ ] IntelliJ IDEA 2026.2.1 editor (`idea64` is in saved `disabledApps` opt-out; toggle refused by design; skipped per user request; custom-drawn surface covered by canvas).
 - [ ] No compatibility workflow row **Verified**; no version bump, tag or release.
 
 ## 2026-12-31 — caret-menu Apply path per field family (local + live Notepad++)
@@ -37,7 +49,7 @@ Run on Windows 11 x64, Rust 1.100.0, Node 26.13.0, debug exe 29,701,632 bytes (2
 - [x] Writable fields with `ApplyPath::Unknown` show Apply disabled with the Copy-only hint.
 - [x] Live Notepad++ 8.6.2 whole-field Apply (the reported bug): 157-char scratch document, menu `scope=field chars=157`, preview `Entire field · 157 → 164 chars`, Apply replaced the document with exactly the previewed text (status length 164, title modified), no error; closed without saving.
 - [x] `cargo fmt --check` (desktop) PASS.
-- [ ] Live matrix for other families: Chrome/Gmail, Edge, Win32 Edit ValuePattern, WebView2/WhatsApp, RichEdit/Notepad/Word, legacy Word 2007, canvas/IntelliJ/terminal Copy-only (follow-up section above: most passed; Gmail, WhatsApp composer and IntelliJ opt-out remain untested).
+- [ ] Live matrix for other families: Chrome/Gmail, Edge, Win32 Edit ValuePattern, WebView2/WhatsApp, RichEdit/Notepad/Word, legacy Word 2007, canvas/IntelliJ/terminal Copy-only (follow-up sections above: Chromium/Edge, Win32 Edit, Notepad/Word 2007, Gmail, WhatsApp keyboard flow and terminal passed; IntelliJ skipped per request; modern Word not installed).
 - [x] Live selection-scope Apply and empty-field Insert re-check (Chrome/Edge selection and Win32 EDIT ValuePattern empty Insert passed in the follow-up section above).
 - [ ] No workflow row Verified.
 
