@@ -5604,8 +5604,13 @@ fn assist_metrics_reset() -> assist::GhostMetricsView {
 }
 
 #[tauri::command]
-fn caret_run(app: tauri::AppHandle, mode: String, use_clipboard: bool) -> Result<(), String> {
-    assist::caret_run(app, mode, use_clipboard);
+fn caret_run(
+    app: tauri::AppHandle,
+    mode: String,
+    use_clipboard: bool,
+    prompt: Option<String>,
+) -> Result<(), String> {
+    assist::caret_run(app, mode, use_clipboard, prompt);
     Ok(())
 }
 
@@ -5627,6 +5632,11 @@ fn caret_menu_context(app: tauri::AppHandle) -> serde_json::Value {
 #[tauri::command]
 fn caret_menu_list_open(open: bool) {
     assist::set_caret_menu_list_open(open);
+}
+
+#[tauri::command]
+fn caret_menu_prompt_editing(app: tauri::AppHandle, active: bool) -> Result<(), String> {
+    assist::set_caret_menu_prompt_editing(&app, active)
 }
 
 #[tauri::command]
@@ -7379,6 +7389,7 @@ fn main() {
             caret_copy,
             caret_menu_context,
             caret_menu_list_open,
+            caret_menu_prompt_editing,
             caret_close,
             desktop_get_settings,
             desktop_save_settings,

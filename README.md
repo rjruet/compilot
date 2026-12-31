@@ -315,16 +315,16 @@ flowchart LR
 1. Focus an editable text field in another app for automatic ghost suggestions; the caret AI icon and automatic ghost only appear on positively writable surfaces. This covers ordinary writing fields anywhere — native editors, browser address bars, page search boxes (Google and other sites), contenteditables, AI prompt boxes (ChatGPT/Gemini/Claude etc.), email/URL/chat/code writing fields — subject to the master Write-anywhere switch, per-app settings, incognito and policy blocks for password/PIN/OTP/card/finance/secret fields. For a read-only view, select text and press `Ctrl+Shift+Space` (no icon/ghost appears there; with no selection a polite "select text" message is shown and no model call runs).
 2. In a writable field click the native **caret AI icon** or press `Ctrl+Shift+Space`.
 3. The non-activating themed popup opens pinned to the target. In writable fields it reads the current selection or the whole focused field up to 8,000 characters; in a read-only selection it is selection-only and marks the surface read-only. The popup always shows the current character count against the 8,000 limit.
-4. Choose one of eight actions: Neutral, Friendly, Professional, Concise, Extend, Rephrase, Summarize or Expand. There is no Proofread action; grammar and typo fixes are automatic inline bracket chips.
-5. Press **Run** (or Enter) to preview the result in the popup; nothing runs automatically on caret movement, popup open, selection change or typing, and the target text is untouched.
-6. **Apply** re-validates app, target and exact selection/field text, then replaces only that exact preview. **Copy** copies it. Stale or sensitive targets, over-limit fields and read-only surfaces (Apply disabled) are refused.
-7. Stable keys: `Ctrl+Shift+Space` toggles the popup, `Alt+Down` or `F4` opens the action list, `↑/↓/Home/End` and `1–8` select an option, `Enter` confirms/runs/applies, `Esc` closes the list then the popup, and `Ctrl+C` copies the preview.
+4. Choose one of ten actions: Neutral, Friendly, Professional, Concise, Extend, Rephrase, Summarize, Expand, Reply or New. Reply drafts a reply to the message text (selection, whole field, or clipboard after ticking the empty-field clipboard option) and is always Copy-only — it never overwrites the received message. New shows a prompt field (up to 2,000 characters) and drafts new text from that prompt alone; on an empty writable field it inserts the draft, on a non-empty field it replaces the whole field (or the selection), and on a read-only selection it is Copy-only. There is no Proofread action; grammar and typo fixes are automatic inline bracket chips.
+5. Press **Run** (or Enter) to preview the result in the popup; nothing runs automatically on caret movement, popup open, selection change or typing, and the target text is untouched. Focusing the New prompt temporarily lets the panel take typing focus and restores the target on Run or close; prompt/source text is never logged or persisted.
+6. **Apply** re-validates app, target and exact selection/field text, then replaces only that exact preview. **Copy** copies it; **Reply** is always Copy-only and never overwrites the received message. Stale or sensitive targets, over-limit fields and read-only surfaces (Apply disabled) are refused.
+7. Stable keys: `Ctrl+Shift+Space` toggles the popup, `Alt+Down` or `F4` opens the action list, `↑/↓/Home/End` and `1–9` or `0` select an option, `Enter` confirms/runs/applies, `Esc` closes the list then the popup, and `Ctrl+C` copies the preview.
 
 ```mermaid
 flowchart LR
   A["Focus field in another app"] --> B["Click caret icon or Ctrl+Shift+Space"]
   B --> C["Pinned popup reads selection / whole field"]
-  C --> D["Choose one of 8 actions"]
+  C --> D["Choose one of 10 actions"]
   D --> E["Run"]
   E --> F["Show preview in popup"]
   F --> G{"Decision"}
@@ -855,7 +855,7 @@ repository:
   (`Ctrl+Alt+K` floating bar, `Ctrl+Alt+P` pause/resume, `Ctrl+Alt+F` review
   line, `Ctrl+Alt+A` AI Assist, `Ctrl+Shift+Space` caret actions, `Ctrl+Shift+G`
   grammar, `Ctrl+Shift+T` typos), caret action menu keys (`Alt+Down`/`F4`,
-  arrows/Home/End, `1–8`, Enter, `Ctrl+C`, Esc), and in-app editor/Settings/search/
+  arrows/Home/End, `1–9`/`0`, Enter, `Ctrl+C`, Esc), and in-app editor/Settings/search/
   popup keys. A live “Active now” line shows the registered values, including
   safe fallbacks; Help links here instead of keeping a partial duplicate list.
 - Saving settings never fails because a global shortcut is taken: the other
@@ -900,18 +900,27 @@ repository:
   8,000 characters; longer fields ask for a shorter selection instead of
   truncating). The popup shows the character count against the 8,000-character
   limit and marks read-only surfaces. It offers Neutral/Friendly/Professional/
-  Concise/Extend/Rephrase/Summarize/Expand in one custom picker, and picking an
-  action never closes the popup. **Run** (or Enter) shows the generated result in
+  Concise/Extend/Rephrase/Summarize/Expand/Reply/New in one custom picker, and
+  picking an action never closes the popup. **Run** (or Enter) shows the generated result in
   the popup with a working animation and changes nothing in the target; nothing
   runs automatically on icon movement, popup open, selection change or typing.
   **Apply** commits that exact preview (replacing the whole field, or only the
   selection) and **Copy** puts it on the clipboard for reading elsewhere.
   Non-editable surfaces require a real selection and are Copy-only (Apply
   disabled). Both buttons stay available; Copy is the primary button for
-  mouse/selection focus and Apply for keyboard/caret focus. `Alt+Down`/`F4`
-  opens the action list, `↑/↓`/`Home`/`End`/`1–8` select, Enter confirms/runs/
-  applies, `Ctrl+C` copies, `Esc` closes the list then the popup, and any other
-  key dismisses the popup before reaching the app.
+  mouse/selection focus and Apply for keyboard/caret focus. **Reply** drafts a
+  reply from the selected or current message text, or from the clipboard after
+  ticking the empty-field clipboard option; it is always Copy-only and never
+  changes the received message. **New** shows a prompt field (up to 2,000
+  characters) and sends that prompt alone to the configured AI source on
+  explicit Run; focusing the prompt temporarily lets the panel take input and
+  Run or close returns focus to the target. A New draft inserts into an empty
+  writable field, replaces the whole field or selection when non-empty, and is
+  Copy-only on a read-only selection; prompt and source text are never logged
+  or persisted. `Alt+Down`/`F4` opens the action list,
+  `↑/↓`/`Home`/`End`/`1–9` or `0` select, Enter confirms/runs/applies, `Ctrl+C`
+  copies, `Esc` closes the list then the popup, and any other key dismisses the
+  popup before reaching the app.
   Apply re-checks the app, foreground target, and full field text or selection
   and refuses a stale target instead of pasting into changed text; sensitive
   or blocked fields close the popup and are never changed. The caret icon
