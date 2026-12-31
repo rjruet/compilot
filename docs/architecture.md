@@ -631,7 +631,11 @@ reading. Apply re-reads and validates the app, foreground target, selection or
 complete field text; a stale target is dropped with no text change. A
 whole-field Apply replaces the entire field through the UIA document range,
 Scintilla selection messages, or ValuePattern `SetValue` after verifying the
-field text again; a selection Apply replaces only the selected text. The menu
+field text again; a selection Apply replaces only the selected text. WinUI
+WebView2 composers (WhatsApp Desktop) are resolved to the focused child Edit
+inside the app's direct `msedgewebview2.exe`; when its ValuePattern `SetValue`
+does not stick, the composer is replaced with verified select-all + paste/type
+and read-back through that ValuePattern. The menu
 window is `WS_EX_NOACTIVATE`, anchored below the caret, and does not take focus.
 While open it stays pinned to its target across transient UIA misses; only a
 foreground change, focus on a sensitive/blocked field, Esc/toggle or another key

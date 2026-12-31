@@ -8214,6 +8214,162 @@ fn select_all_scintilla(_target: isize) -> Result<(), String> {
 }
 
 #[cfg(windows)]
+struct ValuePatternTarget {
+    element: windows::Win32::UI::Accessibility::IUIAutomationElement,
+    host_pid: u32,
+    webview_pid: Option<u32>,
+}
+
+#[cfg(windows)]
+fn process_parent_pid(pid: u32) -> Option<u32> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {
+            return None;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut parent = None;
+        if Process32FirstW(snapshot, &mut entry) != 0 {
+            loop {
+                if entry.th32ProcessID == pid {
+                    parent = Some(entry.th32ParentProcessID);
+                    break;
+                }
+                if Process32NextW(snapshot, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+        parent
+    }
+}
+
+/// Resolve the element that holds the ValuePattern for the focused field.
+/// WinUI WebView2 hosts (WhatsApp Desktop) report only the composition Pane on
+/// `GetFocusedElement()`; the editable composer is the keyboard-focused child
+/// Edit inside the foreground app's direct `msedgewebview2.exe` process, the
+/// same element the reader uses. Ownership, password and focus checks stay on
+/// the host element, and the child must still be a focused writable field.
+#[cfg(windows)]
+fn value_pattern_target(
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    expected_app: &str,
+) -> Result<ValuePatternTarget, String> {
+    use windows::Win32::UI::Accessibility::{IUIAutomationValuePattern, UIA_ValuePatternId};
+    let focused = unsafe { automation.GetFocusedElement().ok() }.ok_or("No focused field.")?;
+    let focused_pid =
+        unsafe { focused.CurrentProcessId().ok() }.ok_or("No focused process.")? as u32;
+    let focused_name = process_name(focused_pid).unwrap_or_default();
+    let password = |element: &windows::Win32::UI::Accessibility::IUIAutomationElement| {
+        unsafe { element.CurrentIsPassword().ok() }
+            .map(|value| value.as_bool())
+            .unwrap_or(true)
+    };
+    let has_value = |element: &windows::Win32::UI::Accessibility::IUIAutomationElement| {
+        unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
+            .is_ok()
+    };
+    if focused_name.eq_ignore_ascii_case(expected_app) {
+        if password(&focused) {
+            return Err("This field cannot be changed.".to_string());
+        }
+        if has_value(&focused) {
+            return Ok(ValuePatternTarget {
+                element: focused,
+                host_pid: focused_pid,
+                webview_pid: None,
+            });
+        }
+        let foreground = foreground_pid().unwrap_or(0);
+        let foreground_is_owned = foreground == focused_pid
+            || (process_name(foreground)
+                .is_some_and(|name| name.eq_ignore_ascii_case("msedgewebview2"))
+                && process_parent_pid(foreground) == Some(focused_pid));
+        if !foreground_is_owned {
+            return Err("The field no longer exposes an editable value.".to_string());
+        }
+        let child = focused_webview_child(automation)
+            .ok_or_else(|| "The field no longer exposes an editable value.".to_string())?;
+        if password(&child) {
+            return Err("This field cannot be changed.".to_string());
+        }
+        let child_pid =
+            unsafe { child.CurrentProcessId().ok() }.ok_or("No focused process.")? as u32;
+        if process_parent_pid(child_pid) != Some(focused_pid) {
+            return Err("The field no longer exposes an editable value.".to_string());
+        }
+        return Ok(ValuePatternTarget {
+            element: child,
+            host_pid: focused_pid,
+            webview_pid: Some(child_pid),
+        });
+    }
+    // After SetFocus on the WebView2 child composer, the child process can own
+    // the focused element and foreground directly. Accept only a direct
+    // WebView2 child of the expected host app that exposes a ValuePattern.
+    if focused_name.eq_ignore_ascii_case("msedgewebview2") {
+        let parent =
+            process_parent_pid(focused_pid).ok_or("Focus moved to another application.")?;
+        if !process_name(parent).is_some_and(|name| name.eq_ignore_ascii_case(expected_app)) {
+            return Err("Focus moved to another application.".to_string());
+        }
+        if password(&focused) {
+            return Err("This field cannot be changed.".to_string());
+        }
+        if !has_value(&focused) {
+            return Err("The field no longer exposes an editable value.".to_string());
+        }
+        return Ok(ValuePatternTarget {
+            element: focused,
+            host_pid: parent,
+            webview_pid: Some(focused_pid),
+        });
+    }
+    Err("Focus moved to another application.".to_string())
+}
+
+#[cfg(windows)]
+fn send_select_all() -> Result<(), String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL,
+    };
+    const VK_A: u16 = 0x41;
+    let send = |vk: u16, flags: u32| -> bool {
+        let mut event: INPUT = unsafe { std::mem::zeroed() };
+        event.r#type = INPUT_KEYBOARD;
+        event.Anonymous.ki = KEYBDINPUT {
+            wVk: vk,
+            wScan: 0,
+            dwFlags: flags,
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        let sent = unsafe { SendInput(1, &event, std::mem::size_of::<INPUT>() as i32) };
+        sent != 0
+    };
+    if !send(VK_CONTROL, 0) {
+        return Err("Windows refused the select-all keystroke.".to_string());
+    }
+    std::thread::sleep(Duration::from_millis(15));
+    if !send(VK_A, 0) {
+        let _ = send(VK_CONTROL, KEYEVENTF_KEYUP);
+        return Err("Windows refused the select-all keystroke.".to_string());
+    }
+    std::thread::sleep(Duration::from_millis(25));
+    let _ = send(VK_A, KEYEVENTF_KEYUP);
+    std::thread::sleep(Duration::from_millis(10));
+    let _ = send(VK_CONTROL, KEYEVENTF_KEYUP);
+    Ok(())
+}
+
+#[cfg(windows)]
 fn set_value_pattern_field(
     expected_app: &str,
     expected_text: &str,
@@ -8221,21 +8377,13 @@ fn set_value_pattern_field(
 ) -> Result<(), String> {
     use windows::Win32::UI::Accessibility::{IUIAutomationValuePattern, UIA_ValuePatternId};
     let automation = automation().ok_or("UI Automation is unavailable.")?;
-    let element = unsafe { automation.GetFocusedElement().ok() }.ok_or("No focused field.")?;
-    let pid = unsafe { element.CurrentProcessId().ok() }.ok_or("No focused process.")? as u32;
-    let app_matches = process_name(pid).is_some_and(|name| name.eq_ignore_ascii_case(expected_app));
-    if !app_matches {
-        return Err("Focus moved to another application.".to_string());
+    let target = value_pattern_target(&automation, expected_app)?;
+    let pattern = unsafe {
+        target
+            .element
+            .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
     }
-    if unsafe { element.CurrentIsPassword().ok() }
-        .map(|value| value.as_bool())
-        .unwrap_or(true)
-    {
-        return Err("This field cannot be changed.".to_string());
-    }
-    let pattern =
-        unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
-            .map_err(|_| "The field no longer exposes an editable value.".to_string())?;
+    .map_err(|_| "The field no longer exposes an editable value.".to_string())?;
     if unsafe { pattern.CurrentIsReadOnly().ok() }
         .map(|value| value.as_bool())
         .unwrap_or(true)
@@ -8248,15 +8396,71 @@ fn set_value_pattern_field(
     if current != expected_text {
         return Err("The focused text changed. Nothing was applied.".to_string());
     }
-    unsafe { pattern.SetValue(&windows::core::BSTR::from(replacement)) }
-        .map_err(|_| "The field refused the replacement.".to_string())?;
-    let after = unsafe { pattern.CurrentValue() }
-        .map_err(|_| "The replacement could not be verified.".to_string())?
-        .to_string();
-    if after != replacement {
-        return Err("The field did not accept the full replacement.".to_string());
+    if target.webview_pid.is_none() {
+        unsafe { pattern.SetValue(&windows::core::BSTR::from(replacement)) }
+            .map_err(|_| "The field refused the replacement.".to_string())?;
+        let after = unsafe { pattern.CurrentValue() }
+            .map_err(|_| "The replacement could not be verified.".to_string())?
+            .to_string();
+        if after != replacement {
+            return Err("The field did not accept the full replacement.".to_string());
+        }
+        return Ok(());
     }
-    Ok(())
+    // WinUI WebView2 child (WhatsApp Desktop composer): the provider accepts
+    // SetValue but keeps returning the old value. Fall back to verified input
+    // on the focused composer: select all, paste/type the replacement, then
+    // poll the ValuePattern until it reports the preview exactly.
+    let set_verified = unsafe { pattern.SetValue(&windows::core::BSTR::from(replacement)) }.is_ok()
+        && unsafe { pattern.CurrentValue() }
+            .map(|value| value.to_string() == replacement)
+            .unwrap_or(false);
+    if set_verified {
+        return Ok(());
+    }
+    let foreground_ok = || {
+        let foreground = foreground_pid().unwrap_or(0);
+        foreground == target.host_pid || target.webview_pid == Some(foreground)
+    };
+    if !foreground_ok() {
+        return Err("Focus moved to another application.".to_string());
+    }
+    send_select_all()?;
+    std::thread::sleep(Duration::from_millis(60));
+    insert_accepted_text(replacement, false)?;
+    let read_value = || {
+        if let Ok(fresh) = value_pattern_target(&automation, expected_app) {
+            if let Ok(pattern) = unsafe {
+                fresh
+                    .element
+                    .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            } {
+                if let Ok(value) = unsafe { pattern.CurrentValue() } {
+                    return Some(value.to_string());
+                }
+            }
+        }
+        if let Ok(pattern) = unsafe {
+            target
+                .element
+                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+        } {
+            if let Ok(value) = unsafe { pattern.CurrentValue() } {
+                return Some(value.to_string());
+            }
+        }
+        None
+    };
+    let deadline = Instant::now() + Duration::from_millis(1_200);
+    loop {
+        std::thread::sleep(Duration::from_millis(30));
+        if read_value().as_deref() == Some(replacement) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err("The field did not accept the full replacement.".to_string());
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -8268,11 +8472,35 @@ fn set_value_pattern_field(
     Err("OS-wide assist is implemented on Windows only.".to_string())
 }
 
+/// Metadata-only field descriptor for apply diagnostics (never logs text).
+fn focused_field_meta(field: &FocusedField) -> String {
+    format!(
+        "app={} writable={} target={} path={} exact={} whole_len={:?} too_long={} sel_len={:?}",
+        field.app_id,
+        field.writable,
+        field.target,
+        field.apply_path.label(),
+        field.exact,
+        field.whole_text.as_ref().map(|text| text.chars().count()),
+        field.whole_text_too_long,
+        field.selection.as_ref().map(|text| text.chars().count()),
+    )
+}
+
 /// Apply the result currently shown in the action panel to the pinned target.
 /// Validation happens before any injection and again after hiding the panel;
 /// a stale selection, whole-field text change or focus move is refused with no
 /// text modification.
 pub fn caret_apply(app: &AppHandle) -> Result<String, String> {
+    let result = caret_apply_inner(app);
+    match &result {
+        Ok(_) => trace("caret apply ok"),
+        Err(error) => trace(format!("caret apply failed: {error}")),
+    }
+    result
+}
+
+fn caret_apply_inner(app: &AppHandle) -> Result<String, String> {
     let Some(pending) = PENDING_MENU_RESULT
         .lock()
         .ok()
@@ -8318,6 +8546,11 @@ pub fn caret_apply(app: &AppHandle) -> Result<String, String> {
         );
     };
     if !field_matches_pending(&field, &pending) {
+        trace(format!(
+            "caret apply mismatch fresh=[{}] pending=[{}]",
+            focused_field_meta(&field),
+            focused_field_meta(&pending.field)
+        ));
         clear_pending_result();
         close_caret_menu(app);
         return Err(
@@ -8356,6 +8589,12 @@ pub fn caret_apply(app: &AppHandle) -> Result<String, String> {
         || !fresh_field.writable
         || (pending_target_pid() != 0 && !foreground_is_target())
     {
+        trace(format!(
+            "caret apply post-panel mismatch fresh=[{}] pending=[{}] fg_target={}",
+            focused_field_meta(&fresh_field),
+            focused_field_meta(&pending.field),
+            foreground_is_target()
+        ));
         clear_accepted_text();
         close_caret_menu(app);
         return Err(
@@ -12096,7 +12335,13 @@ fn read_focused_field_inner(
         dark,
         writable: access.writable,
         exact,
-        apply_path: if exact {
+        apply_path: if used_webview {
+            // WinUI WebView2 hosts expose the real composer as a focused child
+            // Edit in the app's msedgewebview2.exe process; its TextPattern can
+            // span the whole page, so whole-field writes go through the child
+            // ValuePattern instead of the host range.
+            ApplyPath::ValuePattern
+        } else if exact {
             ApplyPath::UiaText
         } else {
             ApplyPath::ValuePattern
@@ -15346,8 +15591,50 @@ mod tests {
             .expect("whole reader body");
         assert!(whole.contains("foreground_scintilla_field(true, true)"));
         assert!(source.contains("apply_path: ApplyPath::Scintilla {"));
-        assert!(source.contains("apply_path: if exact {"));
+        assert!(source.contains("apply_path: if used_webview {"));
         assert!(source.contains("fn foreground_scintilla_field("));
+    }
+
+    #[test]
+    fn webview_composer_uses_value_pattern_writer() {
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        let inner = source
+            .split("fn read_focused_field_inner(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn caret_font_style(").next())
+            .expect("read_focused_field_inner body");
+        assert!(inner.contains("apply_path: if used_webview {"));
+        assert!(inner.contains("ApplyPath::ValuePattern"));
+        let helper = source
+            .split("fn value_pattern_target(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn set_value_pattern_field(").next())
+            .expect("value_pattern_target body");
+        assert!(helper.contains("GetFocusedElement()"));
+        assert!(helper.contains("eq_ignore_ascii_case(expected_app)"));
+        assert!(helper.contains("GetCurrentPatternAs::<IUIAutomationValuePattern>"));
+        assert!(helper.contains("focused_webview_child(automation)"));
+        assert!(helper.contains("process_parent_pid(child_pid) != Some(focused_pid)"));
+        assert!(helper.contains("focused_name.eq_ignore_ascii_case(\"msedgewebview2\")"));
+        assert!(helper.contains("webview_pid: None"));
+        assert!(helper.contains("webview_pid: Some(child_pid)"));
+        let setter = source
+            .split("fn set_value_pattern_field(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn caret_apply(").next())
+            .expect("set_value_pattern_field body");
+        assert!(setter.contains("let target = value_pattern_target(&automation, expected_app)?"));
+        assert!(setter.contains("if target.webview_pid.is_none() {"));
+        assert!(setter.contains("pattern.SetValue"));
+        assert!(setter.contains("after != replacement"));
+        assert!(setter.contains("if set_verified {"));
+        assert!(!setter.contains("SetFocus"));
+        assert!(setter.contains("send_select_all()?"));
+        assert!(setter.contains("insert_accepted_text(replacement, false)?"));
+        assert!(setter.contains("if Instant::now() >= deadline {"));
+        assert!(source.contains("fn process_parent_pid("));
+        assert!(source.contains("fn send_select_all()"));
+        assert!(source.contains("const VK_A: u16 = 0x41;"));
     }
 
     #[test]
