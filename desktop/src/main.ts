@@ -445,6 +445,7 @@ const meaningSuggestStatus = element<HTMLElement>("meaningSuggestStatus");
 const learnedDataSummary = element<HTMLElement>("learnedDataSummary");
 const learnedDataProfilePath = element<HTMLElement>("learnedDataProfilePath");
 const learnedDataSearch = element<HTMLInputElement>("learnedDataSearch");
+const learnedDataSearchClear = element<HTMLButtonElement>("learnedDataSearchClear");
 const learnedDataRefresh = element<HTMLButtonElement>("learnedDataRefresh");
 const learnedDataList = element<HTMLDivElement>("learnedDataList");
 const learnedDataStatus = element<HTMLElement>("learnedDataStatus");
@@ -473,6 +474,7 @@ const meaningShortcutReset = element<HTMLButtonElement>("meaningShortcutReset");
 const meaningShortcutHint = element<HTMLElement>("meaningShortcutHint");
 const shortcutCategoryMenu = element<HTMLElement>("shortcutCategoryMenu");
 const shortcutTableSearch = element<HTMLInputElement>("shortcutTableSearch");
+const shortcutSearchClear = element<HTMLButtonElement>("shortcutSearchClear");
 const shortcutStatusFilter = element<HTMLSelectElement>("shortcutStatusFilter");
 const shortcutResetAll = element<HTMLButtonElement>("shortcutResetAll");
 const shortcutTableBody = element<HTMLTableSectionElement>("shortcutTableBody");
@@ -1340,7 +1342,16 @@ function wireShortcutWorkspace(): void {
     shortcutCategory = button.dataset.category;
     renderShortcutWorkspace();
   });
-  shortcutTableSearch.addEventListener("input", () => renderShortcutWorkspace());
+  shortcutTableSearch.addEventListener("input", () => {
+    shortcutSearchClear.hidden = shortcutTableSearch.value.length === 0;
+    renderShortcutWorkspace();
+  });
+  shortcutSearchClear.addEventListener("click", () => {
+    shortcutTableSearch.value = "";
+    shortcutSearchClear.hidden = true;
+    shortcutTableSearch.focus();
+    renderShortcutWorkspace();
+  });
   shortcutStatusFilter.addEventListener("change", () => renderShortcutWorkspace());
   shortcutResetAll.addEventListener("click", () => void resetAllShortcuts());
   shortcutTableBody.addEventListener("click", (event) => {
@@ -7815,12 +7826,25 @@ function wireEvents(): void {
   });
   learnedDataSearch.addEventListener("input", () => {
     learnedQuery = learnedDataSearch.value;
+    learnedDataSearchClear.hidden = learnedDataSearch.value.length === 0;
     selectedLearned.clear();
     if (learnedSearchTimer !== null) window.clearTimeout(learnedSearchTimer);
     learnedSearchTimer = window.setTimeout(() => {
       learnedSearchTimer = null;
       void loadLearnedData();
     }, 120);
+  });
+  learnedDataSearchClear.addEventListener("click", () => {
+    learnedDataSearch.value = "";
+    learnedDataSearchClear.hidden = true;
+    learnedQuery = "";
+    selectedLearned.clear();
+    learnedDataSearch.focus();
+    if (learnedSearchTimer !== null) {
+      window.clearTimeout(learnedSearchTimer);
+      learnedSearchTimer = null;
+    }
+    void loadLearnedData();
   });
   [learnedTabWords, learnedTabPhrases, learnedTabCorrections].forEach((tab) => {
     tab.addEventListener("click", () => {
