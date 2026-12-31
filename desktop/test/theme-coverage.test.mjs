@@ -143,6 +143,15 @@ test("only dark is dark; the other five themes are light palettes", () => {
     (theme) => blocks[`[data-theme="${theme}"]`].bg,
   );
   assert.equal(new Set(backgrounds).size, 5, "each light theme has its own base background");
+  // Light is neutral daylight; Midnight must read as a clearly blue moonlit light theme.
+  const lightBg = blocks['[data-theme="light"]'].bg;
+  const midnightBg = blocks['[data-theme="midnight"]'].bg;
+  const channels = (hex) => [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
+  const [lr, lg, lb] = channels(lightBg);
+  const [mr, mg, mb] = channels(midnightBg);
+  assert.ok(Math.max(lr, lg, lb) - Math.min(lr, lg, lb) <= 12, "Light stays neutral");
+  assert.ok(mb - mr >= 16, `Midnight must be visibly blue, got ${midnightBg}`);
+  assert.notEqual(lightBg, midnightBg);
   assert.doesNotMatch(styles, /\[data-theme="colorful"\][\s\S]*?color-scheme:\s*dark/);
   assert.doesNotMatch(styles, /\[data-theme="midnight"\][\s\S]*?color-scheme:\s*dark/);
   assert.doesNotMatch(styles, /\[data-theme="emerald"\][\s\S]*?color-scheme:\s*dark/);
@@ -152,11 +161,11 @@ test("theme swatches and copy describe the light palettes", () => {
   assert.match(styles, /\.swatch-dark \{ background: #0f1115;/);
   assert.match(styles, /\.swatch-light \{ background: #f5f7fb;/);
   assert.match(styles, /\.swatch-colorful \{ background: #fbf6ff;/);
-  assert.match(styles, /\.swatch-midnight \{ background: #f2f6ff;/);
+  assert.match(styles, /\.swatch-midnight \{ background: #e8f0ff;/);
   assert.match(styles, /\.swatch-emerald \{ background: #f2faf6;/);
   assert.match(styles, /\.swatch-sunrise \{ background: #fff8f0;/);
   assert.match(index, /Light lavender, violet, pink, mint/);
-  assert.match(index, /Moonlit pale blue, royal blue/);
+  assert.match(index, /Blue moonlight, deep royal blue/);
   assert.match(index, /Light mint, forest green, jade/);
   assert.match(index, /Warm dawn paper, amber and rose/);
 });

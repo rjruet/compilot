@@ -980,7 +980,7 @@ repository:
   offers **Repair startup**.
 - **Appearance and ghost color:** six themes — **Dark** (black/charcoal,
   electric blue), **Light** (daylight paper, crisp blue), **Colorful** (light
-  lavender, violet/pink/mint), **Midnight** (moonlit pale blue, royal blue),
+  lavender, violet/pink/mint), **Midnight** (blue moonlight, deep royal blue),
   **Emerald** (light mint, forest/jade) and **Sunrise** (warm dawn paper,
   amber/rose) — define matching color tokens and pass the automated contrast
   audit; only Dark is dark/black-based, and ghost tones use the dark palette
