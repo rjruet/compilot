@@ -4,6 +4,22 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2026-12-31 — caret-menu Apply path per field family (local + live Notepad++)
+
+Run on Windows 11 x64, Rust 1.100.0, Node 26.13.0, debug exe 29,701,632 bytes (2026-12-31 17:02), Notepad++ 8.6.2, OpenCode Go `deepseek-v4.1-flash-fast`. No compatibility workflow row becomes **Verified**.
+
+- [x] Desktop Rust tests: **252 passed / 5 ignored**.
+- [x] Editor build + npm tests: `npm run build` PASS, **122 tests passed**.
+- [x] `ApplyPath` is set by each reader, carried from snapshot to Apply, and whole-field `field_matches_pending` rejects a different path (surface fallback refused).
+- [x] `read_focused_field_whole()` resolves the Notepad++/SciTE Scintilla child when UIA reports a Pane/top-level window; `menu_field_from_surface()` marks Scintilla surfaces exact with the Scintilla path.
+- [x] `apply_whole_field()` dispatches on `ApplyPath` (Scintilla verified re-read + select-all + Unicode insert + post-verify; UIA Text; ValuePattern; legacy Word; Unknown refused).
+- [x] Writable fields with `ApplyPath::Unknown` show Apply disabled with the Copy-only hint.
+- [x] Live Notepad++ 8.6.2 whole-field Apply (the reported bug): 157-char scratch document, menu `scope=field chars=157`, preview `Entire field · 157 → 164 chars`, Apply replaced the document with exactly the previewed text (status length 164, title modified), no error; closed without saving.
+- [x] `cargo fmt --check` (desktop) PASS.
+- [ ] Live matrix for other families: Chrome/Gmail, Edge, Win32 Edit ValuePattern, WebView2/WhatsApp, RichEdit/Notepad/Word, legacy Word 2007, canvas/IntelliJ/terminal Copy-only.
+- [ ] Live selection-scope Apply and empty-field Insert re-check.
+- [ ] No workflow row Verified.
+
 ## 2026-12-23 - v0.1.35-preview local optimistic pipeline, typo/grammar speedups and anti-flicker
 
 - [x] Local pipeline: `assist.rs` adds `lekhok-ghost-local` latest-wins worker with sequence/generation stale checks, 400 ms full-input snapshot cache, optimistic first-change enqueue, re-check after hook setup, AI gated off while local work pending; hook remains `try_send` only and only installed while an offer is visible; `Offer`/suffix/stale/privacy/sensitive/read-only/app gates preserved. `dictionary.rs` stops retaining duplicate pack data.
