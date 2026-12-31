@@ -16,8 +16,9 @@ test("AI spelling fallback setting is explicit, off by default, and wired end-to
   assert.match(html, /id="learningAiSpelling"/);
   assert.match(html, /Use AI to correct unknown learned words/);
   assert.match(html, /local dictionary first/i);
-  assert.match(html, /only words or short phrases still\s+missing/i);
-  assert.match(html, /cloud endpoint receives those unknown words\/phrases/i);
+  assert.match(html, /only unresolved words still\s+missing/i);
+  assert.match(html, /cloud endpoint receives only those unresolved words/i);
+  assert.match(html, /Never runs while paused, in incognito/i);
   assert.match(html, /Off by default/);
 
   assert.match(main, /learningAiSpelling: boolean;/);
@@ -55,8 +56,15 @@ test("desktop learning pipeline is local-first, spell-only AI, insert-only and p
   assert.match(learning, /text\.chars\(\)\.count\(\) > MAX_LEARN_CHARS/);
   assert.match(learning, /crate::assist::is_learnable_text\(text\)/);
   assert.match(learning, /learning_ai_spelling && !settings\.assist_incognito/);
-  assert.match(learning, /SyncSender<String>/);
-  assert.match(learning, /try_send\(text\)/);
+  assert.match(learning, /SyncSender<\(u64, String\)>/);
+  assert.match(learning, /try_send\(\(LEARNING_EPOCH\.load\(Ordering::SeqCst\), text\)\)/);
+  assert.match(learning, /pub fn clear_pending\(\)/);
+  // AI spelling sends only unresolved tokens, never the surrounding line.
+  assert.match(learning, /let unknown_text = local\.unknown\.join\(" "\)/);
+  assert.match(learning, /text: unknown_text\.clone\(\)/);
+  assert.match(learning, /fn apply_spelling_pairs/);
+  assert.match(learning, /fn learning_paused/);
+  assert.doesNotMatch(learning, /text: local\.text\.clone\(\)/);
 
   // Editor/external learning now goes through the single non-blocking worker.
   assert.match(mainRust, /learning::start\(app\.handle\(\)\.clone\(\)\)/);
@@ -83,6 +91,11 @@ test("editor learning skips AI-inserted text, captures blur commits, and keeps A
   assert.match(main, /function rememberAiInserted/);
   assert.match(main, /rememberAiInserted\(fix\.replacement\)/);
   assert.match(main, /rememberAiInserted\(snippet\)/);
+  const continuation = main.slice(
+    main.indexOf("function acceptAiContinuation("),
+    main.indexOf("function scheduleInlineCheck("),
+  );
+  assert.match(continuation, /rememberAiInserted\(suffix\)/);
   assert.match(main, /function editorLearningLines/);
   assert.match(main, /queueEditorLearning\(editorLearningLines\(\)\)/);
   assert.match(main, /line\.length <= 2000/);

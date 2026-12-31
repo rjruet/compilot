@@ -798,13 +798,29 @@
                 <p class="ai-note">
                   Words, phrases and correction memory learned on this computer.
                   Edit or remove entries below; changes apply immediately to local
-                  suggestions and ghost completion. The profile file is currently
-                  plaintext JSON (encrypted storage is pending).
+                  suggestions and ghost completion. On Windows, the profile is
+                  encrypted at rest with Windows DPAPI.
                 </p>
                 <p class="profile-path" id="learnedDataProfilePath">profile not configured</p>
                 <div class="row">
                   <input id="learnedDataSearch" type="search" placeholder="Search learned words, phrases, corrections…" aria-label="Search learned data" />
                   <button class="ghost" id="learnedDataRefresh" type="button">Refresh</button>
+          <button class="primary" id="learnedDataCleanCorrect" type="button">Clean &amp; correct learned data</button>
+                </div>
+                <div class="learned-repair-panel" id="learnedRepairPanel" hidden>
+                  <div class="sheet-section-head">
+                    <h3>Clean &amp; correct preview</h3>
+                    <span class="muted" id="learnedRepairSummary">No changes</span>
+                  </div>
+                  <p class="ai-note" id="learnedRepairStatus" role="status" aria-live="polite">
+                    Nothing has been changed yet. Review this local preview, then apply or cancel.
+                  </p>
+                  <div class="learned-data-list" id="learnedRepairList"></div>
+                  <div class="row">
+                    <button class="primary" id="learnedRepairApply" type="button">Apply clean &amp; correct</button>
+                    <button class="ghost" id="learnedRepairCancel" type="button">Cancel</button>
+                    <button class="ghost" id="learnedRepairRestore" type="button" hidden>Restore last backup</button>
+                  </div>
                 </div>
                 <div class="row" id="learnedDataTabs" role="tablist" aria-label="Learned data categories">
                   <button class="ghost active" id="learnedTabWords" type="button" data-learned-kind="words">Words</button>
@@ -1036,7 +1052,7 @@
                 <div class="shortcut-row">
                   <div class="shortcut-label">
                     <strong>Pause or resume ghost line</strong>
-                    <small>Pause or resume automatic ghost suggestions.</small>
+                    <small>Pause or resume automatic suggestions and learning.</small>
                   </div>
                   <div class="shortcut-keys"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd></div>
                 </div>
@@ -1254,14 +1270,14 @@
                     <strong>Use AI to correct unknown learned words</strong>
                     <small>
                       Off by default. Learned text is normalized and checked against
-                      the local dictionary first; only words or short phrases still
+                      the local dictionary first; only unresolved words still
                       missing are sent for spelling correction before the corrected
                       text is stored in your local profile. Uses the model source
                       selected below: a local model pack stays on this PC, while a
-                      cloud endpoint receives those unknown words/phrases. Responses
+                      cloud endpoint receives only those unresolved words. Responses
                       are validated as spelling-only changes; failures keep local
-                      text. Never runs in incognito or for password, secret or link
-                      fields.
+                      text. Never runs while paused, in incognito or for password,
+                      secret or link fields.
                     </small>
                   </span>
                 </label>
@@ -1647,21 +1663,22 @@
                     <strong>Incognito</strong>
                     <small>
                       Tier 0 completions keep working, but no model — local or cloud —
-                      is called for the ghost line while this is on. Explicit AI Assist
-                      still runs only when you open it.
+                      is called for the ghost line while this is on, and learning is
+                      paused. Explicit AI Assist still runs only when you open it.
                     </small>
                   </span>
                 </label>
                 <label class="toggle-row">
                   <input id="assistLearning" type="checkbox" />
                   <span>
-                    <strong>Learn my finished sentences here</strong>
+                    <strong>Learn my completed words and phrases here</strong>
                     <small>
-                      Off by default. When on, a finished sentence you type in an
-                      enabled app is added to the same local profile as the editor's
-                      “Learned here” list, so Tier 0 can suggest your own phrasing.
-                      Incognito, sensitive fields, disabled apps, links, addresses and
-                      long tokens are never learned. Nothing is sent anywhere.
+                      Off by default. When on, each completed word or short phrase you
+                      type in an enabled app is added to the same local profile as the
+                      editor's “Learned here” list, so Tier 0 can suggest your own
+                      phrasing. Incognito, sensitive fields, disabled apps, links,
+                      addresses and long tokens are never learned. Nothing is sent
+                      anywhere.
                     </small>
                   </span>
                 </label>

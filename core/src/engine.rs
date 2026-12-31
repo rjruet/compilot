@@ -14,6 +14,7 @@ use crate::model::{
 use crate::predictor::{Counts, Predictor};
 use crate::privacy::PrivacyPolicy;
 use crate::profile::{self, ProfileFile};
+use crate::repair::{self, CorrectionFix, LearnedRepairPlan, LearnedRepairResult, PhraseFix};
 use crate::runtime::{shadow_compare, RerankRequest, Reranker, RuntimeBudget, ShadowOutcome};
 use crate::tokenizer;
 
@@ -138,6 +139,8 @@ pub struct Engine {
     stats: Stats,
     adaptive: Adaptive,
     forgotten: HashSet<String>,
+    removed_phrases: HashSet<String>,
+    removed_corrections: HashSet<String>,
     disabled_apps: HashSet<String>,
     profile_path: Option<PathBuf>,
     profile_cipher: Option<Arc<dyn ProfileCipher>>,
@@ -173,6 +176,8 @@ impl Engine {
             stats: Stats::default(),
             adaptive: Adaptive::new(),
             forgotten: HashSet::new(),
+            removed_phrases: HashSet::new(),
+            removed_corrections: HashSet::new(),
             // A fresh profile is silent until the writer opts an app in. This
             // is the policy in gaps.md §2.4: unverified apps ship off.
             disabled_apps: default_disabled_apps(),
@@ -224,6 +229,8 @@ impl Engine {
             phrases,
             forgotten,
             corrections,
+            removed_phrases,
+            removed_corrections,
             recency,
             disabled_apps,
             preferences,
@@ -240,6 +247,8 @@ impl Engine {
         // them after it: a word the writer removed must not return just because
         // a newer release seeded it again.
         self.forgotten = forgotten.into_iter().collect();
+        self.removed_phrases = removed_phrases.into_iter().collect();
+        self.removed_corrections = removed_corrections.into_iter().collect();
         self.disabled_apps = disabled_apps.into_iter().collect();
         // Version 1 profiles predate the "unverified apps ship off" policy.
         // Merge the safe defaults in once; an explicit later enable removes
@@ -249,13 +258,12 @@ impl Engine {
         }
         self.preferences = preferences;
         self.stats = stats;
-        if !counts.words.is_empty() {
-            self.predictor.replace_counts(counts);
-        }
+        self.predictor.replace_counts(counts);
         self.predictor.replace_memory(corrections, recency);
         for word in &self.forgotten {
             self.predictor.forget(word);
         }
+        self.predictor.prune_memory();
         self.stats.learned_words = self.predictor.counts().words.len() as u64;
     }
 
@@ -842,6 +850,19 @@ impl Engine {
     /// Record an explicit correction accept into the user correction memory
     /// (first tier of the correction hierarchy) and persist it.
     pub fn record_correction(&mut self, original: &str, replacement: &str) {
+        if self.is_paused() {
+            return;
+        }
+        let typed = original.trim().to_lowercase();
+        let fixed = replacement.trim().to_lowercase();
+        if typed.is_empty()
+            || fixed.is_empty()
+            || self.forgotten.contains(&typed)
+            || self.forgotten.contains(&fixed)
+        {
+            return;
+        }
+        self.removed_corrections.remove(&typed);
         self.predictor.record_correction(original, replacement);
         let _ = self.save();
     }
@@ -888,11 +909,22 @@ impl Engine {
         skip_phrases: &HashSet<String>,
         corrections: &[(String, String)],
     ) -> bool {
+        if self.is_paused() || !PrivacyPolicy::is_learnable_text(text) {
+            return false;
+        }
         let mut corrections_changed = false;
         for (typed, fixed) in corrections {
             let typed_key = typed.trim().to_lowercase();
+            let fixed_key = fixed.trim().to_lowercase();
             let fixed_trimmed = fixed.trim();
-            if typed_key.is_empty() || fixed_trimmed.is_empty() {
+            if typed_key.is_empty()
+                || fixed_trimmed.is_empty()
+                || self.forgotten.contains(&typed_key)
+                || self.forgotten.contains(&fixed_key)
+                || self.removed_corrections.contains(&typed_key)
+                || !PrivacyPolicy::is_learnable_text(typed)
+                || !PrivacyPolicy::is_learnable_text(fixed_trimmed)
+            {
                 continue;
             }
             let before = self.predictor.corrections().get(&typed_key).cloned();
@@ -901,9 +933,11 @@ impl Engine {
                 corrections_changed = true;
             }
         }
+        let mut blocked_phrases = skip_phrases.clone();
+        blocked_phrases.extend(self.removed_phrases.iter().cloned());
         let learned =
             self.predictor
-                .observe_new_only(text, &self.forgotten, skip_words, skip_phrases);
+                .observe_new_only(text, &self.forgotten, skip_words, &blocked_phrases);
         if learned || corrections_changed {
             self.stats.learned_words = self.predictor.counts().words.len() as u64;
             let _ = self.save();
@@ -932,6 +966,9 @@ impl Engine {
     /// this and call `save` on a timer or when input finishes, so a committed
     /// word never blocks the UI thread on profile I/O.
     pub fn observe_quiet(&mut self, text: &str) {
+        if self.is_paused() || !PrivacyPolicy::is_learnable_text(text) {
+            return;
+        }
         self.predictor.observe(text, &self.forgotten);
         self.stats.learned_words = self.predictor.counts().words.len() as u64;
     }
@@ -1075,13 +1112,24 @@ impl Engine {
         count: u32,
     ) -> Result<(), String> {
         Self::reject_sensitive_learned(phrase)?;
+        let old = original.trim().to_string();
         self.predictor.update_phrase(original, phrase, count)?;
+        let new = phrase
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        if old != new {
+            self.removed_phrases.insert(old);
+            self.removed_phrases.remove(&new);
+        }
         let _ = self.save();
         Ok(())
     }
 
     pub fn remove_learned_phrase(&mut self, phrase: &str) -> Result<(), String> {
         self.predictor.remove_phrase(phrase)?;
+        self.removed_phrases.insert(phrase.trim().to_lowercase());
         let _ = self.save();
         Ok(())
     }
@@ -1094,22 +1142,40 @@ impl Engine {
     ) -> Result<(), String> {
         Self::reject_sensitive_learned(typed)?;
         Self::reject_sensitive_learned(replacement)?;
+        let old = original.trim().to_lowercase();
         self.predictor
             .update_correction(original, typed, replacement)?;
+        let new = typed.trim().to_lowercase();
+        if old != new {
+            self.removed_corrections.insert(old);
+            self.removed_corrections.remove(&new);
+        }
         let _ = self.save();
         Ok(())
     }
 
     pub fn remove_learned_correction(&mut self, typed: &str) -> Result<(), String> {
         self.predictor.remove_correction(typed)?;
+        self.removed_corrections.insert(typed.trim().to_lowercase());
         let _ = self.save();
         Ok(())
     }
 
     pub fn clear_learned_data(&mut self, kind: &str) -> Result<(), String> {
+        let existing_phrases: Vec<String> =
+            self.predictor.counts().phrases.keys().cloned().collect();
+        let existing_corrections: Vec<String> =
+            self.predictor.corrections().keys().cloned().collect();
         self.predictor.clear_learned(kind)?;
-        if kind == "all" {
-            self.forgotten.clear();
+        match kind {
+            "phrases" => self.removed_phrases.extend(existing_phrases),
+            "corrections" => self.removed_corrections.extend(existing_corrections),
+            "all" => {
+                self.forgotten.clear();
+                self.removed_phrases.clear();
+                self.removed_corrections.clear();
+            }
+            _ => {}
         }
         self.stats.learned_words = self.predictor.counts().words.len() as u64;
         let _ = self.save();
@@ -1199,6 +1265,357 @@ impl Engine {
         }
     }
 
+    /// Build a deterministic clean-up and local grammar-repair preview. This
+    /// performs no writes and no network/model call.
+    pub fn preview_learned_repair(&self) -> LearnedRepairPlan {
+        self.preview_learned_repair_with(None, None)
+    }
+
+    /// Dictionary-aware preview: `is_valid_word` lets the desktop shell flag
+    /// out-of-vocabulary fragments against the installed local dictionary;
+    /// `better_correction` can replace a wrong truncation correction with a
+    /// higher-frequency suffix word.
+    pub fn preview_learned_repair_with(
+        &self,
+        is_valid_word: Option<&dyn Fn(&str) -> bool>,
+        better_correction: Option<&dyn Fn(&str, &str) -> Option<String>>,
+    ) -> LearnedRepairPlan {
+        let word_is_garbage = |word: &str| -> bool {
+            if repair::is_garbage_word(word) {
+                return true;
+            }
+            if let Some(valid) = is_valid_word {
+                let lower = word.to_lowercase();
+                if !repair::is_allowlisted_word(&lower) && !valid(&lower) {
+                    return true;
+                }
+            }
+            false
+        };
+        let correction_is_garbage = |typed: &str, fixed: &str| -> bool {
+            if repair::is_garbage_correction(typed, fixed) {
+                return true;
+            }
+            if let Some(valid) = is_valid_word {
+                let fixed_lower = fixed.to_lowercase();
+                if !repair::is_allowlisted_word(&fixed_lower) && !valid(&fixed_lower) {
+                    return true;
+                }
+            }
+            false
+        };
+        let mut plan = LearnedRepairPlan::default();
+        let counts = self.predictor.counts();
+        let mut bad_words: HashSet<String> = HashSet::new();
+        for word in counts.words.keys() {
+            if word_is_garbage(word) && bad_words.insert(word.clone()) {
+                plan.remove_words.push(word.clone());
+                plan.add_change(
+                    "word",
+                    "remove",
+                    word.clone(),
+                    None,
+                    "invalid, sensitive or identifier-like word",
+                );
+            }
+        }
+        for (a, b) in counts.bigrams.keys() {
+            for part in [a, b] {
+                if word_is_garbage(part) && bad_words.insert(part.clone()) {
+                    plan.remove_words.push(part.clone());
+                    plan.add_change(
+                        "word",
+                        "remove",
+                        part.clone(),
+                        None,
+                        "garbage token in learned context",
+                    );
+                }
+            }
+        }
+        for (a, b, c) in counts.trigrams.keys() {
+            for part in [a, b, c] {
+                if word_is_garbage(part) && bad_words.insert(part.clone()) {
+                    plan.remove_words.push(part.clone());
+                    plan.add_change(
+                        "word",
+                        "remove",
+                        part.clone(),
+                        None,
+                        "garbage token in learned context",
+                    );
+                }
+            }
+        }
+        for (phrase, count) in &counts.phrases {
+            let contains_bad = phrase
+                .split_whitespace()
+                .any(|word| bad_words.contains(word) || word_is_garbage(word));
+            if repair::is_garbage_phrase(phrase) || contains_bad {
+                plan.remove_phrases.push(phrase.clone());
+                plan.add_change(
+                    "phrase",
+                    "remove",
+                    phrase.clone(),
+                    None,
+                    if contains_bad {
+                        "contains a garbage word"
+                    } else {
+                        "invalid, fragment or sensitive phrase"
+                    },
+                );
+            } else {
+                let mut spelling_fixed = phrase.clone();
+                if let Some(better) = better_correction {
+                    let mut changed = false;
+                    let words: Vec<String> = phrase
+                        .split_whitespace()
+                        .map(|word| match better(word, word) {
+                            Some(candidate) => {
+                                changed = true;
+                                candidate
+                            }
+                            None => word.to_string(),
+                        })
+                        .collect();
+                    if changed {
+                        spelling_fixed = words.join(" ");
+                    }
+                }
+                let grammar_fixed = repair::grammar_fixed_phrase(&spelling_fixed);
+                let fixed = if let Some(grammar_fixed) = grammar_fixed {
+                    Some((
+                        grammar_fixed,
+                        if spelling_fixed != *phrase {
+                            "local spelling and grammar correction"
+                        } else {
+                            "local grammar or spacing correction"
+                        },
+                    ))
+                } else if spelling_fixed != *phrase && !repair::is_garbage_phrase(&spelling_fixed) {
+                    Some((
+                        spelling_fixed,
+                        "local spelling correction from the dictionary",
+                    ))
+                } else {
+                    None
+                };
+                if let Some((fixed, reason)) = fixed {
+                    plan.fix_phrases.push(PhraseFix {
+                        before: phrase.clone(),
+                        after: fixed.clone(),
+                        count: *count,
+                    });
+                    plan.add_change("grammar", "fix", phrase.clone(), Some(fixed), reason);
+                }
+            }
+        }
+        for (typed, fixed) in self.predictor.corrections() {
+            let typed_key = typed.trim().to_lowercase();
+            let fixed_key = fixed.trim().to_lowercase();
+            let forgotten =
+                self.forgotten.contains(&typed_key) || self.forgotten.contains(&fixed_key);
+            let tombstoned = self.removed_corrections.contains(&typed_key);
+            if correction_is_garbage(typed, fixed) || forgotten || tombstoned {
+                plan.remove_corrections.push(typed.clone());
+                plan.add_change(
+                    "correction",
+                    "remove",
+                    format!("{typed} → {fixed}"),
+                    None,
+                    if forgotten {
+                        "references a forgotten word"
+                    } else if tombstoned {
+                        "already removed correction"
+                    } else {
+                        "invalid, duplicate or sensitive correction"
+                    },
+                );
+                continue;
+            }
+            let new_typed = typed.trim().to_lowercase();
+            let mut new_fixed = fixed.trim().to_string();
+            let mut reason = "normalized correction";
+            if let Some(better) = better_correction {
+                if let Some(candidate) = better(typed, fixed) {
+                    new_fixed = candidate;
+                    reason = "dictionary-corrected truncation";
+                }
+            }
+            if new_typed != *typed || new_fixed != *fixed {
+                plan.fix_corrections.push(CorrectionFix {
+                    before_typed: typed.clone(),
+                    after_typed: new_typed.clone(),
+                    replacement: new_fixed.clone(),
+                });
+                plan.add_change(
+                    "correction",
+                    "fix",
+                    format!("{typed} → {fixed}"),
+                    Some(format!("{new_typed} → {new_fixed}")),
+                    reason,
+                );
+            }
+        }
+        for word in &self.forgotten {
+            if word_is_garbage(word) {
+                plan.remove_forgotten.push(word.clone());
+                plan.add_change(
+                    "forgotten",
+                    "remove",
+                    word.clone(),
+                    None,
+                    "garbage forgotten entry",
+                );
+            }
+        }
+        let removed_words: HashSet<&String> = plan.remove_words.iter().collect();
+        plan.pruned_recency = self
+            .predictor
+            .recency()
+            .keys()
+            .filter(|word| !counts.words.contains_key(*word) || removed_words.contains(word))
+            .count();
+        plan
+    }
+
+    /// Apply a previously previewed repair plan atomically. Returns counts for
+    /// the UI and never partially saves on error.
+    pub fn apply_learned_repair(
+        &mut self,
+        plan: &LearnedRepairPlan,
+    ) -> Result<LearnedRepairResult, String> {
+        if plan.is_empty() {
+            return Ok(LearnedRepairResult::default());
+        }
+        let mut result = LearnedRepairResult::default();
+        let mut changed = false;
+
+        for word in &plan.remove_words {
+            if self.predictor.counts().words.contains_key(word) {
+                if self.predictor.remove_word(word).is_ok() {
+                    result.removed_words += 1;
+                    changed = true;
+                }
+            }
+            self.predictor.remove_ngrams_for(word);
+        }
+
+        let removed_phrases: HashSet<String> = plan
+            .remove_phrases
+            .iter()
+            .cloned()
+            .chain(plan.fix_phrases.iter().map(|fix| fix.before.clone()))
+            .collect();
+        let mut existed_phrases: HashSet<String> = HashSet::new();
+        for phrase in &removed_phrases {
+            if self.predictor.remove_phrase_raw(phrase) {
+                existed_phrases.insert(phrase.clone());
+                if plan.remove_phrases.contains(phrase) {
+                    result.removed_phrases += 1;
+                }
+                changed = true;
+            }
+            if self.removed_phrases.insert(phrase.clone()) {
+                changed = true;
+            }
+        }
+        let mut phrase_inserts: Vec<(String, u32)> = Vec::new();
+        for fix in &plan.fix_phrases {
+            if removed_phrases.contains(&fix.after)
+                || repair::is_garbage_phrase(&fix.after)
+                || phrase_inserts
+                    .iter()
+                    .any(|(phrase, _)| phrase == &fix.after)
+            {
+                continue;
+            }
+            let existing = self.predictor.phrase_count(&fix.after);
+            let count = existing.unwrap_or(0).max(fix.count.max(1));
+            let tombstone_cleared = self.removed_phrases.remove(&fix.after);
+            let needs = existed_phrases.contains(&fix.before)
+                || tombstone_cleared
+                || existing != Some(count);
+            if !needs {
+                continue;
+            }
+            phrase_inserts.push((fix.after.clone(), count));
+            result.fixed_phrases += 1;
+            changed = true;
+        }
+        for (phrase, count) in phrase_inserts {
+            self.predictor.insert_phrase_raw(phrase, count);
+        }
+
+        let removed_corrections: HashSet<String> = plan
+            .remove_corrections
+            .iter()
+            .cloned()
+            .chain(
+                plan.fix_corrections
+                    .iter()
+                    .map(|fix| fix.before_typed.clone()),
+            )
+            .collect();
+        let mut existed_corrections: HashSet<String> = HashSet::new();
+        for typed in &removed_corrections {
+            if self.predictor.remove_correction_raw(typed) {
+                existed_corrections.insert(typed.clone());
+                if plan.remove_corrections.contains(typed) {
+                    result.removed_corrections += 1;
+                }
+                changed = true;
+            }
+            if self.removed_corrections.insert(typed.clone()) {
+                changed = true;
+            }
+        }
+        let mut correction_inserts: Vec<(String, String)> = Vec::new();
+        for fix in &plan.fix_corrections {
+            if plan.remove_corrections.contains(&fix.after_typed)
+                || repair::is_garbage_correction(&fix.after_typed, &fix.replacement)
+            {
+                continue;
+            }
+            let existing = self.predictor.corrections().get(&fix.after_typed).cloned();
+            let tombstone_cleared = self.removed_corrections.remove(&fix.after_typed);
+            let needs = existed_corrections.contains(&fix.before_typed)
+                || tombstone_cleared
+                || existing.as_deref() != Some(fix.replacement.as_str());
+            if !needs {
+                continue;
+            }
+            correction_inserts.push((fix.after_typed.clone(), fix.replacement.clone()));
+            result.fixed_corrections += 1;
+            changed = true;
+        }
+        for (typed, fixed) in correction_inserts {
+            self.predictor.insert_correction_raw(typed, fixed);
+        }
+
+        let remove_forgotten: HashSet<String> = plan
+            .remove_forgotten
+            .iter()
+            .map(|word| word.trim().to_lowercase())
+            .collect();
+        let before = self.forgotten.len();
+        self.forgotten
+            .retain(|word| !remove_forgotten.contains(word));
+        result.removed_forgotten = before.saturating_sub(self.forgotten.len());
+        if result.removed_forgotten > 0 {
+            changed = true;
+        }
+
+        self.predictor.prune_memory();
+        result.pruned_recency = plan.pruned_recency;
+        self.stats.learned_words = self.predictor.counts().words.len() as u64;
+        if changed {
+            self.save().map_err(|error| error.to_string())?;
+        }
+        result.changed = changed;
+        Ok(result)
+    }
+
     pub fn to_profile(&self) -> ProfileFile {
         let counts = self.predictor.counts();
         ProfileFile {
@@ -1227,6 +1644,8 @@ impl Engine {
                 .iter()
                 .map(|(typed, fixed)| (typed.clone(), fixed.clone()))
                 .collect(),
+            removed_phrases: self.removed_phrases.iter().cloned().collect(),
+            removed_corrections: self.removed_corrections.iter().cloned().collect(),
             recency: self
                 .predictor
                 .recency()
@@ -2152,7 +2571,7 @@ mod tests {
             ],
         );
         assert!(changed);
-        assert_eq!(engine.correction_for("teh"), Some("The".to_string()));
+        assert_eq!(engine.correction_for("teh"), None);
         assert_eq!(
             engine.correction_for("recieve"),
             Some("receive".to_string())
@@ -2169,5 +2588,168 @@ mod tests {
             &HashSet::new(),
             &[]
         ));
+        // Explicit correction accept also respects a forbidden word.
+        engine.record_correction("teh", "the");
+        assert_eq!(engine.correction_for("teh"), None);
+    }
+
+    #[test]
+    fn learned_repair_previews_and_applies_garbage_cleanup_and_grammar() {
+        let mut engine = Engine::new();
+        engine.observe("hello world");
+        engine
+            .predictor
+            .counts_mut()
+            .words
+            .insert("https://example.com".into(), 1);
+        engine
+            .predictor
+            .counts_mut()
+            .words
+            .insert("4111111111111111".into(), 1);
+        engine
+            .predictor
+            .counts_mut()
+            .phrases
+            .insert("the the report is ready".into(), 1);
+        engine
+            .predictor
+            .counts_mut()
+            .phrases
+            .insert("see https://example.com now".into(), 1);
+        engine
+            .predictor
+            .insert_correction_raw("https://x.test".into(), "x".into());
+        let plan = engine.preview_learned_repair();
+        assert!(plan
+            .remove_words
+            .iter()
+            .any(|word| word == "https://example.com"));
+        assert!(plan
+            .remove_words
+            .iter()
+            .any(|word| word == "4111111111111111"));
+        assert!(plan
+            .remove_phrases
+            .iter()
+            .any(|phrase| phrase == "see https://example.com now"));
+        assert!(plan.fix_phrases.iter().any(|fix| {
+            fix.before == "the the report is ready" && fix.after == "the report is ready"
+        }));
+        assert!(plan
+            .remove_corrections
+            .iter()
+            .any(|typed| typed == "https://x.test"));
+        let result = engine.apply_learned_repair(&plan).expect("apply repair");
+        assert!(result.changed);
+        assert!(engine.preview_learned_repair().is_empty());
+        assert!(!engine
+            .predictor
+            .counts()
+            .words
+            .contains_key("https://example.com"));
+        assert!(!engine
+            .predictor
+            .counts()
+            .phrases
+            .contains_key("see https://example.com now"));
+        assert!(engine
+            .predictor
+            .counts()
+            .phrases
+            .contains_key("the report is ready"));
+        assert!(!engine
+            .predictor
+            .corrections()
+            .contains_key("https://x.test"));
+        assert!(engine
+            .removed_phrases
+            .contains("see https://example.com now"));
+        assert!(engine.removed_phrases.contains("the the report is ready"));
+        let profile = engine.to_profile();
+        assert_eq!(profile.version, profile::CURRENT_VERSION);
+        assert!(profile
+            .removed_phrases
+            .iter()
+            .any(|phrase| phrase == "see https://example.com now"));
+        assert!(profile
+            .removed_corrections
+            .iter()
+            .any(|typed| typed == "https://x.test"));
+        assert_eq!(engine.apply_learned_repair(&plan).unwrap().changed, false);
+    }
+
+    #[test]
+    fn learned_repair_applies_same_typed_correction_fix_without_dropping_it() {
+        let mut engine = Engine::new();
+        engine
+            .predictor
+            .insert_correction_raw("hich".into(), "high".into());
+        engine
+            .predictor
+            .insert_correction_raw("llowing".into(), "allowing".into());
+        engine
+            .predictor
+            .insert_phrase_raw("raft sentence needs friendly rephrasing".into(), 1);
+        let valid = |word: &str| {
+            matches!(
+                word,
+                "hich"
+                    | "high"
+                    | "which"
+                    | "llowing"
+                    | "allowing"
+                    | "following"
+                    | "raft"
+                    | "draft"
+                    | "sentence"
+                    | "needs"
+                    | "friendly"
+                    | "rephrasing"
+            )
+        };
+        let better = |typed: &str, fixed: &str| match (typed, fixed) {
+            ("hich", "high") => Some("which".to_string()),
+            ("raft", "raft") => Some("draft".to_string()),
+            _ => None,
+        };
+        let plan = engine.preview_learned_repair_with(Some(&valid), Some(&better));
+        assert!(plan.fix_corrections.iter().any(|fix| {
+            fix.before_typed == "hich" && fix.after_typed == "hich" && fix.replacement == "which"
+        }));
+        assert!(plan.fix_phrases.iter().any(|fix| {
+            fix.before == "raft sentence needs friendly rephrasing"
+                && fix.after == "draft sentence needs friendly rephrasing"
+        }));
+        let result = engine.apply_learned_repair(&plan).unwrap();
+        assert_eq!(result.fixed_corrections, 1);
+        assert_eq!(result.fixed_phrases, 1);
+        assert_eq!(engine.correction_for("hich"), Some("which".to_string()));
+        assert_eq!(
+            engine.correction_for("llowing"),
+            Some("allowing".to_string())
+        );
+        assert!(engine
+            .predictor
+            .counts()
+            .phrases
+            .contains_key("draft sentence needs friendly rephrasing"));
+    }
+
+    #[test]
+    fn pause_stops_learning_and_shared_privacy_guard_blocks_secrets() {
+        let mut engine = Engine::new();
+        engine.pause_minutes(30);
+        engine.observe("hello world");
+        assert!(engine.predictor.counts().words.is_empty());
+        engine.resume();
+        engine.observe("hello world");
+        assert!(engine.predictor.counts().words.contains_key("hello"));
+        engine.observe("mail me at person@example.com");
+        assert!(!engine
+            .predictor
+            .counts()
+            .words
+            .contains_key("person@example.com"));
     }
 }

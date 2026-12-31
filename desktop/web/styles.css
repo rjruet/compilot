@@ -2192,6 +2192,31 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
   color: var(--accent-text);
 }
 
+.learned-repair-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.learned-repair-panel .learned-data-list {
+  max-height: 260px;
+  margin-top: 8px;
+}
+
+.learned-repair-panel .learned-data-row {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.learned-repair-panel .learned-repair-detail {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
 #aboutDeveloperCard .row {
   flex-wrap: wrap;
 }

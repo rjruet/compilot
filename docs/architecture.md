@@ -86,20 +86,42 @@ asset is evaluated. The ablation report is `bench --bin ablation`.
   ordered background worker, off the keystroke path. Editor commits
   (boundary pause, Enter/Shift+Enter, blur) and external UIA chunks are
   normalized and checked against correction memory, local dictionary valid
-  words/phrases and builtin/dictionary typo fixes first. Only unresolved words
-  or short phrases may use the explicit `learningAiSpelling` setting
-  (off by default): the configured local model pack or cloud endpoint receives
-  a bounded text, returns spelling-only corrections which are validated for
-  word count, script, case, punctuation, protected tokens (URLs/emails/numbers)
-  and small edit distance; failures keep local text. Valid single-token fixes
-  are remembered in the existing correction map and the corrected text is
-  stored through `Engine::learn_corrected` / `Predictor::observe_new_only`,
-  which skips forgotten entries and exact existing words, phrases and n-grams
-  without incrementing counts. Dictionary-valid words/phrases are also skipped
-  from learning while context n-grams/new phrases can still be stored once.
-  The v3 profile schema, DPAPI at-rest protection, Learned Data controls and
-  passphrase-encrypted backup/Drive sync (`Argon2id + AES-256-GCM`) are
-  unchanged; AI-inserted editor text and accepted AI chips stay out of learning.
+  words/phrases and builtin/dictionary typo fixes first. Only the unresolved
+  token spans may use the explicit `learningAiSpelling` setting (off by
+  default): the configured local model pack or cloud endpoint receives only
+  those unresolved words (never the surrounding line), returns spelling-only
+  corrections which are validated for word count, script, case, punctuation,
+  protected tokens (URLs/emails/numbers) and small edit distance; failures keep
+  local text. Valid single-token fixes are remembered in the existing
+  correction map and the corrected text is stored through
+  `Engine::learn_corrected` / `Predictor::observe_new_only`, which skips
+  forgotten entries, removed tombstones and exact existing words, phrases and
+  n-grams without incrementing counts. Dictionary-valid words/phrases are also
+  skipped from learning while context n-grams/new phrases can still be stored
+  once. Pause now stops learning submissions and queued worker jobs; the shared
+  core privacy guard (`PrivacyPolicy::is_learnable_text`) also gates FFI observe
+  for Android. Profile schema 4 adds `removed_phrases` and
+  `removed_corrections` tombstones that sync/backup merges union and filter
+  against; AI-inserted editor text (including accepted editor AI continuations),
+  accepted AI chips and AI-spelling attempts for forgotten words stay out of
+  learning.
+- Profile schema 4 also backs the **Clean & correct learned data** action
+  (`core/src/repair.rs`, `Engine::preview_learned_repair_with` /
+  `apply_learned_repair`, desktop `learned_data_repair_preview` / `_apply` /
+  `_restore`). The preview is deterministic/local-only: the desktop supplies the
+  installed dictionary validator and frequency suffix-correction oracle; garbage
+  rules remove secrets/links/numbers/opaque tokens, invalid dictionary words,
+  short/suffix fragments, dangling/duplicate/invalid phrases, bad corrections,
+  garbage forgotten entries and stale recency. Local grammar/spelling fixes
+  include hard `grammar.rs` rules, "work proper → work properly" and
+  dictionary-frequency truncation corrections (for example `hich → which`,
+  `pply → apply`, `urings → sources`, `raft → draft`, `heir → their`). Apply
+  backs up the profile first, applies the stored preview atomically, tombstones
+  removed/repaired phrases/corrections, invalidates queued learning jobs
+  (`learning::clear_pending`), refreshes Tier 0 and supports restoring the last
+  backup. `clean_learned_words`/repair backups keep the newest three copies.
+  Passphrase-encrypted backup/Drive sync (`Argon2id + AES-256-GCM`) carries the
+  tombstoned profile.
 
 ## Adaptive timing
 

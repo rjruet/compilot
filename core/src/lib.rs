@@ -26,6 +26,7 @@ pub mod model_manager;
 pub mod predictor;
 pub mod privacy;
 pub mod profile;
+pub mod repair;
 pub mod runtime;
 pub mod style;
 pub mod tier1;

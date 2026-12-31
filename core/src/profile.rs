@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{Preferences, Stats};
 
-/// Version 3 adds the portable format marker and the Bengali input scheme.
-/// Older profiles are upgraded in `Engine::apply_profile`.
-pub const CURRENT_VERSION: u32 = 3;
+/// Version 4 adds portable removal tombstones for repaired/deleted phrases and
+/// correction memory. Older profiles are upgraded in `Engine::apply_profile`.
+pub const CURRENT_VERSION: u32 = 4;
 
 /// Stable marker for exported/imported profiles. It lets a future shell
 /// reject an unrelated JSON file before attempting a migration.
@@ -38,6 +38,12 @@ pub struct ProfileFile {
     /// tier of the correction hierarchy. Only explicit accepts are recorded.
     #[serde(default)]
     pub corrections: Vec<(String, String)>,
+    /// Phrases explicitly removed/repaired; sync merges keep them removed.
+    #[serde(default)]
+    pub removed_phrases: Vec<String>,
+    /// Typed correction keys explicitly removed/repaired; sync keeps them gone.
+    #[serde(default)]
+    pub removed_corrections: Vec<String>,
     /// Last-seen logical clock per word for recency tie-breaking.
     #[serde(default)]
     pub recency: Vec<(String, u64)>,
@@ -70,6 +76,8 @@ impl Default for ProfileFile {
             phrases: Vec::new(),
             forgotten: Vec::new(),
             corrections: Vec::new(),
+            removed_phrases: Vec::new(),
+            removed_corrections: Vec::new(),
             recency: Vec::new(),
             disabled_apps: Vec::new(),
             preferences: Preferences::default(),

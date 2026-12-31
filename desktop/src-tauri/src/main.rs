@@ -45,6 +45,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 static BAR_MODE: AtomicBool = AtomicBool::new(false);
+static LEARNED_REPAIR_PLAN: Mutex<Option<lekhok_core::repair::LearnedRepairPlan>> =
+    Mutex::new(None);
+static LEARNED_REPAIR_BACKUP: Mutex<Option<PathBuf>> = Mutex::new(None);
 static MEANING_POPUP_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// Increments when a meaning lookup starts or is cancelled/closed. Each lookup
 /// checks its generation between stages so a closed popup never triggers a
@@ -2542,6 +2545,7 @@ fn learned_word_update(
         engine.update_learned_word(&original, &word, count)
     };
     if result.is_ok() {
+        learning::clear_pending();
         assist::refresh(&app);
     }
     result
@@ -2562,6 +2566,7 @@ fn learned_word_remove(
         engine.remove_learned_word(&word, forget_permanently.unwrap_or(false))
     };
     if result.is_ok() {
+        learning::clear_pending();
         assist::refresh(&app);
     }
     result
@@ -2583,6 +2588,7 @@ fn learned_phrase_update(
         engine.update_learned_phrase(&original, &phrase, count)
     };
     if result.is_ok() {
+        learning::clear_pending();
         assist::refresh(&app);
     }
     result
@@ -2602,6 +2608,7 @@ fn learned_phrase_remove(
         engine.remove_learned_phrase(&phrase)
     };
     if result.is_ok() {
+        learning::clear_pending();
         assist::refresh(&app);
     }
     result
@@ -2623,6 +2630,7 @@ fn learned_correction_update(
         engine.update_learned_correction(&original, &typed, &replacement)
     };
     if result.is_ok() {
+        learning::clear_pending();
         assist::refresh(&app);
     }
     result
@@ -2642,6 +2650,7 @@ fn learned_correction_remove(
         engine.remove_learned_correction(&typed)
     };
     if result.is_ok() {
+        learning::clear_pending();
         assist::refresh(&app);
     }
     result
@@ -2661,9 +2670,158 @@ fn learned_data_clear(
         engine.clear_learned_data(&kind)
     };
     if result.is_ok() {
+        learning::clear_pending();
         assist::refresh(&app);
     }
     result
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LearnedRepairApplyView {
+    result: lekhok_core::repair::LearnedRepairResult,
+    backup_path: String,
+    restore_available: bool,
+}
+
+fn prune_profile_backups(dir: &Path, prefix: &str, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(prefix))
+        })
+        .collect();
+    files.sort();
+    let remove = files.len().saturating_sub(keep);
+    for path in files.into_iter().take(remove) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+#[tauri::command]
+fn learned_data_repair_preview(
+    state: State<'_, AppState>,
+    dictionary: State<'_, dictionary::DictionaryState>,
+) -> Result<lekhok_core::repair::LearnedRepairPlan, String> {
+    let has_dictionary = dictionary.lexicon().is_some();
+    let plan = {
+        let engine = state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        if has_dictionary {
+            let validator = |word: &str| dictionary.is_valid_word(word);
+            let corrector =
+                |typed: &str, fixed: &str| dictionary.better_suffix_correction(typed, fixed);
+            engine.preview_learned_repair_with(Some(&validator), Some(&corrector))
+        } else {
+            engine.preview_learned_repair()
+        }
+    };
+    *LEARNED_REPAIR_PLAN
+        .lock()
+        .map_err(|_| "repair lock poisoned".to_string())? = Some(plan.clone());
+    Ok(plan)
+}
+
+#[tauri::command]
+fn learned_data_repair_apply(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<LearnedRepairApplyView, String> {
+    let plan = LEARNED_REPAIR_PLAN
+        .lock()
+        .map_err(|_| "repair lock poisoned".to_string())?
+        .take()
+        .ok_or_else(|| "Run Clean & correct learned data first.".to_string())?;
+    if plan.is_empty() {
+        return Ok(LearnedRepairApplyView {
+            result: Default::default(),
+            backup_path: String::new(),
+            restore_available: false,
+        });
+    }
+    learning::clear_pending();
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let path = dir.join("lekhok-profile.json");
+    let mut backup_path = String::new();
+    let mut restore_available = false;
+    if path.exists() {
+        let backup = dir.join(format!("lekhok-profile.repair-backup-{}.json", unix_now()));
+        std::fs::copy(&path, &backup)
+            .map_err(|error| format!("Could not back up the learned profile: {error}"))?;
+        backup_path = backup.display().to_string();
+        restore_available = true;
+        prune_profile_backups(&dir, "lekhok-profile.repair-backup-", 3);
+        *LEARNED_REPAIR_BACKUP
+            .lock()
+            .map_err(|_| "repair lock poisoned".to_string())? = Some(backup);
+    }
+    let result = {
+        let mut engine = state
+            .engine
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        engine.apply_learned_repair(&plan)?
+    };
+    assist::refresh(&app);
+    Ok(LearnedRepairApplyView {
+        result,
+        backup_path,
+        restore_available,
+    })
+}
+
+#[tauri::command]
+fn learned_data_repair_restore(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    desktop: State<'_, DesktopState>,
+) -> Result<String, String> {
+    let backup = LEARNED_REPAIR_BACKUP
+        .lock()
+        .map_err(|_| "repair lock poisoned".to_string())?
+        .clone()
+        .ok_or_else(|| "No learned-data repair backup is available.".to_string())?;
+    if !backup.exists() {
+        return Err("The learned-data repair backup no longer exists.".to_string());
+    }
+    learning::clear_pending();
+    let bytes = std::fs::read(&backup).map_err(|error| error.to_string())?;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    let path = dir.join("lekhok-profile.json");
+    lekhok_core::profile::write_atomic_bytes(&path, &bytes).map_err(|error| error.to_string())?;
+    let settings = desktop
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+    let mut engine = engine_with_profile(Some(path));
+    let mut preferences = engine.preferences().clone();
+    preferences.language = language_from(&settings.suggestion_language);
+    engine.set_preferences(preferences);
+    sync_app_gate(&mut engine, &settings);
+    *state
+        .engine
+        .lock()
+        .map_err(|_| "engine lock poisoned".to_string())? = engine;
+    *LEARNED_REPAIR_BACKUP
+        .lock()
+        .map_err(|_| "repair lock poisoned".to_string())? = None;
+    assist::refresh(&app);
+    Ok("Previous learned data restored.".to_string())
 }
 
 #[tauri::command]
@@ -2680,10 +2838,18 @@ fn accept(
 }
 
 #[tauri::command]
-fn observe(_state: State<'_, AppState>, desktop: State<'_, DesktopState>, text: String) {
-    // The editor's learning path must apply the same secret/link/identifier
-    // and incognito guards as the external assist path before persisting
+fn observe(state: State<'_, AppState>, desktop: State<'_, DesktopState>, text: String) {
+    // The editor's learning path must apply the same secret/link/identifier,
+    // pause and incognito guards as the external assist path before persisting
     // anything to the profile.
+    if state
+        .engine
+        .lock()
+        .map(|engine| engine.is_paused())
+        .unwrap_or(true)
+    {
+        return;
+    }
     let incognito = desktop
         .settings
         .lock()
@@ -2725,6 +2891,7 @@ fn resume(state: State<'_, AppState>) {
 #[tauri::command]
 fn forget(state: State<'_, AppState>, word: String) {
     state.engine.lock().unwrap().forget(&word);
+    learning::clear_pending();
 }
 
 #[tauri::command]
@@ -5530,9 +5697,11 @@ fn clean_learned_words(
         .app_data_dir()
         .map_err(|error| error.to_string())?;
     let path = dir.join("lekhok-profile.json");
+    learning::clear_pending();
     if path.exists() {
         let backup = dir.join(format!("lekhok-profile.backup-{}.json", unix_now()));
         std::fs::copy(&path, &backup).map_err(|error| error.to_string())?;
+        prune_profile_backups(&dir, "lekhok-profile.backup-", 3);
         std::fs::remove_file(&path).map_err(|error| error.to_string())?;
     }
     let settings = desktop
@@ -7393,6 +7562,9 @@ fn main() {
             learned_correction_update,
             learned_correction_remove,
             learned_data_clear,
+            learned_data_repair_preview,
+            learned_data_repair_apply,
+            learned_data_repair_restore,
             accept,
             observe,
             record_keystroke,

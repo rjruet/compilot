@@ -290,6 +290,8 @@ impl Predictor {
         prune_weighted(&mut self.counts.bigrams, MAX_PROFILE_BIGRAMS);
         prune_weighted(&mut self.counts.trigrams, MAX_PROFILE_TRIGRAMS);
         prune_weighted(&mut self.counts.phrases, MAX_PROFILE_PHRASES);
+        let words = &self.counts.words;
+        self.recency.retain(|word, _| words.contains_key(word));
         if self.counts.words.len() > MAX_PROFILE_WORDS {
             self.rebuild_prefix_index();
         } else if self.index_ready {
@@ -969,6 +971,52 @@ impl Predictor {
         }
         self.prune();
         Ok(())
+    }
+
+    fn remove_ngrams_containing(&mut self, word: &str) {
+        self.counts
+            .bigrams
+            .retain(|(a, b), _| a != word && b != word);
+        self.counts
+            .trigrams
+            .retain(|(a, b, c), _| a != word && b != word && c != word);
+        self.counts
+            .phrases
+            .retain(|phrase, _| !phrase.split(' ').any(|part| part == word));
+    }
+
+    pub fn prune_memory(&mut self) {
+        self.prune();
+    }
+
+    pub fn phrase_count(&self, phrase: &str) -> Option<u32> {
+        self.counts.phrases.get(phrase).copied()
+    }
+
+    /// Remove a phrase directly (byte-for-byte key) for repair/delete paths.
+    pub fn remove_phrase_raw(&mut self, phrase: &str) -> bool {
+        self.counts.phrases.remove(phrase).is_some()
+    }
+
+    /// Insert a repaired phrase with its retained count.
+    pub fn insert_phrase_raw(&mut self, phrase: String, count: u32) {
+        self.counts.phrases.insert(phrase, count.max(1));
+    }
+
+    /// Remove a correction mapping directly for repair/delete paths.
+    pub fn remove_correction_raw(&mut self, typed: &str) -> bool {
+        self.corrections.remove(typed).is_some()
+    }
+
+    /// Insert a validated repaired correction mapping.
+    pub fn insert_correction_raw(&mut self, typed: String, replacement: String) {
+        self.corrections.insert(typed, replacement);
+    }
+
+    /// Remove a word's n-grams/phrases even when the word itself was never in
+    /// the unigram map (for example a token only present in legacy n-grams).
+    pub fn remove_ngrams_for(&mut self, word: &str) {
+        self.remove_ngrams_containing(word);
     }
 
     pub fn forget(&mut self, word: &str) {

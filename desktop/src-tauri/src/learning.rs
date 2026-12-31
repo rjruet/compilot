@@ -8,7 +8,8 @@
 //! configured model for the unresolved words/phrase when the explicit
 //! `learningAiSpelling` setting is on.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::Mutex;
 
@@ -22,13 +23,14 @@ const QUEUE_CAPACITY: usize = 256;
 const MAX_LEARN_CHARS: usize = 2000;
 const MAX_AI_SPELL_CHARS: usize = 1200;
 
-static LEARNING_SENDER: Mutex<Option<SyncSender<String>>> = Mutex::new(None);
+static LEARNING_SENDER: Mutex<Option<SyncSender<(u64, String)>>> = Mutex::new(None);
+static LEARNING_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 /// Start the single ordered learning worker once during app setup. Jobs are
 /// applied in commit order; the worker saves the profile through the existing
 /// encrypted atomic writer.
 pub fn start(app: AppHandle) {
-    let (sender, receiver) = mpsc::sync_channel::<String>(QUEUE_CAPACITY);
+    let (sender, receiver) = mpsc::sync_channel::<(u64, String)>(QUEUE_CAPACITY);
     if let Ok(mut slot) = LEARNING_SENDER.lock() {
         if slot.is_some() {
             return;
@@ -38,8 +40,10 @@ pub fn start(app: AppHandle) {
     let _ = std::thread::Builder::new()
         .name("lekhok-learning".into())
         .spawn(move || {
-            while let Ok(text) = receiver.recv() {
-                process_job(&app, &text);
+            while let Ok((epoch, text)) = receiver.recv() {
+                if epoch == LEARNING_EPOCH.load(Ordering::SeqCst) {
+                    process_job(&app, &text);
+                }
             }
         });
 }
@@ -53,9 +57,22 @@ pub fn submit(text: String) {
     }
     if let Ok(slot) = LEARNING_SENDER.lock() {
         if let Some(sender) = slot.as_ref() {
-            let _ = sender.try_send(text);
+            let _ = sender.try_send((LEARNING_EPOCH.load(Ordering::SeqCst), text));
         }
     }
+}
+
+/// Drop every already-queued learning job by advancing the epoch. Called when
+/// the user clears/repairs/forgets learned data so stale jobs cannot rewrite
+/// the freshly cleaned profile.
+pub fn clear_pending() {
+    LEARNING_EPOCH.fetch_add(1, Ordering::SeqCst);
+}
+
+fn learning_paused(app: &AppHandle) -> bool {
+    app.try_state::<crate::AppState>()
+        .and_then(|state| state.engine.lock().ok().map(|engine| engine.is_paused()))
+        .unwrap_or(true)
 }
 
 pub(crate) trait LocalLookup {
@@ -525,10 +542,38 @@ fn ai_spelling_enabled(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+fn apply_spelling_pairs(text: &str, pairs: &[(String, String)]) -> String {
+    if pairs.is_empty() {
+        return text.to_string();
+    }
+    let fixes: HashMap<&str, &str> = pairs
+        .iter()
+        .map(|(typed, fixed)| (typed.as_str(), fixed.as_str()))
+        .collect();
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    for (start, end) in tokenizer::word_spans(text) {
+        if start < last || end > text.len() {
+            continue;
+        }
+        out.push_str(&text[last..start]);
+        let raw = &text[start..end];
+        if let Some(fixed) = fixes.get(raw.to_lowercase().as_str()) {
+            out.push_str(&match_case(raw, fixed));
+        } else {
+            out.push_str(raw);
+        }
+        last = end;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
 fn process_job(app: &AppHandle, text: &str) {
     let text = text.trim();
     if text.is_empty()
         || text.chars().count() > MAX_LEARN_CHARS
+        || learning_paused(app)
         || !crate::assist::is_learnable_text(text)
     {
         return;
@@ -567,21 +612,30 @@ fn process_job(app: &AppHandle, text: &str) {
     let mut final_text = local.text.clone();
     let mut corrections = local.corrections.clone();
 
+    let unknown_text = local.unknown.join(" ");
     if !local.unknown.is_empty()
-        && text.chars().count() <= MAX_AI_SPELL_CHARS
+        && unknown_text.chars().count() <= MAX_AI_SPELL_CHARS
         && ai_spelling_enabled(app)
     {
+        // Send only the unresolved tokens, never the surrounding line. The
+        // returned tokens are applied back onto the locally normalized text so
+        // the rest of the writer's text stays on this device.
         let request = AiActionRequest {
             action: AiAction::SpellCorrect,
-            text: local.text.clone(),
+            text: unknown_text.clone(),
             context: None,
             instruction: None,
         };
         if let Ok(output) = crate::assist::run_caret_ai_background(app, &request) {
             let allowed_unknown: HashSet<String> = local.unknown.iter().cloned().collect();
-            if let Some(validated) = validate_ai_spelling(&local.text, &output, &allowed_unknown) {
-                corrections.extend(spelling_corrections_between(&local.text, &validated));
-                final_text = validated;
+            if let Some(validated) = validate_ai_spelling(&unknown_text, &output, &allowed_unknown)
+            {
+                let pairs = spelling_corrections_between(&unknown_text, &validated);
+                let rewritten = apply_spelling_pairs(&local.text, &pairs);
+                if rewritten != local.text {
+                    corrections.extend(pairs);
+                    final_text = rewritten;
+                }
             }
         }
     }
@@ -737,6 +791,19 @@ mod tests {
         assert_eq!(
             validate_ai_spelling("আমি ধন্নবাদ দিচ্ছি", "আমি ধন্যবাদ দিচ্ছি", &allowed(&["ধন্নবাদ"])),
             Some("আমি ধন্যবাদ দিচ্ছি".to_string())
+        );
+    }
+
+    #[test]
+    fn ai_spelling_pairs_rewrite_only_unknown_tokens_and_preserve_case() {
+        let pairs = vec![("teh".to_string(), "the".to_string())];
+        assert_eq!(
+            apply_spelling_pairs("Teh cat and teh dog", &pairs),
+            "The cat and the dog"
+        );
+        assert_eq!(
+            apply_spelling_pairs("no change here", &pairs),
+            "no change here"
         );
     }
 
