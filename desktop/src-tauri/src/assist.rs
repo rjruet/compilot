@@ -2447,20 +2447,83 @@ pub fn create_caret_menu(app: &AppHandle) -> tauri::Result<()> {
     .visible(false)
     .build()?;
 
-    #[cfg(windows)]
-    unsafe {
-        use windows::Win32::UI::WindowsAndMessaging::{
-            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        };
-        let hwnd = window.hwnd()?;
-        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        SetWindowLongPtrW(
-            hwnd,
-            GWL_EXSTYLE,
-            style | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize,
-        );
-    }
+    apply_caret_menu_noactivate_style(&window);
     Ok(())
+}
+
+/// Keep the caret menu non-activating. Tauri resets the extended window style
+/// after creation/show, so the flag must be asserted before each show: a
+/// WS_EX_NOACTIVATE panel receives clicks without taking foreground from the
+/// target app (needed so WebView2 composers keep keyboard focus for Apply).
+#[cfg(windows)]
+fn apply_caret_menu_noactivate_style(window: &tauri::WebviewWindow) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW,
+    };
+    if let Ok(hwnd) = window.hwnd() {
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let wanted = (style | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize)
+                & !(WS_EX_APPWINDOW.0 as isize);
+            if wanted != style {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn apply_caret_menu_noactivate_style(_window: &tauri::WebviewWindow) {}
+
+#[cfg(windows)]
+fn show_caret_menu_window(window: &tauri::WebviewWindow) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
+    };
+    apply_caret_menu_noactivate_style(window);
+    if let Ok(hwnd) = window.hwnd() {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            // Keep the panel above other topmost windows (an always-on-top host)
+            // without taking foreground.
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+    } else {
+        let _ = window.show();
+    }
+    apply_caret_menu_noactivate_style(window);
+}
+
+#[cfg(not(windows))]
+fn show_caret_menu_window(window: &tauri::WebviewWindow) {
+    let _ = window.show();
+}
+
+#[cfg(windows)]
+fn hide_caret_menu_window(window: &tauri::WebviewWindow) {
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+    if let Ok(hwnd) = window.hwnd() {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+    // Keep Tauri's own visibility bookkeeping in sync when it is available.
+    let _ = window.hide();
+}
+
+#[cfg(not(windows))]
+fn hide_caret_menu_window(window: &tauri::WebviewWindow) {
+    let _ = window.hide();
 }
 
 /// The live caret icon window, used only to keep the action panel from covering
@@ -2549,7 +2612,7 @@ fn hide_caret_menu(app: &AppHandle) {
     }
     uninstall_menu_hook();
     if let Some(window) = app.get_webview_window("caret-menu") {
-        let _ = window.hide();
+        hide_caret_menu_window(&window);
     }
 }
 
@@ -2828,7 +2891,7 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField, open_source: &str) {
     } else {
         trace("caret menu shown without a caret rectangle");
     }
-    let _ = window.show();
+    show_caret_menu_window(&window);
     arm_menu_chord_when_released();
     let _ = window.emit("lekhok-caret-menu-reveal", ());
     trace(format!(
@@ -8006,7 +8069,7 @@ fn clear_accepted_text() {
 fn restore_hidden_caret_menu(app: &AppHandle, window: Option<&tauri::WebviewWindow>) {
     CARET_MENU_VISIBLE.store(true, Ordering::SeqCst);
     if let Some(window) = window {
-        let _ = window.show();
+        show_caret_menu_window(window);
         let _ = window.emit("lekhok-caret-menu-reveal", ());
     }
     arm_menu_chord_when_released();
@@ -8527,7 +8590,7 @@ fn caret_apply_inner(app: &AppHandle) -> Result<String, String> {
         // The non-activating panel can briefly own UIA focus on some hosts.
         // Hide it for a beat and re-read instead of trusting the old snapshot.
         if let Some(window) = window.as_ref() {
-            let _ = window.hide();
+            hide_caret_menu_window(window);
         }
         std::thread::sleep(Duration::from_millis(70));
         current = read_menu_field();
@@ -8568,16 +8631,23 @@ fn caret_apply_inner(app: &AppHandle) -> Result<String, String> {
             whole_field,
         });
     }
-    // Hide and suspend the menu before injecting. CARET_MENU_VISIBLE must be
-    // false before the temporary hook is asked to quit so any synthetic key it
-    // still sees is passed straight through to the target.
+    // Suspend the menu hook before injecting. CARET_MENU_VISIBLE must be false
+    // before the temporary hook is asked to quit so any synthetic key it still
+    // sees is passed straight through to the target.
     CARET_MENU_VISIBLE.store(false, Ordering::SeqCst);
     uninstall_menu_hook();
-    if let Some(window) = window.as_ref() {
-        let _ = window.hide();
+    // The panel is non-activating, so the target keeps keyboard focus while it
+    // is open. Read the fresh field with the panel visible; hide it for the
+    // read only when a host still reported focus on the panel.
+    let mut fresh_field = read_menu_field_settled();
+    if fresh_field.is_none() {
+        if let Some(window) = window.as_ref() {
+            hide_caret_menu_window(window);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        fresh_field = read_menu_field_settled();
     }
-    std::thread::sleep(Duration::from_millis(50));
-    let Some(fresh_field) = read_menu_field_settled() else {
+    let Some(fresh_field) = fresh_field else {
         clear_accepted_text();
         close_caret_menu(app);
         return Err(
@@ -15635,6 +15705,71 @@ mod tests {
         assert!(source.contains("fn process_parent_pid("));
         assert!(source.contains("fn send_select_all()"));
         assert!(source.contains("const VK_A: u16 = 0x41;"));
+    }
+
+    #[test]
+    fn caret_menu_stays_nonactivating() {
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        let helper = source
+            .split("fn apply_caret_menu_noactivate_style(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn show_caret_menu_window(").next())
+            .expect("noactivate style helper");
+        assert!(helper.contains("WS_EX_NOACTIVATE"));
+        assert!(helper.contains("WS_EX_TOOLWINDOW"));
+        assert!(helper.contains("WS_EX_APPWINDOW"));
+        assert!(helper.contains("SetWindowLongPtrW"));
+        let windows_show = source
+            .split("fn show_caret_menu_window(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn show_caret_menu_window(").next())
+            .expect("windows show helper");
+        assert!(windows_show.contains("apply_caret_menu_noactivate_style(window);"));
+        assert!(windows_show.contains("ShowWindow(hwnd, SW_SHOWNOACTIVATE)"));
+        assert!(windows_show.contains("SetWindowPos("));
+        assert!(windows_show.contains("HWND_TOPMOST"));
+        assert!(windows_show.contains("SWP_NOACTIVATE"));
+        let shown = source
+            .split("fn show_caret_menu(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn prewarm_ai(").next())
+            .expect("show_caret_menu body");
+        assert!(shown.contains("show_caret_menu_window(&window);"));
+        assert!(!shown.contains("let _ = window.show();"));
+        let restored = source
+            .split("fn restore_hidden_caret_menu(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn read_menu_field_settled(").next())
+            .expect("restore_hidden_caret_menu body");
+        assert!(restored.contains("show_caret_menu_window(window);"));
+        assert!(!restored.contains("let _ = window.show();"));
+        assert!(source.contains("apply_caret_menu_noactivate_style(&window);"));
+        let hide_helper = source
+            .split("fn hide_caret_menu_window(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn hide_caret_menu_window(").next())
+            .expect("windows hide helper");
+        assert!(hide_helper.contains("ShowWindow(hwnd, SW_HIDE)"));
+        assert!(hide_helper.contains("let _ = window.hide();"));
+        let hidden = source
+            .split("fn hide_caret_menu(app: &AppHandle)")
+            .nth(1)
+            .and_then(|rest| rest.split("pub fn close_caret_menu(").next())
+            .expect("hide_caret_menu body");
+        assert!(hidden.contains("hide_caret_menu_window(&window);"));
+        assert!(!hidden.contains("let _ = window.hide();"));
+        let apply_body = source
+            .split("fn caret_apply_inner(")
+            .nth(1)
+            .and_then(|rest| rest.split("pub fn caret_copy(").next())
+            .expect("caret_apply_inner body");
+        let first_read = apply_body
+            .find("let mut fresh_field = read_menu_field_settled();")
+            .expect("fresh read before hiding");
+        let fallback_hide = apply_body
+            .find("if fresh_field.is_none() {")
+            .expect("hide fallback");
+        assert!(first_read < fallback_hide);
     }
 
     #[test]
