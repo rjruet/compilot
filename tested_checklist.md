@@ -1,8 +1,29 @@
 # Lekhok — all-platform tested checklist
 
-**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-31; **latest live matrix:** 2026-12-31 (BYOK smoke in Notepad/Notepad++; no workflow Verified).
+**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-31; **latest live matrix:** 2026-12-31 (caret-menu Apply paths: terminal read-only Copy-only, Notepad++, Notepad, Word 2007, Win32 EDIT ValuePattern, RichEdit Copy-only, Chromium Edge/Chrome, canvas; Gmail/WhatsApp composer/IntelliJ opt-out untested; no workflow Verified).
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
+
+## 2026-12-31 — caret-menu Apply live matrix and terminal read-only fix (local + live)
+
+Run on Windows 11 x64, Rust 1.100.0, Node 26.13.0, final debug exe 29,704,192 bytes (2026-12-31 17:44:05) unless noted, OpenCode Go `deepseek-v4.1-flash-fast`; test windows used scratch documents/pages and clean browser test profiles only. No compatibility workflow row becomes **Verified**.
+
+- [x] Desktop Rust tests: **253 passed / 5 ignored** (new `terminal_surfaces_are_read_only_and_never_whole_field`).
+- [x] Terminal surfaces (Windows Terminal `TermControl`, conhost/OpenConsole, `ConsoleWindowClass`, `CASCADIA_HOSTING_WINDOW_CLASS`, WezTerm/mintty/Alacritty/PuTTY/kitty) are read-only in `probe_writable_element`, `read_focused_field_inner`, `read_selection_field`, `focused_read_only_surface` and `read_caret_surface`; no ghost/AI auto loop, no whole-field menu, no Apply, no shell input.
+- [x] Live Windows Terminal (PowerShell 5.1): no selection → read-only notice toast `This view is read-only. Select text to use actions, then copy the result.`, no menu; `Ctrl+Shift+A` selection (4157 chars) → selection menu `scope=selection chars=4157 selection=true`, `Ready — read-only selection. Preview, then Copy (Apply is disabled).`; Run → `Read-only selection — Copy the result. Apply is disabled.` (Apply disabled, Copy enabled, preview 254 chars); Copy matched the preview exactly; terminal unchanged.
+- [x] Live Notepad++ 8.6.2 whole-field (Scintilla): 70-char scratch → preview 84 chars; Apply exact match; closed without saving.
+- [x] Live Windows 11 Notepad (RichEdit/UIA): 68-char scratch → preview 73 chars; Apply exact match, title modified; Ctrl+Z undo restored, scratch tab closed.
+- [x] Live Microsoft Word 2007 12.0 (legacy Word COM): 65-char text (66 with paragraph mark) → preview 86 chars; Apply exact match in document text; closed without saving and quit.
+- [x] Live Win32 EDIT / ValuePattern (local WinForms test exe): whole-field 60→75 (earlier build) and 75→77 (final build) exact; empty-field clipboard Insert (`scope=empty chars=0`) 61 chars (earlier build) and 59 chars (final build) exact.
+- [x] Live WinForms RichTextBox (Pane only; no UIA text/value pattern): Run preview shown; `Copy only — this field can't be edited safely.`, Apply disabled; Copy matched preview; field unchanged.
+- [x] Live Chromium Edge (clean profile): textarea whole-field 60→77 exact; textarea selection 77→75 exact (`scope=selection`); contenteditable page 76→79 exact; canvas page → read-only notice, no menu.
+- [x] Chrome (clean profile, earlier build 29,701,632 bytes at 17:10, same Apply code before terminal guard): textarea whole-field, selection-scope and contenteditable applied the previewed text.
+- [x] Canvas custom-drawn surface: read-only notice, no whole-field menu.
+- [x] Gate: core `--all-targets` **222 passed / 2 ignored**; mobile core **165**; FFI **12 / 1 ignored + 2 conformance**; windows-ime **23**; bench **10 tests + `--check` PASS** (175 samples p50 0.002 / p95 0.004 / p99 0.008 ms, mismatches next=137 typos=0 grammar=0); Android `:app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL (JDK 21); npm build + **122 tests**; Android privacy, core sync, `verify-version 0.1.39-preview`, `cargo fmt --check` (six manifests) PASS. Parallel: desktop/npm/scripts, core/mobile, FFI/IME, Android; bench ran alone for latency isolation; Git serial.
+- [ ] Gmail live (requires a Google account; user browser profile not used; Chromium textarea/contenteditable stand-ins passed).
+- [ ] WhatsApp Desktop 2.2649.103.0 composer (app loads at QR sign-in screen, logged out; pairing/account not performed; WebView2 composer not tested).
+- [ ] IntelliJ IDEA 2026.2.1 editor (`idea64` is in saved `disabledApps` opt-out; toggle refused by design; custom-drawn surface covered by canvas).
+- [ ] No compatibility workflow row **Verified**; no version bump, tag or release.
 
 ## 2026-12-31 — caret-menu Apply path per field family (local + live Notepad++)
 
@@ -16,8 +37,8 @@ Run on Windows 11 x64, Rust 1.100.0, Node 26.13.0, debug exe 29,701,632 bytes (2
 - [x] Writable fields with `ApplyPath::Unknown` show Apply disabled with the Copy-only hint.
 - [x] Live Notepad++ 8.6.2 whole-field Apply (the reported bug): 157-char scratch document, menu `scope=field chars=157`, preview `Entire field · 157 → 164 chars`, Apply replaced the document with exactly the previewed text (status length 164, title modified), no error; closed without saving.
 - [x] `cargo fmt --check` (desktop) PASS.
-- [ ] Live matrix for other families: Chrome/Gmail, Edge, Win32 Edit ValuePattern, WebView2/WhatsApp, RichEdit/Notepad/Word, legacy Word 2007, canvas/IntelliJ/terminal Copy-only.
-- [ ] Live selection-scope Apply and empty-field Insert re-check.
+- [ ] Live matrix for other families: Chrome/Gmail, Edge, Win32 Edit ValuePattern, WebView2/WhatsApp, RichEdit/Notepad/Word, legacy Word 2007, canvas/IntelliJ/terminal Copy-only (follow-up section above: most passed; Gmail, WhatsApp composer and IntelliJ opt-out remain untested).
+- [x] Live selection-scope Apply and empty-field Insert re-check (Chrome/Edge selection and Win32 EDIT ValuePattern empty Insert passed in the follow-up section above).
 - [ ] No workflow row Verified.
 
 ## 2026-12-23 - v0.1.35-preview local optimistic pipeline, typo/grammar speedups and anti-flicker

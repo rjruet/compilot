@@ -642,7 +642,11 @@ evidence plus native Scintilla `SCI_GETREADONLY` and Edit/RichEdit
 positively writable surface opens whole-field scope or allows Apply; a read-only
 selection opened with `Ctrl+Shift+Space` is selection-only (Apply disabled,
 Copy available), and a read-only surface with no selection shows a polite
-"select text" message without a model call. Pending Apply revalidates both
+"select text" message without a model call. Terminal emulators (Windows
+Terminal's `TermControl`, conhost/OpenConsole, and common terminal window
+classes) are treated as read-only even when their provider reports a writable
+TextPattern, so no ghost/AI loop or whole-field Apply runs against a shell; a
+terminal selection stays Copy-only. Pending Apply revalidates both
 field identity and writable state. Desktop field classification applies the
 universal writable scope: only policy-mandated private/financial roles
 (password/PIN/passcode/passphrase/pincode, OTP/2FA/verification codes,
