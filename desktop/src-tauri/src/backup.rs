@@ -1356,6 +1356,8 @@ pub fn payload_content_hash(payload: &BackupPayload) -> String {
     profile.phrases.sort_by(|a, b| a.0.cmp(&b.0));
     profile.forgotten.sort();
     profile.corrections.sort_by(|a, b| a.0.cmp(&b.0));
+    profile.removed_phrases.sort();
+    profile.removed_corrections.sort();
     profile.recency.sort_by(|a, b| a.0.cmp(&b.0));
     profile.disabled_apps.sort();
     let stable = Stable {
@@ -1400,6 +1402,18 @@ pub fn merge_profile(
         .collect();
     let is_forgotten =
         |word: &str, forgotten: &BTreeSet<String>| forgotten.contains(&word.to_lowercase());
+    let removed_phrases: BTreeSet<String> = local
+        .removed_phrases
+        .iter()
+        .chain(remote.removed_phrases.iter())
+        .map(|phrase| phrase.to_lowercase())
+        .collect();
+    let removed_corrections: BTreeSet<String> = local
+        .removed_corrections
+        .iter()
+        .chain(remote.removed_corrections.iter())
+        .map(|typed| typed.to_lowercase())
+        .collect();
 
     let mut words: BTreeMap<String, u32> = local
         .words
@@ -1463,16 +1477,18 @@ pub fn merge_profile(
         .phrases
         .iter()
         .filter(|(phrase, _)| {
-            !phrase
-                .split_whitespace()
-                .any(|word| is_forgotten(word, &forgotten))
+            !removed_phrases.contains(&phrase.to_lowercase())
+                && !phrase
+                    .split_whitespace()
+                    .any(|word| is_forgotten(word, &forgotten))
         })
         .cloned()
         .collect();
     for (phrase, count) in &remote.phrases {
-        if phrase
-            .split_whitespace()
-            .any(|word| is_forgotten(word, &forgotten))
+        if removed_phrases.contains(&phrase.to_lowercase())
+            || phrase
+                .split_whitespace()
+                .any(|word| is_forgotten(word, &forgotten))
         {
             continue;
         }
@@ -1487,12 +1503,17 @@ pub fn merge_profile(
         .corrections
         .iter()
         .filter(|(typed, fixed)| {
-            !is_forgotten(typed, &forgotten) && !is_forgotten(fixed, &forgotten)
+            !removed_corrections.contains(&typed.to_lowercase())
+                && !is_forgotten(typed, &forgotten)
+                && !is_forgotten(fixed, &forgotten)
         })
         .cloned()
         .collect();
     for (typed, fixed) in &remote.corrections {
-        if is_forgotten(typed, &forgotten) || is_forgotten(fixed, &forgotten) {
+        if removed_corrections.contains(&typed.to_lowercase())
+            || is_forgotten(typed, &forgotten)
+            || is_forgotten(fixed, &forgotten)
+        {
             continue;
         }
         corrections
@@ -1500,6 +1521,8 @@ pub fn merge_profile(
             .or_insert_with(|| fixed.clone());
     }
     local.corrections = corrections.into_iter().collect();
+    local.removed_phrases = removed_phrases.into_iter().collect();
+    local.removed_corrections = removed_corrections.into_iter().collect();
 
     let mut recency: BTreeMap<String, u64> = local
         .recency
@@ -1642,6 +1665,31 @@ mod tests {
         assert!(url.contains("state=state"));
         assert!(url.contains("prompt=consent"));
         assert!(!url.contains("client_secret"));
+    }
+
+    #[test]
+    fn merge_keeps_removed_phrases_and_corrections_removed() {
+        let mut local = lekhok_core::profile::ProfileFile::default();
+        local.phrases = vec![("good morning".into(), 2)];
+        local.removed_phrases = vec!["good morning".into()];
+        local.corrections = vec![
+            ("teh".into(), "the".into()),
+            ("recieve".into(), "receive".into()),
+        ];
+        local.removed_corrections = vec!["teh".into()];
+        let mut remote = lekhok_core::profile::ProfileFile::default();
+        remote.phrases = vec![("good morning".into(), 9), ("clean phrase".into(), 2)];
+        remote.corrections = vec![("teh".into(), "the".into()), ("adn".into(), "and".into())];
+        assert!(merge_profile(&mut local, &remote));
+        assert!(!local.phrases.iter().any(|(p, _)| p == "good morning"));
+        assert!(local.phrases.iter().any(|(p, _)| p == "clean phrase"));
+        assert!(!local.corrections.iter().any(|(t, _)| t == "teh"));
+        assert!(local
+            .corrections
+            .iter()
+            .any(|(t, f)| t == "adn" && f == "and"));
+        assert!(local.removed_phrases.contains(&"good morning".to_string()));
+        assert!(local.removed_corrections.contains(&"teh".to_string()));
     }
 
     #[test]

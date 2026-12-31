@@ -620,6 +620,18 @@ fn merge_profiles(
         .collect();
     let forgotten_set = forgotten.clone();
     let is_forgotten = |word: &str| forgotten_set.contains(&word.to_lowercase());
+    let removed_phrases: BTreeSet<String> = a
+        .removed_phrases
+        .iter()
+        .chain(b.removed_phrases.iter())
+        .map(|phrase| phrase.to_lowercase())
+        .collect();
+    let removed_corrections: BTreeSet<String> = a
+        .removed_corrections
+        .iter()
+        .chain(b.removed_corrections.iter())
+        .map(|typed| typed.to_lowercase())
+        .collect();
 
     let mut words: BTreeMap<String, u32> = BTreeMap::new();
     for source in [a, b] {
@@ -660,7 +672,9 @@ fn merge_profiles(
     let mut phrases: BTreeMap<String, u32> = BTreeMap::new();
     for source in [a, b] {
         for (phrase, count) in &source.phrases {
-            if phrase.split_whitespace().any(&is_forgotten) {
+            if removed_phrases.contains(&phrase.to_lowercase())
+                || phrase.split_whitespace().any(&is_forgotten)
+            {
                 continue;
             }
             phrases
@@ -685,12 +699,18 @@ fn merge_profiles(
     let preferred = if a_preferred { a } else { b };
     let fallback = if a_preferred { b } else { a };
     for (typed, fixed) in &fallback.corrections {
-        if !is_forgotten(typed) && !is_forgotten(fixed) {
+        if !removed_corrections.contains(&typed.to_lowercase())
+            && !is_forgotten(typed)
+            && !is_forgotten(fixed)
+        {
             corrections.insert(typed.clone(), fixed.clone());
         }
     }
     for (typed, fixed) in &preferred.corrections {
-        if !is_forgotten(typed) && !is_forgotten(fixed) {
+        if !removed_corrections.contains(&typed.to_lowercase())
+            && !is_forgotten(typed)
+            && !is_forgotten(fixed)
+        {
             corrections.insert(typed.clone(), fixed.clone());
         }
     }
@@ -716,6 +736,8 @@ fn merge_profiles(
         phrases: phrases.into_iter().collect(),
         forgotten: forgotten.into_iter().collect(),
         corrections: corrections.into_iter().collect(),
+        removed_phrases: removed_phrases.into_iter().collect(),
+        removed_corrections: removed_corrections.into_iter().collect(),
         recency: recency.into_iter().collect(),
         disabled_apps,
         preferences,
@@ -1636,6 +1658,28 @@ mod tests {
             snap.settings["theme"].clock
         );
         assert_eq!(rebuilt.updated_at_unix, snap.updated_at_unix);
+    }
+
+    #[test]
+    fn merge_keeps_removed_phrases_and_corrections_removed() {
+        let mut a = lekhok_core::profile::ProfileFile::default();
+        a.phrases = vec![("good morning".into(), 2)];
+        a.removed_phrases = vec!["good morning".into()];
+        a.corrections = vec![("teh".into(), "the".into())];
+        a.removed_corrections = vec!["teh".into()];
+        let mut b = lekhok_core::profile::ProfileFile::default();
+        b.phrases = vec![("good morning".into(), 9), ("clean phrase".into(), 2)];
+        b.corrections = vec![("teh".into(), "the".into()), ("adn".into(), "and".into())];
+        let merged = merge_profiles(&a, 10, "device-a", &b, 20, "device-b");
+        assert!(!merged.phrases.iter().any(|(p, _)| p == "good morning"));
+        assert!(merged.phrases.iter().any(|(p, _)| p == "clean phrase"));
+        assert!(!merged.corrections.iter().any(|(t, _)| t == "teh"));
+        assert!(merged
+            .corrections
+            .iter()
+            .any(|(t, f)| t == "adn" && f == "and"));
+        assert!(merged.removed_phrases.contains(&"good morning".to_string()));
+        assert!(merged.removed_corrections.contains(&"teh".to_string()));
     }
 
     #[test]

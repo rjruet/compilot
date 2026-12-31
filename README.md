@@ -791,7 +791,15 @@ repository:
   packs and the AI key. On Windows the profile file is encrypted at rest with
   Windows DPAPI (`LEKHOKENC1` header), and an existing plaintext profile is
   migrated on the first load/save; unreadable encrypted profiles are never
-  overwritten.
+  overwritten. **Clean & correct learned data** previews garbage/fragment
+  cleanup (secrets, links, numbers, opaque tokens, invalid dictionary words,
+  short/suffix fragments, dangling and duplicate phrases, stale recency) and
+  local spelling/grammar corrections before applying; it backs up the profile
+  first, supports **Restore last backup**, skips all model/network calls, and
+  keeps removed/repaired entries tombstoned across sync/backup merges. Profile
+  schema 4 adds phrase/correction tombstones; known limits remain for optional
+  AI grammar, cross-device Clear-all propagation, and Android profile
+  encryption/management UI.
 - **Sync (Settings -> Sync).** One visible `app.lekhok.desktop` folder per
   Google account (Google Drive API `drive.file` scope, PKCE loopback sign-in in
   a browser tab) contains one shared encrypted `lekhok-sync.lekbackup` snapshot
@@ -999,7 +1007,8 @@ repository:
   keys are rebindable, including Shift/Ctrl chords (Tab / → / Esc / Alt+→ by
   default); a conflicting chord falls back on save. The global Suggest-now key
   (Ctrl+Space by default) is also rebindable.
-  **Incognito** keeps Tier 0 working while stopping every model call, local or remote.
+  **Incognito** keeps Tier 0 working while stopping every model call, local or remote,
+  and pauses learning.
   Where Windows exposes it, the ghost also copies the host font's family, weight,
   italic and underline, and the model pass is withheld when the focused prose holds
   a link, an email address, a card/account number or a long opaque token.
@@ -1007,15 +1016,17 @@ repository:
   focus while Write anywhere is on appear in the list (id and display name only);
   enable the ones you trust. Password managers and finance apps stay blocked by
   policy whatever the switch says.
-- **Learns only what you opt into.** **Learn my finished sentences here** is off
+- **Learns only what you opt into.** **Learn my completed words and phrases here** is off
   by default. When on, your own completed words and short phrases are learned
   incrementally on word boundaries, pauses or sentence punctuation in an
   enabled app (so chat editors that clear on Send still capture completed
   words), and locally accepted suggestions add only the new word/phrase they
   inserted. Model text, incognito, sensitive fields, disabled apps, links,
   emails, card numbers and long tokens are never learned. On Windows the
-  profile is DPAPI-encrypted at rest; review or forget learned phrases in the
-  editor's "Learned here" list or Settings -> Learned Data.
+  profile is DPAPI-encrypted at rest; review, clean/correct or forget learned
+  phrases in the editor's "Learned here" list or Settings -> Learned Data.
+  Pause stops learning as well as automatic suggestions, and Incognito pauses
+  learning.
 - **Metadata-only diagnostics.** Settings -> Ghost activity & diagnostics includes a
   Write-anywhere diagnostics panel showing app, reader path, gate, field kind,
   counts, active source, AI/fix state, timing and the last no-offer reason. It

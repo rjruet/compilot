@@ -111,6 +111,41 @@ impl PrivacyPolicy {
         })
     }
 
+    /// Shared learning guard used by every shell (including Android): no
+    /// secrets, links, addresses, card runs or long opaque tokens may enter the
+    /// personal profile.
+    pub fn is_learnable_text(text: &str) -> bool {
+        let text = text.trim();
+        if text.is_empty() || Self::default().contains_secret(text) {
+            return false;
+        }
+        let lower = text.to_lowercase();
+        if lower.contains("http://") || lower.contains("https://") || lower.contains("www.") {
+            return false;
+        }
+        for word in text.split_whitespace() {
+            let word = word.trim_matches(|ch: char| !ch.is_alphanumeric() && !"@._-+".contains(ch));
+            if let Some((local, domain)) = word.split_once('@') {
+                if !local.is_empty()
+                    && domain.contains('.')
+                    && !domain.starts_with('.')
+                    && !domain.ends_with('.')
+                    && !domain.contains('@')
+                {
+                    return false;
+                }
+            }
+            if word.len() >= 32
+                && word
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || "_-+=".contains(ch))
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     pub fn check(
         &self,
         field: FieldKind,
@@ -186,6 +221,27 @@ mod tests {
         let policy = PrivacyPolicy::default();
         assert!(policy.contains_secret("4111 1111 1111 1111"));
         assert!(!policy.contains_secret("the 3 of us met at 10"));
+    }
+
+    #[test]
+    fn shared_learning_guard_blocks_secrets_links_emails_and_opaque_tokens() {
+        assert!(PrivacyPolicy::is_learnable_text(
+            "I will send the report tomorrow."
+        ));
+        assert!(PrivacyPolicy::is_learnable_text("আমি কাল অফিসে যাব"));
+        assert!(!PrivacyPolicy::is_learnable_text(""));
+        assert!(!PrivacyPolicy::is_learnable_text(
+            "See https://example.com for details"
+        ));
+        assert!(!PrivacyPolicy::is_learnable_text(
+            "Mail me at person@example.com today"
+        ));
+        assert!(!PrivacyPolicy::is_learnable_text(
+            "Card 4111 1111 1111 1111 is ready"
+        ));
+        assert!(!PrivacyPolicy::is_learnable_text(
+            "token abcdefghijklmnopqrstuvwxyz0123456789ABCD"
+        ));
     }
 
     #[test]

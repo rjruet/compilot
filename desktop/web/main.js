@@ -120,6 +120,14 @@ const learnedDataClearCorrections = element("learnedDataClearCorrections");
 const learnedDataClearAll = element("learnedDataClearAll");
 const learnedDataSelectAll = element("learnedDataSelectAll");
 const learnedDataRemoveSelected = element("learnedDataRemoveSelected");
+const learnedDataCleanCorrect = element("learnedDataCleanCorrect");
+const learnedRepairPanel = element("learnedRepairPanel");
+const learnedRepairSummary = element("learnedRepairSummary");
+const learnedRepairStatus = element("learnedRepairStatus");
+const learnedRepairList = element("learnedRepairList");
+const learnedRepairApply = element("learnedRepairApply");
+const learnedRepairCancel = element("learnedRepairCancel");
+const learnedRepairRestore = element("learnedRepairRestore");
 const openDeveloperWebsite = element("openDeveloperWebsite");
 const openDeveloperGithub = element("openDeveloperGithub");
 const openDeveloperLinkedin = element("openDeveloperLinkedin");
@@ -2805,6 +2813,8 @@ let learnedQuery = "";
 let learnedSearchTimer = null;
 let editingLearned = null;
 let learnedVisibleKeys = [];
+let learnedRepairBusy = false;
+let learnedRepairHasBackup = false;
 const selectedLearned = new Set();
 async function loadLearnedData() {
     if (!window.__TAURI__)
@@ -3182,6 +3192,147 @@ async function removeSelectedLearned() {
         learnedDataStatus.textContent = String(error);
         await loadLearnedData();
         await updateStatus();
+    }
+}
+function learnedRepairHasChanges(plan) {
+    return (plan.changes.length > 0 ||
+        plan.prunedRecency > 0 ||
+        plan.removeWords.length > 0 ||
+        plan.removePhrases.length > 0 ||
+        plan.fixPhrases.length > 0 ||
+        plan.removeCorrections.length > 0 ||
+        plan.fixCorrections.length > 0 ||
+        plan.removeForgotten.length > 0);
+}
+function renderLearnedRepair(plan) {
+    learnedRepairPanel.hidden = false;
+    learnedRepairRestore.hidden = !learnedRepairHasBackup;
+    learnedRepairList.replaceChildren();
+    const hasChanges = learnedRepairHasChanges(plan);
+    learnedRepairSummary.textContent = hasChanges
+        ? `${plan.changes.length} change${plan.changes.length === 1 ? "" : "s"}${plan.prunedRecency > 0 ? ` · ${plan.prunedRecency} stale recency` : ""}`
+        : "Already clean";
+    learnedRepairApply.disabled = learnedRepairBusy || !hasChanges;
+    learnedRepairStatus.textContent = hasChanges
+        ? "Nothing has been changed yet. Review these changes, then Apply or Cancel."
+        : "No garbage or grammar issues found. Nothing to apply.";
+    if (!hasChanges) {
+        const empty = document.createElement("p");
+        empty.className = "ai-note";
+        empty.textContent = "Learned data is already clean.";
+        learnedRepairList.append(empty);
+        return;
+    }
+    for (const change of plan.changes) {
+        const row = document.createElement("div");
+        row.className = "learned-data-row";
+        const value = document.createElement("span");
+        value.className = "learned-value";
+        value.textContent =
+            change.action === "fix" && change.after
+                ? `${change.before} → ${change.after}`
+                : change.before;
+        const detail = document.createElement("span");
+        detail.className = "learned-repair-detail";
+        detail.textContent = `${change.category}: ${change.reason}`;
+        row.append(value, detail);
+        learnedRepairList.append(row);
+    }
+}
+function setLearnedRepairBusy(busy) {
+    learnedRepairBusy = busy;
+    learnedDataCleanCorrect.disabled = busy;
+    learnedRepairCancel.disabled = busy;
+    learnedRepairRestore.disabled = busy;
+    if (busy)
+        learnedRepairApply.disabled = true;
+}
+async function previewLearnedRepair() {
+    if (learnedRepairBusy || !window.__TAURI__)
+        return;
+    setLearnedRepairBusy(true);
+    learnedRepairPanel.hidden = false;
+    learnedRepairRestore.hidden = !learnedRepairHasBackup;
+    learnedRepairStatus.textContent = "Checking learned data locally…";
+    try {
+        const plan = await invoke("learned_data_repair_preview");
+        learnedRepairBusy = false;
+        learnedDataCleanCorrect.disabled = false;
+        learnedRepairCancel.disabled = false;
+        learnedRepairRestore.disabled = false;
+        renderLearnedRepair(plan);
+    }
+    catch (error) {
+        learnedRepairSummary.textContent = "Preview failed";
+        learnedRepairStatus.textContent = String(error);
+        learnedRepairApply.disabled = true;
+    }
+    finally {
+        setLearnedRepairBusy(false);
+    }
+}
+function closeLearnedRepair() {
+    learnedRepairPanel.hidden = true;
+    learnedRepairList.replaceChildren();
+    learnedRepairApply.disabled = true;
+}
+async function applyLearnedRepair() {
+    if (learnedRepairBusy || !window.__TAURI__)
+        return;
+    setLearnedRepairBusy(true);
+    learnedRepairApply.disabled = true;
+    learnedRepairStatus.textContent = "Cleaning and correcting learned data…";
+    try {
+        const view = await invoke("learned_data_repair_apply");
+        learnedRepairHasBackup = view.restoreAvailable;
+        learnedRepairRestore.hidden = !learnedRepairHasBackup;
+        await loadLearnedData();
+        await updateStatus();
+        const r = view.result;
+        learnedRepairSummary.textContent = r.changed
+            ? `Removed ${r.removedWords} words, ${r.removedPhrases} phrases, ${r.removedCorrections} corrections; fixed ${r.fixedPhrases} phrases, ${r.fixedCorrections} corrections`
+            : "Already clean";
+        learnedRepairStatus.textContent = r.changed
+            ? "Applied. Run Clean & correct again to verify; Restore puts the pre-repair profile back."
+            : "No changes were needed.";
+        learnedRepairList.replaceChildren();
+        learnedDataStatus.textContent = r.changed
+            ? "Learned data cleaned and corrected."
+            : "Learned data was already clean.";
+    }
+    catch (error) {
+        learnedRepairSummary.textContent = "Apply failed";
+        learnedRepairStatus.textContent = String(error);
+    }
+    finally {
+        learnedRepairBusy = false;
+        learnedDataCleanCorrect.disabled = false;
+        learnedRepairApply.disabled = true;
+        learnedRepairCancel.disabled = false;
+        learnedRepairRestore.disabled = false;
+    }
+}
+async function restoreLearnedRepair() {
+    if (learnedRepairBusy || !window.__TAURI__)
+        return;
+    if (!window.confirm("Restore learned data from before the last clean & correct run?")) {
+        return;
+    }
+    setLearnedRepairBusy(true);
+    try {
+        const message = await invoke("learned_data_repair_restore");
+        learnedRepairHasBackup = false;
+        learnedRepairRestore.hidden = true;
+        closeLearnedRepair();
+        await loadLearnedData();
+        await updateStatus();
+        learnedDataStatus.textContent = message;
+    }
+    catch (error) {
+        learnedRepairStatus.textContent = String(error);
+    }
+    finally {
+        setLearnedRepairBusy(false);
     }
 }
 async function openDeveloperLink(kind) {
@@ -5590,6 +5741,8 @@ function acceptAiContinuation(suffix) {
     if (nextCaret >= editor.value.length) {
         editor.scrollTop = editor.scrollHeight;
     }
+    // Model continuation text must never enter the personal learning profile.
+    rememberAiInserted(suffix);
     inlineAiGhost = null;
     inlineAiAssistCache = null;
     lastInlineAiValue = "";
@@ -6620,6 +6773,18 @@ function wireEvents() {
     });
     learnedDataClearAll.addEventListener("click", () => {
         void clearLearnedCategory("all");
+    });
+    learnedDataCleanCorrect.addEventListener("click", () => {
+        void previewLearnedRepair();
+    });
+    learnedRepairApply.addEventListener("click", () => {
+        void applyLearnedRepair();
+    });
+    learnedRepairCancel.addEventListener("click", () => {
+        closeLearnedRepair();
+    });
+    learnedRepairRestore.addEventListener("click", () => {
+        void restoreLearnedRepair();
     });
     forceKey.addEventListener("focus", () => {
         recordingForceShortcut = true;

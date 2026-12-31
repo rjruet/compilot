@@ -244,6 +244,8 @@ pub struct DictionaryLexicon {
     /// re-scanned on every keystroke; caching their result keeps only the
     /// changed trailing word on the hot path.
     typo_memo: Arc<Mutex<HashMap<String, Option<String>>>>,
+    /// Declared frequency ranks retained for learned-data repair validation.
+    frequency: HashMap<String, u32>,
     entry_count: usize,
 }
 
@@ -358,8 +360,44 @@ impl DictionaryLexicon {
             completion_words,
             completion_buckets,
             typo_memo: Arc::new(Mutex::new(HashMap::new())),
+            frequency,
             entry_count,
         })
+    }
+
+    /// When an invalid typed token is a suffix of a more frequent ranked word
+    /// (a missing leading character), return that word for repair previews.
+    /// Only overrides a known replacement when the suffix word ranks higher.
+    pub fn better_suffix_correction(&self, typed: &str, fixed: &str) -> Option<String> {
+        let typed = normalize_text(typed);
+        if typed.chars().count() < 3 || typed.contains(char::is_whitespace) {
+            return None;
+        }
+        let fixed_key = normalize_text(fixed);
+        // If the existing replacement already completes the missing leading
+        // characters (for example llowing -> allowing), keep it instead of
+        // swapping another prefix word such as following.
+        if fixed_key.ends_with(&typed) && fixed_key != typed {
+            return None;
+        }
+        let fixed_freq = self.frequency.get(&fixed_key).copied().unwrap_or(0);
+        let max_extra = if typed.chars().count() >= 5 { 2 } else { 1 };
+        let mut best: Option<(u32, &String)> = None;
+        for (word, freq) in &self.frequency {
+            if *freq <= fixed_freq || !word.ends_with(&typed) || word == &fixed_key {
+                continue;
+            }
+            let extra = word.chars().count().saturating_sub(typed.chars().count());
+            if extra == 0 || extra > max_extra || word.contains(char::is_whitespace) {
+                continue;
+            }
+            if best.map_or(true, |(best_freq, best_word)| {
+                *freq > best_freq || (*freq == best_freq && word < best_word)
+            }) {
+                best = Some((*freq, word));
+            }
+        }
+        best.map(|(_, word)| word.clone())
     }
 
     pub fn entry_count(&self) -> usize {
@@ -648,6 +686,32 @@ mod tests {
             ],
             frequency: vec![("receive".into(), 100), ("spelling".into(), 50)],
         }
+    }
+
+    #[test]
+    fn repair_suffix_correction_prefers_more_frequent_missing_prefix_only() {
+        let mut data = sample_pack();
+        data.valid_words.extend(
+            ["high", "which", "allowing", "following"]
+                .iter()
+                .map(|word| (*word).to_string()),
+        );
+        data.frequency = vec![
+            ("high".into(), 161),
+            ("which".into(), 185),
+            ("allowing".into(), 130),
+            ("following".into(), 180),
+        ];
+        let lexicon = DictionaryLexicon::from_data(&data).unwrap();
+        assert_eq!(
+            lexicon.better_suffix_correction("hich", "high"),
+            Some("which".to_string())
+        );
+        // The existing replacement already completes the missing prefix.
+        assert_eq!(
+            lexicon.better_suffix_correction("llowing", "allowing"),
+            None
+        );
     }
 
     #[test]

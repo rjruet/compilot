@@ -594,6 +594,19 @@ impl DictionaryState {
             .any(|lexicon| lexicon.is_valid_word(word))
     }
 
+    /// Dictionary-backed repair hint: a more frequent word formed by adding
+    /// missing leading characters to an invalid typed token.
+    pub fn better_suffix_correction(&self, typed: &str, fixed: &str) -> Option<String> {
+        let (installed, shared) = match self.cache.lock() {
+            Ok(cache) => (cache.lexicon.clone(), cache.shared_lexicon.clone()),
+            Err(_) => return None,
+        };
+        [installed, shared]
+            .into_iter()
+            .flatten()
+            .find_map(|lexicon| lexicon.better_suffix_correction(typed, fixed))
+    }
+
     pub fn typo_fixes(&self, text: &str) -> Vec<DictionaryTypoFix> {
         self.lexicon()
             .map(|lexicon| lexicon.typo_fixes(text))
