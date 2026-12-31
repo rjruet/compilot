@@ -63,7 +63,7 @@ test("assist overlay avoids gradients and respects reduced motion", () => {
 
 test("settings exposes auto AI grammar/typos and metadata-only diagnostics", () => {
   assert.doesNotMatch(index, /id="assistProofread"/);
-  assert.match(index, /Use AI for continuations, grammar and typos/);
+  assert.match(index, /Use AI for corrections and continuations/);
   assert.match(index, /id="assistDiagnosticsRefresh"/);
   assert.match(index, /id="assistDiagnostics"/);
   assert.match(main, /"assist_diagnostics"/);

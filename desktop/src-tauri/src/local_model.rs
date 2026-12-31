@@ -1045,25 +1045,34 @@ pub fn available_disk_bytes(_path: &Path) -> Result<u64, ModelPackError> {
 // --- Prompt parity with Android --------------------------------------------
 
 pub fn local_instruction(action: AiAction, custom: Option<&str>) -> Result<String, ModelPackError> {
+    let custom = custom.map(str::trim).filter(|value| !value.is_empty());
     let instruction = match action {
         AiAction::Rewrite => "Rewrite the following text clearly while preserving its meaning.",
         AiAction::Expand => "Expand the following text with useful detail.",
         AiAction::Shorten => "Shorten the following text without losing key information.",
         AiAction::Grammar => "Fix spelling, grammar and punctuation in the following text.",
         AiAction::Assist => {
+            // The desktop ghost supplies the full correction-plus-continuation
+            // instruction (length and tone included). Honour it verbatim so
+            // local packs follow the same task as cloud endpoints.
+            if let Some(text) = custom {
+                return Ok(text.to_string());
+            }
             "Correct spelling, grammar and punctuation, then continue the following text naturally in the same language."
         }
         AiAction::Continue => {
-            "Continue the following text with only the next few words. Do not repeat, correct, or explain it."
+            let base = "Continue the following text with only the next few words. Do not repeat, correct, or explain it.";
+            if let Some(text) = custom {
+                return Ok(format!("{base} {text}"));
+            }
+            base
         }
         AiAction::TranslateEnglish => "Translate the following text into natural English.",
         AiAction::TranslateBengali => "Translate the following text into natural Bengali (বাংলা).",
         AiAction::SpellCorrect => {
             "Correct only misspelled words in the following text, in any language or mixed-language text. Preserve the language, meaning, word order, names, numbers, URLs and punctuation. Return only the corrected text."
         }
-        AiAction::Custom => custom.map(str::trim).filter(|value| !value.is_empty()).ok_or_else(|| {
-            invalid("Write a custom instruction first.")
-        })?,
+        AiAction::Custom => custom.ok_or_else(|| invalid("Write a custom instruction first."))?,
     };
     Ok(instruction.to_string())
 }
@@ -3098,6 +3107,38 @@ mod tests {
         assert!(prompt.ends_with("<|im_start|>assistant\n"));
         assert!(prompt.contains("Example: input: আমি আজ খুব খুশি। output: আমি আজ অত্যন্ত আনন্দিত।"));
         assert_eq!(clean_local_output("  নতুন লেখা\n<|im_end|>"), "নতুন লেখা");
+    }
+
+    #[test]
+    fn local_assist_honours_the_ghost_instruction_and_keeps_no_think_last() {
+        let instruction = "Fix spelling, then continue with at most five words.";
+        let assist = local_prompt_for_model(
+            "qwen3-0.6b-q8_0",
+            "chatml",
+            AiAction::Assist,
+            "teh report is",
+            Some(instruction),
+        )
+        .unwrap();
+        assert!(assist.contains(instruction));
+        assert!(!assist.contains("Correct spelling, grammar and punctuation, then continue"));
+        assert!(assist.contains("teh report is\n/no_think<|im_end|>"));
+        assert_eq!(assist.matches("/no_think").count(), 1);
+
+        // Continue keeps its built-in task and appends the requested variant.
+        let cont = local_prompt_for_format(
+            "chatml",
+            AiAction::Continue,
+            "The report is",
+            Some("Offer a different continuation."),
+        )
+        .unwrap();
+        assert!(cont.contains("Do not repeat, correct, or explain it."));
+        assert!(cont.contains("Offer a different continuation."));
+
+        // Without a custom instruction the built-in correction task remains.
+        let default = local_prompt_for_format("chatml", AiAction::Assist, "hello", None).unwrap();
+        assert!(default.contains("Correct spelling, grammar and punctuation, then continue"));
     }
 
     #[test]

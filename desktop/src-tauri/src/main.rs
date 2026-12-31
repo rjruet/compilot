@@ -1478,6 +1478,68 @@ async fn inline_ai_grammar(
     .map_err(|error| format!("AI task failed: {error}"))?
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InlineAiAssist {
+    corrected: String,
+    continuation: String,
+}
+
+/// Automatic AI pass for the editor: correct clear spelling/grammar errors and
+/// return the continuation for the corrected tail in one bounded request. The
+/// webview aligns `corrected` into span chips and previews `continuation` only
+/// once the editor text matches the corrected form.
+#[tauri::command]
+async fn inline_ai_assist(
+    app: tauri::AppHandle,
+    desktop: State<'_, DesktopState>,
+    text: String,
+    context: Option<String>,
+    field_kind: FieldKind,
+    local: bool,
+) -> Result<InlineAiAssist, String> {
+    let incognito = desktop
+        .settings
+        .lock()
+        .ok()
+        .map(|settings| settings.assist_incognito)
+        .unwrap_or(true);
+    if incognito {
+        return Err("Incognito is on.".into());
+    }
+    if text.trim().is_empty() || text.chars().count() > ai::MAX_INPUT_CHARS {
+        return Err("Text is empty or longer than the allowed limit.".into());
+    }
+    let policy = lekhok_core::privacy::PrivacyPolicy::default();
+    if policy
+        .check(field_kind, Some("app.lekhok.desktop"), &text, true)
+        .is_some()
+        || policy.contains_secret(&text)
+    {
+        return Err("This field or text is private.".into());
+    }
+    let base = text.clone();
+    let request = AiActionRequest {
+        action: AiAction::Assist,
+        text,
+        context,
+        instruction: None,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let cancel = AtomicBool::new(false);
+        let raw = crate::assist::run_proofread_ai(&app, &request, local, &cancel)
+            .map_err(|error| error.to_string())?;
+        let analysis = crate::assist::analyze_assist(&base, &raw)
+            .ok_or_else(|| "No suggestion.".to_string())?;
+        Ok(InlineAiAssist {
+            corrected: analysis.corrected_base,
+            continuation: analysis.continuation,
+        })
+    })
+    .await
+    .map_err(|error| format!("AI task failed: {error}"))?
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DefinitionResult {
@@ -7241,6 +7303,7 @@ fn main() {
             inline_corrections,
             record_correction,
             inline_ai_grammar,
+            inline_ai_assist,
             dictionary_status,
             dictionary_catalog,
             dictionary_open_release,

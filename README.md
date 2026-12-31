@@ -373,7 +373,7 @@ flowchart LR
 3. Local Tier 0 runs in a dedicated latest-wins worker: the first observed changed snapshot is queued immediately (no AI idle wait), stale work is dropped by sequence/generation checks, OOV typo scans only the nearest word with pre-decoded candidates and a bounded per-word memo, and a finished-word spelling pass avoids re-running full prediction. Fix chips are protected.
 4. An optimistic local result replaces the painted ghost without a fade animation or a blank hide/show frame; a quiet stale clear removes the hook immediately but keeps the mapped overlay's last pixels until the replacement or an empty result arrives. Identical payloads and unchanged window boxes skip repaint/reposition work, and unchanged DOM styles/chips are not rewritten.
 5. If the learned engine has no offer, the trailing word prefix is completed from the installed local dictionary first, then the synced shared side dictionary (frequency-ranked local words, sorted shared words; the top-caret badge reports **LOCAL** / **AI**).
-6. Automatic AI ghost/proofread wait for a quiet line with no local learned/dictionary suggestion by default. A local suggestion stays primary and suppresses automatic AI until a local miss or explicit action; on a local miss with AI enabled, AI fills the single inline ghost when no local offer exists and otherwise adds a cycle alternate, never overwriting a local primary. The opt-in **Run AI grammar and typo checks beside local fixes** setting lets automatic AI proofread run beside visible local fixes while keeping local fixes primary and dropping overlapping AI spans. Automatic ghost/proofread never send visible-window reference text; window_context is opt-in reference for explicit caret-menu actions only.
+6. Automatic AI is one correction-aware `Assist` request that waits for a quiet line with no local learned/dictionary suggestion by default. A local suggestion stays primary and suppresses automatic AI until a local miss or explicit action; on a local miss with AI enabled, the answer is split into span-scoped AI fix chips and a continuation computed from the corrected text. Fix chips show first; the continuation is cached under the corrected line and paints only once the line matches it, never on the uncorrected text. The opt-in **Run AI corrections beside local fixes** setting lets the same combined pass run beside visible local fixes while keeping local fixes primary and dropping overlapping AI spans. Automatic ghost/AI never send visible-window reference text; window_context is opt-in reference for explicit caret-menu actions only.
 7. The cycle key reaches an AI alternate when present; stale/cancelled AI results are dropped. The top-caret badge shows `LOCAL` or `AI` (with the active alternative count); fix chips keep their source badge.
 
 ```mermaid
@@ -386,8 +386,8 @@ flowchart LR
   F -->|Yes| G["Paint Local dictionary primary; skip automatic AI"]
   F -->|No| H{"Shared dictionary completion?"}
   H -->|Yes| I["Paint Shared dictionary primary; skip automatic AI"]
-  H -->|No| J["Quiet line, no local offer: AI may run when enabled"]
-  J --> K["Stream primary AI; cycle key reaches alternate"]
+  H -->|No| J["Quiet line, no local offer: one Assist request (fixes + continuation)"]
+  J --> K["AI fix chips first; continuation cached for the corrected line"]
   E --> L["Cycle key reaches AI alternate only if present; local primary never overwritten"]
   G --> L
   I --> L
@@ -396,30 +396,31 @@ flowchart LR
 </details>
 
 <details>
-<summary><strong>UC-14 — Use automatic AI grammar and typo chips in another app</strong></summary>
+<summary><strong>UC-14 — Use automatic AI correction chips and corrected-text continuation in another app</strong></summary>
 
-**Goal:** Get AI spelling/grammar help without a popup or automatic rewriting.
+**Goal:** Get AI spelling/grammar fixes first and a continuation based on the corrected text, without a popup or automatic rewriting.
 
-1. Enable **Use AI for continuations, grammar and typos** in Write anywhere settings and configure a model source. Optionally enable **Run AI grammar and typo checks beside local fixes** (off by default) to let automatic AI proofread run beside local fixes while local fixes stay primary.
-2. Focus an exact-caret editable field (value-only fields are excluded) and type.
-3. Local learned correction memory and deterministic grammar/typo rules run first. By default the focused line is sent for grammar/typo correction only when no local correction is pending; with the parallel option, AI proofread also runs when local fixes are visible, and overlapping AI fixes are dropped so local fixes remain primary. Requests use a bounded fast proofread lane (512 tokens, 5 s, streaming/cancellable), exclude visible-window context, and cancel as soon as the focused line/suffix/app/target changes.
-4. The response is aligned into exact bracket `[ old → new ]` fix chips in the ghost overlay (never the action popup), labeled AI. Token-count changes, no-ops, cross-script rewrites, sensitive content and stale results are rejected. While ghost or proofread requests run, the caret icon starts logical busy immediately and uses a smooth 100 ms morph with a 180 ms minimum dwell instead of flashing.
-5. Cycle to an **AI fix** chip and press the accept key. Only that exact span is replaced; local primary/fix chips are never overwritten and AI fixes are never learned. In the Lekhok editor the same AI fixes appear as bracket chips anchored above the affected spans after the 1800 ms idle pause (the same opt-in parallel setting keeps local chips primary and merges only non-overlapping AI chips), and `Ctrl+Shift+G` / `Ctrl+Shift+T` run explicit checks.
+1. Enable **Use AI for corrections and continuations** in Write anywhere settings and configure a model source. Optionally enable **Run AI corrections beside local fixes** (off by default) to let the same combined pass run beside local fixes while local fixes stay primary.
+2. Focus an exact-caret editable field (value-only fields cannot be rewritten) and type.
+3. Local learned correction memory and deterministic grammar/typo rules run first. By default the focused line is sent for one `Assist` request (correct clear spelling/grammar/punctuation, then continue) only when no local correction is pending; with the parallel option, the combined pass also runs when local fixes are visible, and overlapping AI fixes are dropped so local fixes remain primary. Requests use a bounded budget sized to the echoed corrected line plus the chosen continuation; the default 5 s timeout, cancellation on focused line/suffix/app/target changes, and exclusion of visible-window context are unchanged. The legacy standalone proofread lane is no longer scheduled.
+4. The response is aligned into exact bracket `[ old → new ]` fix chips in the ghost overlay (never the action popup), labeled AI. Only single-token, same-script edits (at most four, each at most 40 characters, no control characters) are accepted; token-count changes, token-split misalignment, all-token rewrites, no-ops, cross-script rewrites, sensitive content and stale results are rejected. The continuation part is cached for the corrected line and is previewed only once the accepted chips (or the writer's own edits) make the line match it. While a request runs, the caret icon starts logical busy immediately and uses a smooth 100 ms morph with a 180 ms minimum dwell instead of flashing.
+5. Accept AI fix chips one by one; only that exact span is replaced, local primary/fix chips are never overwritten and AI fixes are never learned. After the corrected line matches, the cached continuation paints (or is answered from cache) with no extra model call. In the Lekhok editor the focused tail (≤320 characters) is sent after a 600 ms idle pause; AI fixes become bracket chips anchored above the affected spans, and the AI continuation ghost appears only when no local suggestion exists, no correction chip is pending and the editor text equals the corrected text. `Tab` appends exactly the previewed suffix; typing or `Esc` clears it. `Ctrl+Shift+G` / `Ctrl+Shift+T` run explicit checks.
 
 ```mermaid
 flowchart LR
   A["Enable AI + type"] --> B["Local corrections first"]
   B --> C{"Local correction pending?"}
   C -->|Yes, parallel off| D["Show local bracket chip; skip AI"]
-  C -->|Yes, parallel on| G["Request corrected text after idle"]
-  C -->|No| E{"Longer idle / sensitive / incognito?"}
-  E -->|Yes| F["Skip this pass"]
-  E -->|No| G
-  G --> H["Align span edits; drop overlap with local fixes"]
+  C -->|Yes, parallel on| G["One Assist request after idle"]
+  C -->|No| E{"Idle / sensitive / incognito?"}
+  E -->|Blocked| F["Skip this pass"]
+  E -->|Ready| G
+  G --> H["Split into span edits + continuation; drop overlap with local fixes"]
   H --> I{"Safe exact edits?"}
-  I -->|No| J["Reject / no AI fix chip"]
-  I -->|Yes| K["Append labeled AI bracket chips"]
-  K --> L["Cycle to chip + accept exact span"]
+  I -->|No| J["Reject / keep Tier 0"]
+  I -->|Yes fixes| K["Append AI bracket chips; cache continuation for corrected line"]
+  I -->|Yes continuation| L["Paint continuation (or cache until corrected line matches)"]
+  K --> M["After accept/edit matches corrected line: paint cached continuation"]
 ```
 
 </details>
@@ -660,9 +661,9 @@ repository:
   checks, typo checks and chip rendering never run synchronously on a
   keystroke: input hides stale visuals immediately, prediction is coalesced
   with stale-response guards, keyup only refreshes navigation when text did not
-  change, and local/AI checks wait for quiet idle time (300 ms local, 1800 ms AI
+  change, and local/AI checks wait for quiet idle time (80 ms local, 600 ms AI
   after local fixes are empty by default, or alongside local fixes when the
-  opt-in parallel proofread setting is on, and only while the editor is focused).
+  opt-in parallel AI setting is on, and only while the editor is focused).
   Composition/IME pauses everything. Correction acceptance priority is typo/learned/dictionary
   first, then grammar/punctuation, then AI, then ghost suggestion; `Tab`
   accepts pending corrections one-by-one with remaining chips shifting in place.
@@ -671,14 +672,15 @@ repository:
   for a short quiet line before repainting (stale offers still hide at once and
   never apply), skip redundant `show` work for an identical visible offer, and
   ignore whole-window context churn for local stability and for in-flight AI:
-  automatic ghost/proofread no longer include visible-window reference text, so
-  background page repaints never cancel or stall them (focused line, suffix,
+  automatic AI skips visible-window reference text, so
+  background page repaints never cancel or stall it (focused line, suffix,
   app/target edits still cancel). When learned data has no completion, the
   installed local dictionary then the synced shared dictionary complete the
-  trailing word. Automatic AI and proofread wait for a quiet line plus cold-load
-  gates, with the opt-in parallel proofread path running beside local fixes;
-  explicit meaning, translation and caret actions preempt background local work
-  and wait for the runtime slot instead of failing with a busy error.
+  trailing word. Automatic AI is one correction-aware request per pause that
+  waits for a quiet line plus cold-load gates, with the opt-in parallel path
+  running beside local fixes; explicit meaning, translation and caret actions
+  preempt background local work and wait for the runtime slot instead of failing
+  with a busy error.
 - **Offline open dictionary and meaning shortcut.** Settings → **Offline
   Dictionary** installs and verifies openly licensed `.lekhokdict` packs
   (Wiktionary/Kaikki CC BY-SA or CC0/CC BY 4.0 open data; license, source and
@@ -1071,45 +1073,59 @@ repository:
   installed local dictionary pack first and then the synced shared side
   dictionary (frequency-ranked single words for the local pack, sorted valid
   words for frequency-less packs; script-matched, 2+ characters, bounded) with
-  **Local dictionary** / **Shared dictionary** source badges. Automatic AI ghost
-  and proofread wait for a quiet line with no local suggestion; a local offer
-  stays primary and suppresses automatic AI until a local miss or explicit
-  action, unless the opt-in **Run AI grammar and typo checks beside local fixes**
-  setting is on (local fixes still stay primary and overlapping AI spans are
-  dropped). When **Use AI for uncommon continuations** is on and no local
-  suggestion matches, AI fills the primary ghost (a concurrent final result can
-  use the secondary slot, never overwriting a local primary). Source badges show
-  `Local`, `Local dictionary`, `Shared dictionary`, `AI` and `AI fix`. Sending
-  the focused text and read-only nearby field context happens only for this explicit
-  opt-in; automatic ghost/proofread skip visible-window context, which stays
-  opt-in reference text for explicit caret-menu actions only. Choose **Local model pack** to run a verified `.lekhokmodel` download
-  entirely offline, or **Cloud endpoint** for the BYOK configuration. Selecting
-  or installing a local pack sets the ghost/caret source to **Local model pack**
-  automatically; an already active pack offers **Use for AI** in Local AI Model.
-  Off by default. On the OpenCode Go lane the inline ghost and automatic grammar
-  proofread try the configured fast lane model first and keep `gpt-6-luna` as a
-  fallback with a 512-token budget and 5 s timeout; proofread streams and
+  **Local dictionary** / **Shared dictionary** source badges. Automatic AI is
+  one correction-aware `AiAction::Assist` request per pause: it waits for a
+  quiet line with no local suggestion; a local offer stays primary and
+  suppresses automatic AI until a local miss or explicit action, unless the
+  opt-in **Run AI corrections beside local fixes** setting is on (local fixes
+  still stay primary and overlapping AI spans are dropped). When **Use AI for
+  corrections and continuations** is on and no local suggestion matches, the
+  single answer is split into span-scoped AI fix chips (shown first) and a
+  continuation computed from the corrected text; the continuation is cached
+  under the corrected line and paints only once the line matches it, never on
+  the uncorrected text. Source badges show `Local`, `Local dictionary`, `Shared
+  dictionary`, `AI` and `AI fix`. Sending the focused text and read-only nearby
+  field context happens only for this explicit opt-in; automatic AI skips
+  visible-window context, which stays opt-in reference text for explicit
+  caret-menu actions only. Choose **Local model pack** to run a verified
+  `.lekhokmodel` download entirely offline, or **Cloud endpoint** for the BYOK
+  configuration. Selecting or installing a local pack sets the ghost/caret
+  source to **Local model pack** automatically; an already active pack offers
+  **Use for AI** in Local AI Model. Off by default. On the OpenCode Go lane the
+  automatic request tries the configured fast lane model first and keeps
+  `gpt-6-luna` as a fallback with output budget sized to the echoed corrected
+  line plus continuation (512-token ceiling) and a 5 s timeout; it streams and
   cancels as soon as the focused text changes. A reasoning/token-budget miss
   cools down only that model for 60 s so the next candidate can answer, instead
   of pausing all automatic AI for 30 minutes. Auth/quota failures keep their
   longer cooldowns.
-- **Automatic AI grammar/typo (opt-in via AI).** When **Use AI for continuations,
-  grammar and typos** is on, the focused line is sent after a longer idle pause
-  for spelling, grammar and punctuation, only when no local correction is
-  pending by default. The optional **Run AI grammar and typo checks beside local
-  fixes** setting runs proofread even while local fixes are visible: local
-  learned correction memory and deterministic grammar/typo rules stay primary,
-  and AI only appends non-overlapping span chips. Proofread uses the fast
-  bounded lane (512 tokens, 5 s, streaming/cancellable) and shows the same
-  smooth busy indicator as the ghost. Results appear as exact bracket fix chips
-  (in the ghost overlay for Write anywhere; anchored above the affected
-  word/span in the Lekhok editor), labeled AI — never in the action popup.
-  Token-count changes, no-op, cross-script, value-only fields, sensitive
-  content, incognito and disabled apps are rejected. AI fixes never replace a
-  local fix or primary ghost and are never learned. `Ctrl+Shift+G` checks
-  grammar and `Ctrl+Shift+T` checks typos; the editor runs local and (when
-  enabled) AI checks, while another app shows local bracket fix chips in the
-  overlay and its AI pass waits for the idle trigger.
+- **Correction-aware AI suggestions (opt-in via AI).** When **Use AI for
+  corrections and continuations** is on, one bounded `Assist` request runs
+  after the idle pause on the focused line (or the focused tail in the editor)
+  and asks the model to correct only clear spelling, grammar and punctuation
+  errors, preserving names, numbers, URLs and mixed Bengali/English words, then
+  continue naturally. Local learned and deterministic fixes run first and stay
+  primary. By default the request waits until no local correction is pending;
+  the optional **Run AI corrections beside local fixes** setting runs it beside
+  visible local fixes as well — on background threads, never blocking or
+  interrupting typing, dropped as soon as the focused text changes.
+  - **Fixes first, then corrected-text continuation.** The answer is aligned
+    into exact single-token same-script span edits (at most four, each at most
+    40 characters, no control characters; token-count changes, token-split
+    misalignment and all-token rewrites are rejected) shown as bracket
+    `[ old → new ]` fix chips labeled AI. The continuation is generated for the
+    corrected text and cached under it; it is never previewed on the
+    uncorrected line. Once accepted chips (or the writer's own edits) make the
+    line match the corrected form, the continuation appears with no extra
+    model call. Local primary/fix chips are never overwritten, AI fixes are
+    never learned, and value-only fields, sensitive content, incognito and
+    disabled apps are rejected.
+  - **Editor:** after a 600 ms idle pause the focused tail (≤320 characters) is
+    sent; AI fixes become bracket chips anchored above the affected spans, and
+    the AI continuation ghost shows only when no local suggestion exists, no
+    chip is pending and the editor matches the corrected text. `Tab` appends
+    exactly the previewed suffix; typing or `Esc` clears it. `Ctrl+Shift+G`
+    checks grammar and `Ctrl+Shift+T` checks typos explicitly.
 - **Notepad++ and WhatsApp Web.** The Scintilla reader now reads the text before
   the caret and the suffix after it, allowing span-safe mid-line fixes while
   suppressing append ghosts where real text follows the caret. Chromium
@@ -1375,6 +1391,14 @@ Settings -> Keyboard shortcuts now provides a dedicated catalog workspace: a lef
 Microsoft Word 2007 renders its document body in a `_WwG` surface that exposes no UI Automation `TextPattern` or `ValuePattern`. When `winword` is foreground, the focused element is `_WwG`, and normal UIA finds no editable text, Lekhok uses a strictly isolated Word COM reader (`desktop/src-tauri/src/legacy_word.rs`). It attaches only to the already-running `Word.Application` on a dedicated `lekhok-legacy-word` worker thread, validates Word version `12.0`, `OpusApp` foreground handle/title match, non-read-only and unprotected state, and the main-text selection; reads bounded before/after text and `Window.GetPoint` caret geometry; and fails closed on any mismatch, timeout, or unsupported document. The same worker also serves a metadata-only caret-icon path (document/selection guard plus `GetPoint`, no text read), an explicit selection read for the caret menu and meaning shortcut, and a validated whole-field selection for the caret menu's explicit Apply. Ghost/icons never write Word; Apply only runs after re-reading and matching the pinned preview. It installs no hooks, captures no pixels, uses no OCR/network, and logs no text; all existing app/privacy/secret gates still apply. Other applications stay on the unchanged UIA path.
 
 Live debug verification (Word 2007 12.0.4518.1014 32-bit, debug exe 29,713,920 bytes): in temporary documents (closed without saving; existing `Document1` hash unchanged on every run): automatic AI ghost after a local miss (`source=ai`, configured lane model with `gpt-6-luna` fallback, 512-token budget) + Tab accept grew the document 41→93 chars via `clipboard paste chars=52`; caret icon appeared on a writable document, hid while the document was protected, and reappeared after unprotect; `Ctrl+Shift+Space` opened the whole-field menu (`scope=field chars=45`) and Apply replaced the field via `clipboard paste chars=47`; selecting `beta` opened the selection menu (`scope=selection chars=4 selection=true`). A mid-line field read earlier captured `chars=15 after=8 exact=true` suffix text. Full Word 2007 matrix checks (stale dismissal, Esc dismissal with a visible ghost, Right/Alt+Right cycle, suffix acceptance, undo, selection Apply) remain pending as recorded in `gaps.md`. Google Docs/Sheets/Slides canvas surfaces remain unsupported under `docs/POLICY.md` §3.9; Google Keep/real Sheets UI was not live-verified.
+
+## Correction-aware fast AI suggestions (unreleased, 2026-12-31)
+
+- **One correction-aware AI request:** the automatic OS ghost now uses `AiAction::Assist` for cloud and local models instead of a `Continue` ghost plus a separate automatic `Grammar` proofread. The instruction fixes only clear spelling, grammar and punctuation errors (keeping names, numbers, URLs and mixed Bengali/English words) and then continues; `Assist` honours the supplied ghost instruction verbatim in both cloud and local prompt builders, with the Qwen3 `/no_think` suffix still at the end of the user turn. `Continue` remains for explicit callers.
+- **Fixes first, continuation from corrected text:** `core::ai::split_assist` splits the answer into single-token same-script edits (at most four, each at most 40 characters; rewrite, token-split and all-token-rewrite guards) and a continuation. The OS worker shows AI-only fix chips (local fixes stay primary; overlapping AI spans dropped) and caches the continuation under the corrected line's fingerprint — it paints once the accepted chips or the writer's own edits make the line match, never on the uncorrected line. The editor calls the new `inline_ai_assist` command on the focused tail (≤320 characters), aligns chips at full-editor positions and previews the AI continuation ghost only when no local suggestion exists, no chip is pending and the editor matches the corrected text; `Tab` appends exactly the previewed suffix.
+- **Speed:** one automatic AI request per pause (the legacy standalone `maybe_proofread` lane is no longer scheduled; explicit `Ctrl+Shift+G/T` and caret-menu proofread keep using `Grammar`). Output budgets are sized to the echoed corrected line (`ghost_token_budget`, `proofread_token_budget`) instead of a fixed 512-token cap; editor AI idle 1800 → 600 ms; local warm idle gates 350/600/1500 → 250/400/900 ms (cold gate stays 1600 ms); legacy proofread idle 650 → 350 ms and min interval 1200 → 600 ms.
+- **Parallel AI stays opt-in and cannot interrupt typing:** **Run AI corrections beside local fixes** (default off) runs the combined pass beside visible local fixes on background threads; typing cancels and stale-drops results, and local fixes remain primary.
+- **Not verified:** local gate only — core 222 passed / 2 ignored, desktop 246 passed / 5 ignored, npm build + 121 tests. No live BYOK or local-model request was measured here (no local pack is installed), and no named-app UI check of the rendered chips/continuation was run; no compatibility row becomes Verified. See `docs/implementation-status.md` (2026-12-31) and `tested_checklist.md`.
 
 ## Instant busy dots, proofread and parallel corrections (v0.1.39-preview)
 

@@ -821,7 +821,25 @@ installed release uses `94CC8642...97DA0B` (see above). No compatibility row is
 
 ---
 
-## 2026-12-11 - local-model memory (local)
+## 2026-12-31 — correction-aware fast AI suggestions (local)
+
+Run on Windows 11 x64, Rust 1.100.0, Node 26.13.0. Local code/build record only; no compatibility row becomes **Verified**.
+
+- [x] Core tests: **222 passed / 2 ignored** (`cargo test --manifest-path core/Cargo.toml --all-targets`).
+- [x] Desktop Rust tests: **246 passed / 5 ignored** (`cargo test --manifest-path desktop/src-tauri/Cargo.toml`).
+- [x] Editor build + npm tests: `npm run build` PASS, **121 tests passed**.
+- [x] `split_assist` rejects rewrites, token splits, script switches and no-ops, and returns span edits + continuation for English and Bengali.
+- [x] OS ghost uses one correction-aware `AiAction::Assist` request; AI fix chips are span-scoped, non-overlapping with local fixes, and the continuation is cached under the corrected line only.
+- [x] Editor AI chips/continuation use the corrected tail; the AI ghost appears only with no local suggestion, no pending chip and editor text equal to the corrected form; typing/Esc clears it; Tab appends the exact previewed suffix.
+- [x] Instruction parity: cloud `Assist` and local `Assist` use the supplied ghost instruction; Qwen3 `/no_think` stays at the end of the user turn; `Continue` keeps its built-in task and appends custom text.
+- [x] Token budgets are bounded and length-aware (`ghost_token_budget`, `proofread_token_budget`).
+- [ ] Live BYOK cloud measurement (first-token/total latency, requests per pause, rendered chips and continuation) in Notepad/Chrome/Word.
+- [ ] Live local-model measurement (no `.lekhokmodel` pack installed on this host).
+- [ ] Named-app UI check of correction chips + corrected-text continuation; no row Verified.
+
+---
+
+## 2026-12-11 — local-model memory (local)
 
 Run on Windows 11 Pro 10.0.26200, i7-8700K, 16 GB, Intel UHD 630 (driver
 31.0.101.2140), Qwen3 0.6B Q8_0. Probe-only record; no compatibility row
