@@ -2567,6 +2567,21 @@ See `docs/release-setup.md` for the secrets and signing setup.
 - No workflow is **Verified**. W1 and W2 remain **Partial** until line-end undo,
   the TSF English candidate, and the Word workflow are proven.
 
+## 2027-01-01 — Light palette redesign for Light, Colorful, Midnight, Emerald and Sunrise (local + live)
+
+- **Implemented (`desktop/web/styles.css`, `desktop/web/index.html`, `desktop/web/caret-menu.html`, `desktop/web/meaning-popup.html`, `desktop/src/main.ts`, generated `desktop/web/main.js`, `desktop/test/theme-coverage.test.mjs`):**
+  - Kept **Dark** (`:root`, `color-scheme: dark`, black `#0f1115`) unchanged as the only black-based theme.
+  - Redesigned five themes as distinct light palettes (`color-scheme: light`): **Light** (daylight paper `#f5f7fb`, crisp blue `#2563eb`), **Colorful** (light lavender `#fbf6ff`, violet `#6d28d9`, pink `#db2777`, mint), **Midnight** (moonlit pale blue `#f2f6ff`, royal blue `#1d4ed8`, sky `#0284c7`; key stays `midnight`), **Emerald** (light mint `#f2faf6`, forest `#047857`, teal `#0f766e`), and **Sunrise** (warm dawn `#fff8f0`, burnt orange `#c2410c`, rose/amber) retained as the warm light palette. All six blocks define the same colour tokens.
+  - Updated Appearance theme descriptions and the Colorful/Midnight/Emerald/Light swatches to preview light backgrounds and accents; Dark swatch stays black.
+  - Synced duplicate theme blocks in `caret-menu.html` and `meaning-popup.html` to the new light palettes (their five non-dark blocks declare `color-scheme: light` and match main tokens).
+  - `DARK_GHOST_THEMES` now contains only `dark` (light themes use light ghost tones); the startup theme cache recognizes all six themes so `midnight`/`emerald`/`sunrise` do not flash dark.
+  - Extended `theme-coverage.test.mjs` (+4 tests): only Dark is dark; five non-dark themes declare `color-scheme: light`, light token luminance and dark ink; distinct light backgrounds; swatches/copy; ghost/cache rules; popup token sync.
+- **Live evidence (Windows 11 x64, Node 26.13.0, Rust 1.100.0, branch `feat/light-theme-palettes`, debug exe 30,049,792 bytes at 2027-01-01 00:06:09; CDP computed-style checks; original theme `midnight` restored, no settings/profile writes):**
+  - Main window across dark/light/colorful/midnight/emerald/sunrise, 0 failures: dark only `color-scheme: dark` with bg `rgb(15,17,21)` and light text; other five `color-scheme: light` with distinct light backgrounds (`rgb(245,247,251)`, `rgb(251,246,255)`, `rgb(242,246,255)`, `rgb(242,250,246)`, `rgb(255,248,240)`), dark ink, matching swatches, body/search/clean-button backgrounds matching theme tokens.
+  - Popup windows (`caret-menu.html`, `meaning-popup.html`) across all six themes, 0 failures: light `color-scheme`/light panel/text on the five light themes, dark only on Dark.
+- **Gate (2027-01-01, local; parallel independent jobs):** desktop Rust **260 passed / 5 ignored**; `npm ci` + build + **145 tests** (+4 theme palette tests); core `--all-targets` **230 passed / 2 ignored**; mobile **173 passed**; `predict_bench` serial **640 calls / 210 non-empty / 0 blocked** (p50 **0.1510** / p95 **0.3974** / mean **0.1769 ms**); bench **10 + 1** tests + `--check` PASS (175 samples p50 **0.004** / p95 **0.009** / p99 **0.026 ms**; typos/grammar 100%, LID 99.1%, mismatch next 137); langpacks/ablation PASS; FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed** + release DLL; caret-icon **25 passed (+2 ignored)**; `cargo fmt --check` PASS six; `verify-version 0.1.39-preview` PASS; contrast audit PASS (174 pairs, 0 below threshold, 12 manual review); Android privacy/sync PASS; Android `:app:assembleDebug` BUILD SUCCESSFUL (JDK 21, 35 up-to-date).
+- **Limits:** CSS/HTML/TS-only slice; theme keys and saved values unchanged (`midnight` keeps its key/name with a pale moonlit light-blue palette); no backend/schema/Android changes; no compatibility row **Verified**; no version bump/tag/release.
+
 ## 2026-12-31 — Theme-consistent buttons, search fields, textareas, selects and shortcut workspace (local + live)
 
 - **Implemented (`desktop/web/styles.css`, `desktop/web/index.html`, `desktop/src/main.ts`, generated `desktop/web/main.js`, `desktop/test/theme-coverage.test.mjs`):**

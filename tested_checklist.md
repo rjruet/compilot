@@ -4,6 +4,18 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2027-01-01 — Light palette redesign for Light, Colorful, Midnight, Emerald and Sunrise (local + live)
+
+Run on Windows 11 x64, Rust 1.100.0, Node 26.13.0, branch `feat/light-theme-palettes`, debug exe 30,049,792 bytes at 2027-01-01 00:06:09; CDP computed-style checks across all six themes and popup pages; original theme `midnight` restored; no settings/profile writes; no compatibility row becomes **Verified**.
+
+- [x] Dark remains the only black-based theme (`:root`, `color-scheme: dark`, `#0f1115` background, light text, black swatch).
+- [x] Five light palettes redesigned (`color-scheme: light`): Light `#f5f7fb`/blue, Colorful `#fbf6ff`/violet-pink-mint, Midnight `#f2f6ff`/royal-sky (moonlit light blue), Emerald `#f2faf6`/forest-teal, Sunrise `#fff8f0`/amber-rose; all six theme blocks define the same color tokens and pass contrast audit (174 pairs, 0 below threshold, 12 manual review).
+- [x] Appearance descriptions and swatches updated to light previews/accents; popup theme blocks in `caret-menu.html` and `meaning-popup.html` synced to new light palettes (`color-scheme: light`, matching tokens).
+- [x] `DARK_GHOST_THEMES` limited to `dark`; startup theme cache recognizes all six themes; `theme-coverage.test.mjs` extended (+4 tests) for light-only non-dark palettes, luminance/ink checks, swatches/copy, ghost/cache rules and popup token sync; web suite **145 passed**.
+- [x] Live CDP check main window (dark/light/colorful/midnight/emerald/sunrise), 0 failures: only dark reports `color-scheme: dark` and `rgb(15,17,21)` background; other five report `color-scheme: light`, distinct light backgrounds (`rgb(245,247,251)`, `rgb(251,246,255)`, `rgb(242,246,255)`, `rgb(242,250,246)`, `rgb(255,248,240)`), dark ink, matching swatches and field/button tokens. Popup pages (`meaning-popup.html`, `caret-menu.html`) across all six themes: 0 failures, light panel/text on the five light themes.
+- [x] Full local gate: desktop Rust **260 passed / 5 ignored**; core `--all-targets` **230 passed / 2 ignored**; mobile **173 passed**; predict_bench serial 640/210/0 (p50 0.1510 / p95 0.3974 / mean 0.1769 ms); bench **10 + 1** tests + `--check` PASS (175 samples p50 0.004 / p95 0.009 / p99 0.026 ms; typos/grammar 100%, LID 99.1%, mismatch next 137); langpacks/ablation PASS; FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed** + release DLL; caret-icon **25 passed (+2 ignored)**; fmt PASS six; verify-version `0.1.39-preview` PASS; Android privacy/sync PASS; Android `:app:assembleDebug` BUILD SUCCESSFUL (JDK 21, 35 up-to-date).
+- [ ] Limits: CSS/HTML/TS-only slice; theme keys/names unchanged (`midnight` stays a key/name with a moonlit light-blue palette); no compatibility row **Verified**; no version bump/tag/release.
+
 ## 2026-12-31 — Theme-consistent buttons, search fields, textareas, selects and shortcut workspace (local + live)
 
 Run on Windows 11 x64, Rust 1.100.0, Node 26.13.0, branch `fix/theme-consistency-controls`, debug exe 30,053,888 bytes at 2026-12-31 23:52:02; CDP computed-style checks across all six themes; original `sunrise` theme restored; no settings/profile writes; no compatibility row becomes **Verified**.

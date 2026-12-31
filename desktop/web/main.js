@@ -1062,12 +1062,7 @@ const GHOST_COLOR_TONES = {
         dark: "rgba(251, 113, 133, 0.38)",
     },
 };
-const DARK_GHOST_THEMES = new Set([
-    "dark",
-    "colorful",
-    "midnight",
-    "emerald",
-]);
+const DARK_GHOST_THEMES = new Set(["dark"]);
 let ghostPreviewReady = false;
 function applyGhostPreviewAppearance() {
     const root = document.documentElement;
@@ -1091,10 +1086,18 @@ function applyGhostPreviewAppearance() {
 // Paint the cached theme before the Rust round-trip, so light-theme users do
 // not see a dark flash on every launch.
 (() => {
+    const knownThemes = [
+        "dark",
+        "light",
+        "colorful",
+        "midnight",
+        "emerald",
+        "sunrise",
+    ];
     let cached = "dark";
     try {
         const stored = localStorage.getItem(THEME_KEY);
-        if (stored === "light" || stored === "colorful" || stored === "dark") {
+        if (stored && knownThemes.includes(stored)) {
             cached = stored;
         }
     }

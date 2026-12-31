@@ -89,6 +89,153 @@ test("shared field controls style search inputs and textareas with theme tokens"
   assert.match(baseField, /border:\s*1px solid var\(--line\)/);
 });
 
+function hexLuminance(value) {
+  const match = value.match(/#([0-9a-f]{6})/i);
+  if (!match) throw new Error(`not a hex colour: ${value}`);
+  const channels = [0, 2, 4].map((offset) => {
+    const c = parseInt(match[1].slice(offset, offset + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function popupBlock(html, theme) {
+  const match = html.match(new RegExp(`:root\\[data-theme="${theme}"\\]\\s*\\{([\\s\\S]*?)\\n\\s*\\}`));
+  assert.ok(match, `popup theme block ${theme} exists`);
+  const tokens = {};
+  for (const token of match[1].matchAll(/--([a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+    tokens[token[1]] = token[2].trim();
+  }
+  return { body: match[1], tokens };
+}
+
+test("only dark is dark; the other five themes are light palettes", () => {
+  const blocks = themeBlocks();
+  assert.match(styles, /:root\s*\{[^}]*color-scheme:\s*dark;/s);
+  for (const theme of ["light", "colorful", "midnight", "emerald", "sunrise"]) {
+    assert.match(
+      styles,
+      new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{\\s*color-scheme:\\s*light;`),
+      `${theme} must declare color-scheme: light`,
+    );
+    for (const token of ["bg", "bg-2", "card", "card-2", "surface", "surface-2", "field-bg"]) {
+      assert.ok(
+        hexLuminance(blocks[`:root`][token]) < 0.1,
+        `dark ${token} stays black-based`,
+      );
+      const value = blocks[`[data-theme="${theme}"]`][token];
+      assert.ok(
+        hexLuminance(value) > 0.75,
+        `${theme} ${token} must be a light colour (got ${value})`,
+      );
+    }
+    assert.ok(
+      hexLuminance(blocks[`[data-theme="${theme}"]`].text) < 0.15,
+      `${theme} text must be dark ink on light surfaces`,
+    );
+    assert.ok(
+      hexLuminance(blocks[`:root`].text) > 0.7,
+      "dark text stays light on black",
+    );
+  }
+  // Distinct light backgrounds, not copies of each other.
+  const backgrounds = ["light", "colorful", "midnight", "emerald", "sunrise"].map(
+    (theme) => blocks[`[data-theme="${theme}"]`].bg,
+  );
+  assert.equal(new Set(backgrounds).size, 5, "each light theme has its own base background");
+  assert.doesNotMatch(styles, /\[data-theme="colorful"\][\s\S]*?color-scheme:\s*dark/);
+  assert.doesNotMatch(styles, /\[data-theme="midnight"\][\s\S]*?color-scheme:\s*dark/);
+  assert.doesNotMatch(styles, /\[data-theme="emerald"\][\s\S]*?color-scheme:\s*dark/);
+});
+
+test("theme swatches and copy describe the light palettes", () => {
+  assert.match(styles, /\.swatch-dark \{ background: #0f1115;/);
+  assert.match(styles, /\.swatch-light \{ background: #f5f7fb;/);
+  assert.match(styles, /\.swatch-colorful \{ background: #fbf6ff;/);
+  assert.match(styles, /\.swatch-midnight \{ background: #f2f6ff;/);
+  assert.match(styles, /\.swatch-emerald \{ background: #f2faf6;/);
+  assert.match(styles, /\.swatch-sunrise \{ background: #fff8f0;/);
+  assert.match(index, /Light lavender, violet, pink, mint/);
+  assert.match(index, /Moonlit pale blue, royal blue/);
+  assert.match(index, /Light mint, forest green, jade/);
+  assert.match(index, /Warm dawn paper, amber and rose/);
+});
+
+test("ghost tones and startup cache treat only dark as dark", () => {
+  const darkGhost = main.match(/const DARK_GHOST_THEMES[^;]*;/);
+  assert.ok(darkGhost, "DARK_GHOST_THEMES exists");
+  assert.match(darkGhost[0], /\["dark"\]/);
+  assert.doesNotMatch(darkGhost[0], /colorful|midnight|emerald/);
+  assert.match(main, /const knownThemes: Theme\[\] = \[[\s\S]*?"dark"[\s\S]*?"light"[\s\S]*?"colorful"[\s\S]*?"midnight"[\s\S]*?"emerald"[\s\S]*?"sunrise"/);
+  assert.match(main, /localStorage\.getItem\(THEME_KEY\)/);
+});
+
+test("popup windows use matching light palettes for the redesigned themes", () => {
+  const caret = readFileSync(new URL("../web/caret-menu.html", import.meta.url), "utf8");
+  const meaning = readFileSync(new URL("../web/meaning-popup.html", import.meta.url), "utf8");
+  for (const theme of ["light", "colorful", "midnight", "emerald", "sunrise"]) {
+    assert.match(popupBlock(caret, theme).body, /color-scheme:\s*light/);
+    assert.match(popupBlock(meaning, theme).body, /color-scheme:\s*light/);
+  }
+  const blocks = themeBlocks();
+  const caretMap = {
+    panel: "card",
+    "panel-2": "card-2",
+    surface: "surface",
+    "surface-2": "surface-2",
+    line: "line",
+    "line-soft": "line-soft",
+    text: "text",
+    muted: "muted",
+    faint: "faint",
+    accent: "accent",
+    "accent-text": "accent-text",
+    "accent-2": "accent-2",
+    "accent-soft": "accent-soft",
+    primary: "primary",
+    "primary-hover": "primary-hover",
+    "button-bg": "button-bg",
+    "button-hover": "button-hover",
+    "button-text": "button-text",
+    "kbd-bg": "kbd-bg",
+    "kbd-border": "kbd-border",
+    "kbd-text": "kbd-text",
+    ok: "green",
+    danger: "danger",
+    focus: "focus-border",
+  };
+  const meaningMap = {
+    panel: "card",
+    surface: "surface",
+    "surface-2": "surface-2",
+    line: "line",
+    "line-soft": "line-soft",
+    text: "text",
+    muted: "muted",
+    faint: "faint",
+    accent: "accent",
+    "accent-text": "accent-text",
+    "accent-soft": "accent-soft",
+    "button-bg": "button-bg",
+    "button-hover": "button-hover",
+    "button-text": "button-text",
+    ok: "green",
+    danger: "danger",
+    focus: "focus-border",
+  };
+  for (const theme of ["light", "colorful", "midnight", "emerald"]) {
+    const main = blocks[`[data-theme="${theme}"]`];
+    const caretTokens = popupBlock(caret, theme).tokens;
+    const meaningTokens = popupBlock(meaning, theme).tokens;
+    for (const [popupToken, mainToken] of Object.entries(caretMap)) {
+      assert.equal(caretTokens[popupToken], main[mainToken], `${theme} caret ${popupToken}`);
+    }
+    for (const [popupToken, mainToken] of Object.entries(meaningMap)) {
+      assert.equal(meaningTokens[popupToken], main[mainToken], `${theme} meaning ${popupToken}`);
+    }
+  }
+});
+
 test("buttons share a themed ghost/primary base and repair buttons use it", () => {
   assert.match(styles, /button\.ghost,\s*button\.primary\s*\{/);
   assert.match(styles, /button\.ghost,\s*button\.primary[\s\S]{0,220}border:\s*1px solid var\(--line\)/);
