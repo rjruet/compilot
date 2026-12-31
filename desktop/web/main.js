@@ -57,6 +57,7 @@ const setupNext = element("setupNext");
 const setupFinish = element("setupFinish");
 const setupSkip = element("setupSkip");
 const settingsOpenSetupHelper = element("settingsOpenSetupHelper");
+const settingsGettingStartedGroup = element("settingsGettingStartedGroup");
 const settingsCancelButton = element("settingsCancel");
 const settingsSaveButton = element("settingsSave");
 const settingsSheetEl = document.querySelector(".settings-sheet");
@@ -4527,6 +4528,7 @@ function refreshSetupNav() {
     settingsCancelButton.hidden = true;
     settingsSaveButton.hidden = true;
     settingsOpenSetupHelper.hidden = true;
+    settingsGettingStartedGroup.hidden = true;
     setupProgress.hidden = false;
     setupProgress.dataset.step = setupStep;
     setupProgress.textContent = setupHelperMode
@@ -4555,6 +4557,7 @@ function exitSetupUi() {
     settingsCancelButton.hidden = false;
     settingsSaveButton.hidden = false;
     settingsOpenSetupHelper.hidden = false;
+    settingsGettingStartedGroup.hidden = false;
     settingsBody
         .querySelectorAll(".setup-step-panel")
         .forEach((panel) => {

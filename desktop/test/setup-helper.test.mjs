@@ -32,6 +32,7 @@ test("setup helper markup offers Basic and Advanced with wizard navigation", () 
     "setupFinish",
     "setupSkip",
     "setupBasicJumps",
+    "settingsGettingStartedGroup",
     "settingsOpenSetupHelper",
   ]) {
     assert.match(index, new RegExp(`id="${id}"`));
@@ -54,6 +55,50 @@ test("setup helper markup offers Basic and Advanced with wizard navigation", () 
   }
   assert.match(index, /data-settings-panel="local-ai"/);
   assert.match(index, /data-settings-panel="cloud-ai"/);
+});
+
+test("setup helper is the first Settings sidebar entry under Getting started", () => {
+  const navStart = index.indexOf('<nav class="settings-nav" id="settingsNav"');
+  const navEnd = index.indexOf("</nav>", navStart);
+  assert.ok(navStart >= 0 && navEnd > navStart, "Settings nav exists");
+  const nav = index.slice(navStart, navEnd);
+  const started = nav.indexOf(
+    '<p class="settings-nav-group" id="settingsGettingStartedGroup">Getting started</p>',
+  );
+  const helper = nav.indexOf('id="settingsOpenSetupHelper"');
+  const general = nav.indexOf('<p class="settings-nav-group">General</p>');
+  const appearance = nav.indexOf('data-settings-target="appearance"');
+  assert.ok(started >= 0, "Getting started heading exists");
+  assert.ok(helper > started, "Setup helper follows Getting started heading");
+  assert.ok(general > helper, "Setup helper appears before General");
+  assert.ok(appearance > general, "General items follow General heading");
+  assert.match(nav.slice(helper, general), /<span>Setup helper<\/span>/);
+  const ai = nav.indexOf('<p class="settings-nav-group">AI</p>');
+  assert.doesNotMatch(
+    nav.slice(general, ai),
+    /id="settingsOpenSetupHelper"/,
+    "Setup helper is no longer inside General",
+  );
+  assert.match(
+    main,
+    /const settingsGettingStartedGroup = element<HTMLElement>\(\s*"settingsGettingStartedGroup",?\s*\)/,
+  );
+  const refreshBlock = main.slice(
+    main.indexOf("function refreshSetupNav("),
+    main.indexOf("function exitSetupUi("),
+  );
+  assert.match(
+    refreshBlock,
+    /settingsOpenSetupHelper\.hidden = true;\s*settingsGettingStartedGroup\.hidden = true;/,
+  );
+  const exitBlock = main.slice(
+    main.indexOf("function exitSetupUi("),
+    main.indexOf("function showSetupStep("),
+  );
+  assert.match(
+    exitBlock,
+    /settingsOpenSetupHelper\.hidden = false;\s*settingsGettingStartedGroup\.hidden = false;/,
+  );
 });
 
 test("setup helper styles keep the sheet full-width until advanced all-settings", () => {

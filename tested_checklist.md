@@ -1,8 +1,20 @@
 # Lekhok — all-platform tested checklist
 
-**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-31; **latest live matrix:** 2026-12-31 (caret-menu Apply: terminal read-only Copy-only, Notepad++, Notepad, Word 2007, Win32 EDIT ValuePattern, RichEdit Copy-only, Chromium Edge/Chrome, Gmail live, WhatsApp WebView2 composer keyboard + mouse-click flow, canvas, plus caret-menu Reply/New actions in Notepad++ keyboard flow, Gmail Compose/selection, WhatsApp Reply/clipboard/New, and Chrome read-only selection, plus Setup Helper first-run/Basic/Advanced/Show-on-startup and expanded Basic non-AI panels; IntelliJ skipped per user opt-out, modern Word not installed; no workflow Verified).
+**Date:** 2026-11-24 (historical baseline); **latest automatable gate:** 2026-12-31; **latest live matrix:** 2026-12-31 (caret-menu Apply: terminal read-only Copy-only, Notepad++, Notepad, Word 2007, Win32 EDIT ValuePattern, RichEdit Copy-only, Chromium Edge/Chrome, Gmail live, WhatsApp WebView2 composer keyboard + mouse-click flow, canvas, plus caret-menu Reply/New actions in Notepad++ keyboard flow, Gmail Compose/selection, WhatsApp Reply/clipboard/New, and Chrome read-only selection, plus Setup Helper first-run/Basic/Advanced/Show-on-startup, expanded Basic non-AI panels and sidebar top placement under Getting started; IntelliJ skipped per user opt-out, modern Word not installed; no workflow Verified).
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
+
+## 2026-12-31 — Setup Helper moved to top of Settings sidebar under Getting started (local + live)
+
+Run on Windows 11 x64, Rust 1.100.0, Node 26.13.0, branch `feat/settings-setup-helper-top`, debug exe 29,756,928 bytes at 2026-12-31 22:32:27; UIA checks; original user settings/AI config backed up and restored; no compatibility row becomes **Verified**.
+
+- [x] Settings sidebar markup moves `#settingsOpenSetupHelper` out of General to the top of `#settingsNav`, under new `#settingsGettingStartedGroup` heading `Getting started` placed before the `General` group; button id/label/icon/open behavior unchanged.
+- [x] `settingsGettingStartedGroup` is hidden with the setup helper button in `refreshSetupNav` and restored in `exitSetupUi`; settings search still hides the whole nav. Static test asserts sidebar order (Getting started → Setup helper → General → Appearance), that Setup helper is no longer inside General, and both hide/restore paths.
+- [x] `npm run build --prefix desktop` regenerated `desktop/web/main.js`; desktop web tests **131 passed / 0 failed** (+1 `setup-helper.test.mjs` test).
+- [x] Live normal Settings (title `Appearance`): `Getting started`, `Setup helper`, `General`, `Appearance` present with top order `Getting started < Setup helper < General < Appearance`; clicking `Setup helper` opened `Set up Lekhok`.
+- [x] Live Advanced → Basic settings → AI setup → All settings: `Setup helper` and `Getting started` missing/offscreen while `General` visible; after Skip, reopening Settings showed both restored.
+- [x] Full local gate: desktop Rust **257 passed / 5 ignored**; core `--all-targets` **222 passed / 2 ignored**; mobile `--no-default-features` **165 passed**; `predict_bench` 640/210/0 (p50 0.1471 / p95 0.3162 / mean 0.1426 ms); bench **10 + 1** tests + `--check` PASS (175 samples p50 0.004 / p95 0.008 / p99 0.016 ms; typos/grammar 100%, LID 99.1%, mismatch next 137); langpacks/ablation PASS; FFI **12 passed / 1 ignored + 2 conformance**; Windows IME **23 passed** + release DLL; caret-icon **25 passed (+2 ignored)**; fmt PASS six manifests; verify-version `0.1.39-preview` PASS; Android privacy/sync PASS; Android `:app:assembleDebug` BUILD SUCCESSFUL (JDK 21, 35 up-to-date).
+- [ ] Limits: no compatibility row **Verified**; no version bump/tag/release; prior Setup Helper limits (dictionary busy lock static-test only; app permission toggles and dictionary pack install/remove not live-exercised) remain.
 
 ## 2026-12-31 — Setup Helper Basic expanded: keyboard, dictionary, ghost, Google Translate, proxy and app permissions (local + live)
 
