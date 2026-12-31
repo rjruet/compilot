@@ -2661,6 +2661,9 @@ fn focused_read_only_surface(app: &AppHandle) -> bool {
     if !has_pattern {
         return false;
     }
+    if is_terminal_surface(&app_id, &class_name) {
+        return true;
+    }
     let access = probe_writable_element(&element, hwnd);
     if access.writable {
         return false;
@@ -9426,7 +9429,8 @@ fn read_selection_field() -> Option<FocusedField> {
     }
     let native_hwnd =
         unsafe { element.CurrentNativeWindowHandle().ok() }.filter(|hwnd| !hwnd.0.is_null());
-    let writable = probe_writable_element(&element, native_hwnd).writable;
+    let writable = !is_terminal_surface(&app_id, &class_name)
+        && probe_writable_element(&element, native_hwnd).writable;
     let target = native_hwnd
         .map(|hwnd| hwnd.0 as isize)
         .filter(|hwnd| *hwnd != 0)
@@ -10333,6 +10337,50 @@ fn native_control_read_only(hwnd: windows::Win32::Foundation::HWND) -> Option<bo
     None
 }
 
+/// Terminal emulators render their own buffer and are not plain editable
+/// fields, even when their UI Automation provider exposes a TextPattern whose
+/// range claims to be writable (Windows Terminal's `TermControl` does).
+/// Keystrokes sent to a terminal go to its shell, so terminals stay read-only:
+/// no whole-field scope, no Apply, and ghost/AI auto loops skip them.
+fn is_terminal_app(app_id: &str) -> bool {
+    const TERMINAL_APPS: &[&str] = &[
+        "windowsterminal",
+        "openconsole",
+        "conhost",
+        "wezterm-gui",
+        "mintty",
+        "alacritty",
+        "kitty",
+        "putty",
+        "termius",
+        "fluentterminal",
+        "tabby",
+    ];
+    let id = app_id.trim().to_ascii_lowercase();
+    let id = id.strip_suffix(".exe").unwrap_or(&id);
+    TERMINAL_APPS.iter().any(|candidate| *candidate == id)
+}
+
+fn is_terminal_surface_class(class_name: &str) -> bool {
+    const TERMINAL_CLASSES: &[&str] = &[
+        "TermControl",
+        "ConsoleWindowClass",
+        "CASCADIA_HOSTING_WINDOW_CLASS",
+        "mintty",
+        "org.wezfurlong.wezterm",
+        "Alacritty",
+        "PuTTY",
+        "kitty",
+    ];
+    TERMINAL_CLASSES
+        .iter()
+        .any(|class| class.eq_ignore_ascii_case(class_name.trim()))
+}
+
+fn is_terminal_surface(app_id: &str, class_name: &str) -> bool {
+    is_terminal_app(app_id) || is_terminal_surface_class(class_name)
+}
+
 #[cfg(windows)]
 fn probe_writable_element(
     element: &windows::Win32::UI::Accessibility::IUIAutomationElement,
@@ -10341,6 +10389,15 @@ fn probe_writable_element(
     use windows::Win32::UI::Accessibility::{
         IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
     };
+    let class_name = unsafe { element.CurrentClassName() }
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    if is_terminal_surface_class(&class_name) {
+        return SurfaceAccess {
+            writable: false,
+            reason: "read-only-field",
+        };
+    }
     let password = unsafe { element.CurrentIsPassword().ok() }
         .map(|value| value.as_bool())
         .unwrap_or(false);
@@ -10882,6 +10939,11 @@ fn read_caret_surface(read_selection_text: bool) -> Option<CaretSurface> {
     let class_name = unsafe { element.CurrentClassName() }
         .map(|value| value.to_string())
         .unwrap_or_default();
+    if is_terminal_surface(&app_id, &class_name) {
+        trace("caret surface: terminal read-only");
+        note_icon_reason("read-only-surface");
+        return None;
+    }
     let mut field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
     if field_kind.is_sensitive() {
         trace("caret surface: sensitive field");
@@ -11708,6 +11770,11 @@ fn read_focused_field_inner(
     let class_name = unsafe { element.CurrentClassName() }
         .map(|value| value.to_string())
         .unwrap_or_default();
+    if is_terminal_surface(&app_id, &class_name) {
+        trace("terminal surface: read-only");
+        note_read_issue("read-only-field");
+        return None;
+    }
     let mut field_kind = classify_field_text(&app_id, &name, &automation_id, &class_name);
     if field_kind.is_sensitive() {
         trace("sensitive field");
@@ -13798,7 +13865,7 @@ mod tests {
         clamp_continuation, classify_field_text, clipboard_fallback_allowed, delete_progress,
         field_matches_pending, finished_word_offer_with, first_word_offer, font_px_from_points,
         ghost_char_limit, ghost_fingerprint, ghost_mode_label, ghost_model_chain, ghost_paint_idle,
-        ghost_text, ghost_token_budget, is_learnable_text, language_from_name,
+        ghost_text, ghost_token_budget, is_learnable_text, is_terminal_surface, language_from_name,
         last_finished_sentence, layout_chip_boxes, learning_candidate, learning_delta,
         line_without_linebreaks, local_accept_learning_text, local_ai_delay, match_completion_case,
         menu_action_can_apply, menu_action_can_apply_with_path, menu_field_from_surface,
@@ -15281,6 +15348,58 @@ mod tests {
         assert!(source.contains("apply_path: ApplyPath::Scintilla {"));
         assert!(source.contains("apply_path: if exact {"));
         assert!(source.contains("fn foreground_scintilla_field("));
+    }
+
+    #[test]
+    fn terminal_surfaces_are_read_only_and_never_whole_field() {
+        assert!(is_terminal_surface("windowsterminal", "TermControl"));
+        assert!(is_terminal_surface("WindowsTerminal.exe", "TermControl"));
+        assert!(is_terminal_surface("conhost", "ConsoleWindowClass"));
+        assert!(is_terminal_surface("wezterm-gui", "org.wezfurlong.wezterm"));
+        assert!(is_terminal_surface("unknown", "termcontrol"));
+        assert!(is_terminal_surface("", "CASCADIA_HOSTING_WINDOW_CLASS"));
+        assert!(!is_terminal_surface("chrome", "Chrome_WidgetWin_1"));
+        assert!(!is_terminal_surface("msedge", "Chrome_WidgetWin_1"));
+        assert!(!is_terminal_surface("notepad", "RichEditD2DPT"));
+        assert!(!is_terminal_surface("notepad++", "Scintilla"));
+        assert!(!is_terminal_surface(
+            "lekhok-winforms-test",
+            "WindowsForms10.EDIT.app.0"
+        ));
+        assert!(!is_terminal_surface("winword", "_WwG"));
+
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        let probe = source
+            .split("fn probe_writable_element(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn has_editable_pattern(").next())
+            .expect("probe_writable_element body");
+        assert!(probe.contains("if is_terminal_surface_class(&class_name)"));
+        assert!(probe.contains("reason: \"read-only-field\""));
+        let selection = source
+            .split("fn read_selection_field()")
+            .nth(1)
+            .and_then(|rest| rest.split("/// Selected text and bounds").next())
+            .expect("read_selection_field body");
+        assert!(selection.contains("!is_terminal_surface(&app_id, &class_name)"));
+        let inner = source
+            .split("fn read_focused_field_inner(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn caret_font_style(").next())
+            .expect("read_focused_field_inner body");
+        assert!(inner.contains("terminal surface: read-only"));
+        let caret = source
+            .split("fn read_caret_surface(read_selection_text: bool)")
+            .nth(1)
+            .and_then(|rest| rest.split("fn selection_from_pattern(").next())
+            .expect("read_caret_surface body");
+        assert!(caret.contains("caret surface: terminal read-only"));
+        let read_only = source
+            .split("fn focused_read_only_surface(app: &AppHandle) -> bool")
+            .nth(1)
+            .and_then(|rest| rest.split("fn lookup_menu_field(").next())
+            .expect("focused_read_only_surface body");
+        assert!(read_only.contains("if is_terminal_surface(&app_id, &class_name)"));
     }
 
     #[test]
