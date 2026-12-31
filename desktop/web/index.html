@@ -339,6 +339,10 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><path d="M3.5 9h17M7 6.7h.01M10 6.7h.01"/></svg>
               <span>Startup &amp; window</span>
             </button>
+            <button class="settings-nav-item" type="button" id="settingsOpenSetupHelper">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l1.8 4.9 4.9 1.8-4.9 1.8L12 16.9l-1.8-4.9-4.9-1.8 4.9-1.8L12 3.5z"/><path d="M5 19.5h14"/></svg>
+              <span>Setup helper</span>
+            </button>
 
             <p class="settings-nav-group">AI</p>
             <button class="settings-nav-item" type="button" data-settings-target="lekhok-ai">
@@ -411,7 +415,73 @@
             <button class="icon-button" id="settingsClose" type="button" aria-label="Close settings">✕</button>
           </header>
 
+          <div class="setup-progress" id="setupProgress" aria-live="polite" hidden></div>
+
           <div class="sheet-body settings-body" id="settingsBody">
+            <section class="setup-step-panel" data-setup-step="choose" hidden>
+              <section class="sheet-section">
+                <div class="sheet-section-head">
+                  <h3>Welcome to Lekhok</h3>
+                  <span class="muted">Choose how much to set up now. Nothing runs automatically.</span>
+                </div>
+                <div class="setup-option-grid" role="radiogroup" aria-label="Setup type">
+                  <label class="setup-option">
+                    <input type="radio" name="setupMode" value="basic" />
+                    <span>
+                      <strong>Basic</strong>
+                      <small>Everyday essentials: theme, writing language, Bengali keyboard and startup preferences.</small>
+                    </span>
+                  </label>
+                  <label class="setup-option">
+                    <input type="radio" name="setupMode" value="advanced" />
+                    <span>
+                      <strong>Advanced</strong>
+                      <small>Basic settings plus AI setup (Local or Cloud BYOK) and every advanced setting.</small>
+                    </span>
+                  </label>
+                </div>
+                <p class="ai-note">
+                  The setup helper appears once on a fresh install. Tick <strong>Show on start up</strong> below to open it at every launch.
+                  You can reopen it from Settings → Setup helper.
+                </p>
+              </section>
+            </section>
+
+            <section class="setup-step-panel" data-setup-step="ai-choice" hidden>
+              <section class="sheet-section">
+                <div class="sheet-section-head">
+                  <h3>Set up AI (optional)</h3>
+                  <span class="muted">AI stays off until you explicitly configure and enable it.</span>
+                </div>
+                <div class="choice-row setup-choice-row" role="radiogroup" aria-label="AI setup choice">
+                  <label class="choice">
+                    <input type="radio" name="setupAiChoice" value="off" checked />
+                    <span>
+                      <strong>Keep off / set up later</strong>
+                      <small>Skip AI setup for now. You can configure it any time in Settings.</small>
+                    </span>
+                  </label>
+                  <label class="choice">
+                    <input type="radio" name="setupAiChoice" value="local" />
+                    <span>
+                      <strong>Local AI</strong>
+                      <small>Download a verified model or install one from a local file. Runs on this PC with no cloud key.</small>
+                    </span>
+                  </label>
+                  <label class="choice">
+                    <input type="radio" name="setupAiChoice" value="cloud" />
+                    <span>
+                      <strong>Cloud AI (BYOK)</strong>
+                      <small>Use your own provider API key, stored only in Windows Credential Manager. Nothing is sent until you run an AI action or press Test.</small>
+                    </span>
+                  </label>
+                </div>
+                <p class="ai-note">
+                  Local model downloads start only when you press an Install or Import button. Cloud configuration saves only when you save or continue; a connectivity test runs only when you press Test.
+                </p>
+              </section>
+            </section>
+
             <section class="settings-panel" data-settings-panel="appearance" role="region" aria-label="Appearance">
               <section class="sheet-section">
                 <div class="sheet-section-head">
@@ -1980,8 +2050,18 @@
           </div>
 
           <footer class="sheet-foot">
-            <span class="muted" id="settingsStatus"></span>
+            <div class="settings-foot-status">
+              <span class="muted" id="settingsStatus"></span>
+              <label class="setup-startup-toggle" id="setupShowOnStartupRow" hidden>
+                <input id="setupShowOnStartup" type="checkbox" />
+                <span>Show on start up</span>
+              </label>
+            </div>
             <div class="pause-group">
+              <button class="ghost" id="setupSkip" type="button" hidden>Skip setup</button>
+              <button class="ghost" id="setupBack" type="button" hidden>Back</button>
+              <button class="ghost primary" id="setupNext" type="button" hidden>Next</button>
+              <button class="ghost primary" id="setupFinish" type="button" hidden>Save &amp; finish</button>
               <button class="ghost" id="settingsCancel" type="button">Cancel</button>
               <button class="ghost primary" id="settingsSave" type="button">Save settings</button>
             </div>

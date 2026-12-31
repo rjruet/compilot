@@ -823,6 +823,8 @@ impl Default for PaintState {
 /// stay bounded and readable.
 const DRIVE_SYNC_INTERVAL_CHOICES: [u64; 4] = [60, 300, 900, 1800];
 const DEFAULT_DRIVE_SYNC_INTERVAL_SECS: u64 = 300;
+/// Desktop settings schema. Version 4 adds the first-run Setup Helper state.
+const DESKTOP_SETTINGS_VERSION: u32 = 4;
 /// Poll cadence for automatic sync/prerequisite checks; gives a startup
 /// catch-up within a few seconds without busy-looping.
 const AUTO_SYNC_POLL_SECS: u64 = 5;
@@ -991,6 +993,14 @@ struct DesktopSettings {
     /// automatic sync resumes after a restart. Machine-local; never portable.
     #[serde(default)]
     drive_remember_passphrase: bool,
+    /// Setup Helper state. Fresh profiles start incomplete so the first-run
+    /// helper appears once; existing profiles migrate to completed. Machine-local
+    /// and never included in portable backups.
+    #[serde(default)]
+    setup_helper_completed: bool,
+    /// Show the Setup Helper at every startup (first launch shows it regardless).
+    #[serde(default)]
+    show_setup_on_startup: bool,
 }
 
 impl Default for DesktopSettings {
@@ -1039,7 +1049,7 @@ impl Default for DesktopSettings {
             shortcut_forced: BTreeMap::new(),
             shortcut_catalog_version: 0,
             enabled_apps: Vec::new(),
-            settings_version: 3,
+            settings_version: DESKTOP_SETTINGS_VERSION,
             suggest_all_apps: true,
             disabled_apps: Vec::new(),
             use_proxy: false,
@@ -1050,6 +1060,8 @@ impl Default for DesktopSettings {
             drive_auto_sync: false,
             drive_sync_interval_secs: DEFAULT_DRIVE_SYNC_INTERVAL_SECS,
             drive_remember_passphrase: false,
+            setup_helper_completed: false,
+            show_setup_on_startup: false,
         }
     }
 }
@@ -2923,6 +2935,9 @@ fn migrate_desktop_settings(mut settings: DesktopSettings) -> DesktopSettings {
         }
         settings.settings_version = 3;
     }
+    if settings.settings_version < DESKTOP_SETTINGS_VERSION {
+        settings.settings_version = DESKTOP_SETTINGS_VERSION;
+    }
     if settings.layout_shortcut.trim().is_empty() {
         settings.layout_shortcut = DEFAULT_LAYOUT_SHORTCUT.into();
     }
@@ -2941,11 +2956,22 @@ fn migrate_desktop_settings(mut settings: DesktopSettings) -> DesktopSettings {
 fn parse_desktop_settings(text: &str) -> Option<DesktopSettings> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let had_meaning_ai_source = value.get("meaningAiSource").is_some();
+    // Existing profiles upgrading to schema 4 must not get a surprise first-run
+    // Setup Helper popup; only fresh profiles without the field stay incomplete.
+    let had_setup_helper_state = value.get("setupHelperCompleted").is_some();
     let mut settings: DesktopSettings = serde_json::from_value(value).ok()?;
     if !had_meaning_ai_source {
         settings.meaning_ai_source = legacy_meaning_ai_source(&settings);
     }
+    if !had_setup_helper_state {
+        settings.setup_helper_completed = true;
+        settings.show_setup_on_startup = false;
+    }
     Some(migrate_desktop_settings(settings))
+}
+
+fn setup_helper_due(settings: &DesktopSettings) -> bool {
+    !settings.setup_helper_completed || settings.show_setup_on_startup
 }
 
 fn load_desktop_settings(app: &tauri::AppHandle) -> DesktopSettings {
@@ -5428,7 +5454,7 @@ fn set_suggest_all_apps(
                     .collect();
                 settings.enabled_apps = normalize_enabled_apps(seen);
             }
-            settings.settings_version = 3;
+            settings.settings_version = DESKTOP_SETTINGS_VERSION;
             settings.clone()
         }
         Err(_) => return false,
@@ -5474,7 +5500,7 @@ fn set_app_enabled(
             } else {
                 settings.enabled_apps.retain(|existing| existing != &app_id);
             }
-            settings.settings_version = 3;
+            settings.settings_version = DESKTOP_SETTINGS_VERSION;
             settings.clone()
         }
         Err(_) => return Vec::new(),
@@ -5762,7 +5788,7 @@ fn apply_desktop_settings(
     settings.drive_client_id = settings.drive_client_id.trim().chars().take(256).collect();
     settings.drive_sync_interval_secs =
         normalize_drive_sync_interval(settings.drive_sync_interval_secs);
-    settings.settings_version = 3;
+    settings.settings_version = DESKTOP_SETTINGS_VERSION;
     // Per-app tone: keep only known styles for a valid app id. Neutral is the
     // default and is not stored.
     let mut styles: BTreeMap<String, String> = BTreeMap::new();
@@ -5872,6 +5898,27 @@ fn desktop_save_settings(
         runtime.inner(),
         settings,
     )
+}
+
+/// Persist only the Setup Helper completion/show-on-startup flags. Used when
+/// the writer skips or closes the wizard without applying other edits.
+#[tauri::command]
+fn desktop_set_setup_helper_state(
+    app: tauri::AppHandle,
+    desktop: State<'_, DesktopState>,
+    completed: bool,
+    show_on_startup: bool,
+) -> Result<DesktopSettings, String> {
+    let mut stored = desktop
+        .settings
+        .lock()
+        .map_err(|_| "Settings unavailable.".to_string())?;
+    let mut updated = stored.clone();
+    updated.setup_helper_completed = completed;
+    updated.show_setup_on_startup = show_on_startup;
+    save_desktop_settings(&app, &updated)?;
+    *stored = updated.clone();
+    Ok(updated)
 }
 
 /// Selecting a local pack makes it the persisted AI source for the ghost and
@@ -7289,7 +7336,10 @@ fn main() {
             // `--updated` is passed by the update helper so the restarted app
             // shows its window even when Start minimized is enabled.
             let updated_launch = std::env::args().any(|argument| argument == "--updated");
+            // A due Setup Helper always opens the window even when startup is
+            // configured to hide in the tray.
             let started_minimized = !updated_launch
+                && !setup_helper_due(&settings)
                 && (settings.start_minimized
                     || std::env::args().any(|argument| argument == "--minimized"));
             if !started_minimized {
@@ -7393,6 +7443,7 @@ fn main() {
             caret_close,
             desktop_get_settings,
             desktop_save_settings,
+            desktop_set_setup_helper_state,
             desktop_set_local_ai_source,
             desktop_test_proxy,
             desktop_test_ai,
@@ -7520,7 +7571,7 @@ mod shortcut_tests {
             ..DesktopSettings::default()
         });
         assert!(fresh.suggest_all_apps);
-        assert_eq!(fresh.settings_version, 3);
+        assert_eq!(fresh.settings_version, DESKTOP_SETTINGS_VERSION);
 
         let explicit = migrate_desktop_settings(DesktopSettings {
             settings_version: 1,
@@ -7552,7 +7603,7 @@ mod shortcut_tests {
             ..DesktopSettings::default()
         });
         assert_eq!(settings.bengali_input, "unibijoy_old");
-        assert_eq!(settings.settings_version, 3);
+        assert_eq!(settings.settings_version, DESKTOP_SETTINGS_VERSION);
 
         // Avro and an already-explicit old choice stay where they are.
         let avro = migrate_desktop_settings(DesktopSettings {
@@ -7561,7 +7612,43 @@ mod shortcut_tests {
             ..DesktopSettings::default()
         });
         assert_eq!(avro.bengali_input, "phonetic");
-        assert_eq!(avro.settings_version, 3);
+        assert_eq!(avro.settings_version, DESKTOP_SETTINGS_VERSION);
+    }
+
+    #[test]
+    fn setup_helper_state_tracks_fresh_legacy_and_startup_show() {
+        let fresh = DesktopSettings::default();
+        assert_eq!(fresh.settings_version, DESKTOP_SETTINGS_VERSION);
+        assert!(!fresh.setup_helper_completed);
+        assert!(!fresh.show_setup_on_startup);
+        assert!(setup_helper_due(&fresh));
+        let json = serde_json::to_string(&fresh).expect("settings json");
+        assert!(json.contains("\"setupHelperCompleted\":false"));
+        assert!(json.contains("\"showSetupOnStartup\":false"));
+
+        // Existing profiles without the new field are treated as already seen so
+        // an upgrade never opens a surprise first-run helper popup.
+        let legacy = parse_desktop_settings(r#"{"settingsVersion":3,"theme":"dark"}"#)
+            .expect("legacy settings");
+        assert!(legacy.setup_helper_completed);
+        assert!(!legacy.show_setup_on_startup);
+        assert_eq!(legacy.settings_version, DESKTOP_SETTINGS_VERSION);
+        assert!(!setup_helper_due(&legacy));
+
+        let completed = parse_desktop_settings(
+            r#"{"settingsVersion":4,"setupHelperCompleted":true,"showSetupOnStartup":true}"#,
+        )
+        .expect("schema four settings");
+        assert!(completed.setup_helper_completed);
+        assert!(completed.show_setup_on_startup);
+        assert!(setup_helper_due(&completed));
+
+        let shown_once = DesktopSettings {
+            setup_helper_completed: true,
+            show_setup_on_startup: false,
+            ..DesktopSettings::default()
+        };
+        assert!(!setup_helper_due(&shown_once));
     }
 
     #[test]
@@ -8017,6 +8104,8 @@ mod shortcut_tests {
             start_with_windows: true,
             gpu_offload: true,
             assist_ghost_color: "rose".into(),
+            setup_helper_completed: true,
+            show_setup_on_startup: true,
             ..DesktopSettings::default()
         };
         let snapshot = backup_settings_snapshot(&settings);
@@ -8034,6 +8123,8 @@ mod shortcut_tests {
             "autoUpdate",
             "startWithWindows",
             "gpuOffload",
+            "setupHelperCompleted",
+            "showSetupOnStartup",
         ] {
             assert!(!text.contains(forbidden), "snapshot leaked {forbidden}");
         }
