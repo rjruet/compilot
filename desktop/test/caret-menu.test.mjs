@@ -49,6 +49,12 @@ test("caret menu previews before Apply and exposes Copy", () => {
   assert.match(html, /Nothing changes in your app until you Apply\./);
 });
 
+test("caret menu keeps fields without a safe write path Copy-only", () => {
+  assert.match(html, /canApply = payload\.canApply !== false/);
+  assert.match(html, /apply\.disabled = running \|\| !hasResult \|\| !canApply/);
+  assert.match(html, /Copy only — this field can't be edited safely\./);
+});
+
 test("caret menu styles all three desktop themes", () => {
   assert.match(html, /:root\[data-theme="dark"\]/);
   assert.match(html, /:root\[data-theme="light"\]/);

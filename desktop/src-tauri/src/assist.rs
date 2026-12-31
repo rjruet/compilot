@@ -7650,6 +7650,19 @@ fn menu_action_can_apply(action: &PendingMenuAction) -> bool {
     }
 }
 
+/// Whether the caret menu may offer Apply for this action on this field. A
+/// whole-field replacement requires a safe writer path captured by the reader;
+/// `ApplyPath::Unknown` fields stay Copy-only instead of failing after Run.
+fn menu_action_can_apply_with_path(field: &FocusedField, action: &PendingMenuAction) -> bool {
+    if !field.writable || !menu_action_can_apply(action) {
+        return false;
+    }
+    match action {
+        PendingMenuAction::WholeField { .. } => !matches!(field.apply_path, ApplyPath::Unknown),
+        _ => true,
+    }
+}
+
 fn pending_menu_field() -> Option<FocusedField> {
     MENU_FIELD.lock().ok().and_then(|slot| slot.clone())
 }
@@ -7896,7 +7909,7 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
             // The menu was closed or re-shown while the model was running.
             return;
         }
-        let can_apply = field.writable && menu_action_can_apply(&action);
+        let can_apply = menu_action_can_apply_with_path(&field, &action);
         let has_selection = matches!(action, PendingMenuAction::Selection { .. });
         let pending = PendingMenuResult {
             field: field.clone(),
@@ -7932,6 +7945,15 @@ fn field_matches_pending(field: &FocusedField, pending: &PendingMenuResult) -> b
         return false;
     }
     if pending.field.target != 0 && field.target != 0 && field.target != pending.field.target {
+        return false;
+    }
+    // Whole-field replacement must run through the same writer strategy that
+    // captured the snapshot (Scintilla vs UIA Text vs ValuePattern). A fresh
+    // read that resolves a different capability is treated as stale instead of
+    // applying with the wrong writer.
+    if matches!(pending.action, PendingMenuAction::WholeField { .. })
+        && field.apply_path != pending.field.apply_path
+    {
         return false;
     }
     match &pending.action {
@@ -8001,10 +8023,10 @@ fn read_menu_field_settled() -> Option<FocusedField> {
 }
 
 /// Replace the complete focused field with the previewed text. The caller has
-/// just re-read and matched the whole field; this function additionally
-/// verifies the field text before selecting it, selects only within that field
-/// (UIA document range or Scintilla's own selection messages), and never uses
-/// a blanket Ctrl+A keystroke that could hit unrelated page content.
+/// just re-read and matched the whole field; this function dispatches on the
+/// apply path captured with the snapshot (never from `exact` alone), verifies
+/// the field text again, replaces only through that field's own mechanism, and
+/// confirms the result where the surface makes that readable.
 fn apply_whole_field(
     field: &FocusedField,
     original: &str,
@@ -8024,15 +8046,72 @@ fn apply_whole_field(
         })?;
         return insert_accepted_text(replacement, false);
     }
-    if !field.exact {
-        return set_value_pattern_field(&field.app_id, original, replacement);
+    match field.apply_path {
+        ApplyPath::Scintilla { hwnd } => apply_scintilla_whole_field(hwnd, original, replacement),
+        ApplyPath::ValuePattern => set_value_pattern_field(&field.app_id, original, replacement),
+        ApplyPath::UiaText => {
+            select_all_uia_field(&field.app_id, original)?;
+            insert_accepted_text(replacement, false)
+        }
+        ApplyPath::LegacyWord => Err(
+            "The Word document could not be verified for replacement. Nothing was applied."
+                .to_string(),
+        ),
+        ApplyPath::Unknown => {
+            Err("This field cannot be replaced safely. Copy the result instead.".to_string())
+        }
     }
-    if target_is_scintilla(field.target) {
-        select_all_scintilla(field.target)?;
-        return insert_accepted_text(replacement, true);
+}
+
+/// Replace the whole document of a Scintilla editor (Notepad++, SciTE) through
+/// its own messages. The current document is re-read and compared with the
+/// previewed original first; after selecting all and inserting UTF-8-compatible
+/// Unicode text the result is re-read and must equal the preview.
+fn apply_scintilla_whole_field(
+    target: isize,
+    original: &str,
+    replacement: &str,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+        if target == 0 {
+            return Err("The editor window is no longer available.".to_string());
+        }
+        let hwnd = HWND(target as *mut core::ffi::c_void);
+        if !unsafe { IsWindow(Some(hwnd)).as_bool() } {
+            return Err("The editor window is no longer available.".to_string());
+        }
+        let (current, too_long) = read_scintilla_whole_text(hwnd);
+        if too_long {
+            return Err("The editor text changed. Nothing was applied.".to_string());
+        }
+        match current.as_deref() {
+            Some(text) if text == original => {}
+            _ => return Err("The focused text changed. Nothing was applied.".to_string()),
+        }
+        select_all_scintilla(target)?;
+        insert_accepted_text(replacement, true)?;
+        // The host applies injected text asynchronously; wait for it to land
+        // and verify the whole document equals the preview.
+        let deadline = Instant::now() + Duration::from_millis(1_200);
+        loop {
+            std::thread::sleep(Duration::from_millis(30));
+            let (after, after_too_long) = read_scintilla_whole_text(hwnd);
+            if !after_too_long && after.as_deref() == Some(replacement) {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err("The editor did not accept the full replacement.".to_string());
+            }
+        }
     }
-    select_all_uia_field(&field.app_id, original)?;
-    insert_accepted_text(replacement, false)
+    #[cfg(not(windows))]
+    {
+        let _ = (target, original, replacement);
+        Err("Scintilla replacement is implemented on Windows only.".to_string())
+    }
 }
 
 #[cfg(windows)]
@@ -8206,6 +8285,11 @@ pub fn caret_apply(app: &AppHandle) -> Result<String, String> {
     if !menu_action_can_apply(&pending.action) {
         return Err("Nothing to apply. Run an action first.".to_string());
     }
+    if matches!(pending.action, PendingMenuAction::WholeField { .. })
+        && matches!(pending.field.apply_path, ApplyPath::Unknown)
+    {
+        return Err("This field cannot be replaced safely. Copy the result instead.".to_string());
+    }
     let window = app.get_webview_window("caret-menu");
     let mut current = read_menu_field();
     if current.is_none() {
@@ -8284,7 +8368,13 @@ pub fn caret_apply(app: &AppHandle) -> Result<String, String> {
             insert_accepted_text(replacement, prefer_unicode)
         }
         PendingMenuAction::Insert { replacement } => {
-            insert_accepted_text(replacement, prefer_unicode)
+            if matches!(fresh_field.apply_path, ApplyPath::ValuePattern) {
+                // Value-pattern fields expose no caret/keystroke editing path;
+                // write the empty field through SetValue with read-back verify.
+                set_value_pattern_field(&fresh_field.app_id, "", replacement)
+            } else {
+                insert_accepted_text(replacement, prefer_unicode)
+            }
         }
         PendingMenuAction::WholeField {
             original,
@@ -9244,6 +9334,7 @@ struct PendingMenuResult {
 }
 
 fn menu_field_from_surface(surface: &CaretSurface) -> FocusedField {
+    let apply_path = surface_apply_path(target_is_scintilla(surface.target), surface.target);
     FocusedField {
         line: String::new(),
         selection: surface.selection.clone(),
@@ -9260,8 +9351,9 @@ fn menu_field_from_surface(surface: &CaretSurface) -> FocusedField {
         font_px: 15.0,
         font_style: FontStyle::default(),
         dark: surface.dark,
-        exact: surface.selection.is_some(),
+        exact: surface_exact_flag(surface.selection.is_some(), apply_path),
         writable: surface.writable,
+        apply_path,
     }
 }
 
@@ -9389,6 +9481,7 @@ fn read_selection_field() -> Option<FocusedField> {
             dark,
             writable,
             exact: false,
+            apply_path: ApplyPath::UiaText,
         });
     }
     if app_id.eq_ignore_ascii_case("winword") && class_name.eq_ignore_ascii_case("_WwG") {
@@ -9419,6 +9512,7 @@ fn read_selection_field() -> Option<FocusedField> {
                 dark,
                 writable: selection.writable,
                 exact: false,
+                apply_path: ApplyPath::LegacyWord,
             });
         }
     }
@@ -11045,6 +11139,47 @@ fn line_height_css(rect: Option<RECT>, font_px: f64) -> f64 {
     from_rect.unwrap_or_else(|| (font_px * 1.35).clamp(12.0, 160.0))
 }
 
+/// How the caret menu can safely replace a field (or a selection). Captured by
+/// the reader that actually read the field and carried through the menu
+/// snapshot to Apply so the strategy is never re-guessed from `exact` alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ApplyPath {
+    /// UIA TextPattern document range select + verified insert.
+    UiaText,
+    /// UIA ValuePattern SetValue + read-back verification.
+    ValuePattern,
+    /// Scintilla editor (Notepad++/SciTE): own messages on this child HWND.
+    Scintilla { hwnd: isize },
+    /// Legacy Word 2007 COM reader path.
+    LegacyWord,
+    /// Readable for preview/copy only; no safe replacement path.
+    Unknown,
+}
+
+impl ApplyPath {
+    fn label(self) -> &'static str {
+        match self {
+            ApplyPath::UiaText => "uia-text",
+            ApplyPath::ValuePattern => "value-pattern",
+            ApplyPath::Scintilla { .. } => "scintilla",
+            ApplyPath::LegacyWord => "legacy-word",
+            ApplyPath::Unknown => "unknown",
+        }
+    }
+}
+
+fn surface_apply_path(is_scintilla: bool, target: isize) -> ApplyPath {
+    if is_scintilla {
+        ApplyPath::Scintilla { hwnd: target }
+    } else {
+        ApplyPath::Unknown
+    }
+}
+
+fn surface_exact_flag(has_selection: bool, apply_path: ApplyPath) -> bool {
+    has_selection || matches!(apply_path, ApplyPath::Scintilla { .. })
+}
+
 #[derive(Debug, Clone)]
 struct FocusedField {
     /// Text from the start of the line to the caret, trailing spaces kept.
@@ -11085,6 +11220,9 @@ struct FocusedField {
     writable: bool,
     /// Text pattern gives an exact caret index; Value pattern does not.
     exact: bool,
+    /// Safe replacement strategy for the caret menu, decided by the reader
+    /// that read this field. `Unknown` means Copy-only (no whole-field Apply).
+    apply_path: ApplyPath,
 }
 
 #[cfg(windows)]
@@ -11409,6 +11547,40 @@ fn read_focused_field_poll() -> Option<FocusedField> {
     Some(field)
 }
 
+/// Notepad++/SciTE may expose a Pane or top-level window without the Scintilla
+/// child as the UIA focused element. Resolve the editor child and read it with
+/// its own messages so the menu and meaning readers use the same Scintilla path
+/// and carry `ApplyPath::Scintilla`.
+#[cfg(windows)]
+fn foreground_scintilla_field(with_whole: bool, require_writable: bool) -> Option<FocusedField> {
+    let hwnd = foreground_hwnd()?;
+    let app_id = foreground_app_id()?;
+    if !(app_id.eq_ignore_ascii_case("notepad++") || app_id.eq_ignore_ascii_case("scite")) {
+        return None;
+    }
+    let parent = windows::Win32::Foundation::HWND(hwnd as *mut core::ffi::c_void);
+    let child = find_scintilla_child_deep(parent)?;
+    let field = read_scintilla_field(child, child.0 as isize, &app_id, with_whole)?;
+    if field.field_kind.is_sensitive() || PrivacyPolicy::default().app_blocked(Some(&field.app_id))
+    {
+        return None;
+    }
+    if require_writable && !field.writable {
+        note_read_issue("read-only-field");
+        return None;
+    }
+    let title = window_title(child.0 as isize);
+    if crate::site_rules::classify(&field.app_id, &title, "", field.field_kind).blocked {
+        return None;
+    }
+    Some(field)
+}
+
+#[cfg(not(windows))]
+fn foreground_scintilla_field(_with_whole: bool, _require_writable: bool) -> Option<FocusedField> {
+    None
+}
+
 /// Explicit meaning caret-word fallback. Readable read-only surfaces are
 /// allowed here; automatic ghost/icon/menu readers remain writable-only.
 #[cfg(windows)]
@@ -11418,23 +11590,7 @@ fn read_focused_field_for_meaning() -> Option<FocusedField> {
     }
     // Notepad++/SciTE may expose a Pane wrapper without the Scintilla child as
     // the focused element. Resolve the editor child for the explicit shortcut.
-    let hwnd = foreground_hwnd()?;
-    let app_id = foreground_app_id()?;
-    if !(app_id.eq_ignore_ascii_case("notepad++") || app_id.eq_ignore_ascii_case("scite")) {
-        return None;
-    }
-    let parent = windows::Win32::Foundation::HWND(hwnd as *mut core::ffi::c_void);
-    let child = find_scintilla_child_deep(parent)?;
-    let field = read_scintilla_field(child, child.0 as isize, &app_id, false)?;
-    if field.field_kind.is_sensitive() || PrivacyPolicy::default().app_blocked(Some(&field.app_id))
-    {
-        return None;
-    }
-    let title = window_title(child.0 as isize);
-    if crate::site_rules::classify(&field.app_id, &title, "", field.field_kind).blocked {
-        return None;
-    }
-    Some(field)
+    foreground_scintilla_field(false, false)
 }
 
 #[cfg(not(windows))]
@@ -11446,15 +11602,25 @@ fn read_focused_field_for_meaning() -> Option<FocusedField> {
 /// `MENU_FIELD_MAX_CHARS`. The background ghost loop never calls this.
 #[cfg(windows)]
 fn read_focused_field_whole() -> Option<FocusedField> {
-    let mut field = read_focused_field_inner(true, true, true)?;
-    if !field.writable {
+    if let Some(mut field) = read_focused_field_inner(true, true, true) {
+        if field.writable {
+            if let Some(selection) = focused_selection_text() {
+                field.selection = Some(selection);
+            }
+            return Some(field);
+        }
         note_read_issue("read-only-field");
-        return None;
     }
-    if let Some(selection) = focused_selection_text() {
-        field.selection = Some(selection);
+    // UIA can report a Pane/top-level window while Notepad++/SciTE is the real
+    // foreground. Resolve the Scintilla child so the menu snapshot carries the
+    // Scintilla apply path (exact=true) instead of the stale surface fallback.
+    if let Some(mut field) = foreground_scintilla_field(true, true) {
+        if let Some(selection) = focused_selection_text() {
+            field.selection = Some(selection);
+        }
+        return Some(field);
     }
-    Some(field)
+    None
 }
 
 #[cfg(windows)]
@@ -11699,6 +11865,7 @@ fn read_focused_field_inner(
                                     dark,
                                     writable: field.writable,
                                     exact: field.exact,
+                                    apply_path: ApplyPath::LegacyWord,
                                 });
                             }
                             Err(issue) => {
@@ -11862,6 +12029,11 @@ fn read_focused_field_inner(
         dark,
         writable: access.writable,
         exact,
+        apply_path: if exact {
+            ApplyPath::UiaText
+        } else {
+            ApplyPath::ValuePattern
+        },
     })
 }
 
@@ -12455,6 +12627,9 @@ fn read_scintilla_field(
             dark,
             writable,
             exact: true,
+            apply_path: ApplyPath::Scintilla {
+                hwnd: hwnd.0 as isize,
+            },
         })
     }
 }
@@ -13626,19 +13801,20 @@ mod tests {
         ghost_text, ghost_token_budget, is_learnable_text, language_from_name,
         last_finished_sentence, layout_chip_boxes, learning_candidate, learning_delta,
         line_without_linebreaks, local_accept_learning_text, local_ai_delay, match_completion_case,
-        menu_action_can_apply, menu_field_from_surface, menu_target_lost, merge_ai, merge_ai_offer,
-        merge_field_extension, normalize_key_choice, normalize_theme, offer_matches_line,
-        preceding_value_context, proofread_token_budget, prose_has_sensitive_data,
-        read_only_should_hide, replacement_plan, resolve_writable,
+        menu_action_can_apply, menu_action_can_apply_with_path, menu_field_from_surface,
+        menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension, normalize_key_choice,
+        normalize_theme, offer_matches_line, preceding_value_context, proofread_token_budget,
+        prose_has_sensitive_data, read_only_should_hide, replacement_plan, resolve_writable,
         resolve_writable_with_active_edit, retain_non_overlapping_ai_fixes, same_offer_line,
         sanitize_font_family, sanitize_font_weight, short_completion_probe, should_request_auto_ai,
         should_start_auto_local_ai, should_stop_ai_fallback, shown_matches, style_for_app,
-        tail_chars, trailing_completion_prefix, AiOfferOutcome, BusyCounter, CaretSurface,
-        DeleteProgress, Dpi, ExplicitAiGuard, FocusedField, FontStyle, GhostMetrics, GhostPhase,
-        KeyBinding, Offer, OfferOrigin, PendingMenuAction, PendingMenuResult, Point,
-        WritableEvidence, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES,
-        DISMISS_KEY_CHOICES, GHOST_GO_MODEL, GHOST_MAX_TOKENS, MAX_LINE_CHARS,
-        MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, PROOFREAD_MAX_TOKENS, RECT, WORD_KEY_CHOICES,
+        surface_apply_path, surface_exact_flag, tail_chars, trailing_completion_prefix,
+        AiOfferOutcome, ApplyPath, BusyCounter, CaretSurface, DeleteProgress, Dpi, ExplicitAiGuard,
+        FocusedField, FontStyle, GhostMetrics, GhostPhase, KeyBinding, Offer, OfferOrigin,
+        PendingMenuAction, PendingMenuResult, Point, WritableEvidence, ACCEPT_KEY_CHOICES,
+        CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, GHOST_GO_MODEL,
+        GHOST_MAX_TOKENS, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS,
+        PROOFREAD_MAX_TOKENS, RECT, WORD_KEY_CHOICES,
     };
     use lekhok_core::ai;
     use lekhok_core::{FieldKind, Language};
@@ -14095,6 +14271,7 @@ mod tests {
             dark: false,
             writable: true,
             exact: true,
+            apply_path: ApplyPath::Unknown,
         };
         let reference = ai_reference(&field);
         assert!(reference.contains("Earlier paragraph"));
@@ -14122,6 +14299,7 @@ mod tests {
             dark: false,
             writable: true,
             exact: true,
+            apply_path: ApplyPath::Unknown,
         };
         let automatic = automatic_ai_reference(&field);
         assert!(automatic.contains("Earlier paragraph"));
@@ -14853,6 +15031,7 @@ mod tests {
             dark: false,
             writable: true,
             exact: true,
+            apply_path: ApplyPath::UiaText,
         };
         let pending = PendingMenuResult {
             field: field.clone(),
@@ -14890,6 +15069,7 @@ mod tests {
             dark: false,
             writable: true,
             exact: true,
+            apply_path: ApplyPath::UiaText,
         };
         let pending = PendingMenuResult {
             field: field.clone(),
@@ -14939,6 +15119,168 @@ mod tests {
             ..whole_field
         };
         assert!(!field_matches_pending(&unreadable, &whole_pending));
+    }
+
+    #[test]
+    fn surface_apply_path_marks_scintilla_and_keeps_unknown_copy_only() {
+        assert_eq!(
+            surface_apply_path(true, 77),
+            ApplyPath::Scintilla { hwnd: 77 }
+        );
+        assert_eq!(surface_apply_path(false, 77), ApplyPath::Unknown);
+        // A Scintilla surface with no selection is exact (whole-field apply is
+        // safe through Scintilla messages); an unknown surface is not.
+        assert!(surface_exact_flag(false, ApplyPath::Scintilla { hwnd: 77 }));
+        assert!(!surface_exact_flag(false, ApplyPath::Unknown));
+        assert!(surface_exact_flag(true, ApplyPath::Unknown));
+        assert_eq!(ApplyPath::Scintilla { hwnd: 3 }.label(), "scintilla");
+        assert_eq!(ApplyPath::Unknown.label(), "unknown");
+    }
+
+    #[test]
+    fn menu_apply_requires_a_known_path_for_whole_field_only() {
+        let mut field = FocusedField {
+            line: String::new(),
+            selection: None,
+            context: String::new(),
+            window_context: String::new(),
+            suffix: String::new(),
+            whole_text: Some("Their going to the park".into()),
+            whole_text_too_long: false,
+            caret: None,
+            target: 1,
+            app_id: "notepad++".into(),
+            window_title: String::new(),
+            field_kind: FieldKind::Normal,
+            font_px: 15.0,
+            font_style: FontStyle::default(),
+            dark: false,
+            writable: true,
+            exact: true,
+            apply_path: ApplyPath::Unknown,
+        };
+        let whole = PendingMenuAction::WholeField {
+            original: "Their going to the park".into(),
+            replacement: "They're going to the park".into(),
+        };
+        assert!(
+            !menu_action_can_apply_with_path(&field, &whole),
+            "unknown apply paths must stay Copy-only"
+        );
+        field.apply_path = ApplyPath::Scintilla { hwnd: 11 };
+        assert!(menu_action_can_apply_with_path(&field, &whole));
+        field.apply_path = ApplyPath::UiaText;
+        assert!(menu_action_can_apply_with_path(&field, &whole));
+        field.apply_path = ApplyPath::ValuePattern;
+        assert!(menu_action_can_apply_with_path(&field, &whole));
+        // Selection and empty-field insert still use the existing insert path.
+        field.apply_path = ApplyPath::Unknown;
+        assert!(menu_action_can_apply_with_path(
+            &field,
+            &PendingMenuAction::Selection {
+                selected: "Their".into(),
+                replacement: "They're".into(),
+            }
+        ));
+        assert!(menu_action_can_apply_with_path(
+            &field,
+            &PendingMenuAction::Insert {
+                replacement: "Hello".into(),
+            }
+        ));
+        field.writable = false;
+        assert!(!menu_action_can_apply_with_path(
+            &field,
+            &PendingMenuAction::Insert {
+                replacement: "Hello".into(),
+            }
+        ));
+    }
+
+    #[test]
+    fn whole_field_pending_rejects_a_different_apply_path() {
+        let field = FocusedField {
+            line: String::new(),
+            selection: None,
+            context: String::new(),
+            window_context: String::new(),
+            suffix: String::new(),
+            whole_text: Some("Their going to the park".into()),
+            whole_text_too_long: false,
+            caret: None,
+            target: 11,
+            app_id: "notepad++".into(),
+            window_title: String::new(),
+            field_kind: FieldKind::Normal,
+            font_px: 15.0,
+            font_style: FontStyle::default(),
+            dark: false,
+            writable: true,
+            exact: true,
+            apply_path: ApplyPath::Scintilla { hwnd: 11 },
+        };
+        let pending = PendingMenuResult {
+            field: field.clone(),
+            action: PendingMenuAction::WholeField {
+                original: "Their going to the park".into(),
+                replacement: "They're going to the park".into(),
+            },
+            preview: "They're going to the park".into(),
+        };
+        assert!(field_matches_pending(&field, &pending));
+        // The surface fallback that lost Scintilla capability must not apply.
+        let surface_route = FocusedField {
+            apply_path: ApplyPath::Unknown,
+            exact: false,
+            ..field.clone()
+        };
+        assert!(!field_matches_pending(&surface_route, &pending));
+        let value_route = FocusedField {
+            apply_path: ApplyPath::ValuePattern,
+            exact: false,
+            ..field.clone()
+        };
+        assert!(!field_matches_pending(&value_route, &pending));
+    }
+
+    #[test]
+    fn apply_path_dispatch_is_explicit_and_scintilla_verified() {
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        let apply = source
+            .split("fn apply_whole_field(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn apply_scintilla_whole_field(").next())
+            .expect("apply_whole_field body");
+        assert!(apply.contains("match field.apply_path"));
+        assert!(apply.contains("ApplyPath::Scintilla { hwnd }"));
+        assert!(apply.contains("apply_scintilla_whole_field(hwnd, original, replacement)"));
+        assert!(apply.contains("ApplyPath::ValuePattern => set_value_pattern_field"));
+        assert!(apply.contains("ApplyPath::Unknown => {"));
+        assert!(
+            !apply.contains("if !field.exact"),
+            "apply must not fall back to ValuePattern from a lossy exact flag"
+        );
+        let scintilla = source
+            .split("fn apply_scintilla_whole_field(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn select_all_uia_field(").next())
+            .expect("scintilla apply");
+        assert!(scintilla.contains("read_scintilla_whole_text(hwnd)"));
+        assert!(scintilla.contains("text == original"));
+        assert!(scintilla.contains("select_all_scintilla(target)?"));
+        assert!(scintilla.contains("insert_accepted_text(replacement, true)?"));
+        assert!(scintilla.contains("after.as_deref() == Some(replacement)"));
+        // The whole-field menu reader resolves the Notepad++/SciTE Scintilla
+        // child itself rather than falling through to a stale surface field.
+        let whole = source
+            .split("fn read_focused_field_whole()")
+            .nth(1)
+            .and_then(|rest| rest.split("fn read_whole_text_from_pattern(").next())
+            .expect("whole reader body");
+        assert!(whole.contains("foreground_scintilla_field(true, true)"));
+        assert!(source.contains("apply_path: ApplyPath::Scintilla {"));
+        assert!(source.contains("apply_path: if exact {"));
+        assert!(source.contains("fn foreground_scintilla_field("));
     }
 
     #[test]
@@ -15160,6 +15502,7 @@ mod tests {
             dark: false,
             writable: true,
             exact: true,
+            apply_path: ApplyPath::UiaText,
         };
         let selection_pending = PendingMenuResult {
             field: field.clone(),
@@ -15282,6 +15625,7 @@ mod tests {
             dark: false,
             writable: true,
             exact: true,
+            apply_path: ApplyPath::Unknown,
         };
         assert!(caret_stuck_before_insert(&field, "Hello", " world"));
         let moved = FocusedField {
