@@ -392,6 +392,9 @@ const setupNext = element<HTMLButtonElement>("setupNext");
 const setupFinish = element<HTMLButtonElement>("setupFinish");
 const setupSkip = element<HTMLButtonElement>("setupSkip");
 const settingsOpenSetupHelper = element<HTMLButtonElement>("settingsOpenSetupHelper");
+const settingsGettingStartedGroup = element<HTMLElement>(
+  "settingsGettingStartedGroup",
+);
 const settingsCancelButton = element<HTMLButtonElement>("settingsCancel");
 const settingsSaveButton = element<HTMLButtonElement>("settingsSave");
 const settingsSheetEl = document.querySelector<HTMLElement>(".settings-sheet") as HTMLElement;
@@ -5453,6 +5456,7 @@ function refreshSetupNav(): void {
   settingsCancelButton.hidden = true;
   settingsSaveButton.hidden = true;
   settingsOpenSetupHelper.hidden = true;
+  settingsGettingStartedGroup.hidden = true;
   setupProgress.hidden = false;
   setupProgress.dataset.step = setupStep;
   setupProgress.textContent = setupHelperMode
@@ -5483,6 +5487,7 @@ function exitSetupUi(): void {
   settingsCancelButton.hidden = false;
   settingsSaveButton.hidden = false;
   settingsOpenSetupHelper.hidden = false;
+  settingsGettingStartedGroup.hidden = false;
   settingsBody
     .querySelectorAll<HTMLElement>(".setup-step-panel")
     .forEach((panel) => {
