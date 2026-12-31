@@ -360,6 +360,38 @@
       .composer {
         flex: 0 0 auto;
       }
+      .prompt {
+        flex: 0 0 auto;
+      }
+      .prompt textarea {
+        display: block;
+        width: 100%;
+        min-height: 42px;
+        max-height: 62px;
+        resize: none;
+        padding: 7px 9px;
+        border: 1px solid var(--line-soft);
+        border-radius: 10px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 11.5px;
+        line-height: 1.35;
+        outline: none;
+        user-select: text;
+        cursor: text;
+      }
+      .prompt textarea:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 1px;
+      }
+      .prompt textarea::placeholder {
+        color: var(--faint);
+      }
+      .prompt textarea:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
       .field-label {
         display: block;
         margin: 0 0 5px 2px;
@@ -510,6 +542,9 @@
         background: var(--surface);
         overflow: hidden;
         transition: border-color 160ms ease, box-shadow 160ms ease;
+      }
+      .panel.prompt-active .result {
+        min-height: 64px;
       }
       .result::after {
         content: "";
@@ -907,8 +942,24 @@
             <button class="mode-option" type="button" data-mode="expand" data-key="8" aria-pressed="false">
               <strong>Expand</strong><small>Add useful detail</small>
             </button>
+            <button class="mode-option" type="button" data-mode="reply" data-key="9" aria-pressed="false">
+              <strong>Reply</strong><small>Draft a reply to a message</small>
+            </button>
+            <button class="mode-option" type="button" data-mode="new" data-key="0" aria-pressed="false">
+              <strong>New</strong><small>Draft new text from a prompt</small>
+            </button>
           </div>
         </div>
+      </section>
+
+      <section class="prompt" id="promptRow" hidden>
+        <label class="field-label" for="promptInput">New text prompt</label>
+        <textarea
+          id="promptInput"
+          rows="2"
+          maxlength="2000"
+          placeholder="Describe what you want to write…"
+        ></textarea>
       </section>
 
       <section class="result" id="result" aria-live="polite">
@@ -951,7 +1002,7 @@
 
       <footer class="foot">
         <span><kbd>Alt</kbd><kbd>↓</kbd> Action list</span>
-        <span><kbd>↑</kbd><kbd>↓</kbd> / <kbd>1</kbd>–<kbd>8</kbd> Choose</span>
+        <span><kbd>↑</kbd><kbd>↓</kbd> / <kbd>1</kbd>–<kbd>9</kbd>/<kbd>0</kbd> Choose</span>
         <span><kbd>Enter</kbd> Run / Apply</span>
         <span><kbd>Ctrl</kbd><kbd>C</kbd> Copy</span>
         <span><kbd>Esc</kbd> Close</span>
@@ -982,6 +1033,8 @@
         var source = document.getElementById("source");
         var clipboard = document.getElementById("clipboard");
         var clipRow = document.getElementById("clipRow");
+        var promptRow = document.getElementById("promptRow");
+        var promptInput = document.getElementById("promptInput");
         var panel = document.querySelector(".panel");
         var result = document.getElementById("result");
         var resultCount = document.getElementById("resultCount");
@@ -1001,6 +1054,7 @@
         var fieldReady = true;
         var menuOpen = false;
         var menuIndex = 0;
+        var promptEditing = false;
         var copyTimer = null;
         var revealCount = 0;
         var modeOrder = [
@@ -1012,6 +1066,8 @@
           "rephrase",
           "summarize",
           "expand",
+          "reply",
+          "new",
         ];
         var modeMeta = {
           neutral: { label: "Neutral", hint: "Plain, faithful wording" },
@@ -1022,6 +1078,8 @@
           rephrase: { label: "Rephrase", hint: "Same meaning, new wording" },
           summarize: { label: "Summarize", hint: "Keep the key points" },
           expand: { label: "Expand", hint: "Add useful detail" },
+          reply: { label: "Reply", hint: "Draft a reply to a message" },
+          new: { label: "New", hint: "Draft new text from a prompt" },
         };
         var modeFromGhost = {
           formal: "professional",
@@ -1050,11 +1108,13 @@
         }
 
         function refreshButtons() {
-          run.disabled = running || runBlocked;
+          var promptMissing = selected === "new" && !promptInput.value.trim();
+          run.disabled = running || runBlocked || promptMissing;
           apply.disabled = running || !hasResult || !canApply;
           copy.disabled = running || !hasResult;
           modeButton.disabled = running;
-          run.classList.toggle("primary", !running && !hasResult && !runBlocked);
+          promptInput.disabled = running;
+          run.classList.toggle("primary", !running && !hasResult && !runBlocked && !promptMissing);
           apply.classList.toggle(
             "primary",
             !running && hasResult && canApply && !preferCopy
@@ -1063,6 +1123,43 @@
             "primary",
             !running && hasResult && (!canApply || preferCopy)
           );
+        }
+
+        function syncPromptState() {
+          var isNew = selected === "new";
+          promptRow.hidden = !isNew;
+          panel.classList.toggle("prompt-active", isNew);
+          var clipAvailable = scope === "empty" && !isNew;
+          clipRow.hidden = !clipAvailable;
+          clipboard.disabled = !clipAvailable;
+          if (!isNew && promptEditing) finishPromptEditing();
+          refreshButtons();
+        }
+
+        function beginPromptEditing() {
+          if (promptEditing || running || selected !== "new") return Promise.resolve();
+          if (!(bridge && bridge.core)) return Promise.resolve();
+          promptEditing = true;
+          return bridge.core
+            .invoke("caret_menu_prompt_editing", { active: true })
+            .then(function () {
+              if (selected === "new" && !running) promptInput.focus();
+            })
+            .catch(function (error) {
+              promptEditing = false;
+              setStatus(String(error), "error");
+            });
+        }
+
+        function finishPromptEditing() {
+          if (!promptEditing) return Promise.resolve();
+          promptEditing = false;
+          if (bridge && bridge.core) {
+            return bridge.core
+              .invoke("caret_menu_prompt_editing", { active: false })
+              .catch(function () {});
+          }
+          return Promise.resolve();
         }
 
         function replayOpenAnimation() {
@@ -1170,7 +1267,7 @@
           } else if (!running && !hasResult) {
             setStatus("Ready", "");
           }
-          refreshButtons();
+          syncPromptState();
         }
 
         function cycleMode(step) {
@@ -1211,10 +1308,22 @@
 
         function runSelected() {
           if (running || runBlocked) return;
+          var prompt = selected === "new" ? promptInput.value.trim() : "";
+          if (selected === "new" && !prompt) {
+            setStatus("Write a prompt for the new text.", "error");
+            beginPromptEditing().then(function () {
+              promptInput.focus();
+            });
+            return;
+          }
           clearResult();
           setRunning(true);
           var busyText =
-            scope === "selection"
+            selected === "new"
+              ? "Drafting new text…"
+              : selected === "reply"
+              ? "Drafting a reply…"
+              : scope === "selection"
               ? "Working on the selected text…"
               : scope === "empty"
               ? clipboard.checked
@@ -1223,17 +1332,20 @@
               : "Working on the entire field…";
           workingLabel.textContent = busyText;
           setStatus(busyText, "accent");
-          if (bridge && bridge.core) {
-            bridge.core
-              .invoke("caret_run", {
+          if (!(bridge && bridge.core)) return;
+          var ready = selected === "new" ? finishPromptEditing() : Promise.resolve();
+          ready
+            .then(function () {
+              return bridge.core.invoke("caret_run", {
                 mode: selected,
                 useClipboard: clipboard.checked,
-              })
-              .catch(function (error) {
-                setRunning(false);
-                setStatus(String(error), "error");
+                prompt: selected === "new" ? prompt : null,
               });
-          }
+            })
+            .catch(function (error) {
+              setRunning(false);
+              setStatus(String(error), "error");
+            });
         }
 
         function applySelected() {
@@ -1284,10 +1396,35 @@
         copy.addEventListener("click", function () {
           copySelected();
         });
-        close.addEventListener("click", function () {
-          if (bridge && bridge.core) {
-            bridge.core.invoke("caret_close").catch(function () {});
+        promptInput.addEventListener("mousedown", function () {
+          if (selected === "new" && !running && !promptEditing) beginPromptEditing();
+        });
+        promptInput.addEventListener("focus", function () {
+          if (selected === "new" && !running && !promptEditing) beginPromptEditing();
+        });
+        promptInput.addEventListener("input", function () {
+          refreshButtons();
+        });
+        promptInput.addEventListener("keydown", function (event) {
+          if (selected !== "new") return;
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            runSelected();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            finishPromptEditing().then(function () {
+              if (bridge && bridge.core) {
+                bridge.core.invoke("caret_close").catch(function () {});
+              }
+            });
           }
+        });
+        close.addEventListener("click", function () {
+          finishPromptEditing().then(function () {
+            if (bridge && bridge.core) {
+              bridge.core.invoke("caret_close").catch(function () {});
+            }
+          });
         });
 
         function applyShowPayload(payload) {
@@ -1340,6 +1477,9 @@
           source.title = source.textContent;
           preferCopy = payload.openSource === "mouse" || hasSelection;
           var empty = scope === "empty";
+          promptInput.value = "";
+          promptEditing = false;
+          promptInput.disabled = false;
           clipboard.checked = false;
           clipboard.disabled = !empty;
           clipRow.hidden = !empty;
@@ -1424,13 +1564,17 @@
           }
           copy.textContent = "Copy";
           setRunning(false);
+          var copyOnlyHint =
+            typeof payload.copyOnlyHint === "string" ? payload.copyOnlyHint : "";
           setStatus(
             canApply
               ? "Review the result, then Apply or Copy."
+              : copyOnlyHint
+              ? copyOnlyHint
               : surfaceWritable
               ? "Copy only — this field can't be edited safely."
               : "Read-only selection — Copy the result. Apply is disabled.",
-            canApply ? "" : "error"
+            canApply ? "" : copyOnlyHint ? "accent" : "error"
           );
           refreshButtons();
         }

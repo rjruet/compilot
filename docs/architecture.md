@@ -611,7 +611,7 @@ meaning lookup, Suggest now), ghost-line keys, fixed global shortcuts
 (`Ctrl+Alt+K` bar, `Ctrl+Alt+P` pause/resume, `Ctrl+Alt+F` review,
 `Ctrl+Alt+A` AI Assist, `Ctrl+Shift+Space` caret actions, `Ctrl+Shift+G`/`T`
 grammar/typos), caret action menu keys (`Alt+Down`/`F4`, arrows/Home/End,
-`1–8`, Enter, `Ctrl+C`, Esc), and editor/Settings/learned-data/color-picker/
+`1–9`/`0`, Enter, `Ctrl+C`, Esc), and editor/Settings/learned-data/color-picker/
 popup keys. A live "Active now" line comes from `desktop_shortcut_state`
 (including fixed labels and fallback values) and Help links to this panel. A
 separate native, non-activating caret icon (`desktop/caret-icon/`) uses only
@@ -621,7 +621,7 @@ jitter. Clicking it (or `Ctrl+Shift+Space`) opens the caret action menu, which
 pins the focused field and, when there is no selection, the complete field text
 (up to 8,000 characters) or a real text selection in memory (never persisted),
 follows the saved desktop theme (dark/light/colorful), and offers Neutral/
-Friendly/Professional/Concise/Extend/Rephrase/Proofread/Summarize/Expand in a
+Friendly/Professional/Concise/Extend/Rephrase/Summarize/Expand/Reply/New in a
 custom picker. Fields over the whole-field bound open with an explicit message
 and disabled **Run** rather than a truncated input. **Run** calls the configured
 local/cloud source against the pinned whole field or selection and shows the
@@ -635,7 +635,29 @@ field text again; a selection Apply replaces only the selected text. WinUI
 WebView2 composers (WhatsApp Desktop) are resolved to the focused child Edit
 inside the app's direct `msedgewebview2.exe`; when its ValuePattern `SetValue`
 does not stick, the composer is replaced with verified select-all + paste/type
-and read-back through that ValuePattern. The menu
+and read-back through that ValuePattern. **Reply** uses a fixed reply
+instruction over the selection, whole message text, or clipboard after an
+explicit empty-field clipboard tick, with no surrounding context or window
+reference; its pending action is always Copy-only (Apply disabled and rejected
+by `caret_apply`). **New** sends only the user's bounded memory-only prompt
+(max 2,000 chars) with no field text or context, only on explicit Run, and
+selects `Selection` when text is selected, `Insert` when the writable field is
+blank (whitespace, zero-width placeholders and U+FFFC count as blank), or
+`WholeField` when non-empty; read-only selections and unknown whole-field
+writers stay Copy-only. Both actions apply the same app/field policy plus
+`PrivacyPolicy::check` and `prose_has_sensitive_data` before any request and
+never trace prompt, source or result text. Focusing the New prompt calls
+`caret_menu_prompt_editing(true)` to temporarily activate the panel for typing
+(remembering the previous foreground HWND) while the key hook passes keys
+through; Run, close or leaving New calls `(false)` to restore the target and
+re-assert `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` and `HWND_TOPMOST` with
+`SWP_FRAMECHANGED`. The hook tracks Shift/Ctrl/Alt from hook events with
+`GetAsyncKeyState` fallback so `Ctrl+C` works reliably. For foreground hosts
+with a direct `msedgewebview2.exe` child, `focused_webview_child` is tried
+before generic descendant walks and uses a short focus-validated thread-local
+cache; `read_whole_text_for_surface` resolves the same process-owned child
+first so WinUI WebView2 empty composers (WhatsApp) and Chrome/Gmail U+FFFC
+placeholder bodies report blank scope without slow host-tree walks. The menu
 window is `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` (re-asserted before and
 after every show because Tauri resets the ex-style), clears
 `WS_EX_APPWINDOW`, is anchored below the caret, and is shown with

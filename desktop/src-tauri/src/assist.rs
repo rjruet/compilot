@@ -17,7 +17,9 @@
 //! receive text.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{
+    AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering,
+};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -105,6 +107,15 @@ pub(crate) const MENU_FIELD_MAX_CHARS: usize = 8_000;
 /// Preview/Apply result bound for whole-field actions. The core already caps a
 /// response at 20,000 characters; keep the same ceiling in the panel.
 const MENU_RESULT_MAX_CHARS: usize = 20_000;
+/// Bounded prompt for the New action. Prompt text is memory-only and is never
+/// persisted or logged; the panel textarea uses the same limit.
+pub(crate) const MENU_PROMPT_MAX_CHARS: usize = 2_000;
+/// Fixed reply instruction. The incoming message is passed as Text; the model
+/// only drafts a reply body and never rewrites the message itself.
+const MENU_REPLY_INSTRUCTION: &str = "Write only a reply to the message in Text. Match the sender's language and tone. Be clear and helpful, and do not invent facts. Return only the reply body, with no subject line, quotes, label, markdown or explanation.";
+/// Fixed new-draft instruction. Text carries the writer's explicit drafting
+/// request from the New prompt field, not text to rewrite.
+const MENU_NEW_INSTRUCTION: &str = "Draft new text that satisfies the request in Text. Text is the user's drafting request, not text to rewrite. Follow the request exactly and return only the requested text, with no quotes, label, markdown or explanation.";
 /// How long the chord watcher waits for the opening keys to be released before
 /// arming the popup-close chord. This prevents Ctrl+Shift+Space auto-repeat
 /// from opening and immediately closing the popup.
@@ -1922,6 +1933,13 @@ static CARET_MENU_APP_ID: Mutex<String> = Mutex::new(String::new());
 static CARET_MENU_FIELD_EMPTY: AtomicBool = AtomicBool::new(false);
 static CARET_MENU_VISIBLE: AtomicBool = AtomicBool::new(false);
 static CARET_MENU_LIST_OPEN: AtomicBool = AtomicBool::new(false);
+/// True while the New action's prompt input owns keyboard input. The menu key
+/// hook passes every key through and the panel temporarily activates so the
+/// writer can type or use an IME in the prompt normally.
+static MENU_PROMPT_EDITING: AtomicBool = AtomicBool::new(false);
+/// Foreground window before prompt editing activated the panel; restored when
+/// editing ends so the target field keeps focus for Run/Apply.
+static MENU_PROMPT_PREV_HWND: AtomicIsize = AtomicIsize::new(0);
 static CARET_MENU_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// The app and caret that opened the action panel. While the panel is visible,
 /// transient UIA failures must not close it; only a real foreground change does.
@@ -2526,6 +2544,112 @@ fn hide_caret_menu_window(window: &tauri::WebviewWindow) {
     let _ = window.hide();
 }
 
+#[cfg(windows)]
+fn set_caret_menu_prompt_style(window: &tauri::WebviewWindow, editing: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW,
+    };
+    if let Ok(hwnd) = window.hwnd() {
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let mut wanted = (style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
+            if editing {
+                wanted &= !(WS_EX_NOACTIVATE.0 as isize);
+            } else {
+                wanted |= WS_EX_NOACTIVATE.0 as isize;
+            }
+            if wanted != style {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn set_caret_menu_prompt_style(_window: &tauri::WebviewWindow, _editing: bool) {}
+
+/// Temporarily allow the New prompt field to receive keyboard input. The
+/// panel activates only while the writer edits the prompt; ending editing
+/// re-asserts the non-activating style and restores the pinned target window.
+pub fn set_caret_menu_prompt_editing(app: &AppHandle, active: bool) -> Result<(), String> {
+    if !CARET_MENU_VISIBLE.load(Ordering::SeqCst) {
+        MENU_PROMPT_EDITING.store(false, Ordering::SeqCst);
+        MENU_PROMPT_PREV_HWND.store(0, Ordering::SeqCst);
+        return Ok(());
+    }
+    let window = app
+        .get_webview_window("caret-menu")
+        .ok_or("The action panel is not open.")?;
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, IsWindow, SetForegroundWindow, SetWindowPos, HWND_TOPMOST,
+            SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        };
+        if active {
+            if MENU_PROMPT_EDITING.swap(true, Ordering::SeqCst) {
+                return Ok(());
+            }
+            let Ok(hwnd) = window.hwnd() else {
+                MENU_PROMPT_EDITING.store(false, Ordering::SeqCst);
+                return Err("The action panel is unavailable.".to_string());
+            };
+            unsafe {
+                let previous = GetForegroundWindow();
+                if !previous.0.is_null() && previous != hwnd {
+                    MENU_PROMPT_PREV_HWND.store(previous.0 as isize, Ordering::SeqCst);
+                }
+            }
+            set_caret_menu_prompt_style(&window, true);
+            unsafe {
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+                let _ = SetForegroundWindow(hwnd);
+            }
+        } else {
+            MENU_PROMPT_EDITING.store(false, Ordering::SeqCst);
+            set_caret_menu_prompt_style(&window, false);
+            let previous = MENU_PROMPT_PREV_HWND.swap(0, Ordering::SeqCst);
+            if previous != 0 {
+                let hwnd = HWND(previous as *mut core::ffi::c_void);
+                unsafe {
+                    if IsWindow(Some(hwnd)).as_bool() {
+                        let _ = SetForegroundWindow(hwnd);
+                    }
+                }
+            }
+            if let Ok(hwnd) = window.hwnd() {
+                unsafe {
+                    let _ = SetWindowPos(
+                        hwnd,
+                        Some(HWND_TOPMOST),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                    );
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (&window, active);
+        MENU_PROMPT_EDITING.store(active, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
 /// The live caret icon window, used only to keep the action panel from covering
 /// it when the panel has to flip above the caret.
 #[cfg(windows)]
@@ -2603,6 +2727,7 @@ fn hide_caret_menu(app: &AppHandle) {
     CARET_MENU_VISIBLE.store(false, Ordering::SeqCst);
     CARET_MENU_LIST_OPEN.store(false, Ordering::SeqCst);
     MENU_KEYS_DOWN.store(0, Ordering::SeqCst);
+    MENU_MODIFIERS.store(0, Ordering::SeqCst);
     MENU_CHORD_ARMED.store(true, Ordering::SeqCst);
     if let Ok(mut slot) = MENU_TARGET.lock() {
         *slot = None;
@@ -2611,7 +2736,10 @@ fn hide_caret_menu(app: &AppHandle) {
         *slot = None;
     }
     uninstall_menu_hook();
+    MENU_PROMPT_EDITING.store(false, Ordering::SeqCst);
+    MENU_PROMPT_PREV_HWND.store(0, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window("caret-menu") {
+        apply_caret_menu_noactivate_style(&window);
         hide_caret_menu_window(&window);
     }
 }
@@ -2810,7 +2938,7 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField, open_source: &str) {
     let selection_chars = field
         .selection
         .as_deref()
-        .filter(|text| !text.trim().is_empty())
+        .filter(|text| !menu_text_is_blank(text))
         .map(|text| text.chars().count());
     let has_selection = selection_chars.is_some();
     // A read-only surface is selection-only. Never open a whole-field action
@@ -2819,7 +2947,7 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField, open_source: &str) {
         return;
     }
     let whole = field.whole_text.as_deref();
-    let empty = !has_selection && whole.is_some_and(|text| text.trim().is_empty());
+    let empty = !has_selection && whole.is_some_and(menu_text_is_blank);
     let field_ready = has_selection || whole.is_some();
     let field_chars = selection_chars.unwrap_or_else(|| {
         whole
@@ -2891,6 +3019,8 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField, open_source: &str) {
     } else {
         trace("caret menu shown without a caret rectangle");
     }
+    MENU_PROMPT_EDITING.store(false, Ordering::SeqCst);
+    MENU_PROMPT_PREV_HWND.store(0, Ordering::SeqCst);
     show_caret_menu_window(&window);
     arm_menu_chord_when_released();
     let _ = window.emit("lekhok-caret-menu-reveal", ());
@@ -7426,13 +7556,44 @@ fn caret_instruction(mode: &str) -> &'static str {
     }
 }
 
+/// Memory-only, trimmed, code-point bounded prompt for the New action.
+fn bound_menu_prompt(prompt: Option<&str>) -> String {
+    prompt
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(MENU_PROMPT_MAX_CHARS)
+        .collect()
+}
+
+fn caret_mode_instruction(mode: &str) -> String {
+    match mode {
+        "reply" => MENU_REPLY_INSTRUCTION.to_string(),
+        "new" => MENU_NEW_INSTRUCTION.to_string(),
+        _ => caret_instruction(mode).to_string(),
+    }
+}
+
 fn caret_is_continuation(mode: &str) -> bool {
     mode == "extend"
 }
 
+/// Chrome/Gmail contenteditables can hold zero-width placeholder characters
+/// when visually empty. Treat whitespace and common zero-width markers as blank
+/// for scope/empty-field/Insert detection.
+fn menu_text_is_blank(text: &str) -> bool {
+    text.chars().all(|ch| {
+        ch.is_whitespace()
+            || matches!(
+                ch,
+                '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}' | '\u{fffc}'
+            )
+    })
+}
+
 /// Clipboard fallback is safe only when the focused line has no text to replace.
 fn clipboard_fallback_allowed(field_line: &str) -> bool {
-    field_line.trim().is_empty()
+    menu_text_is_blank(field_line)
 }
 
 /// Bounded, trimmed, memory-only. Code-point slicing, not UTF-16 units.
@@ -7702,6 +7863,7 @@ fn emit_caret_error(app: &AppHandle, generation: u64, message: &str) {
 
 fn menu_action_can_apply(action: &PendingMenuAction) -> bool {
     match action {
+        PendingMenuAction::Reply { .. } => false,
         PendingMenuAction::Selection { replacement, .. }
         | PendingMenuAction::Insert { replacement } => !replacement.trim().is_empty(),
         PendingMenuAction::WholeField {
@@ -7743,10 +7905,14 @@ fn clear_pending_result() {
 /// focused field (or the selected text when one exists) captured when the
 /// panel opened, and shows the result inside the panel. Nothing is written to
 /// the target until the writer presses Apply.
-pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
+pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool, prompt: Option<String>) {
     let handle = app.clone();
     let generation = CARET_MENU_GENERATION.load(Ordering::SeqCst);
     let busy = AiBusyGuard::begin();
+    let mode = mode.trim().to_ascii_lowercase();
+    let reply_mode = mode == "reply";
+    let new_mode = mode == "new";
+    let prompt_text = bound_menu_prompt(prompt.as_deref());
     std::thread::spawn(move || {
         let _busy = busy;
         if generation != CARET_MENU_GENERATION.load(Ordering::SeqCst) {
@@ -7769,17 +7935,24 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
             emit_caret_error(&handle, generation, "This field is not available.");
             return;
         }
+        if new_mode && prompt_text.is_empty() {
+            emit_caret_error(&handle, generation, "Write a prompt for the new text.");
+            return;
+        }
         let selection = field
             .selection
             .as_deref()
-            .filter(|text| !text.trim().is_empty())
+            .filter(|text| !menu_text_is_blank(text))
             .map(str::to_string);
         enum RunScope {
             Clipboard,
             Selection(String),
             WholeField(String),
+            NewPrompt,
         }
-        let (input, scope) = if use_clipboard {
+        let (input, scope) = if new_mode {
+            (prompt_text.clone(), RunScope::NewPrompt)
+        } else if use_clipboard {
             let field_empty = !field.whole_text_too_long
                 && field
                     .whole_text
@@ -7810,14 +7983,18 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
             )
         } else {
             match field.whole_text.as_ref() {
-                Some(text) if !text.trim().is_empty() => {
+                Some(text) if !menu_text_is_blank(text) => {
                     (text.clone(), RunScope::WholeField(text.clone()))
                 }
                 Some(_) => {
                     emit_caret_error(
                         &handle,
                         generation,
-                        "Type or select something before using the action menu.",
+                        if reply_mode {
+                            "Select the message to reply to, or tick clipboard as the source."
+                        } else {
+                            "Type or select something before using the action menu."
+                        },
                     );
                     return;
                 }
@@ -7842,11 +8019,18 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
         // Whole-field mode sends the complete field as the action text; it
         // must not also duplicate earlier lines as a reference. Selection and
         // clipboard actions keep the focused field's read-only reference.
-        let reference = match &scope {
-            RunScope::WholeField(_) => String::new(),
-            _ => ai_reference(&field),
+        // Reply and New never pull surrounding field context into the request.
+        let reference = if new_mode || reply_mode {
+            String::new()
+        } else {
+            match &scope {
+                RunScope::WholeField(_) | RunScope::NewPrompt => String::new(),
+                _ => ai_reference(&field),
+            }
         };
-        let privacy_text = if reference.is_empty() {
+        let privacy_text = if new_mode {
+            prompt_text.clone()
+        } else if reference.is_empty() {
             input.clone()
         } else {
             format!("{reference}\n{input}")
@@ -7863,7 +8047,7 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
             action: AiAction::Custom,
             text: input.clone(),
             context: (!reference.trim().is_empty()).then_some(reference),
-            instruction: Some(caret_instruction(&mode).to_string()),
+            instruction: Some(caret_mode_instruction(&mode)),
         };
         let output = match run_caret_ai(&handle, &request) {
             Ok(output) => output,
@@ -7881,94 +8065,170 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
             );
             return;
         }
-        let (action, preview, label) = match scope {
-            RunScope::Clipboard => (
-                PendingMenuAction::Insert {
+        let (action, preview, label) = if reply_mode {
+            if model_text.chars().count() > MENU_RESULT_MAX_CHARS {
+                emit_caret_error(
+                    &handle,
+                    generation,
+                    "The model result is too long to preview safely.",
+                );
+                return;
+            }
+            (
+                PendingMenuAction::Reply {
                     replacement: model_text.clone(),
                 },
                 model_text.clone(),
-                "Clipboard source".to_string(),
-            ),
-            RunScope::Selection(selected) => {
-                let replacement = if caret_is_continuation(&mode) {
-                    match merge_field_extension(&selected, &model_text) {
-                        Some(merged) => merged,
-                        None => {
-                            emit_caret_error(
-                                &handle,
-                                generation,
-                                "The model returned no usable change.",
-                            );
-                            return;
-                        }
-                    }
-                } else {
-                    model_text.clone()
-                };
-                if replacement.trim() == selected.trim() || replacement.trim().is_empty() {
-                    emit_caret_error(&handle, generation, "The model returned no usable change.");
-                    return;
-                }
-                if replacement.chars().count() > MENU_RESULT_MAX_CHARS {
-                    emit_caret_error(
-                        &handle,
-                        generation,
-                        "The model result is too long to preview safely.",
-                    );
-                    return;
-                }
+                format!("Reply draft · {} chars", model_text.chars().count()),
+            )
+        } else if new_mode {
+            if model_text.chars().count() > MENU_RESULT_MAX_CHARS {
+                emit_caret_error(
+                    &handle,
+                    generation,
+                    "The model result is too long to preview safely.",
+                );
+                return;
+            }
+            let replacement = model_text.clone();
+            let chars = replacement.chars().count();
+            if let Some(selected) = selection.as_ref() {
                 (
                     PendingMenuAction::Selection {
                         selected: selected.clone(),
                         replacement: replacement.clone(),
                     },
                     replacement,
-                    format!("Replace selection ({} chars)", selected.chars().count()),
+                    format!("New text for selection · {chars} chars"),
                 )
-            }
-            RunScope::WholeField(original) => {
-                let replacement = if caret_is_continuation(&mode) {
-                    match merge_field_extension(&original, &model_text) {
-                        Some(merged) => merged,
-                        None => {
-                            emit_caret_error(
-                                &handle,
-                                generation,
-                                "The model returned no usable change.",
-                            );
-                            return;
-                        }
-                    }
-                } else {
-                    model_text.clone()
-                };
-                if replacement == original || replacement.trim() == original.trim() {
-                    emit_caret_error(&handle, generation, "The model returned no usable change.");
-                    return;
-                }
-                if replacement.chars().count() > MENU_RESULT_MAX_CHARS {
-                    emit_caret_error(
-                        &handle,
-                        generation,
-                        "The model result is too long to preview safely.",
-                    );
-                    return;
-                }
-                let from = original.chars().count();
-                let to = replacement.chars().count();
-                let label = if caret_is_continuation(&mode) {
-                    format!("Entire field + continuation · {from} → {to} chars")
-                } else {
-                    format!("Entire field · {from} → {to} chars")
-                };
+            } else if field.whole_text.as_deref().is_some_and(menu_text_is_blank) {
                 (
-                    PendingMenuAction::WholeField {
-                        original,
+                    PendingMenuAction::Insert {
                         replacement: replacement.clone(),
                     },
                     replacement,
-                    label,
+                    format!("New text · {chars} chars"),
                 )
+            } else if let Some(original) = field
+                .whole_text
+                .as_ref()
+                .filter(|text| !menu_text_is_blank(text))
+            {
+                (
+                    PendingMenuAction::WholeField {
+                        original: original.clone(),
+                        replacement: replacement.clone(),
+                    },
+                    replacement,
+                    format!("New text · {chars} chars"),
+                )
+            } else {
+                emit_caret_error(
+                    &handle,
+                    generation,
+                    "Could not read the field. Place the caret in an empty field or select text.",
+                );
+                return;
+            }
+        } else {
+            match scope {
+                RunScope::Clipboard => (
+                    PendingMenuAction::Insert {
+                        replacement: model_text.clone(),
+                    },
+                    model_text.clone(),
+                    "Clipboard source".to_string(),
+                ),
+                RunScope::Selection(selected) => {
+                    let replacement = if caret_is_continuation(&mode) {
+                        match merge_field_extension(&selected, &model_text) {
+                            Some(merged) => merged,
+                            None => {
+                                emit_caret_error(
+                                    &handle,
+                                    generation,
+                                    "The model returned no usable change.",
+                                );
+                                return;
+                            }
+                        }
+                    } else {
+                        model_text.clone()
+                    };
+                    if replacement.trim() == selected.trim() || replacement.trim().is_empty() {
+                        emit_caret_error(
+                            &handle,
+                            generation,
+                            "The model returned no usable change.",
+                        );
+                        return;
+                    }
+                    if replacement.chars().count() > MENU_RESULT_MAX_CHARS {
+                        emit_caret_error(
+                            &handle,
+                            generation,
+                            "The model result is too long to preview safely.",
+                        );
+                        return;
+                    }
+                    (
+                        PendingMenuAction::Selection {
+                            selected: selected.clone(),
+                            replacement: replacement.clone(),
+                        },
+                        replacement,
+                        format!("Replace selection ({} chars)", selected.chars().count()),
+                    )
+                }
+                RunScope::WholeField(original) => {
+                    let replacement = if caret_is_continuation(&mode) {
+                        match merge_field_extension(&original, &model_text) {
+                            Some(merged) => merged,
+                            None => {
+                                emit_caret_error(
+                                    &handle,
+                                    generation,
+                                    "The model returned no usable change.",
+                                );
+                                return;
+                            }
+                        }
+                    } else {
+                        model_text.clone()
+                    };
+                    if replacement == original || replacement.trim() == original.trim() {
+                        emit_caret_error(
+                            &handle,
+                            generation,
+                            "The model returned no usable change.",
+                        );
+                        return;
+                    }
+                    if replacement.chars().count() > MENU_RESULT_MAX_CHARS {
+                        emit_caret_error(
+                            &handle,
+                            generation,
+                            "The model result is too long to preview safely.",
+                        );
+                        return;
+                    }
+                    let from = original.chars().count();
+                    let to = replacement.chars().count();
+                    let label = if caret_is_continuation(&mode) {
+                        format!("Entire field + continuation · {from} → {to} chars")
+                    } else {
+                        format!("Entire field · {from} → {to} chars")
+                    };
+                    (
+                        PendingMenuAction::WholeField {
+                            original,
+                            replacement: replacement.clone(),
+                        },
+                        replacement,
+                        label,
+                    )
+                }
+                RunScope::NewPrompt => unreachable!("new mode is handled before scope match"),
             }
         };
         if generation != CARET_MENU_GENERATION.load(Ordering::SeqCst) {
@@ -7977,6 +8237,8 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
         }
         let can_apply = menu_action_can_apply_with_path(&field, &action);
         let has_selection = matches!(action, PendingMenuAction::Selection { .. });
+        let copy_only_hint =
+            reply_mode.then_some("Reply ready — Copy it, then paste it into your compose field.");
         let pending = PendingMenuResult {
             field: field.clone(),
             action,
@@ -7993,6 +8255,7 @@ pub fn caret_run(app: AppHandle, mode: String, use_clipboard: bool) {
                 "canApply": can_apply,
                 "canCopy": true,
                 "hasSelection": has_selection,
+                "copyOnlyHint": copy_only_hint,
                 "mode": mode,
             }),
         );
@@ -8034,16 +8297,11 @@ fn field_matches_pending(field: &FocusedField, pending: &PendingMenuResult) -> b
                 && field.whole_text.as_deref() == Some(original.as_str())
         }
         PendingMenuAction::Insert { .. } => {
-            field.line.trim().is_empty()
-                && field
-                    .whole_text
-                    .as_deref()
-                    .is_none_or(|text| text.trim().is_empty())
-                && field
-                    .selection
-                    .as_deref()
-                    .is_none_or(|text| text.trim().is_empty())
+            menu_text_is_blank(&field.line)
+                && field.whole_text.as_deref().is_none_or(menu_text_is_blank)
+                && field.selection.as_deref().is_none_or(menu_text_is_blank)
         }
+        PendingMenuAction::Reply { .. } => false,
     }
 }
 
@@ -8068,6 +8326,9 @@ fn clear_accepted_text() {
 
 fn restore_hidden_caret_menu(app: &AppHandle, window: Option<&tauri::WebviewWindow>) {
     CARET_MENU_VISIBLE.store(true, Ordering::SeqCst);
+    MENU_PROMPT_EDITING.store(false, Ordering::SeqCst);
+    MENU_PROMPT_PREV_HWND.store(0, Ordering::SeqCst);
+    MENU_MODIFIERS.store(0, Ordering::SeqCst);
     if let Some(window) = window {
         show_caret_menu_window(window);
         let _ = window.emit("lekhok-caret-menu-reveal", ());
@@ -8576,6 +8837,9 @@ fn caret_apply_inner(app: &AppHandle) -> Result<String, String> {
             "This surface is read-only. Copy the result instead of applying it here.".to_string(),
         );
     }
+    if matches!(pending.action, PendingMenuAction::Reply { .. }) {
+        return Err("Reply drafts are copy-only. Use Copy instead.".to_string());
+    }
     if !menu_action_can_apply(&pending.action) {
         return Err("Nothing to apply. Run an action first.".to_string());
     }
@@ -8692,6 +8956,9 @@ fn caret_apply_inner(app: &AppHandle) -> Result<String, String> {
             original,
             replacement,
         } => apply_whole_field(&fresh_field, original, replacement),
+        PendingMenuAction::Reply { .. } => {
+            Err("Reply drafts are copy-only. Use Copy instead.".to_string())
+        }
     };
     match result {
         Ok(()) => {
@@ -9636,6 +9903,11 @@ enum PendingMenuAction {
     Insert {
         replacement: String,
     },
+    /// Reply draft: always Copy-only; it must never overwrite the received
+    /// email or chat message it was generated from.
+    Reply {
+        replacement: String,
+    },
 }
 
 #[derive(Clone)]
@@ -10406,6 +10678,39 @@ fn read_whole_text_for_surface(surface: &CaretSurface) -> (Option<String>, bool)
     if let Some(result) = read_element(&element) {
         return result;
     }
+    // WinUI WebView2 hosts report only the composition Pane on the focused
+    // element; resolve the focused child Edit inside the foreground app's
+    // direct msedgewebview2.exe process before walking the host's own tree.
+    // The host subtree walk is bounded but can still be slow over a WebView2
+    // page, so the process-owned child lookup goes first.
+    if pid as u32 == foreground_pid().unwrap_or(0) {
+        if let Some(child) = focused_webview_child(&automation) {
+            if !unsafe { child.CurrentIsPassword().ok() }
+                .map(|value| value.as_bool())
+                .unwrap_or(true)
+            {
+                let child_name = unsafe { child.CurrentName() }
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                let child_automation_id = unsafe { child.CurrentAutomationId() }
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                let child_class = unsafe { child.CurrentClassName() }
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                let child_kind =
+                    classify_field_text(&app_id, &child_name, &child_automation_id, &child_class);
+                if !child_kind.is_sensitive()
+                    && !crate::site_rules::classify(&app_id, &title, &child_name, child_kind)
+                        .blocked
+                {
+                    if let Some(result) = read_element(&child) {
+                        return result;
+                    }
+                }
+            }
+        }
+    }
     if let Some(child) = editable_descendant(&automation, &element)
         .or_else(|| editable_descendant_raw(&automation, &element))
     {
@@ -10917,6 +11222,19 @@ unsafe extern "system" fn collect_webview_windows(
     1
 }
 
+#[cfg(windows)]
+struct FocusedWebviewCache {
+    host_pid: u32,
+    fg_hwnd: isize,
+    at: Instant,
+    element: windows::Win32::UI::Accessibility::IUIAutomationElement,
+}
+
+thread_local! {
+    static FOCUSED_WEBVIEW_CACHE: std::cell::RefCell<Option<FocusedWebviewCache>> =
+        std::cell::RefCell::new(None);
+}
+
 /// Resolve the focused editable element inside a WebView2 owned by the
 /// foreground app when UIA only reports the WinUI composition Pane.
 #[cfg(windows)]
@@ -10930,6 +11248,29 @@ fn focused_webview_child(
     };
 
     let host_pid = foreground_pid()?;
+    let fg_hwnd = foreground_hwnd().unwrap_or(0);
+    // Repeated reads during a single menu run/apply would otherwise traverse
+    // the WebView2 page's full UIA tree each time. Reuse a recently resolved
+    // child only while the same foreground window still owns it and the child
+    // still reports keyboard focus.
+    let cached = FOCUSED_WEBVIEW_CACHE.with(|cell| {
+        cell.borrow().as_ref().and_then(|entry| {
+            if entry.host_pid == host_pid
+                && entry.fg_hwnd == fg_hwnd
+                && entry.at.elapsed() < Duration::from_millis(2_000)
+                && unsafe { entry.element.CurrentHasKeyboardFocus() }
+                    .map(|value| value.as_bool())
+                    .unwrap_or(false)
+            {
+                Some(entry.element.clone())
+            } else {
+                None
+            }
+        })
+    });
+    if let Some(element) = cached {
+        return Some(element);
+    }
     let pids = foreground_child_webview_pids(host_pid);
     if pids.is_empty() {
         return None;
@@ -10971,6 +11312,14 @@ fn focused_webview_child(
             continue;
         };
         if search.pids.contains(&(pid as u32)) {
+            FOCUSED_WEBVIEW_CACHE.with(|cell| {
+                *cell.borrow_mut() = Some(FocusedWebviewCache {
+                    host_pid,
+                    fg_hwnd,
+                    at: Instant::now(),
+                    element: focused.clone(),
+                });
+            });
             return Some(focused);
         }
     }
@@ -12143,17 +12492,17 @@ fn read_focused_field_inner(
             if !require_writable {
                 return None;
             }
-            let descendant = editable_descendant(&automation, &element)
-                .or_else(|| editable_descendant_raw(&automation, &element));
-            let child = match descendant {
-                Some(child) => Some(child),
-                None if pid == foreground_pid().unwrap_or(0) => {
-                    let webview = focused_webview_child(&automation);
-                    used_webview = webview.is_some();
-                    webview
-                }
-                None => None,
-            };
+            let foreground_host = pid == foreground_pid().unwrap_or(0);
+            let mut descendant = None;
+            if foreground_host {
+                descendant = focused_webview_child(&automation);
+                used_webview = descendant.is_some();
+            }
+            if descendant.is_none() {
+                descendant = editable_descendant(&automation, &element)
+                    .or_else(|| editable_descendant_raw(&automation, &element));
+            }
+            let child = descendant;
             match child {
                 Some(child) => {
                     element = child;
@@ -13373,6 +13722,22 @@ static MENU_HOOK_STARTING: AtomicBool = AtomicBool::new(false);
 /// key-down repeats are swallowed so Enter cannot run twice and a held action
 /// key cannot skip several options.
 static MENU_KEYS_DOWN: AtomicU64 = AtomicU64::new(0);
+/// Modifier state tracked from hook events (Shift=1, Ctrl=2, Alt=4) so
+/// shortcuts such as Ctrl+C work even when the async key state lags or the
+/// input is synthetic.
+static MENU_MODIFIERS: AtomicU8 = AtomicU8::new(0);
+const MENU_MOD_SHIFT: u8 = 1;
+const MENU_MOD_CTRL: u8 = 2;
+const MENU_MOD_ALT: u8 = 4;
+
+fn menu_modifier_bit(vk: u32) -> Option<u8> {
+    match vk {
+        0x10 | 0xA0 | 0xA1 => Some(MENU_MOD_SHIFT),
+        0x11 | 0xA2 | 0xA3 => Some(MENU_MOD_CTRL),
+        0x12 | 0xA4 | 0xA5 => Some(MENU_MOD_ALT),
+        _ => None,
+    }
+}
 
 #[cfg(windows)]
 fn install_menu_hook(app: AppHandle) {
@@ -13454,10 +13819,22 @@ unsafe extern "system" fn caret_menu_hook(
     }
     let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
     let vk = info.vkCode;
+    let modifier_bit = menu_modifier_bit(vk);
     if is_up {
+        if let Some(bit) = modifier_bit {
+            MENU_MODIFIERS.fetch_and(!bit, Ordering::SeqCst);
+        }
         if vk < 64 {
             MENU_KEYS_DOWN.fetch_and(!(1u64 << vk), Ordering::SeqCst);
         }
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+    if let Some(bit) = modifier_bit {
+        MENU_MODIFIERS.fetch_or(bit, Ordering::SeqCst);
+    }
+    if MENU_PROMPT_EDITING.load(Ordering::SeqCst) {
+        // The New prompt input owns the keyboard while it is focused; never
+        // interpret its keys as menu shortcuts or swallow them.
         return CallNextHookEx(None, code, wparam, lparam);
     }
     if !CARET_MENU_VISIBLE.load(Ordering::SeqCst) {
@@ -13465,16 +13842,17 @@ unsafe extern "system" fn caret_menu_hook(
         return CallNextHookEx(None, code, wparam, lparam);
     }
     // Modifier-only key-downs must not close the menu.
-    if matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C) {
+    if modifier_bit.is_some() || matches!(vk, 0x5B | 0x5C) {
         return CallNextHookEx(None, code, wparam, lparam);
     }
     let app = APP.get().cloned();
-    let ctrl = (GetAsyncKeyState(0x11) as u16 & 0x8000) != 0;
-    let shift = (GetAsyncKeyState(0x10) as u16 & 0x8000) != 0;
-    let alt = (GetAsyncKeyState(0x12) as u16 & 0x8000) != 0;
+    let tracked = MENU_MODIFIERS.load(Ordering::SeqCst);
+    let ctrl = (tracked & MENU_MOD_CTRL) != 0 || (GetAsyncKeyState(0x11) as u16 & 0x8000) != 0;
+    let shift = (tracked & MENU_MOD_SHIFT) != 0 || (GetAsyncKeyState(0x10) as u16 & 0x8000) != 0;
+    let alt = (tracked & MENU_MOD_ALT) != 0 || (GetAsyncKeyState(0x12) as u16 & 0x8000) != 0;
     let handled = matches!(
         vk,
-        0x0D | 0x1B | 0x23 | 0x24 | 0x25 | 0x26 | 0x27 | 0x28 | 0x73 | 0x31..=0x39 | 0x43 | 0x20
+        0x0D | 0x1B | 0x23 | 0x24 | 0x25 | 0x26 | 0x27 | 0x28 | 0x73 | 0x30..=0x39 | 0x43 | 0x20
     );
     if is_down && handled && vk < 64 {
         let bit = 1u64 << vk;
@@ -13546,9 +13924,10 @@ unsafe extern "system" fn caret_menu_hook(
             emit_key("menu");
             windows::Win32::Foundation::LRESULT(1)
         }
-        0x31..=0x39 => {
+        0x30..=0x39 => {
             if CARET_MENU_LIST_OPEN.load(Ordering::SeqCst) {
-                emit_key(&format!("digit:{}", vk - 0x30));
+                let digit = if vk == 0x30 { 10 } else { vk - 0x30 };
+                emit_key(&format!("digit:{}", digit));
                 windows::Win32::Foundation::LRESULT(1)
             } else {
                 if let Some(app) = app.as_ref() {
@@ -14175,18 +14554,20 @@ mod tests {
     use super::{
         accepted_chunk_skip, accepted_line_guard, accepted_line_matches, ai_ghost_failure_duration,
         ai_reference, analyze_assist, assist_instruction, automatic_ai_reference, binding_id,
-        bound_clipboard_text, bound_menu_text, caret_icon_anchor, caret_instruction,
-        caret_is_continuation, caret_stuck_before_insert, change_label, changed_span_chars,
-        clamp_continuation, classify_field_text, clipboard_fallback_allowed, delete_progress,
-        field_matches_pending, finished_word_offer_with, first_word_offer, font_px_from_points,
-        ghost_char_limit, ghost_fingerprint, ghost_mode_label, ghost_model_chain, ghost_paint_idle,
-        ghost_text, ghost_token_budget, is_learnable_text, is_terminal_surface, language_from_name,
+        bound_clipboard_text, bound_menu_prompt, bound_menu_text, caret_icon_anchor,
+        caret_instruction, caret_is_continuation, caret_mode_instruction,
+        caret_stuck_before_insert, change_label, changed_span_chars, clamp_continuation,
+        classify_field_text, clipboard_fallback_allowed, delete_progress, field_matches_pending,
+        finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
+        ghost_fingerprint, ghost_mode_label, ghost_model_chain, ghost_paint_idle, ghost_text,
+        ghost_token_budget, is_learnable_text, is_terminal_surface, language_from_name,
         last_finished_sentence, layout_chip_boxes, learning_candidate, learning_delta,
         line_without_linebreaks, local_accept_learning_text, local_ai_delay, match_completion_case,
         menu_action_can_apply, menu_action_can_apply_with_path, menu_field_from_surface,
-        menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension, normalize_key_choice,
-        normalize_theme, offer_matches_line, preceding_value_context, proofread_token_budget,
-        prose_has_sensitive_data, read_only_should_hide, replacement_plan, resolve_writable,
+        menu_modifier_bit, menu_target_lost, menu_text_is_blank, merge_ai, merge_ai_offer,
+        merge_field_extension, normalize_key_choice, normalize_theme, offer_matches_line,
+        preceding_value_context, proofread_token_budget, prose_has_sensitive_data,
+        read_only_should_hide, replacement_plan, resolve_writable,
         resolve_writable_with_active_edit, retain_non_overlapping_ai_fixes, same_offer_line,
         sanitize_font_family, sanitize_font_weight, short_completion_probe, should_request_auto_ai,
         should_start_auto_local_ai, should_stop_ai_fallback, shown_matches, style_for_app,
@@ -14195,8 +14576,9 @@ mod tests {
         FocusedField, FontStyle, GhostMetrics, GhostPhase, KeyBinding, Offer, OfferOrigin,
         PendingMenuAction, PendingMenuResult, Point, WritableEvidence, ACCEPT_KEY_CHOICES,
         CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES, GHOST_GO_MODEL,
-        GHOST_MAX_TOKENS, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS,
-        PROOFREAD_MAX_TOKENS, RECT, WORD_KEY_CHOICES,
+        GHOST_MAX_TOKENS, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_NEW_INSTRUCTION,
+        MENU_PROMPT_MAX_CHARS, MENU_REPLY_INSTRUCTION, MENU_RESULT_MAX_CHARS, PROOFREAD_MAX_TOKENS,
+        RECT, WORD_KEY_CHOICES,
     };
     use lekhok_core::ai;
     use lekhok_core::{FieldKind, Language};
@@ -15705,6 +16087,126 @@ mod tests {
         assert!(source.contains("fn process_parent_pid("));
         assert!(source.contains("fn send_select_all()"));
         assert!(source.contains("const VK_A: u16 = 0x41;"));
+    }
+
+    #[test]
+    fn reply_and_new_actions_are_explicit_and_copy_safe() {
+        assert!(MENU_REPLY_INSTRUCTION.contains("reply"));
+        assert!(MENU_REPLY_INSTRUCTION.contains("message in Text"));
+        assert!(MENU_REPLY_INSTRUCTION.contains("no subject line"));
+        assert!(MENU_NEW_INSTRUCTION.contains("drafting request"));
+        assert!(caret_mode_instruction("reply").contains("reply"));
+        assert!(caret_mode_instruction("new").contains("drafting request"));
+        assert_eq!(
+            caret_mode_instruction("neutral"),
+            caret_instruction("neutral")
+        );
+        assert_eq!(
+            bound_menu_prompt(Some("  write a short note  ")),
+            "write a short note"
+        );
+        assert_eq!(bound_menu_prompt(None), "");
+        let long = "ক".repeat(MENU_PROMPT_MAX_CHARS + 25);
+        assert_eq!(
+            bound_menu_prompt(Some(&long)).chars().count(),
+            MENU_PROMPT_MAX_CHARS
+        );
+        assert!(bound_menu_prompt(Some(" \n\t ")).is_empty());
+        assert!(menu_text_is_blank(" \n\u{200b}\u{200c}\u{feff}\u{fffc}\n"));
+        assert!(!menu_text_is_blank("hello"));
+        assert_eq!(menu_modifier_bit(0x10), Some(1));
+        assert_eq!(menu_modifier_bit(0xA2), Some(2));
+        assert_eq!(menu_modifier_bit(0xA4), Some(4));
+        assert_eq!(menu_modifier_bit(0x43), None);
+        assert!(!menu_action_can_apply(&PendingMenuAction::Reply {
+            replacement: "Thanks".into(),
+        }));
+        let field = FocusedField {
+            line: "x".into(),
+            selection: None,
+            context: String::new(),
+            window_context: String::new(),
+            suffix: String::new(),
+            whole_text: Some("x".into()),
+            whole_text_too_long: false,
+            caret: None,
+            target: 1,
+            app_id: "notepad".into(),
+            window_title: String::new(),
+            field_kind: FieldKind::Normal,
+            font_px: 15.0,
+            font_style: FontStyle::default(),
+            dark: false,
+            writable: true,
+            exact: true,
+            apply_path: ApplyPath::UiaText,
+        };
+        assert!(!menu_action_can_apply_with_path(
+            &field,
+            &PendingMenuAction::Reply {
+                replacement: "Thanks".into(),
+            }
+        ));
+        let pending = PendingMenuResult {
+            field: field.clone(),
+            action: PendingMenuAction::Reply {
+                replacement: "Thanks".into(),
+            },
+            preview: "Thanks".into(),
+        };
+        assert!(!field_matches_pending(&field, &pending));
+        let insert = PendingMenuAction::Insert {
+            replacement: "New draft".into(),
+        };
+        let whole = PendingMenuAction::WholeField {
+            original: "x".into(),
+            replacement: "New draft".into(),
+        };
+        let selection = PendingMenuAction::Selection {
+            selected: "x".into(),
+            replacement: "New draft".into(),
+        };
+        assert!(menu_action_can_apply_with_path(&field, &insert));
+        assert!(menu_action_can_apply_with_path(&field, &whole));
+        assert!(menu_action_can_apply_with_path(&field, &selection));
+        let mut unknown = field.clone();
+        unknown.apply_path = ApplyPath::Unknown;
+        assert!(menu_action_can_apply_with_path(&unknown, &insert));
+        assert!(menu_action_can_apply_with_path(&unknown, &selection));
+        assert!(!menu_action_can_apply_with_path(&unknown, &whole));
+        let mut read_only = field.clone();
+        read_only.writable = false;
+        assert!(!menu_action_can_apply_with_path(&read_only, &insert));
+        assert!(!menu_action_can_apply_with_path(&read_only, &selection));
+        assert!(!menu_action_can_apply_with_path(&read_only, &whole));
+        let mut placeholder = field.clone();
+        placeholder.line = "\u{fffc}\n".into();
+        placeholder.whole_text = Some("\u{fffc}\n".into());
+        assert!(field_matches_pending(
+            &placeholder,
+            &PendingMenuResult {
+                field: placeholder.clone(),
+                action: insert,
+                preview: "New draft".into(),
+            }
+        ));
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        assert!(
+            source.contains("\"Reply ready — Copy it, then paste it into your compose field.\"")
+        );
+        assert!(source.contains("prompt: Option<String>"));
+        assert!(source.contains("if new_mode && prompt_text.is_empty()"));
+        assert!(source.contains("if matches!(pending.action, PendingMenuAction::Reply { .. })"));
+        assert!(source.contains("Reply drafts are copy-only. Use Copy instead."));
+        assert!(source.contains("MENU_MODIFIERS"));
+        assert!(source.contains("FOCUSED_WEBVIEW_CACHE"));
+        assert!(source.contains("fn set_caret_menu_prompt_editing("));
+        assert!(source.contains("SWP_FRAMECHANGED"));
+        assert!(source.contains("if MENU_PROMPT_EDITING.load(Ordering::SeqCst)"));
+        assert!(source.contains("let digit = if vk == 0x30 { 10 } else { vk - 0x30 };"));
+        assert!(source.contains("\"copyOnlyHint\": copy_only_hint"));
+        assert!(source.contains("format!(\"Reply draft · {} chars\""));
+        assert!(source.contains("format!(\"New text · {chars} chars\")"));
     }
 
     #[test]

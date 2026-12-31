@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 const html = readFileSync(new URL("../web/caret-menu.html", import.meta.url), "utf8");
 
-test("caret menu offers the single custom eight-action picker without proofread", () => {
+test("caret menu offers the single custom ten-action picker without proofread", () => {
   const modes = [
     "neutral",
     "friendly",
@@ -14,19 +14,39 @@ test("caret menu offers the single custom eight-action picker without proofread"
     "rephrase",
     "summarize",
     "expand",
+    "reply",
+    "new",
   ];
   for (const mode of modes) {
     assert.match(html, new RegExp(`data-mode="${mode}"`));
   }
+  assert.match(html, /data-mode="reply"[^>]*data-key="9"/);
+  assert.match(html, /data-mode="new"[^>]*data-key="0"/);
   assert.doesNotMatch(html, /data-mode="proofread"/);
   assert.doesNotMatch(html, /<select\b/i);
   assert.match(html, /aria-haspopup="listbox"/);
   assert.match(html, /id="modeMenu"/);
 });
 
+test("caret menu offers Reply and New with a bounded New prompt field", () => {
+  assert.match(html, /id="promptRow"/);
+  assert.match(html, /id="promptInput"/);
+  assert.match(html, /maxlength="2000"/);
+  assert.match(html, /caret_menu_prompt_editing/);
+  assert.match(html, /promptInput\.addEventListener\("mousedown"/);
+  assert.match(html, /prompt: selected === "new" \? prompt : null/);
+  assert.match(html, /Write a prompt for the new text\./);
+  assert.match(html, /copyOnlyHint/);
+  assert.match(html, /promptMissing/);
+  assert.match(html, /Drafting a reply…/);
+  assert.match(html, /Drafting new text…/);
+});
+
 test("caret menu exposes stable keyboard shortcuts and the character limit", () => {
   assert.match(html, /data-key="1"/);
   assert.match(html, /data-key="8"/);
+  assert.match(html, /data-key="9"/);
+  assert.match(html, /data-key="0"/);
   assert.match(html, /Alt<\/kbd><kbd>↓<\/kbd> Action list/);
   assert.match(html, /highlightMenuItem/);
   assert.match(html, /caret_menu_list_open/);
