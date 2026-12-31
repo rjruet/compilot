@@ -636,8 +636,13 @@ WebView2 composers (WhatsApp Desktop) are resolved to the focused child Edit
 inside the app's direct `msedgewebview2.exe`; when its ValuePattern `SetValue`
 does not stick, the composer is replaced with verified select-all + paste/type
 and read-back through that ValuePattern. The menu
-window is `WS_EX_NOACTIVATE`, anchored below the caret, and does not take focus.
-While open it stays pinned to its target across transient UIA misses; only a
+window is `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` (re-asserted before and
+after every show because Tauri resets the ex-style), clears
+`WS_EX_APPWINDOW`, is anchored below the caret, and is shown with
+`SW_SHOWNOACTIVATE` + `HWND_TOPMOST` without activating so mouse clicks and
+the target's keyboard focus stay with the target; it hides with
+`ShowWindow(SW_HIDE)` plus the Tauri hide. While open it stays pinned to its
+target across transient UIA misses; only a
 foreground change, focus on a sensitive/blocked field, Esc/toggle or another key
 closes it. A writable verdict shared by the ghost loop, learning, force
 commands and caret icon uses positive UIA/ValuePattern/TextRange `IsReadOnly`
