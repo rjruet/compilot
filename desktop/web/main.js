@@ -48,6 +48,17 @@ const settingsSearchResults = element("settingsSearchResults");
 const settingsPanelTitle = element("settingsPanelTitle");
 const settingsPanelDescription = element("settingsPanelDescription");
 const settingsBody = element("settingsBody");
+const setupProgress = element("setupProgress");
+const setupShowOnStartupRow = element("setupShowOnStartupRow");
+const setupShowOnStartup = element("setupShowOnStartup");
+const setupBack = element("setupBack");
+const setupNext = element("setupNext");
+const setupFinish = element("setupFinish");
+const setupSkip = element("setupSkip");
+const settingsOpenSetupHelper = element("settingsOpenSetupHelper");
+const settingsCancelButton = element("settingsCancel");
+const settingsSaveButton = element("settingsSave");
+const settingsSheetEl = document.querySelector(".settings-sheet");
 const aboutVersion = element("aboutVersion");
 const dictionaryStatus = element("dictionaryStatus");
 const dictionaryLicense = element("dictionaryLicense");
@@ -397,7 +408,7 @@ let desktopSettings = {
     forceKey: DEFAULT_FORCE_SHORTCUT,
     meaningShortcut: DEFAULT_MEANING_SHORTCUT,
     enabledApps: [],
-    settingsVersion: 3,
+    settingsVersion: 4,
     suggestAllApps: true,
     disabledApps: [],
     floatingAiEnabled: false,
@@ -410,11 +421,19 @@ let desktopSettings = {
     driveAutoSync: false,
     driveSyncIntervalSecs: 300,
     driveRememberPassphrase: false,
+    // Browser preview / failed load must not pop the first-run helper.
+    setupHelperCompleted: true,
+    showSetupOnStartup: false,
 };
 let recordingShortcut = false;
 let recordingLayoutShortcut = false;
 let recordingForceShortcut = false;
 let recordingMeaningShortcut = false;
+let setupHelperActive = false;
+let setupHelperMode = null;
+let setupAiChoice = "off";
+let setupStep = "choose";
+let localPackInstalling = false;
 function radioValue(name) {
     return (document.querySelector(`input[name="${name}"]:checked`)?.value ?? null);
 }
@@ -1222,6 +1241,7 @@ function renderDesktopSettings(settings) {
     driveAutoSync.checked = Boolean(settings.driveAutoSync);
     driveSyncInterval.value = String(normalizeDriveSyncInterval(Number(settings.driveSyncIntervalSecs)));
     driveRememberPassphrase.checked = Boolean(settings.driveRememberPassphrase);
+    setupShowOnStartup.checked = Boolean(settings.showSetupOnStartup);
     barLanguage.value = barLanguageValue(settings);
     if (!recordingShortcut) {
         setShortcutField(settings.languageShortcut);
@@ -1345,7 +1365,7 @@ function collectDesktopSettings() {
         shortcutForced: { ...(desktopSettings.shortcutForced ?? {}) },
         shortcutCatalogVersion: desktopSettings.shortcutCatalogVersion ?? 1,
         enabledApps: [...enabledApps],
-        settingsVersion: 3,
+        settingsVersion: 4,
         suggestAllApps,
         // In explicit mode the engine's blocklist is derived from the allow-list;
         // only persist opt-outs while all-apps mode is on.
@@ -1359,6 +1379,12 @@ function collectDesktopSettings() {
         driveAutoSync: driveAutoSync.checked,
         driveSyncIntervalSecs: normalizeDriveSyncInterval(Number(driveSyncInterval.value)),
         driveRememberPassphrase: driveRememberPassphrase.checked,
+        setupHelperCompleted: setupHelperActive
+            ? true
+            : Boolean(desktopSettings.setupHelperCompleted),
+        showSetupOnStartup: setupHelperActive
+            ? setupShowOnStartup.checked
+            : Boolean(desktopSettings.showSetupOnStartup),
     };
 }
 const APP_NAMES = {
@@ -4355,6 +4381,8 @@ function wireBackupEvents() {
     });
 }
 function openSettings(focusAi = false) {
+    if (setupHelperActive)
+        exitSetupUi();
     settingsStatus.textContent = "";
     settingsSheet.hidden = false;
     void loadUpdateState();
@@ -4370,7 +4398,301 @@ function openSettings(focusAi = false) {
     element("settingsClose").focus();
 }
 function closeSettings() {
+    if (setupHelperActive) {
+        void skipSetupHelper();
+        return;
+    }
     settingsSheet.hidden = true;
+}
+// --- Setup Helper wizard ----------------------------------------------------
+const SETUP_BUSY_MESSAGE = "Cancel the active model download or import before leaving this step.";
+const SETUP_STEP_LABELS = {
+    choose: "Choose",
+    basic: "Basic",
+    "ai-choice": "AI setup",
+    "ai-local": "Local AI",
+    "ai-cloud": "Cloud AI",
+    "advanced-all": "All settings",
+};
+const SETUP_STEP_INFO = {
+    choose: {
+        title: "Set up Lekhok",
+        description: "Choose Basic for everyday settings or Advanced for all settings and AI setup.",
+    },
+    basic: {
+        title: "Basic settings",
+        description: "Common preferences for writing, appearance and startup.",
+    },
+    "ai-choice": {
+        title: "AI setup",
+        description: "Choose Local AI, Cloud BYOK, or keep AI off for now.",
+    },
+    "ai-local": {
+        title: "Local AI Model",
+        description: "Download a verified model or install one from a local file. Runs on this PC.",
+    },
+    "ai-cloud": {
+        title: "Cloud AI Model and BYOK",
+        description: "Choose a provider and save your API key in Windows Credential Manager.",
+    },
+};
+function setupStepsFor(mode, ai) {
+    if (mode === "basic")
+        return ["choose", "basic"];
+    if (mode === "advanced") {
+        const steps = ["choose", "basic", "ai-choice"];
+        if (ai === "local")
+            steps.push("ai-local");
+        if (ai === "cloud")
+            steps.push("ai-cloud");
+        steps.push("advanced-all");
+        return steps;
+    }
+    return ["choose"];
+}
+function setupNavBusy() {
+    return catalogInstalling !== "" || localPackInstalling;
+}
+function refreshSetupNav() {
+    if (!setupHelperActive)
+        return;
+    const steps = setupStepsFor(setupHelperMode, setupAiChoice);
+    if (!steps.includes(setupStep))
+        setupStep = steps[0] ?? "choose";
+    const index = steps.indexOf(setupStep);
+    const isLast = setupStep !== "choose" && index === steps.length - 1;
+    const busy = setupNavBusy();
+    setupShowOnStartupRow.hidden = false;
+    setupSkip.hidden = false;
+    setupSkip.disabled = busy;
+    setupBack.hidden = false;
+    setupBack.disabled = busy || index === 0;
+    setupNext.hidden = isLast;
+    setupNext.disabled =
+        busy || (setupStep === "choose" && setupHelperMode === null);
+    setupFinish.hidden = !isLast;
+    setupFinish.disabled = busy;
+    settingsCancelButton.hidden = true;
+    settingsSaveButton.hidden = true;
+    settingsOpenSetupHelper.hidden = true;
+    setupProgress.hidden = false;
+    setupProgress.dataset.step = setupStep;
+    setupProgress.textContent = setupHelperMode
+        ? `Setup ${index + 1} of ${steps.length} · ${SETUP_STEP_LABELS[setupStep]}`
+        : "Setup · Choose";
+    if (busy) {
+        settingsStatus.textContent = SETUP_BUSY_MESSAGE;
+    }
+    else if (settingsStatus.textContent === SETUP_BUSY_MESSAGE) {
+        settingsStatus.textContent = "";
+    }
+}
+function exitSetupUi() {
+    setupHelperActive = false;
+    setupHelperMode = null;
+    setupAiChoice = "off";
+    setupStep = "choose";
+    settingsSheetEl.classList.remove("setup-mode", "setup-all");
+    setupProgress.hidden = true;
+    setupProgress.textContent = "";
+    setupShowOnStartupRow.hidden = true;
+    setupBack.hidden = true;
+    setupNext.hidden = true;
+    setupFinish.hidden = true;
+    setupSkip.hidden = true;
+    settingsCancelButton.hidden = false;
+    settingsSaveButton.hidden = false;
+    settingsOpenSetupHelper.hidden = false;
+    settingsBody
+        .querySelectorAll(".setup-step-panel")
+        .forEach((panel) => {
+        panel.hidden = true;
+    });
+}
+function showSetupStep(step) {
+    if (!setupHelperActive)
+        return;
+    const steps = setupStepsFor(setupHelperMode, setupAiChoice);
+    setupStep = steps.includes(step) ? step : steps[0] ?? "choose";
+    const all = setupStep === "advanced-all";
+    settingsSheetEl.classList.add("setup-mode");
+    settingsSheetEl.classList.toggle("setup-all", all);
+    settingsBody
+        .querySelectorAll(".setup-step-panel")
+        .forEach((panel) => {
+        panel.hidden = panel.dataset.setupStep !== setupStep;
+    });
+    if (all) {
+        if (!SETTINGS_PANELS[activeSettingsPanel])
+            activeSettingsPanel = "appearance";
+        activateSettingsPanel(activeSettingsPanel);
+    }
+    else {
+        clearSettingsSearch(false);
+        settingsBody
+            .querySelectorAll(".settings-panel")
+            .forEach((panel) => {
+            const key = panel.dataset.settingsPanel;
+            let show = false;
+            if (setupStep === "basic") {
+                show =
+                    key === "appearance" ||
+                        key === "writing-language" ||
+                        key === "startup";
+            }
+            else if (setupStep === "ai-local") {
+                show = key === "local-ai";
+            }
+            else if (setupStep === "ai-cloud") {
+                show = key === "cloud-ai";
+            }
+            panel.hidden = !show;
+        });
+        const info = SETUP_STEP_INFO[setupStep];
+        if (info) {
+            settingsPanelTitle.textContent = info.title;
+            settingsPanelDescription.textContent = info.description;
+        }
+    }
+    refreshSetupNav();
+    settingsBody.scrollTop = 0;
+    window.requestAnimationFrame(() => {
+        if (setupStep === "choose") {
+            document
+                .querySelector('input[name="setupMode"]')
+                ?.focus();
+        }
+        else if (setupStep === "ai-choice") {
+            document
+                .querySelector('input[name="setupAiChoice"]')
+                ?.focus();
+        }
+    });
+}
+async function openSetupHelper(reload = true) {
+    if (!window.__TAURI__)
+        return;
+    if (reload) {
+        await loadDesktopSettings();
+    }
+    setupHelperActive = true;
+    setupHelperMode = null;
+    setupAiChoice = "off";
+    setupStep = "choose";
+    document
+        .querySelectorAll('input[name="setupMode"]')
+        .forEach((input) => {
+        input.checked = false;
+    });
+    const aiOff = document.querySelector('input[name="setupAiChoice"][value="off"]');
+    if (aiOff)
+        aiOff.checked = true;
+    setupShowOnStartup.checked = Boolean(desktopSettings.showSetupOnStartup);
+    settingsStatus.textContent = "";
+    settingsSheet.hidden = false;
+    void loadUpdateState();
+    void loadStartupStatus();
+    void refreshBackupStatus();
+    clearSettingsSearch(false);
+    buildSettingsSearchIndex();
+    void refreshShortcutLiveState();
+    void loadDictionaryStatus();
+    void loadLearnedData();
+    void loadAiConfig();
+    void loadLocalPacks(false);
+    void loadCatalog(false);
+    activeSettingsPanel = "appearance";
+    showSetupStep("choose");
+}
+async function setupGoNext() {
+    if (!setupHelperActive || setupNavBusy())
+        return;
+    const steps = setupStepsFor(setupHelperMode, setupAiChoice);
+    const index = steps.indexOf(setupStep);
+    const next = steps[index + 1];
+    if (!next)
+        return;
+    if (setupStep === "ai-local") {
+        await loadLocalPacks(false);
+    }
+    else if (setupStep === "ai-cloud") {
+        settingsStatus.textContent = "Saving AI configuration…";
+        try {
+            await saveAiConfig(false);
+            settingsStatus.textContent = "";
+        }
+        catch (error) {
+            settingsStatus.textContent = String(error).slice(0, 240);
+            return;
+        }
+    }
+    else {
+        settingsStatus.textContent = "";
+    }
+    showSetupStep(next);
+}
+function setupGoBack() {
+    if (!setupHelperActive || setupNavBusy())
+        return;
+    const steps = setupStepsFor(setupHelperMode, setupAiChoice);
+    const index = steps.indexOf(setupStep);
+    if (index > 0) {
+        settingsStatus.textContent = "";
+        showSetupStep(steps[index - 1]);
+    }
+}
+async function finishSetupHelper() {
+    if (!setupHelperActive || setupNavBusy())
+        return;
+    settingsStatus.textContent = "Saving…";
+    try {
+        // In Advanced → All settings the existing AI controls may have been
+        // edited; persist them alongside the desktop settings on explicit finish.
+        if (setupHelperMode === "advanced" && setupStep === "advanced-all") {
+            await saveAiConfig(false);
+        }
+        await saveDesktopSettings(false);
+    }
+    catch (error) {
+        settingsStatus.textContent = String(error).slice(0, 240);
+        return;
+    }
+    exitSetupUi();
+    settingsSheet.hidden = true;
+    settingsStatus.textContent = "";
+    editor.focus();
+}
+async function skipSetupHelper() {
+    if (!setupHelperActive) {
+        settingsSheet.hidden = true;
+        return;
+    }
+    if (setupNavBusy()) {
+        settingsStatus.textContent = SETUP_BUSY_MESSAGE;
+        return;
+    }
+    const showOnStartup = setupShowOnStartup.checked;
+    try {
+        const saved = await invoke("desktop_set_setup_helper_state", {
+            completed: true,
+            showOnStartup,
+        });
+        desktopSettings = {
+            ...desktopSettings,
+            setupHelperCompleted: true,
+            showSetupOnStartup: Boolean(saved.showSetupOnStartup),
+        };
+    }
+    catch (error) {
+        settingsStatus.textContent = String(error).slice(0, 240);
+        return;
+    }
+    applyTheme(desktopSettings.theme);
+    renderDesktopSettings(desktopSettings);
+    exitSetupUi();
+    settingsSheet.hidden = true;
+    settingsStatus.textContent = "";
+    editor.focus();
 }
 const FULL_PLACEHOLDER = "Start typing… try “SpaceX will launch an unmanned ” or “I will get ba”";
 const BAR_PLACEHOLDER = "";
@@ -6299,6 +6621,47 @@ function wireEvents() {
             settingsStatus.textContent = String(error);
         });
     });
+    settingsOpenSetupHelper.addEventListener("click", (event) => {
+        event.stopPropagation();
+        void openSetupHelper();
+    });
+    setupBack.addEventListener("click", () => {
+        setupGoBack();
+    });
+    setupNext.addEventListener("click", () => {
+        void setupGoNext();
+    });
+    setupFinish.addEventListener("click", () => {
+        void finishSetupHelper();
+    });
+    setupSkip.addEventListener("click", () => {
+        void skipSetupHelper();
+    });
+    document
+        .querySelectorAll('input[name="setupMode"]')
+        .forEach((input) => {
+        input.addEventListener("change", () => {
+            if (!input.checked)
+                return;
+            setupHelperMode = input.value === "advanced" ? "advanced" : "basic";
+            refreshSetupNav();
+        });
+    });
+    document
+        .querySelectorAll('input[name="setupAiChoice"]')
+        .forEach((input) => {
+        input.addEventListener("change", () => {
+            if (!input.checked)
+                return;
+            setupAiChoice =
+                input.value === "local"
+                    ? "local"
+                    : input.value === "cloud"
+                        ? "cloud"
+                        : "off";
+            refreshSetupNav();
+        });
+    });
     assistEnabled.addEventListener("change", () => {
         refreshAssistTuning();
     });
@@ -6950,6 +7313,7 @@ function renderUnifiedLocalModels() {
         empty.textContent = "No local models yet. Check your connection and press Refresh.";
         localModelList.append(empty);
     }
+    refreshSetupNav();
 }
 async function loadLocalPacks(announce = false) {
     if (!window.__TAURI__)
@@ -7075,6 +7439,8 @@ function handleCatalogDownload(event) {
 }
 async function installLocalPack() {
     localPackInstall.disabled = true;
+    localPackInstalling = true;
+    refreshSetupNav();
     catalogStatus.textContent = "Choose a .lekhokmodel file or a verified catalog GGUF…";
     try {
         const path = await invoke("local_model_pick");
@@ -7092,7 +7458,9 @@ async function installLocalPack() {
         catalogStatus.textContent = String(error);
     }
     finally {
+        localPackInstalling = false;
         localPackInstall.disabled = false;
+        refreshSetupNav();
     }
 }
 async function activateLocalAiSource() {
@@ -7641,6 +8009,12 @@ async function init() {
     await loadCatalog();
     await loadGhostMetrics(false);
     await wireTauriEvents();
-    editor.focus();
+    if (!desktopSettings.setupHelperCompleted ||
+        desktopSettings.showSetupOnStartup) {
+        void openSetupHelper(false);
+    }
+    else {
+        editor.focus();
+    }
 }
 void init();
