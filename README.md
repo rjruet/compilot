@@ -534,7 +534,7 @@ flowchart LR
 
 1. Use the **system tray** menu: Show Lekhok, Floating bar, Settings, Show details, Pause / Resume suggestions, Quit. Closing the window hides to tray.
 2. Settings → **Startup & window**: **Start with Windows**, **Start minimized**, live registration status and **Repair startup**.
-3. Settings → **Appearance**: Dark, Light, Colorful, Midnight, Emerald or Sunrise theme; window and startup options live under **Startup & window**.
+3. Settings → **Appearance**: **Dark** (black-based) or one of five light palettes — **Light**, **Colorful**, **Midnight**, **Emerald**, **Sunrise**; window and startup options live under **Startup & window**.
 4. Shortcut fields capture language (`Ctrl+Alt+L`), layout (`Ctrl+Alt+B`), force suggestion (`Ctrl+Space`) and pause (`Ctrl+Alt+P`).
 5. On save, reserved or already-held shortcuts are rejected and a safe fallback is kept with a warning.
 
@@ -947,7 +947,7 @@ repository:
   accepted, dismissed, acceptance rate, model outcomes, and first-token p50/p95
   for local calls. Counters stay in memory and never leave the PC.
 - **Verified local models and packs.** Import an Android-style `.lekhokmodel` ZIP or a catalog GGUF; Lekhok verifies its exact size, SHA-256, schema, RAM, languages, capabilities and prompt format, stores multiple models, and runs the selected GGUF through the bundled x64 llama.cpp runtime. Loading is lazy; an explicit AI action or the opt-in ghost (when **Local model pack** is chosen) can invoke it. Activating or installing a pack selects it as the saved local AI source; an already active pack that is not selected offers **Use for AI**. Imported packs are user-supplied and unsigned; catalog downloads and imports are size/SHA-256 verified against the shared catalog but not publisher-signed.
-- **Themes**: dark, light and colorful; the compact floating bar uses a neutral graphite strip.
+- **Themes**: **Dark** is the only black-based theme; **Light**, **Colorful**, **Midnight**, **Emerald** and **Sunrise** are light palettes with distinct color combinations; the compact floating bar uses the active theme tokens.
 - No network access except an AI call you explicitly run and the update check:
   Lekhok reads only public release metadata from the `rjruet/compilot-release`
   GitHub repository to notify you of a newer build. That check sends no
@@ -978,9 +978,13 @@ repository:
   **Start with Windows** registers a quoted executable path with `--minimized`,
   launches hidden in the tray, reports Startup Apps-disabled/missing status and
   offers **Repair startup**.
-- **Appearance and ghost color:** six themes (Dark, Light, Colorful, Midnight,
-  Emerald, Sunrise) keep existing theme tokens and pass the automated contrast
-  audit. Ghost appearance uses a keyboard-accessible swatch dropdown with a
+- **Appearance and ghost color:** six themes — **Dark** (black/charcoal,
+  electric blue), **Light** (daylight paper, crisp blue), **Colorful** (light
+  lavender, violet/pink/mint), **Midnight** (blue moonlight, deep royal blue),
+  **Emerald** (light mint, forest/jade) and **Sunrise** (warm dawn paper,
+  amber/rose) — define matching color tokens and pass the automated contrast
+  audit; only Dark is dark/black-based, and ghost tones use the dark palette
+  only on Dark. Ghost appearance uses a keyboard-accessible swatch dropdown with a
   colored circle and name for Auto, Slate, Blue, Teal, Green, Amber, Violet and
   Rose while preserving the existing `assistGhostColor` values. Auto and every palette are drawn as faint theme-tinted regular-weight ghosts shared with the playground preview; the old Bold ghost control is retired while its saved field stays compatible.
 - **Typo pipeline:** editor and external apps share learned correction memory,
