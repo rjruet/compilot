@@ -33,7 +33,7 @@ test("inline corrections are local-first with learned/grammar/typo/AI sources", 
   assert.match(main, /runLocalInline/);
   assert.match(main, /"inline_corrections"/);
   assert.match(main, /"record_correction"/);
-  assert.match(main, /"inline_ai_grammar"/);
+  assert.match(main, /"inline_ai_assist"/);
   assert.match(main, /source === "learned"/);
   assert.match(main, /source === "ai"/);
   assert.match(main, /source === "grammar"/);
@@ -43,9 +43,40 @@ test("inline corrections are local-first with learned/grammar/typo/AI sources", 
   assert.match(main, /assistIncognito/);
   assert.match(main, /if \(fix\.source !== "ai"\)/);
   assert.match(main, /INLINE_LOCAL_IDLE_MS = 80/);
-  assert.match(main, /INLINE_AI_IDLE_MS = 1800/);
+  assert.match(main, /INLINE_AI_IDLE_MS = 600/);
   assert.match(main, /TYPING_QUIET_MS = 70/);
   assert.match(main, /split\(\/\\s\+\/\)\.length < 2/);
+});
+
+test("AI continuation is previewed only on the corrected text with no pending chips", () => {
+  assert.match(main, /interface InlineAiAssist/);
+  assert.match(main, /function aiAssistTail/);
+  assert.match(main, /function syncAiContinuationGhost/);
+  assert.match(main, /function aiContinuationSuffix/);
+  // The AI ghost is derived from prefix + correctedTail, never the raw text.
+  assert.match(main, /const correctedValue = `\$\{cache\.prefix\}\$\{cache\.correctedTail\}`;/);
+  assert.match(main, /if \(editor\.value !== correctedValue\) return;/);
+  assert.match(main, /if \(inlineCorrections\.length > 0\) return;/);
+  // Local suggestions stay primary; AI continuation only when local has none.
+  assert.match(main, /if \(!suggestion\) return aiContinuationSuffix\(\);/);
+  // Accepting a chip re-evaluates the cached continuation for the corrected line.
+  const acceptStart = main.indexOf("function acceptInlineCorrection");
+  const acceptEnd = main.indexOf("async function runLocalInline", acceptStart);
+  assert.match(main.slice(acceptStart, acceptEnd), /syncAiContinuationGhost\(\)/);
+  // Typing clears both the ghost and the cached answer.
+  const inputStart = main.indexOf('editor.addEventListener("input"');
+  const inputEnd = main.indexOf('editor.addEventListener("scroll"', inputStart);
+  const inputHandler = main.slice(inputStart, inputEnd);
+  assert.match(inputHandler, /inlineAiGhost = null;/);
+  assert.match(inputHandler, /inlineAiAssistCache = null;/);
+  // Tab accepts the exact previewed AI suffix after chips and local ghost.
+  const keydown = main.slice(main.indexOf('editor.addEventListener("keydown"'));
+  const tab = keydown.indexOf('matchesShortcutAction("editor.accept", event)');
+  const chips = keydown.indexOf("acceptInlineCorrection()", tab);
+  const localGhost = keydown.indexOf("acceptSuggestion(false)", tab);
+  const aiGhost = keydown.indexOf("acceptAiContinuation(aiSuffix)", tab);
+  assert.ok(tab >= 0 && chips > tab && localGhost > chips && aiGhost > localGhost);
+  assert.match(main, /function acceptAiContinuation/);
 });
 
 test("optional parallel proofread keeps local fixes primary and non-overlapping", () => {

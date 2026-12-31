@@ -858,18 +858,19 @@ fn instruction_for(action: AiAction, custom: Option<&str>) -> Result<String, AiE
             "Fix spelling, grammar and punctuation. Keep the same language and wording where possible."
         }
         AiAction::Assist => {
-            let mut text = "Treat Context as read-only reference and do not repeat it. \
+            // The desktop shell supplies the full ghost instruction (correction
+            // plus continuation length/tone) as a custom instruction. Use it
+            // verbatim so the built-in one-sentence cap does not conflict with
+            // the writer's chosen length. Without one, keep the built-in task.
+            if let Some(custom) = custom.map(str::trim).filter(|value| !value.is_empty()) {
+                return Ok(custom.to_string());
+            }
+            "Treat Context as read-only reference and do not repeat it. \
 Detect and support English and Bengali independently, including mixed-language writing. \
 Fix spelling, grammar and punctuation in Text, preserving names and naturally mixed words. \
 Then continue Text naturally with at most one short sentence in the language of its final segment. \
 Keep the writer's meaning and tone. If Text already reads well, only add the continuation. \
 Return the complete corrected and continued Text with no commentary, labels or quotation marks."
-                .to_string();
-            if let Some(custom) = custom.map(str::trim).filter(|value| !value.is_empty()) {
-                text.push(' ');
-                text.push_str(custom);
-            }
-            return Ok(text);
         }
         AiAction::Continue => {
             let mut text = "Return only the next few words that naturally continue Text. \
@@ -1114,6 +1115,135 @@ fn prompt_text(action: AiAction, instruction: &str, context: Option<&str>, text:
         ),
         None => format!("{instruction}\n\n{label}:\n{text}"),
     }
+}
+
+/// One single-token correction from an `Assist` answer. Byte spans refer to the
+/// typed base.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssistEdit {
+    pub start: usize,
+    pub end: usize,
+    pub original: String,
+    pub replacement: String,
+}
+
+/// An `Assist` answer split into span-scoped corrections and a continuation.
+/// `corrected_base` is the typed base with only the accepted single-token edits
+/// applied (all other bytes preserved). `continuation` is the trimmed text the
+/// model added after the corrected base.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssistSplit {
+    pub corrected_base: String,
+    pub edits: Vec<AssistEdit>,
+    pub continuation: String,
+}
+
+fn whitespace_tokens(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start: Option<usize> = None;
+    for (index, ch) in text.char_indices() {
+        if ch.is_whitespace() {
+            if let Some(begin) = start.take() {
+                out.push((begin, index));
+            }
+        } else if start.is_none() {
+            start = Some(index);
+        }
+    }
+    if let Some(begin) = start {
+        out.push((begin, text.len()));
+    }
+    out
+}
+
+/// Split an `Assist` answer ("corrected Text + continuation") relative to the
+/// typed base. Only same-token, same-script replacements (at most four, each
+/// at most 40 characters, no control characters) are accepted as corrections;
+/// anything else (a rewrite, a changed word count, a script switch, a long
+/// answer) returns `None` so the caller fails closed to local Tier 0.
+pub fn split_assist(base: &str, output: &str) -> Option<AssistSplit> {
+    let text = output.trim().trim_matches('"').trim();
+    if text.is_empty() || base.trim().is_empty() {
+        return None;
+    }
+    let base_chars = base.trim_end().chars().count();
+    let max_chars = base_chars
+        .saturating_mul(2)
+        .saturating_add(320)
+        .clamp(320, 720);
+    if text.chars().count() > max_chars {
+        return None;
+    }
+    let base_tokens = whitespace_tokens(base);
+    let out_tokens = whitespace_tokens(text);
+    let count = base_tokens.len();
+    if count == 0 || out_tokens.len() < count {
+        return None;
+    }
+    let mut edits: Vec<AssistEdit> = Vec::new();
+    for (before_span, after_span) in base_tokens.iter().zip(out_tokens.iter()).take(count) {
+        let before = &base[before_span.0..before_span.1];
+        let after = &text[after_span.0..after_span.1];
+        if before == after {
+            continue;
+        }
+        if before.chars().count() > 40
+            || after.chars().count() > 40
+            || after.is_empty()
+            || after.chars().any(char::is_control)
+            || crate::tokenizer::script_of(before) != crate::tokenizer::script_of(after)
+        {
+            return None;
+        }
+        edits.push(AssistEdit {
+            start: before_span.0,
+            end: before_span.1,
+            original: before.to_string(),
+            replacement: after.to_string(),
+        });
+        if edits.len() > 4 {
+            return None;
+        }
+    }
+    let continuation_start = out_tokens[count - 1].1;
+    let continuation = text[continuation_start..].trim().to_string();
+    if edits.is_empty() && continuation.is_empty() {
+        return None;
+    }
+    // Guard against a changed token count (for example "dont" split into
+    // "do not") shifting the one-to-one alignment: if the apparent
+    // continuation starts with a word that an edit just replaced, the model
+    // has not finished restating the base and the split is unsafe.
+    let word_key = |word: &str| -> String {
+        word.trim_matches(|ch: char| !ch.is_alphanumeric())
+            .to_lowercase()
+    };
+    if let Some(first) = continuation.split_whitespace().next() {
+        let first = word_key(first);
+        if !first.is_empty() && edits.iter().any(|edit| word_key(&edit.original) == first) {
+            return None;
+        }
+    }
+    // Rewriting every token of a longer line is a rewrite, not a correction.
+    if count >= 3 && edits.len() == count {
+        return None;
+    }
+    let mut corrected_base = String::with_capacity(base.len());
+    let mut cursor = 0usize;
+    for edit in &edits {
+        if edit.start < cursor || edit.end > base.len() || edit.start >= edit.end {
+            return None;
+        }
+        corrected_base.push_str(&base[cursor..edit.start]);
+        corrected_base.push_str(&edit.replacement);
+        cursor = edit.end;
+    }
+    corrected_base.push_str(&base[cursor..]);
+    Some(AssistSplit {
+        corrected_base,
+        edits,
+        continuation,
+    })
 }
 
 fn tidy(text: &str) -> String {
@@ -2382,6 +2512,71 @@ mod tests {
         assert!(content.contains("complete corrected and continued Text"));
         assert!(content.contains("i went to the markt"));
         assert_eq!(AiAction::Assist.label(), "Assist typing");
+    }
+
+    #[test]
+    fn assist_custom_instruction_replaces_the_builtin_one() {
+        let config = cfg(ApiFormat::OpenAiCompatible, "http://localhost:11434/v1");
+        let request = AiActionRequest {
+            action: AiAction::Assist,
+            text: "teh report is".into(),
+            context: None,
+            instruction: Some("Fix errors, then add at most five words.".into()),
+        };
+        let prepared = prepare(&config, "", &request).expect("request");
+        let content = prepared.body["messages"][1]["content"]
+            .as_str()
+            .expect("prompt");
+        assert!(content.contains("Fix errors, then add at most five words."));
+        assert!(!content.contains("complete corrected and continued Text"));
+        assert!(content.contains("Text to correct and continue"));
+    }
+
+    #[test]
+    fn split_assist_returns_span_edits_and_continuation() {
+        let split = split_assist(
+            "i went to the markt ",
+            "I went to the market. We can meet tomorrow.",
+        )
+        .expect("split");
+        assert_eq!(split.corrected_base, "I went to the market. ");
+        assert_eq!(split.edits.len(), 2);
+        assert_eq!(split.edits[0].original, "i");
+        assert_eq!(split.edits[0].replacement, "I");
+        assert_eq!(split.edits[1].original, "markt");
+        assert_eq!(split.edits[1].replacement, "market.");
+        assert_eq!(split.continuation, "We can meet tomorrow.");
+
+        let plain = split_assist("I will send", "I will send the file tomorrow.").expect("split");
+        assert!(plain.edits.is_empty());
+        assert_eq!(plain.corrected_base, "I will send");
+        assert_eq!(plain.continuation, "the file tomorrow.");
+    }
+
+    #[test]
+    fn split_assist_accepts_bengali_typo_and_continuation() {
+        let split = split_assist("আমি ভালু আছি", "আমি ভালো আছি। আমরা কাল যাব।").expect("split");
+        assert_eq!(split.corrected_base, "আমি ভালো আছি।");
+        assert_eq!(split.edits.len(), 2);
+        assert_eq!(split.edits[0].replacement, "ভালো");
+        assert_eq!(split.continuation, "আমরা কাল যাব।");
+    }
+
+    #[test]
+    fn split_assist_rejects_rewrites_script_switches_and_no_ops() {
+        // Too many changed tokens: a rewrite, not a correction.
+        assert!(
+            split_assist("i went to the markt", "I visited the store today morning.").is_none()
+        );
+        // A token count change is never offered as a span correction.
+        assert!(split_assist("dont stop", "do not stop now.").is_none());
+        // Script switches need the phonetic path, not an AI rewrite.
+        assert!(split_assist("ami bhalo achhi", "আমি ভালো আছি।").is_none());
+        // No change at all.
+        assert!(split_assist("hello world", "hello world").is_none());
+        assert!(split_assist("hello", "   ").is_none());
+        // An overstated answer is rejected by the length cap.
+        assert!(split_assist("hello", &"word ".repeat(200)).is_none());
     }
 
     #[test]

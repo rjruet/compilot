@@ -1179,35 +1179,36 @@
                 <label class="toggle-row">
                   <input id="assistAi" type="checkbox" />
                   <span>
-                    <strong>Use AI for continuations, grammar and typos</strong>
+                    <strong>Use AI for corrections and continuations</strong>
                     <small>
-                      Off unless you turn it on. Learned words and phrases from your
-                      local profile paint immediately and stay the primary suggestion.
-                      When a local suggestion exists, AI streams its full-sentence draft
-                      into a visible secondary slot you can cycle to; when no local
-                      suggestion exists, AI supplies the primary continuation after the
-                      delay below. When on, it also checks grammar and typos after a
-                      longer pause and shows inline <code>[old → new]</code> fix chips
-                      only after local learned and deterministic fixes. The focused text
-                      and read-only context are sent to the model source selected below.
-                      A downloaded local model keeps it on this computer; a cloud key
-                      sends it to your endpoint. While a request runs, the AI caret
-                      icon shows a smooth busy indicator; typing and shortcuts are
-                      never blocked.
+                      Off unless you turn it on. Local learned words, fixes and
+                      continuations paint first and stay primary. After a pause,
+                      one bounded AI request fixes clear spelling, grammar and
+                      punctuation and returns a continuation for the corrected
+                      text: fixes appear first as <code>[old → new]</code> chips
+                      (local fixes are never replaced), and the continuation is
+                      previewed only once the line matches the corrected text.
+                      The focused text and read-only context are sent to the
+                      model source selected below. A local pack keeps it on this
+                      computer; a cloud key sends it to your endpoint. Typing
+                      cancels the request and shortcuts are never blocked; the AI
+                      caret icon shows a smooth busy indicator while it runs.
                     </small>
                   </span>
                 </label>
                 <label class="toggle-row">
                   <input id="assistParallelProofread" type="checkbox" />
                   <span>
-                    <strong>Run AI grammar and typo checks beside local fixes</strong>
+                    <strong>Run AI corrections beside local fixes</strong>
                     <small>
-                      Off by default. When on, automatic AI grammar/typo proofread
-                      still runs while local fixes are visible. Local fixes stay
-                      primary and are never replaced; AI only adds non-overlapping
-                      fix chips. Requests use a short bounded stream and stop as
-                      soon as the focused text changes. Incognito, sensitive fields
-                      and disabled apps still block every model call.
+                      Off by default. When on, the same combined correction and
+                      continuation pass may run while local fixes are visible.
+                      Local fixes stay primary and are never replaced; AI only
+                      adds non-overlapping fix chips and caches the continuation
+                      for the corrected line. The request runs on a background
+                      thread, never blocks or interrupts typing, and is dropped as
+                      soon as the focused text changes. Incognito, sensitive
+                      fields and disabled apps still block every model call.
                     </small>
                   </span>
                 </label>

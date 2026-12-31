@@ -59,9 +59,9 @@ const AI_MIN_INTERVAL: Duration = Duration::from_millis(150);
 /// ghost/proofread pass waits for a real pause before waking the model, and
 /// needs a longer pause before starting a cold model load. Explicit actions
 /// (Suggest now, caret menu, meaning lookup, translation) bypass these gates.
-const LOCAL_AI_IDLE_INSTANT: Duration = Duration::from_millis(350);
-const LOCAL_AI_IDLE_BALANCED: Duration = Duration::from_millis(600);
-const LOCAL_AI_IDLE_PAUSE: Duration = Duration::from_millis(1_500);
+const LOCAL_AI_IDLE_INSTANT: Duration = Duration::from_millis(250);
+const LOCAL_AI_IDLE_BALANCED: Duration = Duration::from_millis(400);
+const LOCAL_AI_IDLE_PAUSE: Duration = Duration::from_millis(900);
 const LOCAL_AI_COLD_IDLE: Duration = Duration::from_millis(1_600);
 const EXPLICIT_LOCAL_AI_WAIT: Duration = Duration::from_secs(20);
 /// Local Tier 0 ghost paint waits for a quiet line so keystrokes do not flash
@@ -80,10 +80,10 @@ const LEARN_IDLE: Duration = Duration::from_millis(700);
 /// A dedicated proofreading pass is slower than continuation and should not
 /// fire while the writer is mid-word. It is separate from the continuation
 /// delay and only runs when the explicit opt-in is enabled.
-const PROOFREAD_IDLE: Duration = Duration::from_millis(650);
-const PROOFREAD_MIN_INTERVAL: Duration = Duration::from_millis(1_200);
-/// Grammar/typo proofread is a single-line correction, not a rewrite. Keep its
-/// request short and cancellable so it can finish while the writer pauses.
+const PROOFREAD_IDLE: Duration = Duration::from_millis(350);
+const PROOFREAD_MIN_INTERVAL: Duration = Duration::from_millis(600);
+/// Ceiling for a single-line correction/continuation answer. The actual budget
+/// is sized to the input text (`proofread_token_budget`).
 const PROOFREAD_MAX_TOKENS: u32 = 512;
 const PROOFREAD_TIMEOUT_SECS: u64 = 5;
 const AI_MIN_CHARS: usize = 6;
@@ -125,9 +125,29 @@ const GHOST_SURFACE_GRACE: Duration = Duration::from_millis(700);
 const GHOST_SHORT: usize = 80;
 const GHOST_MEDIUM: usize = 480;
 const GHOST_LONG: usize = 900;
-/// A ghost is one short continuation. 96 tokens leaves room for a sentence
-/// while keeping the local model and the endpoint from generating a paragraph.
+/// A ghost is one correction-aware continuation. 512 tokens is only a safety
+/// ceiling; `ghost_token_budget` sizes each request to the echoed corrected
+/// line plus the writer's chosen continuation length.
 const GHOST_MAX_TOKENS: u32 = 512;
+
+/// Token budget for one correction-aware ghost answer: enough to restate the
+/// corrected line plus the chosen continuation length, never a paragraph.
+fn ghost_token_budget(base: &str, length: &str) -> u32 {
+    let continuation = match length {
+        "short" => 16,
+        "long" => 120,
+        _ => 40,
+    };
+    let echo = ((base.chars().count() + 2) / 3) as u32 + 16;
+    (echo + continuation).clamp(32, GHOST_MAX_TOKENS)
+}
+
+/// Budget for a proofread/assist answer: the echoed corrected line plus a
+/// small margin, bounded by `PROOFREAD_MAX_TOKENS`.
+fn proofread_token_budget(text: &str) -> u32 {
+    let echo = ((text.chars().count() + 2) / 3) as u32 + 32;
+    echo.clamp(96, PROOFREAD_MAX_TOKENS)
+}
 /// Ghost context is the current line plus the last sentence or two. Sending the
 /// whole 8k field adds prompt latency without improving a one-sentence
 /// continuation.
@@ -3400,18 +3420,20 @@ pub fn start(app: &AppHandle) {
                 if should_request_auto_ai(local_quiet, current_offer().is_some())
                     && !local_work_pending()
                 {
+                    // One correction-aware Assist request returns span fixes
+                    // and the continuation based on the corrected text.
                     maybe_ai(&handle, &field, ai_idle);
-                    maybe_proofread(&handle, &field, ai_idle);
                 } else {
-                    // Opt-in parallel proofread: local fixes stay primary, and
-                    // AI grammar/typo chips may run beside them without
-                    // replacing a local offer. Off by default (local-first).
+                    // Opt-in parallel AI pass: local fixes stay primary, while
+                    // the combined Assist answer may add non-overlapping AI fix
+                    // chips and cache the continuation for the corrected line.
+                    // It runs off the input path; typing cancels and drops it.
                     if !local_work_pending() && prefs(&handle).parallel_proofread {
-                        maybe_proofread(&handle, &field, ai_idle);
+                        maybe_ai(&handle, &field, ai_idle);
                     }
                     if current_offer().is_some() {
-                        // Local learned/dictionary suggestion won the snapshot;
-                        // wait for an explicit action or a local miss before AI.
+                        // Local learned/dictionary/fix suggestion won the
+                        // snapshot; wait for an explicit action or a local miss.
                         diag_update(|value| value.ai_state = "local-first".into());
                     } else if local_work_pending() {
                         diag_update(|value| value.ai_state = "local-resolving".into());
@@ -6411,14 +6433,18 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         });
         return;
     }
-    if !force && current_offer().is_some_and(|offer| ghost_text(&offer).1) {
-        // Keep an automatic local typo/grammar fix chip stable. An explicit
-        // Suggest-now press may still append a model alternate without
-        // replacing the fix primary.
+    let assist = prefs(app);
+    if !force
+        && !assist.parallel_proofread
+        && current_offer().is_some_and(|offer| ghost_text(&offer).1)
+    {
+        // Keep an automatic local typo/grammar fix chip stable. With the
+        // opt-in parallel pass, AI may add non-overlapping fix chips and cache
+        // the continuation for the corrected line. An explicit Suggest-now
+        // press may also append a model alternate without replacing the fix.
         diag_update(|value| value.ai_state = "paused-by-fix".into());
         return;
     }
-    let assist = prefs(app);
     if force {
         trace(format!(
             "maybe_ai force=true ai_on={} source={} incognito={}",
@@ -6583,6 +6609,7 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
         });
     }
 
+    let parallel = assist.parallel_proofread;
     let app = app.clone();
     let base = field.line.clone();
     let suffix = field.suffix.clone();
@@ -6685,7 +6712,7 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
                 set_ghost_phase(GhostPhase::Idle);
             }
         };
-        let Some(replacement) = result else {
+        let Some(raw) = result else {
             let cancelled = state().ai_cancel.load(Ordering::SeqCst);
             diag_update(|value| {
                 value.ai_state = if cancelled { "cancelled" } else { "failed" }.into();
@@ -6719,9 +6746,11 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
                 restore_local();
                 return;
             }
-            if !force && ghost_text(&current).1 {
+            if !force && !parallel && ghost_text(&current).1 {
                 // A local fix chip took the slot while an automatic model
-                // request was running. Explicit Suggest-now thinks.
+                // request was running. Explicit Suggest-now thinks; the opt-in
+                // parallel lane keeps local fixes primary and adds AI fixes
+                // only on non-overlapping spans.
                 diag_update(|value| value.ai_state = "paused-by-fix".into());
                 restore_local();
                 return;
@@ -6755,6 +6784,104 @@ fn maybe_ai_with(app: &AppHandle, field: &FocusedField, idle: Duration, force: b
             restore_local();
             return;
         }
+        let Some(analysis) = analyze_assist(&base, &raw) else {
+            trace("AI assist output rejected");
+            diag_update(|value| value.ai_state = "rejected".into());
+            restore_local();
+            return;
+        };
+        if !analysis.edits.is_empty() {
+            // Corrections stay exact span chips. The continuation was generated
+            // for the corrected text, so it is cached under that line's
+            // fingerprint and never previewed on the uncorrected line.
+            let mut fixes = Vec::new();
+            if allow_replace {
+                for edit in &analysis.edits {
+                    if edit.end > base.len()
+                        || edit.start >= edit.end
+                        || !base.is_char_boundary(edit.start)
+                        || !base.is_char_boundary(edit.end)
+                    {
+                        continue;
+                    }
+                    let mut replacement = String::with_capacity(
+                        base.len() - (edit.end - edit.start) + edit.replacement.len(),
+                    );
+                    replacement.push_str(&base[..edit.start]);
+                    replacement.push_str(&edit.replacement);
+                    replacement.push_str(&base[edit.end..]);
+                    if replacement != base {
+                        fixes.push(Offer {
+                            base: base.clone(),
+                            replacement,
+                            suffix: suffix.clone(),
+                            allow_replace,
+                            app_id: app_id.clone(),
+                            target,
+                            origin: OfferOrigin::AiFix,
+                        });
+                    }
+                }
+            }
+            if fixes.is_empty() {
+                diag_update(|value| value.ai_state = "rejected".into());
+                restore_local();
+                return;
+            }
+            if let Some(merged_corrected) = analysis.merged.as_ref() {
+                let corrected_fingerprint = ghost_fingerprint(
+                    &app_id,
+                    target,
+                    &analysis.corrected_base,
+                    &suffix,
+                    &reference,
+                    &length,
+                    &style,
+                );
+                let cached = Offer {
+                    base: analysis.corrected_base.clone(),
+                    replacement: merged_corrected.clone(),
+                    suffix: suffix.clone(),
+                    allow_replace,
+                    app_id: app_id.clone(),
+                    target,
+                    origin: OfferOrigin::Ai,
+                };
+                ghost_cache_put(corrected_fingerprint, &cached);
+            }
+            let shown = show_ai_fixes(&app, fixes, caret, font_px, font_style, dark);
+            if shown {
+                if force {
+                    let active_is_ai = state()
+                        .shown
+                        .lock()
+                        .ok()
+                        .and_then(|slot| {
+                            slot.as_ref().and_then(|current| {
+                                current.offers.get(current.index).map(|offer| {
+                                    matches!(offer.origin, OfferOrigin::Ai | OfferOrigin::AiFix)
+                                })
+                            })
+                        })
+                        .unwrap_or(true);
+                    if !active_is_ai {
+                        cycle(&app);
+                    }
+                }
+                set_ghost_phase(GhostPhase::AiReady);
+            } else {
+                restore_local();
+            }
+            diag_update(|value| {
+                value.ai_state = if shown { "ready-fixes" } else { "stale" }.into();
+            });
+            return;
+        }
+        let Some(replacement) = analysis.merged else {
+            diag_update(|value| value.ai_state = "rejected".into());
+            restore_local();
+            return;
+        };
         let offer = Offer {
             base,
             replacement,
@@ -6905,6 +7032,12 @@ fn proofread_offers(
 /// deterministic/learned correction is already pending (local-first hierarchy).
 /// The result is shown as inline `old → new` fix chips in the ghost overlay,
 /// never in the caret action popup.
+/// Legacy standalone proofreading pass (separate `AiAction::Grammar` request).
+///
+/// Automatic proofread now travels inside the combined `AiAction::Assist`
+/// answer handled by `maybe_ai_with`, so this lane no longer runs on its own.
+/// It stays for reference/tests until the separate opt-in lane is retired.
+#[allow(dead_code)]
 fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
     if !field.writable {
         diag_update(|value| value.proofread_state = "read-only".into());
@@ -7107,23 +7240,17 @@ fn maybe_proofread(app: &AppHandle, field: &FocusedField, idle: Duration) {
 }
 
 fn assist_instruction(length: &str, style: &str) -> String {
-    let base = match length {
-        "short" => {
-            "Continue Text naturally with at most five words in the language of the final segment. \
-Do not correct, rewrite, repeat, or explain anything already in Text. Context is reference only: \
-do not repeat or rewrite it. Text after the caret is read-only. Return only the continuation."
-        }
-        "long" => {
-            "Continue Text naturally with up to a short paragraph of two to four sentences in the language of the final segment. \
-Do not correct, rewrite, repeat, or explain anything already in Text. Context is reference only: \
-do not repeat or rewrite it. Text after the caret is read-only. Return only the continuation."
-        }
-        _ => {
-            "Continue Text naturally with at most one short sentence in the language of the final segment. \
-Do not correct, rewrite, repeat, or explain anything already in Text. Context is reference only: \
-do not repeat or rewrite it. Text after the caret is read-only. Return only the continuation."
-        }
+    let target = match length {
+        "short" => "at most five words",
+        "long" => "up to a short paragraph of two to four sentences",
+        _ => "at most one short sentence",
     };
+    let base = format!(
+        "Fix only clear spelling, grammar and punctuation errors in Text, keeping names, numbers, \
+URLs and mixed Bengali/English words unchanged. Then continue Text naturally with {target} in \
+the language of the final segment. Context is reference only: do not repeat or rewrite it. \
+Return only the complete corrected and continued Text, with no labels, quotes or commentary."
+    );
     let tone = match style {
         "professional" => " Use a professional, polished tone.",
         "friendly" => " Use a warm, friendly tone.",
@@ -8214,8 +8341,9 @@ pub(crate) fn run_proofread_ai(
                 "Local model is serving an explicit user action.".into(),
             ));
         }
+        let token_budget = proofread_token_budget(&request.text) as usize;
         let result = runtime
-            .run_streaming_with_limit(request, PROOFREAD_MAX_TOKENS as usize, &mut |_| {}, cancel)
+            .run_streaming_with_limit(request, token_budget, &mut |_| {}, cancel)
             .map_err(|error| ai::AiError::Upstream(format!("Local model: {error}")))?;
         let text = crate::local_model::clean_local_output(&result.text);
         if text.trim().is_empty() {
@@ -8238,7 +8366,9 @@ pub(crate) fn run_proofread_ai(
         return Err(ai::AiError::MissingKey);
     }
     let mut base_call = config.clone();
-    base_call.max_tokens = base_call.max_tokens.min(PROOFREAD_MAX_TOKENS);
+    base_call.max_tokens = base_call
+        .max_tokens
+        .min(proofread_token_budget(&request.text));
     base_call.timeout_secs = base_call.timeout_secs.min(PROOFREAD_TIMEOUT_SECS);
     let mut candidates = Vec::new();
     for model in ghost_model_chain(&config) {
@@ -8485,7 +8615,7 @@ fn run_ai(
         ));
     }
     let request = AiActionRequest {
-        action: AiAction::Continue,
+        action: AiAction::Assist,
         text: base.to_string(),
         context: (!reference.trim().is_empty()).then(|| reference.to_string()),
         instruction: Some(instruction),
@@ -8500,7 +8630,9 @@ fn run_ai(
             streamed.push_str(piece);
             on_piece(&streamed);
         };
-        let mut result = runtime.run_streaming_with_limit(&request, 64, &mut stream, cancel);
+        let local_tokens = ghost_token_budget(base, length);
+        let mut result =
+            runtime.run_streaming_with_limit(&request, local_tokens as usize, &mut stream, cancel);
         if force {
             // An explicit Suggest-now press can land while a short local
             // proofread still owns the single runtime slot. Wait boundedly for
@@ -8511,7 +8643,12 @@ fn run_ai(
                 && Instant::now() < deadline
             {
                 std::thread::sleep(Duration::from_millis(40));
-                result = runtime.run_streaming_with_limit(&request, 64, &mut stream, cancel);
+                result = runtime.run_streaming_with_limit(
+                    &request,
+                    local_tokens as usize,
+                    &mut stream,
+                    cancel,
+                );
             }
         }
         drop(stream);
@@ -8528,7 +8665,7 @@ fn run_ai(
                     if cleaned.trim().is_empty() {
                         return None;
                     }
-                    return merge_ai(base, &cleaned);
+                    return Some(cleaned);
                 }
                 let failure = classify_local_ghost_failure(&error);
                 match failure {
@@ -8555,7 +8692,7 @@ fn run_ai(
             result.text
         };
         let text = crate::local_model::clean_local_output(&text);
-        return merge_ai(base, &text);
+        return (!text.trim().is_empty()).then_some(text);
     }
     let mut config = crate::load_ai_config(app);
     if !config.enabled || config.active_model().trim().is_empty() {
@@ -8572,7 +8709,7 @@ fn run_ai(
         return None;
     }
     let mut base_call = config.clone();
-    base_call.max_tokens = base_call.max_tokens.min(GHOST_MAX_TOKENS);
+    base_call.max_tokens = base_call.max_tokens.min(ghost_token_budget(base, length));
     base_call.timeout_secs = base_call.timeout_secs.min(GHOST_TIMEOUT_SECS);
     let mut candidates = Vec::new();
     for model in ghost_model_chain(&config) {
@@ -8589,7 +8726,7 @@ fn run_ai(
     }
     let mut attempted = false;
     let mut counted = false;
-    let mut merged_result: Option<String> = None;
+    let mut raw_result: Option<String> = None;
     'models: for candidate in &candidates {
         if cancel.load(Ordering::SeqCst) {
             trace("AI request cancelled before send");
@@ -8691,14 +8828,14 @@ fn run_ai(
             trace("AI returned empty text; trying next model");
             continue 'models;
         }
-        if let Some(merged) = merge_ai(base, &text) {
+        if analyze_assist(base, &text).is_some() {
             clear_ai_ghost_block(candidate);
-            merged_result = Some(merged);
+            raw_result = Some(text);
             break 'models;
         }
         trace("AI output rejected; trying next model");
     }
-    let Some(result) = merged_result else {
+    let Some(result) = raw_result else {
         if !attempted {
             trace("AI ghost paused after a provider/auth/quota or reasoning-budget failure");
         }
@@ -8788,6 +8925,104 @@ fn merge_ai(base: &str, output: &str) -> Option<String> {
         return Some(ensure_sentence_punctuation(merged, continuation));
     }
     Some(merged)
+}
+
+/// Interpreted `AiAction::Assist` answer against the typed line.
+pub(crate) struct AssistAnalysis {
+    /// The typed line with only the accepted single-token corrections applied.
+    pub(crate) corrected_base: String,
+    /// Single-token, same-script corrections relative to the typed line.
+    edits: Vec<ProofEdit>,
+    /// Full replacement for `corrected_base` (corrections + continuation), or
+    /// `None` when the answer only corrected the text.
+    merged: Option<String>,
+    /// Display suffix after `corrected_base.trim_end()`; empty without a
+    /// continuation.
+    pub(crate) continuation: String,
+}
+
+fn merge_continuation(corrected_base: &str, continuation: &str) -> String {
+    let base_trim = corrected_base.trim_end();
+    let continuation = continuation.trim();
+    if continuation.is_empty() {
+        return base_trim.to_string();
+    }
+    let starts_punctuation = starts_with_attached_punctuation(continuation);
+    let separator = if base_trim.is_empty() || starts_punctuation {
+        ""
+    } else {
+        " "
+    };
+    let merged = format!("{base_trim}{separator}{continuation}");
+    if continuation.split_whitespace().count() >= 2 {
+        ensure_sentence_punctuation(merged, continuation)
+    } else {
+        merged
+    }
+}
+
+/// Turn one `AiAction::Assist` answer into explicit span corrections plus a
+/// continuation for the corrected text. Fail closed: an answer that cannot be
+/// aligned to single-token same-script edits is rejected (or, when it is a
+/// bare continuation from a model that ignored the echo instruction, handled
+/// by the legacy continuation merge).
+pub(crate) fn analyze_assist(base: &str, raw: &str) -> Option<AssistAnalysis> {
+    let text = raw.trim().trim_matches('"').trim();
+    if text.is_empty() {
+        return None;
+    }
+    if let Some(split) = lekhok_core::ai::split_assist(base, text) {
+        let corrected_trim = split.corrected_base.trim_end();
+        let merged_full = merge_continuation(&split.corrected_base, &split.continuation);
+        let merged = (merged_full != corrected_trim).then_some(merged_full.clone());
+        let continuation = merged_full
+            .strip_prefix(corrected_trim)
+            .map(str::to_string)
+            .unwrap_or_default();
+        let edits: Vec<ProofEdit> = split
+            .edits
+            .into_iter()
+            .map(|edit| ProofEdit {
+                start: edit.start,
+                end: edit.end,
+                replacement: edit.replacement,
+            })
+            .collect();
+        if edits.is_empty() && merged.is_none() {
+            return None;
+        }
+        return Some(AssistAnalysis {
+            corrected_base: split.corrected_base,
+            edits,
+            merged,
+            continuation,
+        });
+    }
+    // Backward-compatible fallback for models (especially small local packs)
+    // that ignore the echo instruction and return only the next words.
+    let merged = merge_ai(base, text)?;
+    // A reply that reuses the base vocabulary without matching the base token
+    // layout is an attempted correction/rewrite, not a bare continuation.
+    let word_key = |word: &str| -> String {
+        word.trim_matches(|ch: char| !ch.is_alphanumeric())
+            .to_lowercase()
+    };
+    let base_words: Vec<String> = base.split_whitespace().map(word_key).collect();
+    if text.split_whitespace().any(|word| {
+        base_words
+            .iter()
+            .any(|base_word| *base_word == word_key(word))
+    }) {
+        return None;
+    }
+    let prefix_chars = base.trim_end().chars().count();
+    let continuation: String = merged.chars().skip(prefix_chars).collect();
+    Some(AssistAnalysis {
+        corrected_base: base.to_string(),
+        edits: Vec::new(),
+        merged: Some(merged),
+        continuation,
+    })
 }
 
 /// Merge a continuation returned for the action popup's whole-field or
@@ -13276,27 +13511,27 @@ fn send_backspaces(_count: usize) -> Result<(), String> {
 mod tests {
     use super::{
         accepted_chunk_skip, accepted_line_guard, accepted_line_matches, ai_ghost_failure_duration,
-        ai_reference, assist_instruction, automatic_ai_reference, binding_id, bound_clipboard_text,
-        bound_menu_text, caret_icon_anchor, caret_instruction, caret_is_continuation,
-        caret_stuck_before_insert, change_label, changed_span_chars, clamp_continuation,
-        classify_field_text, clipboard_fallback_allowed, field_matches_pending,
+        ai_reference, analyze_assist, assist_instruction, automatic_ai_reference, binding_id,
+        bound_clipboard_text, bound_menu_text, caret_icon_anchor, caret_instruction,
+        caret_is_continuation, caret_stuck_before_insert, change_label, changed_span_chars,
+        clamp_continuation, classify_field_text, clipboard_fallback_allowed, field_matches_pending,
         finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
         ghost_fingerprint, ghost_mode_label, ghost_model_chain, ghost_paint_idle, ghost_text,
-        is_learnable_text, language_from_name, last_finished_sentence, layout_chip_boxes,
-        learning_candidate, learning_delta, line_without_linebreaks, local_accept_learning_text,
-        local_ai_delay, match_completion_case, menu_action_can_apply, menu_field_from_surface,
-        menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension, normalize_key_choice,
-        normalize_theme, offer_matches_line, preceding_value_context, prose_has_sensitive_data,
-        read_only_should_hide, replacement_plan, resolve_writable,
-        resolve_writable_with_active_edit, retain_non_overlapping_ai_fixes, same_offer_line,
-        sanitize_font_family, sanitize_font_weight, short_completion_probe, should_request_auto_ai,
-        should_start_auto_local_ai, should_stop_ai_fallback, shown_matches, style_for_app,
-        tail_chars, trailing_completion_prefix, AiOfferOutcome, BusyCounter, CaretSurface, Dpi,
-        ExplicitAiGuard, FocusedField, FontStyle, GhostMetrics, GhostPhase, KeyBinding, Offer,
-        OfferOrigin, PendingMenuAction, PendingMenuResult, Point, WritableEvidence,
-        ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES, DISMISS_KEY_CHOICES,
-        GHOST_GO_MODEL, MAX_LINE_CHARS, MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, RECT,
-        WORD_KEY_CHOICES,
+        ghost_token_budget, is_learnable_text, language_from_name, last_finished_sentence,
+        layout_chip_boxes, learning_candidate, learning_delta, line_without_linebreaks,
+        local_accept_learning_text, local_ai_delay, match_completion_case, menu_action_can_apply,
+        menu_field_from_surface, menu_target_lost, merge_ai, merge_ai_offer, merge_field_extension,
+        normalize_key_choice, normalize_theme, offer_matches_line, preceding_value_context,
+        proofread_token_budget, prose_has_sensitive_data, read_only_should_hide, replacement_plan,
+        resolve_writable, resolve_writable_with_active_edit, retain_non_overlapping_ai_fixes,
+        same_offer_line, sanitize_font_family, sanitize_font_weight, short_completion_probe,
+        should_request_auto_ai, should_start_auto_local_ai, should_stop_ai_fallback, shown_matches,
+        style_for_app, tail_chars, trailing_completion_prefix, AiOfferOutcome, BusyCounter,
+        CaretSurface, Dpi, ExplicitAiGuard, FocusedField, FontStyle, GhostMetrics, GhostPhase,
+        KeyBinding, Offer, OfferOrigin, PendingMenuAction, PendingMenuResult, Point,
+        WritableEvidence, ACCEPT_KEY_CHOICES, CLIPBOARD_MAX_CHARS, CYCLE_KEY_CHOICES,
+        DISMISS_KEY_CHOICES, GHOST_GO_MODEL, GHOST_MAX_TOKENS, MAX_LINE_CHARS,
+        MENU_FIELD_MAX_CHARS, MENU_RESULT_MAX_CHARS, PROOFREAD_MAX_TOKENS, RECT, WORD_KEY_CHOICES,
     };
     use lekhok_core::ai;
     use lekhok_core::{FieldKind, Language};
@@ -14082,6 +14317,98 @@ mod tests {
         assert!(assist_instruction("medium", "professional").contains("professional"));
         assert!(assist_instruction("medium", "friendly").contains("friendly"));
         assert!(!assist_instruction("medium", "neutral").contains("tone"));
+    }
+
+    #[test]
+    fn ghost_instruction_is_correction_aware_and_never_forbids_correction() {
+        let instruction = assist_instruction("short", "neutral");
+        assert!(instruction.contains("Fix only clear spelling, grammar and punctuation errors"));
+        assert!(instruction.contains("keeping names, numbers, URLs"));
+        assert!(instruction.contains("complete corrected and continued Text"));
+        assert!(!instruction.contains("Do not correct"));
+        // The automatic ghost uses the correction-aware Assist action.
+        let source = include_str!("assist.rs").replace("\r\n", "\n");
+        let run_ai = source
+            .split("fn run_ai(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn merge_ai(").next())
+            .expect("run_ai body");
+        assert!(run_ai.contains("action: AiAction::Assist"));
+        assert!(!run_ai.contains("action: AiAction::Continue"));
+        assert!(source.contains("let Some(analysis) = analyze_assist(&base, &raw)"));
+    }
+
+    #[test]
+    fn analyze_assist_returns_span_fixes_and_a_corrected_text_continuation() {
+        let analysis = analyze_assist(
+            "i went to the markt ",
+            "I went to the market. We can meet tomorrow.",
+        )
+        .expect("analysis");
+        assert_eq!(analysis.corrected_base, "I went to the market. ");
+        assert_eq!(analysis.edits.len(), 2);
+        assert_eq!(analysis.edits[1].replacement, "market.");
+        assert_eq!(
+            analysis.merged.as_deref(),
+            Some("I went to the market. We can meet tomorrow.")
+        );
+        assert_eq!(analysis.continuation, " We can meet tomorrow.");
+
+        // A continuation without terminal punctuation gets the same sentence
+        // punctuation the preview will show and Tab will insert.
+        let merged = analyze_assist("I will send", "I will send the file").expect("analysis");
+        assert_eq!(merged.merged.as_deref(), Some("I will send the file."));
+        assert_eq!(merged.continuation, " the file.");
+    }
+
+    #[test]
+    fn analyze_assist_accepts_pure_continuation_and_correction_only() {
+        let pure = analyze_assist("The report is", "The report is ready.").expect("pure");
+        assert!(pure.edits.is_empty());
+        assert_eq!(pure.corrected_base, "The report is");
+        assert_eq!(pure.merged.as_deref(), Some("The report is ready."));
+        assert_eq!(pure.continuation, " ready.");
+
+        // Correction only: no continuation offer, only the fix chip(s).
+        let fix_only = analyze_assist("I recieve teh note", "I receive the note").expect("fix");
+        assert_eq!(fix_only.edits.len(), 2);
+        assert_eq!(fix_only.corrected_base, "I receive the note");
+        assert!(fix_only.merged.is_none());
+        assert!(fix_only.continuation.is_empty());
+    }
+
+    #[test]
+    fn analyze_assist_falls_back_to_a_bare_continuation_and_rejects_rewrites() {
+        // Models that ignore the echo request still supply a usable continuation.
+        let bare = analyze_assist("The report is", "ready by Friday.").expect("bare");
+        assert!(bare.edits.is_empty());
+        assert_eq!(
+            bare.merged.as_deref(),
+            Some("The report is ready by Friday.")
+        );
+        assert_eq!(bare.continuation, " ready by Friday.");
+
+        // A full rewrite is refused; Tier 0 stays in charge.
+        assert!(analyze_assist("i went to the markt", "I visited the store today.").is_none());
+        // A token split that would misalign span edits is refused.
+        assert!(analyze_assist("dont stop", "do not stop now.").is_none());
+        assert!(analyze_assist("hello", "hello").is_none());
+    }
+
+    #[test]
+    fn assist_token_budgets_are_bounded_and_length_aware() {
+        let short = ghost_token_budget("The report is", "short");
+        let medium = ghost_token_budget("The report is", "medium");
+        let long = ghost_token_budget("The report is", "long");
+        assert!(short < medium && medium < long);
+        assert!(short >= 32 && long <= GHOST_MAX_TOKENS);
+        assert!(ghost_token_budget(&"word ".repeat(200), "long") <= GHOST_MAX_TOKENS);
+        assert_eq!(proofread_token_budget("The report is"), 96);
+        assert!(proofread_token_budget(&"a ".repeat(600)) <= PROOFREAD_MAX_TOKENS);
+        assert_eq!(
+            proofread_token_budget(&"a".repeat(4000)),
+            PROOFREAD_MAX_TOKENS
+        );
     }
 
     #[test]
@@ -15283,9 +15610,9 @@ mod tests {
 
     #[test]
     fn local_ai_and_ghost_gates_wait_for_quiet_and_cold_loads() {
-        assert_eq!(local_ai_delay("instant"), Duration::from_millis(350));
-        assert_eq!(local_ai_delay("balanced"), Duration::from_millis(600));
-        assert_eq!(local_ai_delay("pause"), Duration::from_millis(1500));
+        assert_eq!(local_ai_delay("instant"), Duration::from_millis(250));
+        assert_eq!(local_ai_delay("balanced"), Duration::from_millis(400));
+        assert_eq!(local_ai_delay("pause"), Duration::from_millis(900));
         assert_eq!(ghost_paint_idle("instant"), Duration::from_millis(40));
         assert_eq!(ghost_paint_idle("balanced"), Duration::from_millis(140));
         assert_eq!(ghost_paint_idle("pause"), Duration::from_millis(300));

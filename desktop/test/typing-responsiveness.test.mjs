@@ -56,7 +56,7 @@ test("composition, idle timers and AI checks cannot interrupt typing", () => {
   assert.match(main, /if \(inlineLocal\.length > 0 && !assistParallelProofread\.checked\) return;/);
   assert.match(main, /if \(editor\.value !== value \|\| document\.activeElement !== editor\) return;/);
   assert.match(main, /const INLINE_LOCAL_IDLE_MS = 80;/);
-  assert.match(main, /const INLINE_AI_IDLE_MS = 1800;/);
+  assert.match(main, /const INLINE_AI_IDLE_MS = 600;/);
   // Local timer callback must verify focus/hidden/composition before invoking.
   const scheduleInlineStart = main.indexOf("function scheduleInlineCheck");
   const scheduleInlineEnd = main.indexOf("async function runExplicitInline", scheduleInlineStart);

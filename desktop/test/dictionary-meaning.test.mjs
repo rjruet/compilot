@@ -385,8 +385,11 @@ test("local-first suggestions use learned data, local/shared dictionary, then wa
   assert.match(assistRust, /should_request_auto_ai\(local_quiet, current_offer\(\)\.is_some\(\)\)/);
   assert.match(
     assistRust,
-    /if should_request_auto_ai\(local_quiet, current_offer\(\)\.is_some\(\)\)\s*&&\s*!local_work_pending\(\)\s*\{[\s\S]*?maybe_ai\(&handle, &field, ai_idle\);[\s\S]*?maybe_proofread\(&handle, &field, ai_idle\);/,
+    /if should_request_auto_ai\(local_quiet, current_offer\(\)\.is_some\(\)\)\s*&&\s*!local_work_pending\(\)\s*\{[\s\S]*?maybe_ai\(&handle, &field, ai_idle\);[\s\S]*?\}\s*else\s*\{[\s\S]*?parallel_proofread[\s\S]*?maybe_ai\(&handle, &field, ai_idle\);/,
   );
+  // Automatic corrections now ride the single correction-aware Assist request;
+  // the legacy standalone proofread lane is no longer scheduled.
+  assert.doesNotMatch(assistRust, /maybe_proofread\(&handle/);
   assert.match(coreLexicon, /pub fn complete_prefix\(&self, prefix: &str, limit: usize\)/);
   assert.match(dictionary, /pub fn complete_local\(&self, prefix: &str, limit: usize\)/);
   assert.match(dictionary, /pub fn complete_shared\(&self, prefix: &str, limit: usize\)/);

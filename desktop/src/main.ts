@@ -672,8 +672,25 @@ let inlineAiBusy = false;
 let inlineAiPendingValue: string | null = null;
 let lastInlineAiValue = "";
 const INLINE_LOCAL_IDLE_MS = 80;
-const INLINE_AI_IDLE_MS = 1800;
+const INLINE_AI_IDLE_MS = 600;
 const TYPING_QUIET_MS = 70;
+
+interface InlineAiAssist {
+  corrected: string;
+  continuation: string;
+}
+
+// The last correction-aware AI answer for the focused tail. `prefix` is the
+// text before the tail. Its continuation is only previewed once the editor
+// matches `prefix + correctedTail` and no correction chips are pending, so the
+// preview can never disagree with what Tab inserts.
+let inlineAiAssistCache: {
+  prefix: string;
+  tail: string;
+  correctedTail: string;
+  continuation: string;
+} | null = null;
+let inlineAiGhost: { base: string; suffix: string } | null = null;
 
 // Phase 0 paint telemetry. Only keystroke-driven paints are sampled; an
 // occasional sample keeps the invoke overhead off the normal typing path.
@@ -5427,9 +5444,40 @@ function withGhostTrailingSpace(text: string): string {
   return /[\s.,!?;:।…)\]}"']$/u.test(text) ? text : `${text} `;
 }
 
+/** AI continuation ghost, only when the editor matches the corrected text and no correction chip is pending. */
+function aiContinuationSuffix(): string | null {
+  const ghost = inlineAiGhost;
+  if (!ghost) return null;
+  if (editor.value !== ghost.base) return null;
+  if (inlineCorrections.length > 0) return null;
+  const caret = editor.selectionStart;
+  if (caret !== editor.selectionEnd || caret !== editor.value.length) {
+    return null;
+  }
+  return ghost.suffix;
+}
+
+/**
+ * Recompute the AI continuation ghost from the last AI answer. The ghost is
+ * based on the corrected text: it appears only once the writer's line matches
+ * the corrected form and all correction chips have been accepted.
+ */
+function syncAiContinuationGhost(): void {
+  inlineAiGhost = null;
+  const cache = inlineAiAssistCache;
+  if (!cache || !cache.continuation.trim()) return;
+  if (inlineCorrections.length > 0) return;
+  const correctedValue = `${cache.prefix}${cache.correctedTail}`;
+  if (editor.value !== correctedValue) return;
+  const suffix = withGhostTrailingSpace(cache.continuation);
+  if (suffix.trim()) inlineAiGhost = { base: correctedValue, suffix };
+}
+
 function ghostSuffix(): string | null {
   const suggestion = currentSuggestion;
-  if (!suggestion) return null;
+  // Local suggestions always win; the correction-aware AI continuation is
+  // shown only when the local engine has no offer for the current text.
+  if (!suggestion) return aiContinuationSuffix();
   const value = editor.value;
   const caret = editor.selectionStart;
   if (caret !== editor.selectionEnd || caret !== value.length) {
@@ -5829,6 +5877,7 @@ function acceptInlineCorrection(target?: InlineCorrection): boolean {
   inlineAi = shift(inlineAi);
   inlineCorrections = shift(inlineCorrections);
   mergeInlineLists();
+  syncAiContinuationGhost();
   renderGhost();
   hideSuggestion();
   renderInlineChips();
@@ -5871,6 +5920,8 @@ async function runLocalInline(mode?: "grammar" | "typo"): Promise<void> {
     }
     inlineLocal = local;
     mergeInlineLists();
+    syncAiContinuationGhost();
+    renderGhost();
     renderInlineChips();
     if (mode === undefined) scheduleAutoAiInline(value);
   } catch {
@@ -6030,11 +6081,31 @@ function scheduleAutoAiInline(value: string): void {
   }, INLINE_AI_IDLE_MS);
 }
 
+/** Focused tail sent with the editor AI pass: bounded and aligned to a word. */
+function aiAssistTail(value: string): {
+  prefix: string;
+  tail: string;
+  offsetCp: number;
+} {
+  const cps = codePoints(value);
+  const maxTail = 320;
+  let start = Math.max(0, cps.length - maxTail);
+  while (start > 0 && !/\s/.test(cps[start] ?? "")) start -= 1;
+  return {
+    prefix: cps.slice(0, start).join(""),
+    tail: cps.slice(start).join(""),
+    offsetCp: start,
+  };
+}
+
 async function runAiInline(): Promise<void> {
   if (!inlineAiAllowed()) {
     inlineAi = [];
+    inlineAiAssistCache = null;
+    inlineAiGhost = null;
     mergeInlineLists();
     renderInlineChips();
+    renderGhost();
     return;
   }
   if (inlineLocal.length > 0 && !assistParallelProofread.checked) return;
@@ -6046,11 +6117,12 @@ async function runAiInline(): Promise<void> {
   if (value.trim().split(/\s+/).length < 2) return;
   const seq = ++inlineAiSeq;
   const local = aiSource.value === "lekhokmodel";
+  const tailInfo = aiAssistTail(value);
   inlineAiBusy = true;
   inlineAiPendingValue = value;
   try {
-    const corrected = await invoke<string>("inline_ai_grammar", {
-      text: value,
+    const result = await invoke<InlineAiAssist>("inline_ai_assist", {
+      text: tailInfo.tail,
       context: null,
       fieldKind: demoFieldKind,
       local,
@@ -6058,11 +6130,22 @@ async function runAiInline(): Promise<void> {
     if (seq !== inlineAiSeq || editor.value !== value) return;
     if (compositionActive || document.hidden) return;
     lastInlineAiValue = value;
+    inlineAiAssistCache = {
+      prefix: tailInfo.prefix,
+      tail: tailInfo.tail,
+      correctedTail: result.corrected,
+      continuation: result.continuation,
+    };
     const cps = codePoints(value);
-    inlineAi = alignCorrections(value, corrected).filter((fix) =>
-      validInlineSpan(fix, cps),
-    );
+    inlineAi = alignCorrections(tailInfo.tail, result.corrected)
+      .map((fix) => ({
+        ...fix,
+        start: fix.start + tailInfo.offsetCp,
+        end: fix.end + tailInfo.offsetCp,
+      }))
+      .filter((fix) => validInlineSpan(fix, cps));
     mergeInlineLists();
+    syncAiContinuationGhost();
     renderInlineChips();
   } catch {
     if (seq === inlineAiSeq && editor.value === value) {
@@ -6078,6 +6161,27 @@ async function runAiInline(): Promise<void> {
       }
     }
   }
+}
+
+/** Tab accepts the AI ghost exactly as previewed: append the shown suffix. */
+function acceptAiContinuation(suffix: string): void {
+  const value = editor.value;
+  const caret = editor.selectionStart;
+  if (!suffix || caret !== editor.selectionEnd || caret !== value.length) return;
+  editor.value = `${value}${suffix}`;
+  const nextCaret = editor.value.length;
+  editor.focus({ preventScroll: true });
+  editor.setSelectionRange(nextCaret, nextCaret);
+  if (nextCaret >= editor.value.length) {
+    editor.scrollTop = editor.scrollHeight;
+  }
+  inlineAiGhost = null;
+  inlineAiAssistCache = null;
+  lastInlineAiValue = "";
+  dismissSuggestionImmediately();
+  renderGhost();
+  scheduleInlineCheck();
+  scheduleRefresh(true);
 }
 
 function scheduleInlineCheck(): void {
@@ -6612,6 +6716,8 @@ function wireEvents(): void {
     }
     dismissSuggestionImmediately();
     clearInlineChips();
+    inlineAiGhost = null;
+    inlineAiAssistCache = null;
     inlineLocalSeq += 1;
     inlineAiSeq += 1;
     scheduleInlineCheck();
@@ -6709,6 +6815,12 @@ function wireEvents(): void {
       if (currentSuggestion) {
         event.preventDefault();
         void acceptSuggestion(false);
+        return;
+      }
+      const aiSuffix = aiContinuationSuffix();
+      if (aiSuffix) {
+        event.preventDefault();
+        acceptAiContinuation(aiSuffix);
       }
       return;
     }
@@ -6738,6 +6850,13 @@ function wireEvents(): void {
       if (currentSuggestion) {
         event.preventDefault();
         hideSuggestion();
+        return;
+      }
+      if (aiContinuationSuffix()) {
+        event.preventDefault();
+        inlineAiGhost = null;
+        inlineAiAssistCache = null;
+        renderGhost();
       }
       return;
     }
