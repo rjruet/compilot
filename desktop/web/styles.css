@@ -2706,6 +2706,36 @@ body[data-window="bar"] .suggestion:not([hidden]) ~ .bar-foot { display: none; }
   margin-bottom: 12px;
 }
 
+.setup-basic-jumps {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 10px 0 9px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--card);
+}
+
+.setup-basic-jumps .chip {
+  padding: 5px 10px;
+  font-size: 11px;
+}
+
+.settings-sheet .setup-step-panel[data-setup-step="basic"] {
+  display: contents;
+}
+
+.setup-basic-note {
+  margin: 0 0 4px;
+}
+
+.settings-sheet.setup-mode .settings-panel {
+  scroll-margin-top: 58px;
+}
+
 @media (max-width: 760px) {
   .setup-option-grid {
     grid-template-columns: 1fr;
