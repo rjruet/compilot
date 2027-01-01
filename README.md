@@ -632,13 +632,16 @@ repository:
     কো, `g` `f` → আ, and `Shift` gives the second letter. A pre-base sign binds
     to the consonant that follows it, so **ভালবাসি হয়েছে** stays correct even
     mid-word.
-  - **UniBijoy Old** — the historical four-layer board: consonant first
-    (`j` `d` → কি), the original digit/o-kar positions, and **AltGr** (right Alt:
-    tap toggles one-shot, hold applies while held) for the independent vowels.
-    AltGr is defined on `a, s, d, f, x, c`; AltGr+Shift on `s, d, f, x, c`
-    (undefined AltGr layers are refused rather than silently dropped). Pre-base
-    vowels, conjuncts, reph/phalas and Backspace recomposition use the same pure
-    Rust composer.
+  - **UniBijoy Old** — the historical four-layer board with the original
+    UniBijoy chart (`q` → ং/ঙ, `\` → ৱ/ৰ, digit/o-kar positions including
+    `x` → ো/ৌ) and the same sign-first pre-base binding as UniBijoy
+    (`d` `j` → কি, and sign-first words such as **খুজছিলাম** stay correct;
+    a trailing sign still attaches to the open consonant). **AltGr** (right Alt:
+    tap toggles one-shot, hold applies while held) carries the independent
+    vowels on `a, s, d, f, x, c`; AltGr+Shift on `s, d, f, x, c` (undefined
+    AltGr layers are refused rather than silently dropped). Pre-base vowels,
+    conjuncts, reph/phalas and Backspace recomposition use the same pure Rust
+    composer.
 
   All run entirely on-device. For direct typing in other apps, open the
   app-owned **Lekhok Keyboard** from the main toolbar, the floating bar, or the
@@ -1220,10 +1223,10 @@ repository:
   recorded.
 - **Bengali at the caret.** With বাংলা selected, a Latin line is treated as
   Bengali being spelled out, not as English prose, and the chosen board applies
-  (**Avro**, sign-first **UniBijoy**, or consonant-first **UniBijoy Old**). When
-  a word is finished with a space, the overlay offers a single **Tab to fix**
-  key that replaces that word with its Bengali spelling — `tomar ` → তোমার,
-  `dj` → কি under UniBijoy, or `jd` → কি under UniBijoy Old.
+  (**Avro**, or the sign-first positional **UniBijoy** / **UniBijoy Old**
+  boards). When a word is finished with a space, the overlay offers a single
+  **Tab to fix** key that replaces that word with its Bengali spelling —
+  `tomar ` → তোমার, `dj` → কি under UniBijoy or UniBijoy Old.
   Transliteration is never drawn after the caret, in any app: only the finished
   Bengali word is ever typed, so the focus point never shows Latin ghost text.
   English completions and the AI pass are skipped for a Latin line in this mode.

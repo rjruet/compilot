@@ -8257,8 +8257,12 @@ mod shortcut_tests {
             "ভালবাসি"
         );
         assert_eq!(
-            desktop_bengali_render(keys("iWcYc"), "unibijoy_old".into()),
+            desktop_bengali_render(keys("icWcY"), "unibijoy_old".into()),
             "হয়েছে"
+        );
+        assert_eq!(
+            desktop_bengali_render(keys("JsudYVfm"), "unibijoy_old".into()),
+            "খুজছিলাম"
         );
         assert_eq!(
             desktop_bengali_render(
