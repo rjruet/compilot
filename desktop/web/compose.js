@@ -10,6 +10,7 @@ const KNOWN_THEMES = new Set([
 const FALLBACK_FAMILY = '"Segoe UI Variable", "Segoe UI", "Noto Sans Bengali", system-ui, sans-serif';
 const card = document.getElementById("composeCard");
 const composeText = document.getElementById("composeText");
+const composeBoard = document.getElementById("composeBoard");
 function applyTheme(theme) {
     if (typeof theme === "string" && KNOWN_THEMES.has(theme)) {
         document.documentElement.dataset.theme = theme;
@@ -18,6 +19,10 @@ function applyTheme(theme) {
 function clearComposition() {
     if (composeText)
         composeText.textContent = "";
+    if (composeBoard) {
+        composeBoard.textContent = "";
+        composeBoard.hidden = true;
+    }
     if (card)
         card.classList.remove("italic");
     document.body.classList.remove("align-right");
@@ -33,6 +38,11 @@ function applyPayload(payload) {
     applyTheme(payload.theme);
     if (composeText)
         composeText.textContent = payload.text;
+    if (composeBoard) {
+        const board = typeof payload.board === "string" ? payload.board.trim() : "";
+        composeBoard.textContent = board;
+        composeBoard.hidden = board.length === 0;
+    }
     if (card) {
         card.classList.toggle("italic", Boolean(payload.italic));
     }

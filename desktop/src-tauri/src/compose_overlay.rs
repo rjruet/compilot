@@ -185,9 +185,16 @@ fn ensure_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
     app.get_webview_window("lekhok-compose")
 }
 
-fn payload_for(text: &str, theme: &str, style: &PlacementStyle, visible: bool) -> Value {
+fn payload_for(
+    text: &str,
+    board: Option<&str>,
+    theme: &str,
+    style: &PlacementStyle,
+    visible: bool,
+) -> Value {
     serde_json::json!({
         "text": text,
+        "board": board.unwrap_or(""),
         "theme": theme,
         "fontPx": style.font_px,
         "fontFamily": style.font_family,
@@ -249,7 +256,7 @@ fn style_from_geometry(geometry: &ComposeCaretGeometry) -> PlacementStyle {
 
 /// Update the live composition preview. Empty text hides the overlay; non-empty
 /// text shows it at the caret on first use and then updates only the text.
-pub(crate) fn preview(app: &tauri::AppHandle, text: &str) {
+pub(crate) fn preview(app: &tauri::AppHandle, text: &str, board: Option<&str>) {
     if text.is_empty() {
         hide(app);
         return;
@@ -264,7 +271,7 @@ pub(crate) fn preview(app: &tauri::AppHandle, text: &str) {
             Some(window) => window,
             None => return,
         };
-        let payload = payload_for(text, &theme, &style, true);
+        let payload = payload_for(text, board, &theme, &style, true);
         if let Ok(mut slot) = LAST_PAYLOAD.lock() {
             *slot = Some(payload.clone());
         }
@@ -295,7 +302,7 @@ pub(crate) fn preview(app: &tauri::AppHandle, text: &str) {
     let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
     let mut style = style_from_geometry(&geometry);
     style.align_right = align_right;
-    let payload = payload_for(text, &theme, &style, true);
+    let payload = payload_for(text, board, &theme, &style, true);
     if let Ok(mut slot) = LAST_PAYLOAD.lock() {
         *slot = Some(payload.clone());
     }

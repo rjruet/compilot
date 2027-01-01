@@ -44,6 +44,7 @@
           <div class="editor-card">
             <div class="editor-head">
               <span class="eyebrow">Prediction playground</span>
+              <span class="auto-badge" id="autoLayoutBadge" role="status" aria-live="polite" hidden></span>
               <div class="hints">
                 <kbd>Tab</kbd> fix chip / accept
                 <kbd>→</kbd> one word
@@ -590,6 +591,19 @@
                   </label>
                 </div>
                 <label class="toggle-row">
+                  <input id="autoLayoutEnabled" type="checkbox" />
+                  <span>
+                    <strong>Auto layout</strong>
+                    <small>
+                      Detect English, Avro, UniBijoy and UniBijoy Old from the
+                      typed keys. Shows the detected board and preview before
+                      Space/Enter/Tab commits. Runs only in memory on this PC;
+                      external apps use the temporary Auto-layout hook while a
+                      Lekhok surface is visible (policy B.3).
+                    </small>
+                  </span>
+                </label>
+                <label class="toggle-row">
                   <input id="phoneticTyping" type="checkbox" />
                   <span>
                     <strong>Type Bengali phonetically</strong>
@@ -609,9 +623,10 @@
                       How Latin keys become Bengali. <strong>UniBijoy</strong> types
                       the vowel sign first (<kbd>d</kbd> <kbd>j</kbd> →
                       <strong lang="bn">কি</strong>). <strong>UniBijoy Old</strong>
-                      is the historical four-layer board: type the consonant first
-                      (<kbd>j</kbd> <kbd>d</kbd> → <strong lang="bn">কি</strong>)
-                      and use <kbd>AltGr</kbd> for independent vowels.
+                      is the historical four-layer board with the original chart
+                      and <kbd>AltGr</kbd> for independent vowels; it also binds
+                      pre-base signs to the following consonant
+                      (<kbd>d</kbd> <kbd>j</kbd> → <strong lang="bn">কি</strong>).
                       <strong>Avro</strong> is phonetic (<kbd>ami</kbd> →
                       <strong lang="bn">আমি</strong>).
                     </small>

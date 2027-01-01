@@ -1,4 +1,9 @@
-type KeyboardLayout = "english" | "avro" | "unibijoy" | "unibijoy_old";
+type KeyboardLayout =
+  | "english"
+  | "avro"
+  | "unibijoy"
+  | "unibijoy_old"
+  | "auto";
 type BijoyKey = [string, boolean, boolean];
 interface Bridge {
   core: {
@@ -15,7 +20,17 @@ interface KeyboardSettings {
   theme?: string;
   suggestionLanguage?: string;
   bengaliInput?: string;
+  autoLayout?: boolean;
   assistIncognito?: boolean;
+}
+interface AutoLayoutResult {
+  board: string;
+  boardLabel: string;
+  preview: string;
+  confidence: string;
+  ambiguous: boolean;
+  badge: string;
+  wordLen: number;
 }
 interface LayoutKey {
   normal: string;
@@ -34,6 +49,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 
 const preview = document.getElementById("keyboardPreview") as HTMLDivElement;
 const statusEl = document.getElementById("keyboardStatus") as HTMLSpanElement;
+const boardEl = document.getElementById("keyboardBoard") as HTMLSpanElement;
 const keysEl = document.getElementById("keyboardKeys") as HTMLDivElement;
 const closeButton = document.getElementById("keyboardClose") as HTMLButtonElement;
 const layoutButtons = Array.from(
@@ -70,6 +86,21 @@ let layoutRows = new Map<string, LayoutKey>();
 let previewSeq = 0;
 let incognito = false;
 const keyButtons = new Map<string, HTMLButtonElement>();
+const AUTO_MAX_STROKES = 256;
+let autoKeys: [string, boolean, boolean][] = [];
+let autoSession: string | null = null;
+let autoBoard = "english";
+let autoRowsScheme = "none";
+let autoAcceptedBadge = "";
+
+function setBoardBadge(text: string): void {
+  boardEl.textContent = text;
+  boardEl.hidden = text.length === 0;
+}
+
+function autoIdleBadge(): string {
+  return autoAcceptedBadge || "Auto layout";
+}
 
 function layoutLabel(value: KeyboardLayout): string {
   switch (value) {
@@ -81,17 +112,23 @@ function layoutLabel(value: KeyboardLayout): string {
       return "UniBijoy";
     case "unibijoy_old":
       return "UniBijoy Old";
+    case "auto":
+      return "Auto layout";
   }
 }
 
 function readyStatus(): string {
   const privacy = incognito ? " \u00b7 Incognito (nothing saved)" : "";
+  if (layout === "auto") {
+    return `Auto layout \u00b7 detected board and preview commit together${privacy}.`;
+  }
   return `${layoutLabel(layout)} layout \u00b7 click a text app, then use these keys${privacy}.`;
 }
 
 function previewPlaceholder(): string {
   if (layout === "english") return "English keys type directly into the focused app";
   if (layout === "avro") return "Compose an Avro word\u2026";
+  if (layout === "auto") return "Auto layout: type keys to detect the board\u2026";
   return "Compose a Bengali word\u2026";
 }
 
@@ -106,15 +143,33 @@ function shiftedKey(key: string): string {
 }
 
 function isLayout(value: string): value is KeyboardLayout {
-  return value === "english" || value === "avro" || value === "unibijoy" || value === "unibijoy_old";
+  return (
+    value === "english" ||
+    value === "avro" ||
+    value === "unibijoy" ||
+    value === "unibijoy_old" ||
+    value === "auto"
+  );
 }
 
 function isBengaliLayout(): boolean {
-  return layout === "unibijoy" || layout === "unibijoy_old";
+  return (
+    layout === "unibijoy" ||
+    layout === "unibijoy_old" ||
+    (layout === "auto" &&
+      (autoBoard === "unibijoy" || autoBoard === "unibijoy_old"))
+  );
 }
 
 function isOldLayout(): boolean {
-  return layout === "unibijoy_old";
+  return (
+    layout === "unibijoy_old" ||
+    (layout === "auto" && autoBoard === "unibijoy_old")
+  );
+}
+
+function canUseAltGr(): boolean {
+  return layout === "unibijoy_old" || layout === "auto";
 }
 
 function updateLayoutButtons(): void {
@@ -153,7 +208,7 @@ function updateKeyLabels(): void {
       }
       if (key === "AltGr") {
         button.setAttribute("aria-pressed", String(altgr));
-        button.hidden = !isOldLayout();
+        button.hidden = !canUseAltGr();
       }
     }
   }
@@ -170,17 +225,115 @@ function clearBuffer(): void {
   previewSeq += 1;
   latin = "";
   bijoyKeys = [];
+  autoKeys = [];
+  autoSession = null;
+  autoAcceptedBadge = "";
   shift = false;
   altgr = false;
+  if (layout === "auto") {
+    autoBoard = "english";
+    autoRowsScheme = "none";
+    layoutRows.clear();
+    setBoardBadge("Auto layout");
+  } else {
+    setBoardBadge("");
+  }
   preview.textContent = "";
   preview.dataset.placeholder = previewPlaceholder();
   updateKeyLabels();
 }
 
+async function syncAutoRows(): Promise<void> {
+  const target =
+    autoBoard === "unibijoy" || autoBoard === "unibijoy_old"
+      ? autoBoard
+      : "none";
+  if (autoRowsScheme === target) return;
+  autoRowsScheme = target;
+  if (target === "none") {
+    layoutRows.clear();
+    updateKeyLabels();
+    return;
+  }
+  try {
+    const rows = await call<[string, string, string, string, string][]>(
+      "desktop_bengali_layout",
+      { scheme: target },
+    );
+    if (autoRowsScheme !== target) return;
+    layoutRows = new Map(
+      rows.map(([key, normal, shiftLabel, altgrLabel, altgrShiftLabel]) => [
+        key,
+        {
+          normal,
+          shift: shiftLabel,
+          altgr: altgrLabel,
+          altgrShift: altgrShiftLabel,
+        },
+      ]),
+    );
+    updateKeyLabels();
+  } catch {
+    /* keep raw US labels if the layout table is unavailable */
+  }
+}
+
+async function autoSnapshot(): Promise<AutoLayoutResult | null> {
+  try {
+    return await call<AutoLayoutResult>("desktop_auto_layout", {
+      keys: autoKeys,
+      session: autoSession,
+    });
+  } catch (error) {
+    setStatus(String(error), true);
+    return null;
+  }
+}
+
+async function updateAutoPreview(): Promise<void> {
+  const seq = ++previewSeq;
+  if (autoKeys.length === 0) {
+    preview.textContent = "";
+    setBoardBadge(autoIdleBadge());
+    setStatus(readyStatus());
+    await syncAutoRows();
+    return;
+  }
+  const result = await autoSnapshot();
+  if (!result || seq !== previewSeq) return;
+  preview.textContent = result.preview;
+  autoBoard = result.board;
+  setBoardBadge(result.badge || "Auto layout");
+  setStatus(result.badge ? result.badge : readyStatus());
+  await syncAutoRows();
+}
+
+async function commitAutoBuffer(delimiter = ""): Promise<boolean> {
+  if (autoKeys.length === 0) {
+    if (delimiter) return await sendText(delimiter);
+    return true;
+  }
+  const result = await autoSnapshot();
+  if (!result) return false;
+  const text = result.preview + delimiter;
+  if (result.preview || delimiter) {
+    if (!(await sendText(text))) return false;
+  }
+  autoKeys = [];
+  autoSession = result.board;
+  autoAcceptedBadge = result.badge;
+  preview.textContent = "";
+  preview.dataset.placeholder = previewPlaceholder();
+  setBoardBadge(result.badge || "Auto layout");
+  setStatus(result.badge ? result.badge : readyStatus());
+  await syncAutoRows();
+  return true;
+}
+
 async function updatePreview(): Promise<void> {
   const seq = ++previewSeq;
   preview.dataset.placeholder = previewPlaceholder();
-  if (layout === "english") {
+  if (layout === "english" || layout === "auto") {
     preview.textContent = "";
     return;
   }
@@ -210,7 +363,11 @@ async function sendText(text: string): Promise<boolean> {
   if (!text) return true;
   try {
     await call("keyboard_insert_text", { text });
-    setStatus(`${layoutLabel(layout)} layout \u00b7 typing to focused app`);
+    setStatus(
+      layout === "auto"
+        ? "Auto layout \u00b7 typing to focused app"
+        : `${layoutLabel(layout)} layout \u00b7 typing to focused app`,
+    );
     return true;
   } catch (error) {
     setStatus(String(error), true);
@@ -301,6 +458,15 @@ async function commitBuffer(): Promise<boolean> {
 }
 
 async function onBackspace(): Promise<void> {
+  if (layout === "auto") {
+    if (autoKeys.length) {
+      autoKeys.pop();
+      await updateAutoPreview();
+    } else {
+      await sendKey("Backspace");
+    }
+    return;
+  }
   if (layout === "english") {
     await sendKey("Backspace");
     return;
@@ -330,7 +496,7 @@ async function onKey(key: string): Promise<void> {
     return;
   }
   if (key === "AltGr") {
-    if (!isOldLayout()) return;
+    if (!canUseAltGr()) return;
     altgr = !altgr;
     updateKeyLabels();
     setStatus(
@@ -347,12 +513,30 @@ async function onKey(key: string): Promise<void> {
   }
   if (key === "Space") {
     resetModifiers();
-    await commitDelimiter(" ");
+    if (layout === "auto") {
+      await commitAutoBuffer(" ");
+    } else {
+      await commitDelimiter(" ");
+    }
     return;
   }
   if (key === "Enter" || key === "Tab") {
     resetModifiers();
+    if (layout === "auto") {
+      if (await commitAutoBuffer()) await sendKey(key);
+      return;
+    }
     if (await commitBuffer()) await sendKey(key);
+    return;
+  }
+  if (layout === "auto") {
+    const altgrActive = altgr;
+    if (autoKeys.length >= AUTO_MAX_STROKES) {
+      if (!(await commitAutoBuffer())) return;
+    }
+    autoKeys.push([key, shift, altgrActive]);
+    resetModifiers();
+    await updateAutoPreview();
     return;
   }
   if (layout === "english") {
@@ -463,6 +647,7 @@ async function refreshSettings(): Promise<KeyboardSettings> {
 
 /** The app-wide writing language/Bengali board is the one keyboard layout. */
 function layoutFromSettings(settings: KeyboardSettings): KeyboardLayout {
+  if (settings.autoLayout) return "auto";
   if (settings.suggestionLanguage === "bengali") {
     if (settings.bengaliInput === "unibijoy") return "unibijoy";
     if (settings.bengaliInput === "unibijoy_old") return "unibijoy_old";
@@ -481,6 +666,8 @@ function layoutSettingValue(value: KeyboardLayout): string {
       return "bengali:unibijoy";
     case "unibijoy_old":
       return "bengali:unibijoy_old";
+    case "auto":
+      return "auto-layout";
   }
 }
 
@@ -489,11 +676,18 @@ async function applyLayout(next: KeyboardLayout): Promise<void> {
   layout = next;
   layoutRows.clear();
   clearBuffer();
-  await loadLayoutRows();
+  if (layout !== "auto") await loadLayoutRows();
   updateLayoutButtons();
   updateKeyLabels();
   setStatus(readyStatus());
-  await updatePreview();
+  if (layout === "auto") {
+    preview.textContent = "";
+    preview.dataset.placeholder = previewPlaceholder();
+    setBoardBadge("Auto layout");
+  } else {
+    setBoardBadge("");
+    await updatePreview();
+  }
 }
 
 async function syncLayoutFromSettings(
@@ -538,21 +732,42 @@ function listenBridgeEvents(): void {
   void bridge.event.listen("lekhok-keyboard-show", resync);
   void bridge.event.listen("lekhok-language", resync);
   void bridge.event.listen("lekhok-bengali-layout", resync);
+  void bridge.event.listen("lekhok-auto-layout", resync);
   void bridge.event.listen<{
     preview?: string;
+    board?: string;
     message?: string;
     error?: boolean;
   }>("lekhok-keyboard-physical", (message) => {
     const payload = message.payload;
     if (!payload || typeof payload.preview !== "string") return;
+    // `keyboard_physical_reset` emits an empty preview when an on-screen key
+    // starts; do not let that reset clear the local buffer or cancel its
+    // pending preview request.
+    if (
+      payload.preview === "" &&
+      (latin.length > 0 || bijoyKeys.length > 0 || autoKeys.length > 0)
+    ) {
+      return;
+    }
     previewSeq += 1;
     latin = "";
     bijoyKeys = [];
+    autoKeys = [];
     shift = false;
     altgr = false;
     preview.dataset.placeholder = previewPlaceholder();
     preview.textContent = payload.preview;
-    if (typeof payload.message === "string" && payload.message) {
+    if (layout === "auto") {
+      setBoardBadge(
+        typeof payload.board === "string" && payload.board
+          ? payload.board
+          : autoIdleBadge(),
+      );
+    }
+    if (typeof payload.board === "string" && payload.board) {
+      setStatus(payload.board, Boolean(payload.error));
+    } else if (typeof payload.message === "string" && payload.message) {
       setStatus(payload.message, Boolean(payload.error));
     }
   });
