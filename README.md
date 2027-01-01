@@ -648,13 +648,17 @@ repository:
   need to open the on-screen keyboard window. Physical Bengali typing uses a
   temporary `WH_KEYBOARD_LL` hook (`keyboard_input.rs`, policy exception B.2)
   that converts words through the same shared Rust tables (`translit.rs`,
-  `layout.rs`, `layout::old`), shows live composition in the floating bar and
-  keyboard preview, and commits Bengali plus the delimiter through explicit
-  `SendInput` on Space/punctuation/Enter/Tab. Right Alt toggles the UniBijoy Old
-  AltGr layer; Backspace edits the compose buffer; Ctrl/Alt/Win shortcuts,
-  own-app keys, and navigation keys pass through. The hook exists only while a
-  Bengali layout is active with a visible Lekhok surface, ignores injected
-  events, never logs/persists/learns key content, and is removed when
+  `layout.rs`, `layout::old`), shows live composition at the focused caret in a
+  small, non-activating, click-through, theme-aware compose overlay
+  (`lekhok-compose`, with the floating bar and keyboard preview as fallback),
+  and commits Bengali plus the delimiter through explicit `SendInput` on
+  Space/punctuation/Enter/Tab. The overlay updates on every physical keystroke
+  and Backspace, hides when the composition clears or commits, and clears
+  without committing if the target app, focus, caret, privacy gate or layout
+  changes. Right Alt toggles the UniBijoy Old AltGr layer; Ctrl/Alt/Win
+  shortcuts, own-app keys, and navigation keys pass through. The hook exists
+  only while a Bengali layout is active with a visible Lekhok surface, ignores
+  injected events, never logs/persists/learns key content, and is removed when
   English/Auto is selected, all surfaces hide to the tray, or the app quits.
   The phonetic fix chip runs only on the Avro board, never on positional
   UniBijoy/UniBijoy Old. English sends each key directly; Avro and UniBijoy render

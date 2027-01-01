@@ -11546,6 +11546,164 @@ fn foreground_hwnd() -> Option<isize> {
 }
 
 #[cfg(windows)]
+/// Geometry/font metadata for the caret-anchored physical-key compose preview.
+/// This intentionally reads no field text; it only queries the focused caret
+/// rectangle and host font attributes under the shared UIA lock.
+#[derive(Clone, Debug)]
+pub(crate) struct ComposeCaretGeometry {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub font_px: f64,
+    pub font_family: String,
+    pub font_weight: u32,
+    pub italic: bool,
+    pub scale: f64,
+}
+
+pub(crate) fn compose_work_area(
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+) -> Option<(i32, i32, i32, i32)> {
+    display_work_area((left + right) / 2, (top + bottom) / 2)
+}
+
+#[cfg(windows)]
+pub(crate) fn compose_caret_geometry(app: &AppHandle) -> Option<ComposeCaretGeometry> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationTextPattern, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
+        UIA_TextPatternId,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO,
+    };
+
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground.0.is_null() {
+        return None;
+    }
+    let mut foreground_pid_value = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(foreground, Some(&mut foreground_pid_value));
+    }
+    if foreground_pid_value == 0 || foreground_pid_value == std::process::id() {
+        return None;
+    }
+    let app_id = process_name(foreground_pid_value).unwrap_or_default();
+    if app_id.is_empty()
+        || app_disabled(app, &app_id)
+        || PrivacyPolicy::default().app_blocked(Some(&app_id))
+    {
+        return None;
+    }
+
+    let _guard = lock_uia_access();
+    let automation = automation()?;
+    let element = unsafe { automation.GetFocusedElement() }.ok()?;
+    let pid = unsafe { element.CurrentProcessId().ok()? } as u32;
+    if pid == std::process::id() {
+        return None;
+    }
+    if unsafe { element.CurrentIsPassword().ok() }
+        .map(|value| value.as_bool())
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let class_name = unsafe {
+        element
+            .CurrentClassName()
+            .map(|value| value.to_string())
+            .unwrap_or_default()
+    };
+    let mut rect_value: Option<RECT> = None;
+    let mut font_style = FontStyle {
+        family: String::new(),
+        weight: 400,
+        italic: false,
+        underline: false,
+        line_height_px: 0.0,
+    };
+    let mut font_px_hint = None;
+    if let Ok(pattern) =
+        unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
+    {
+        if let Ok(selection) = unsafe { pattern.GetSelection() } {
+            if unsafe { selection.Length() }.ok().unwrap_or(0) >= 1 {
+                if let Ok(caret) = unsafe { selection.GetElement(0) } {
+                    let collapsed = unsafe {
+                        caret.CompareEndpoints(
+                            TextPatternRangeEndpoint_Start,
+                            &caret,
+                            TextPatternRangeEndpoint_End,
+                        )
+                    }
+                    .ok()
+                    .unwrap_or(1)
+                        == 0;
+                    if collapsed {
+                        rect_value = unsafe { caret_range_rect(&caret) };
+                        let (style, px) = caret_font_style(&caret, &app_id, &class_name);
+                        font_style = style;
+                        font_px_hint = px;
+                    }
+                }
+            }
+        }
+    }
+    let rect = rect_value.or_else(|| unsafe {
+        let thread = GetWindowThreadProcessId(foreground, None);
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        if GetGUIThreadInfo(thread, &mut info).is_err() || info.hwndCaret.0.is_null() {
+            return None;
+        }
+        let caret_height = (info.rcCaret.bottom - info.rcCaret.top).max(12);
+        let mut point = POINT {
+            x: info.rcCaret.left,
+            y: info.rcCaret.bottom,
+        };
+        if !ClientToScreen(info.hwndCaret, &mut point).as_bool() {
+            return None;
+        }
+        Some(RECT {
+            left: point.x,
+            top: point.y - caret_height,
+            right: point.x,
+            bottom: point.y,
+        })
+    })?;
+    let width = rect.right - rect.left;
+    let height = rect.bottom - rect.top;
+    if !(4..=80).contains(&height) || width > 80 {
+        return None;
+    }
+    let (fallback_px, _) = text_metrics(rect);
+    Some(ComposeCaretGeometry {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        font_px: font_px_hint.unwrap_or(fallback_px).clamp(10.0, 48.0),
+        font_family: sanitize_font_family(&font_style.family),
+        font_weight: font_style.weight,
+        italic: font_style.italic,
+        scale: rect_scale(Some(rect)),
+    })
+}
+
+#[cfg(not(windows))]
+pub(crate) fn compose_caret_geometry(_app: &AppHandle) -> Option<ComposeCaretGeometry> {
+    None
+}
+
 fn text_pattern_caret_rect(
     element: &windows::Win32::UI::Accessibility::IUIAutomationElement,
 ) -> Option<RECT> {

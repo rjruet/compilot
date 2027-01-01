@@ -67,7 +67,11 @@ in `gaps.md` and do not present the product as compliant.
   or persists key content, passes shortcuts and own-app keys through, re-checks
   the privacy gate and target before every `SendInput`, and is removed when
   English/Auto is selected, all Lekhok surfaces are hidden to the tray, or the
-  app quits; in-memory composition clears on layout, hide or target changes.
+  app quits; in-memory composition clears on layout, hide or target changes. A
+  non-activating, click-through caret-anchored compose overlay may show that
+  in-memory composition using caret geometry and host font metadata only; it
+  reads no field text, never logs or persists content, and hides on clear, gate
+  denial, target/caret change, layout change, tray hide or quit.
 - **Local models:** llama.cpp is pinned and loaded through a narrow C ABI. A GGUF
   or `.lekhokmodel` pack is data, not executable code. Verify size, SHA-256,
   signature, RAM, disk, language, and capability before load. Fail closed to Tier 0
@@ -109,9 +113,9 @@ in `gaps.md` and do not present the product as compliant.
 9. No global keylogger. No background window capture, no OCR, and no reading text
    from pixels. A single background pixel may be sampled only to choose ghost
    contrast; it is never stored or treated as content. The only keyboard capture
-   allowed is the explicit, visible Lekhok Keyboard window's temporary hook or
-   an active suggestion-window key hook, both bound by A2 and never logged or
-   persisted.
+   allowed is the temporary Bengali-layout hook while a Lekhok surface is
+   visible (exception B.2) or an active suggestion-window key hook, both bound
+   by A2 and never logged or persisted.
 10. Android has no `INTERNET` permission. iOS has no open-access network path.
 11. Every correction is span-scoped. A wrong correction is a P0 defect.
 12. The deterministic Tier 0 floor must not regress when a model is added.
@@ -274,14 +278,18 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
   modifier shortcuts and navigation keys; reads no field text; runs the same
   `keyboard_target_allowed` privacy gate for foreground apps/fields before every
   `SendInput`; never logs, learns, sends to a model or persists key content;
-  preview is memory-only and shown in the visible floating bar/keyboard window;
-  positional boards never show the phonetic fix chip (`phonetic_active_settings`).
+  preview is memory-only and shown in the visible floating bar/keyboard window
+  and the non-activating, click-through caret-anchored `lekhok-compose` overlay
+  (caret geometry/host font metadata only, no field text; hidden on clear,
+  target/caret/gate/layout/surface change); positional boards never show the
+  phonetic fix chip (`phonetic_active_settings`).
 - **Evidence:** desktop Rust unit tests for Avro, UniBijoy, UniBijoy Old, AltGr,
-  Backspace, gate/denial, target-switch clearing, screenshot UniBijoy words and
-  phonetic-overlay board gating; static test guards hook sync/removal, injected
-  filtering and privacy gating; live check confirms the hook auto-activates at
-  startup from the floating bar Bengali layout with no keyboard window open,
-  shows the bar preview, releases on English and tray hide, and restores on
-  UniBijoy/full (physical hardware key conversion still requires a real
-  keyboard or manual check).
+  Backspace, gate/denial, target-switch clearing, screenshot UniBijoy words,
+  phonetic-overlay board gating and caret-overlay placement/DPI clamping; static
+  tests guard hook sync/removal, injected filtering, privacy gating,
+  non-activating click-through overlay window flags, event lifecycle and
+  memory-only rendering; live checks confirm hook auto-activation, per-key
+  compose preview at the caret, Backspace update, commit hide, target-switch
+  watchdog clearing, English/tray release and overlay rendering (physical
+  hardware key conversion still requires a real keyboard or manual check).
 - **Expiry:** 2027-06-30; review before any stable release.

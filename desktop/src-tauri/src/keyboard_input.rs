@@ -475,27 +475,48 @@ fn worker_loop(app: tauri::AppHandle, receiver: mpsc::Receiver<HookOutput>, gene
                 error,
             } => {
                 emit_preview(&app, &preview, message.as_deref(), error);
+                crate::compose_overlay::preview(&app, &preview);
             }
             HookOutput::SendText { text } => {
                 if text.is_empty() {
                     continue;
                 }
                 if let Err(message) = crate::insert_keyboard_text_to_target(&app, &text) {
+                    crate::compose_overlay::hide(&app);
                     emit_preview(&app, "", Some(&message), true);
                 }
             }
             HookOutput::SendTextKey { text, key } => {
                 if !text.is_empty() {
                     if let Err(message) = crate::insert_keyboard_text_to_target(&app, &text) {
+                        crate::compose_overlay::hide(&app);
                         emit_preview(&app, "", Some(&message), true);
                         continue;
                     }
                 }
                 if let Err(message) = crate::insert_keyboard_key_to_target(&app, key) {
+                    crate::compose_overlay::hide(&app);
                     emit_preview(&app, "", Some(&message), true);
                 }
             }
         }
+    }
+}
+
+pub(crate) fn gate_snapshot() -> Option<(isize, isize)> {
+    if !GATE_ALLOWED.load(Ordering::SeqCst) {
+        return None;
+    }
+    let foreground = GATE_FG.load(Ordering::SeqCst);
+    let focus = GATE_FOCUS.load(Ordering::SeqCst);
+    (foreground != 0).then_some((foreground, focus))
+}
+
+/// Clear the in-memory word when the overlay sees the target/caret/gate change.
+pub(crate) fn discard_for_overlay(app: &tauri::AppHandle) {
+    let had = lock_compose().clear_word();
+    if had {
+        emit_preview(app, "", None, false);
     }
 }
 
@@ -506,6 +527,7 @@ pub(crate) fn sync(app: &tauri::AppHandle, layout: KeyboardLayout, surface_visib
     let should_run = surface_visible && layout != KeyboardLayout::English;
     if !should_run {
         if ACTIVE.load(Ordering::SeqCst) {
+            crate::compose_overlay::hide(app);
             emit_preview(app, "", None, false);
             stop();
         } else {
@@ -523,6 +545,7 @@ pub(crate) fn sync(app: &tauri::AppHandle, layout: KeyboardLayout, surface_visib
         if previous != layout {
             let had = lock_compose().clear_word();
             if had {
+                crate::compose_overlay::hide(app);
                 enqueue(preview_clear());
             }
         }
@@ -537,9 +560,15 @@ pub(crate) fn reset_compose() {
 
 pub(crate) fn cancel(app: &tauri::AppHandle) {
     reset_compose();
+    crate::compose_overlay::hide(app);
     if ACTIVE.load(Ordering::SeqCst) {
         emit_preview(app, "", None, false);
     }
+}
+
+pub(crate) fn shutdown(app: &tauri::AppHandle) {
+    cancel(app);
+    stop();
 }
 
 pub(crate) fn is_active() -> bool {
@@ -554,6 +583,7 @@ pub(crate) fn is_active() -> bool {
 }
 
 pub(crate) fn start(app: tauri::AppHandle, layout: KeyboardLayout) {
+    crate::compose_overlay::hide(&app);
     LAYOUT.store(layout.code(), Ordering::SeqCst);
     {
         let mut state = lock_compose();
