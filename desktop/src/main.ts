@@ -969,6 +969,7 @@ const SHORTCUT_DEFAULT_BINDINGS: Record<string, string> = {
   "editor.dismiss": "esc",
   "editor.commit": "enter",
   "settings.search": "ctrl+f",
+  "compose.accept_chip": "shift+space",
 };
 const SOFT_APP_SHORTCUTS = new Set([
   "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+a", "ctrl+s", "ctrl+p",
@@ -1064,13 +1065,22 @@ function matchesShortcutAction(actionId: string, event: KeyboardEvent): boolean 
 }
 
 function shortcutScopesOverlap(left: string, right: string): boolean {
-  return left === right || left === "global" || right === "global";
+  return (
+    left === right ||
+    left === "global" ||
+    right === "global" ||
+    left === "compose" ||
+    right === "compose"
+  );
 }
 
 function validateShortcutCandidate(
   row: ShortcutCatalogRow,
   chord: string,
 ): { kind: "ok" | "warn" | "blocked"; message: string; conflictIds: string[]; forceKind: string } {
+  if (!row.editable) {
+    return { kind: "blocked", message: `${row.label} is a fixed shortcut and cannot be changed.`, conflictIds: [], forceKind: "" };
+  }
   if (!chord || chord === "none") {
     if (!row.allowNone) {
       return { kind: "blocked", message: "This action needs a key combination.", conflictIds: [], forceKind: "" };
@@ -1098,6 +1108,15 @@ function validateShortcutCandidate(
   );
   if (conflicts.length > 0) {
     const names = conflicts.map((other) => other.label).join(", ");
+    const fixed = conflicts.filter((other) => !other.editable);
+    if (fixed.length > 0) {
+      return {
+        kind: "blocked",
+        message: `${displayShortcutBinding(chord)} is fixed for ${fixed.map((other) => other.label).join(", ")} and cannot be overridden.`,
+        conflictIds: [],
+        forceKind: "",
+      };
+    }
     if (conflicts.some((other) => other.forced)) {
       return {
         kind: "blocked",
@@ -1227,7 +1246,8 @@ function renderShortcutWorkspace(): void {
     button.type = "button";
     button.className = "ghost shortcut-edit-btn";
     button.dataset.actionId = row.id;
-    button.textContent = "Edit";
+    button.textContent = row.editable ? "Edit" : "Fixed";
+    button.title = row.editable ? "Edit shortcut" : "Fixed shortcut";
     button.disabled = !row.editable;
     edit.append(button);
     tr.append(action, scope, binding, def, status, edit);

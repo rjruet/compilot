@@ -679,17 +679,20 @@ repository:
   overlay (`lekhok-compose`, with the floating bar and keyboard preview as
   fallback), and commits through explicit `SendInput`. Explicit boards commit on
   Space/punctuation/Enter/Tab; Auto shows `Auto · Board` or `Auto? Board` with
-  the exact preview and commits only the visible preview (the raw composition,
-  or the visibly selected suggestion chip) on Space, while Enter/Tab commit the
-  raw previewed text (punctuation stays literal in the preview, Backspace edits,
-  Esc cancels).
+  the exact preview and commits only the visible preview (raw composition on
+  plain Space/Enter/Tab; Shift+Space accepts the visibly selected suggestion chip
+  when chip suggestions are visible), with punctuation staying literal in the
+  preview, Backspace editing and Esc cancelling.
   Preview and commit use the same renderer. The overlay also shows local-first
   suggestion chips (word completions and next-word/continuation suggestions
   from local learned data, the shared engine and the installed dictionary,
-  using the existing bounded focus context when available); Space accepts the
-  visibly selected chip exactly (full text plus trailing space), Left/Right
-  cycle visible chips, and an optional AI continuation is appended only after
-  the existing quiet-pause, AI opt-in and privacy gates off the keystroke path.
+  using the existing bounded focus context when available); Shift+Space accepts
+  the visibly selected chip exactly (full text plus trailing space) while plain
+  Space keeps its existing raw-preview commit, Left/Right cycle visible chips,
+  and an optional AI continuation is appended only after the existing
+  quiet-pause, AI opt-in and privacy gates off the keystroke path. The fixed
+  Shift+Space binding is listed in Settings → Keyboard shortcuts under
+  Compose overlay.
   Chips are visual and click-through with no focusable controls. The overlay
   updates on every physical keystroke and Backspace, recomputes or clears chips
   with the preview, hides when the composition clears or commits, and clears
@@ -1491,7 +1494,7 @@ binaries are signed under the [code signing policy](CODE_SIGNING_POLICY.md).
 
 ## Dedicated keyboard shortcut table (v0.1.36-preview)
 
-Settings -> Keyboard shortcuts now provides a dedicated catalog workspace: a left category menu (All, Global/system, Ghost overlay, Editor & Settings) and a searchable/filterable right data table. Every global shortcut (including formerly fixed Ctrl+Alt+K/P/F/A and Ctrl+Shift+Space/G/T), ghost-visible key and editor/settings key can be reconfigured with a key recorder. Conflicts with existing Lekhok shortcuts warn and require a persisted **Force override**; Force transfers the chord and unbinds the previous owner. Common application shortcuts warn; Windows-reserved combinations are always blocked. Other-app global hotkey collisions keep a fallback and explain local-only use. The ghost hook passes registered global chords through without hiding an offer. Caret-menu navigation keys remain fixed UI navigation.
+Settings -> Keyboard shortcuts now provides a dedicated catalog workspace: a left category menu (All, Global/system, Ghost overlay, Compose overlay, Editor & Settings) and a searchable/filterable right data table. Every global shortcut (including formerly fixed Ctrl+Alt+K/P/F/A and Ctrl+Shift+Space/G/T), ghost-visible key and editor/settings key can be reconfigured with a key recorder. The fixed **Compose overlay** row **Accept selected compose chip — Shift+Space** is listed read-only (disabled **Fixed** button) and cannot be overridden; plain Space keeps the raw-preview commit. Conflicts with existing Lekhok shortcuts warn and require a persisted **Force override**; Force transfers the chord and unbinds the previous owner. Common application shortcuts warn; Windows-reserved combinations are always blocked. Other-app global hotkey collisions keep a fallback and explain local-only use. The ghost hook passes registered global chords through without hiding an offer. Caret-menu navigation keys remain fixed UI navigation.
 
 ## Ghost shortcut and embedded editor fixes (v0.1.37-preview)
 
