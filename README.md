@@ -682,19 +682,23 @@ repository:
   the exact preview and commits only the visible preview (raw composition on
   plain Space/Enter/Tab; the configured compose-accept shortcut, default
   Shift+Space, accepts the visibly selected suggestion chip when chip suggestions
-  are visible), with punctuation staying literal in the preview, Backspace
-  editing and Esc cancelling.
-  Preview and commit use the same renderer. The overlay also shows local-first
-  suggestion chips (word completions and next-word/continuation suggestions
-  from local learned data, the shared engine and the installed dictionary,
-  using the existing bounded focus context when available); the compose-accept
-  shortcut (default Shift+Space) accepts the visibly selected chip exactly (full
-  text plus trailing space) while plain Space keeps its existing raw-preview
-  commit, Left/Right cycle visible chips, and an optional AI continuation is
-  appended only after the existing quiet-pause, AI opt-in and privacy gates off
-  the keystroke path. The compose-accept shortcut is editable in Settings →
-  Keyboard shortcuts under Compose overlay (plain Space stays reserved for raw
-  preview).
+  are visible, and pressing plain number key 1-4 accepts the matching numbered
+  chip regardless of the current highlight), with punctuation staying literal
+  in the preview, Backspace editing and Esc cancelling.
+  Preview and commit use the same renderer. The overlay also shows numbered
+  local-first suggestion chips (word completions and next-word/continuation
+  suggestions from local learned data, the shared engine and the installed
+  dictionary, using the existing bounded focus context when available); visible
+  chips are prefixed `1`-`4`, pressing a number key accepts that numbered chip
+  exactly (full text plus trailing space) even when another chip is highlighted,
+  the compose-accept shortcut (default Shift+Space) accepts the currently
+  selected chip, plain Space keeps its existing raw-preview commit, Left/Right
+  cycle visible chips, and an optional AI continuation is appended only after
+  the existing quiet-pause, AI opt-in and privacy gates off the keystroke path.
+  Digits beyond the visible chip count, stale chips, empty words and
+  modified/AltGr digits keep normal behavior. The compose-accept shortcut is
+  editable in Settings → Keyboard shortcuts under Compose overlay (plain Space
+  stays reserved for raw preview).
   Chips are visual and click-through with no focusable controls. The overlay
   updates on every physical keystroke and Backspace, recomputes or clears chips
   with the preview, hides when the composition clears or commits, and clears
@@ -1496,7 +1500,7 @@ binaries are signed under the [code signing policy](CODE_SIGNING_POLICY.md).
 
 ## Dedicated keyboard shortcut table (v0.1.36-preview)
 
-Settings -> Keyboard shortcuts now provides a dedicated catalog workspace: a left category menu (All, Global/system, Ghost overlay, Compose overlay, Editor & Settings) and a searchable/filterable right data table. Every global shortcut (including formerly fixed Ctrl+Alt+K/P/F/A and Ctrl+Shift+Space/G/T), ghost-visible key, compose-overlay shortcut and editor/settings key can be reconfigured with a key recorder. The **Compose overlay** row **Accept selected compose chip** defaults to **Shift+Space**, has an enabled **Edit** button and updates the native hook binding on save; plain Space is reserved for the raw-preview commit and cannot be assigned, and no "none" binding is allowed. Conflicts with existing Lekhok shortcuts warn and require a persisted **Force override**; Force transfers the chord and unbinds the previous owner. Common application shortcuts warn; Windows-reserved combinations are always blocked. Other-app global hotkey collisions keep a fallback and explain local-only use. The ghost hook passes registered global chords through without hiding an offer. Caret-menu navigation keys remain fixed UI navigation.
+Settings -> Keyboard shortcuts now provides a dedicated catalog workspace: a left category menu (All, Global/system, Ghost overlay, Compose overlay, Editor & Settings) and a searchable/filterable right data table. Every global shortcut (including formerly fixed Ctrl+Alt+K/P/F/A and Ctrl+Shift+Space/G/T), ghost-visible key, compose-overlay shortcut and editor/settings key can be reconfigured with a key recorder. The **Compose overlay** row **Accept selected compose chip** defaults to **Shift+Space**, has an enabled **Edit** button and updates the native hook binding on save; visible compose chips show numbers `1`-`4` and pressing plain `1`-`4` accepts the matching numbered chip regardless of the current highlight. Plain Space is reserved for the raw-preview commit and cannot be assigned, and no "none" binding is allowed. Conflicts with existing Lekhok shortcuts warn and require a persisted **Force override**; Force transfers the chord and unbinds the previous owner. Common application shortcuts warn; Windows-reserved combinations are always blocked. Other-app global hotkey collisions keep a fallback and explain local-only use. The ghost hook passes registered global chords through without hiding an offer. Caret-menu navigation keys remain fixed UI navigation.
 
 ## Ghost shortcut and embedded editor fixes (v0.1.37-preview)
 

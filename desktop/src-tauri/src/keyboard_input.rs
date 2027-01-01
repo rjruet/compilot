@@ -400,6 +400,18 @@ fn compose_accept_matches(key: ComposeKey, mods: Modifiers) -> bool {
         && mods.win == chord.win
 }
 
+/// Plain number keys 1-4 select the matching visible suggestion chip while a
+/// compose word is active. Modifier chords keep their normal meaning.
+fn compose_number_slot(key: ComposeKey, mods: Modifiers) -> Option<usize> {
+    if mods.ctrl || mods.alt || mods.shift || mods.win {
+        return None;
+    }
+    match key {
+        ComposeKey::Char(ch @ '1'..='4') => Some((ch as u8 - b'0') as usize),
+        _ => None,
+    }
+}
+
 fn enqueue(output: HookOutput) {
     if let Ok(slot) = SENDER.lock() {
         if let Some(sender) = slot.as_ref() {
@@ -775,6 +787,23 @@ fn process_keydown(
         }
         state.release_swallow(key_id);
         return (false, actions);
+    }
+
+    if let Some(slot) = compose_number_slot(key, mods) {
+        if !state.word_is_empty() && !altgr_held && !state.altgr {
+            let preview = preview_for(layout, state);
+            if let Some(chip) = crate::compose_suggest::numbered_text_for(&preview, slot) {
+                if layout == KeyboardLayout::Auto {
+                    let _ = commit_auto_word(state);
+                }
+                state.clear_word();
+                actions.push(preview_clear());
+                actions.push(HookOutput::SendText {
+                    text: format!("{chip} "),
+                });
+                return (swallow(state, key_id), actions);
+            }
+        }
     }
 
     match key {
@@ -2623,6 +2652,180 @@ mod tests {
             press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Space, true);
         assert!(swallow);
         assert_eq!(sent_text(&actions), format!("{other_preview} "));
+        crate::compose_suggest::test_clear();
+    }
+
+    #[test]
+    fn compose_number_keys_accept_the_numbered_chip_independent_of_selection() {
+        let _guard = crate::compose_suggest::test_guard();
+        crate::compose_suggest::test_clear();
+        assert_eq!(
+            compose_number_slot(ComposeKey::Char('4'), Modifiers::default()),
+            Some(4)
+        );
+        assert_eq!(
+            compose_number_slot(ComposeKey::Char('5'), Modifiers::default()),
+            None
+        );
+        assert_eq!(compose_number_slot(ComposeKey::Char('1'), mods(true)), None);
+
+        let chips = || {
+            vec![
+                crate::compose_overlay::ComposeChip {
+                    text: "chip-one".into(),
+                    kind: "completion".into(),
+                    source: "local".into(),
+                },
+                crate::compose_overlay::ComposeChip {
+                    text: "chip-two".into(),
+                    kind: "continuation".into(),
+                    source: "local".into(),
+                },
+                crate::compose_overlay::ComposeChip {
+                    text: "chip-three".into(),
+                    kind: "continuation".into(),
+                    source: "ai".into(),
+                },
+                crate::compose_overlay::ComposeChip {
+                    text: "chip-four".into(),
+                    kind: "continuation".into(),
+                    source: "ai".into(),
+                },
+            ]
+        };
+        let setup = || {
+            let mut state = ComposeState::new();
+            state.target_fg = TARGET_FG;
+            state.target_focus = TARGET_FOCUS;
+            state.latin = "amar".into();
+            state
+        };
+        let preview = preview_for(KeyboardLayout::Avro, &setup());
+
+        // Chip 1 is selected; pressing 2 accepts chip 2, not the selected one.
+        let mut state = setup();
+        crate::compose_suggest::set_test_chips(&preview, chips());
+        assert_eq!(
+            crate::compose_suggest::selected_text_for(&preview),
+            Some("chip-one".to_string())
+        );
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::Avro, '2', false);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "chip-two ");
+        assert!(state.word_is_empty());
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            HookOutput::Preview { preview, .. } if preview.is_empty()
+        )));
+
+        // With chip 2 selected, pressing 1 accepts chip 1.
+        let mut state = setup();
+        crate::compose_suggest::set_test_chips(&preview, chips());
+        let (swallow, _) = keydown(
+            &mut state,
+            KeyboardLayout::Avro,
+            ComposeKey::ArrowRight,
+            0x14D,
+            mods(false),
+        );
+        assert!(swallow);
+        assert_eq!(
+            crate::compose_suggest::selected_text_for(&preview),
+            Some("chip-two".to_string())
+        );
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::Avro, '1', false);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "chip-one ");
+
+        // Pressing 4 accepts the fourth chip while chip 1 stays selected.
+        let mut state = setup();
+        crate::compose_suggest::set_test_chips(&preview, chips());
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::Avro, '4', false);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "chip-four ");
+        assert!(state.word_is_empty());
+
+        // A number with no matching visible chip types normally and sends nothing.
+        let mut state = ComposeState::new();
+        state.target_fg = TARGET_FG;
+        state.target_focus = TARGET_FOCUS;
+        let (_, _) = press_base(&mut state, KeyboardLayout::Auto, 'a', false);
+        let auto_preview = preview_for(KeyboardLayout::Auto, &state);
+        crate::compose_suggest::set_test_chips(
+            &auto_preview,
+            chips().into_iter().take(2).collect(),
+        );
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::Auto, '3', false);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "");
+        assert!(!state.word_is_empty());
+        assert!(preview_of(&actions).is_some_and(|value| value.contains('3')));
+
+        // Stale chips for a different preview never accept.
+        let mut state = setup();
+        state.latin = "ami".into();
+        let other_preview = preview_for(KeyboardLayout::Avro, &state);
+        crate::compose_suggest::set_test_chips(&preview, chips());
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::Avro, '1', false);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "");
+        assert_ne!(other_preview, preview);
+        assert!(!state.word_is_empty());
+
+        // Shift+digit stays shifted punctuation/typing, not chip acceptance.
+        let mut state = setup();
+        crate::compose_suggest::set_test_chips(&preview, chips());
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::Avro, '1', true);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), format!("{preview}!"));
+        assert_ne!(sent_text(&actions), "chip-one ");
+
+        // Ctrl/Alt combinations pass through as shortcuts instead of accepting.
+        for custom_mods in [
+            Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
+            Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        ] {
+            let mut state = setup();
+            crate::compose_suggest::set_test_chips(&preview, chips());
+            let (swallow, actions) = keydown(
+                &mut state,
+                KeyboardLayout::Avro,
+                ComposeKey::Char('1'),
+                0x102,
+                custom_mods,
+            );
+            assert!(!swallow);
+            assert_eq!(sent_text(&actions), "");
+        }
+
+        // AltGr one-shot state never turns a number key into chip acceptance.
+        let mut state = ComposeState::new();
+        state.target_fg = TARGET_FG;
+        state.target_focus = TARGET_FOCUS;
+        let (_, _) = press_base(&mut state, KeyboardLayout::Auto, 'a', false);
+        let auto_preview = preview_for(KeyboardLayout::Auto, &state);
+        crate::compose_suggest::set_test_chips(&auto_preview, chips());
+        state.altgr = true;
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::Auto, '1', false);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "");
+        assert!(!state.word_is_empty());
+
+        // Empty compose word passes through to normal typing.
+        let mut state = ComposeState::new();
+        state.target_fg = TARGET_FG;
+        state.target_focus = TARGET_FOCUS;
+        crate::compose_suggest::set_test_chips(&preview, chips());
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::Auto, '2', false);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "");
+        assert!(!state.word_is_empty());
         crate::compose_suggest::test_clear();
     }
 

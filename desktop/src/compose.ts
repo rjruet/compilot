@@ -1,6 +1,7 @@
 export {};
 
 interface ComposeChipPayload {
+  number?: number;
   text?: string;
   kind?: string;
   source?: string;
@@ -90,20 +91,30 @@ function renderChips(chips: ComposeChipPayload[]): void {
   if (!composeChips) return;
   composeChips.textContent = "";
   const visible = chips.filter(validChip).slice(0, MAX_CHIPS);
-  for (const chip of visible) {
+  visible.forEach((chip, index) => {
     const row = document.createElement("div");
     row.className = "compose-chip";
     row.classList.add(chip.source === "ai" ? "ai" : "local");
     if (chip.selected) row.classList.add("selected");
+    const number = document.createElement("span");
+    number.className = "compose-chip-number";
+    const slot =
+      typeof chip.number === "number" &&
+      Number.isInteger(chip.number) &&
+      chip.number >= 1 &&
+      chip.number <= MAX_CHIPS
+        ? chip.number
+        : index + 1;
+    number.textContent = String(slot);
     const source = document.createElement("span");
     source.className = "compose-chip-source";
     source.textContent = chip.source === "ai" ? "AI" : "Local";
     const text = document.createElement("span");
     text.className = "compose-chip-text";
     text.textContent = typeof chip.text === "string" ? chip.text : "";
-    row.append(source, text);
+    row.append(number, source, text);
     composeChips.append(row);
-  }
+  });
   composeChips.hidden = visible.length === 0;
 }
 

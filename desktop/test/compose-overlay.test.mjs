@@ -57,6 +57,7 @@ test("caret-anchored compose overlay is non-activating, click-through and memory
   assert.match(composeRs, /compose_work_area/);
   assert.match(composeRs, /fn compose_height/);
   assert.match(composeRs, /"chips"/);
+  assert.match(composeRs, /"number": index \+ 1/);
   assert.match(composeRs, /"selected"/);
   assert.doesNotMatch(composeRs, /record_keystroke|\/learn|learning::|console\.|https?:\/\//i);
 
@@ -67,6 +68,8 @@ test("caret-anchored compose overlay is non-activating, click-through and memory
   assert.match(inputRs, /pub\(crate\) fn gate_snapshot/);
   assert.match(inputRs, /pub\(crate\) fn shutdown/);
   assert.match(inputRs, /selected_text_for/);
+  assert.match(inputRs, /numbered_text_for/);
+  assert.match(inputRs, /compose_number_slot/);
   assert.match(inputRs, /bind_compose_accept/);
   assert.match(inputRs, /compose_accept_matches/);
   assert.match(inputRs, /Plain Space always keeps the existing raw-preview commit/);
@@ -99,6 +102,10 @@ test("caret-anchored compose overlay is non-activating, click-through and memory
   assert.match(composeTs, /lekhok-theme/);
   assert.match(composeTs, /compose_overlay_payload/);
   assert.match(composeTs, /renderChips/);
+  assert.match(composeTs, /compose-chip-number/);
+  assert.match(composeTs, /chip\.number/);
+  assert.match(composeTs, /row\.append\(number, source, text\)/);
+  assert.match(composeHtml, /\.compose-chip-number/);
   assert.match(composeTs, /payload\.chips/);
   assert.match(composeTs, /textContent/);
   assert.match(composeTs, /export \{\};/);
@@ -122,6 +129,7 @@ test("compose suggestion chips are local-first with gated AI after pause", () =>
   assert.match(suggestRs, /assist::compose_field_context/);
   assert.match(suggestRs, /assist::compose_target_allowed/);
   assert.match(suggestRs, /selected_text_for/);
+  assert.match(suggestRs, /numbered_text_for/);
   assert.match(suggestRs, /cycle_for/);
   assert.match(suggestRs, /preview_is_current/);
   assert.match(suggestRs, /lekhok-compose-suggest/);
@@ -145,6 +153,7 @@ test("compose chip policy covers exact visible selection, bounded context and ga
   assert.match(policy, /bounded.*(context|focus)/i);
   assert.match(policy, /preview-only fallback/i);
   assert.match(policy, /Shift\+Space/);
+  assert.match(policy, /number keys 1.{0,4}4|numbered/i);
   assert.match(policy, /plain Space|raw-preview|raw preview/i);
   assert.match(policy, /shortcut list|Keyboard shortcuts/i);
   assert.match(policy, /never.*model.*keystroke|keystroke.*never.*model|off the keystroke|keystroke thread/i);

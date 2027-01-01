@@ -678,18 +678,30 @@ fn append_ai_chip(chips: &mut Vec<ComposeChip>, selected: &mut usize, text: Stri
     true
 }
 
-/// Return the exact chip text for `preview`, if chips are current and one is
-/// selected. The preview match prevents a fast key from accepting stale chips.
-pub(crate) fn selected_text_for(preview: &str) -> Option<String> {
+/// Return the exact chip text for `preview` at the 1-based visible chip
+/// `number`, without changing the current selection. The preview match
+/// prevents a fast key from accepting stale chips.
+pub(crate) fn numbered_text_for(preview: &str, number: usize) -> Option<String> {
     let state = lock_state();
-    if state.preview != preview || state.chips.is_empty() {
+    chip_text_for(&state, preview, number)
+}
+
+fn chip_text_for(state: &State, preview: &str, number: usize) -> Option<String> {
+    if number == 0 || state.preview != preview {
         return None;
     }
     state
         .chips
-        .get(state.selected)
+        .get(number - 1)
         .map(|chip| chip.text.clone())
         .filter(|text| !text.is_empty())
+}
+
+/// Return the exact chip text for `preview`, if chips are current and one is
+/// selected. The preview match prevents a fast key from accepting stale chips.
+pub(crate) fn selected_text_for(preview: &str) -> Option<String> {
+    let state = lock_state();
+    chip_text_for(&state, preview, state.selected + 1)
 }
 
 /// Cycle the selected chip while compose chips exist. Returns `None` when it
@@ -812,6 +824,34 @@ mod tests {
         assert_eq!(selected_text_for(preview), Some("chip-two".to_string()));
         assert_eq!(cycle_for(preview, 1), Some(0));
         assert_eq!(cycle_for("other-preview", 1), None);
+        test_clear();
+    }
+
+    #[test]
+    fn compose_numbered_chip_lookup_ignores_selection_and_stale_previews() {
+        let _guard = test_guard();
+        test_clear();
+        let preview = "__compose_chip_number_unique__";
+        set_test_chips(
+            preview,
+            vec![
+                local_chip("chip-one", "completion"),
+                ComposeChip {
+                    text: "chip-two".into(),
+                    kind: "continuation".into(),
+                    source: "ai".into(),
+                },
+            ],
+        );
+        assert_eq!(numbered_text_for(preview, 1), Some("chip-one".to_string()));
+        assert_eq!(numbered_text_for(preview, 2), Some("chip-two".to_string()));
+        assert_eq!(numbered_text_for(preview, 0), None);
+        assert_eq!(numbered_text_for(preview, 3), None);
+        assert_eq!(numbered_text_for("other-preview", 1), None);
+        assert_eq!(cycle_for(preview, 1), Some(1));
+        assert_eq!(numbered_text_for(preview, 1), Some("chip-one".to_string()));
+        assert_eq!(numbered_text_for(preview, 2), Some("chip-two".to_string()));
+        assert_eq!(selected_text_for(preview), Some("chip-two".to_string()));
         test_clear();
     }
 

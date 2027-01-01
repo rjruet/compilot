@@ -85,16 +85,20 @@ in `gaps.md` and do not present the product as compliant.
   read). Chips are visual/click-through with no focusable controls; local Tier 0
   chips render immediately, while an opt-in AI continuation chip may be appended
   only after the existing quiet-pause, AI opt-in and privacy gates off the
-  keystroke thread, with stale/cancellation guards. The visibly selected chip is
-  the exact commit preview: the compose-accept shortcut (default Shift+Space)
-  accepts its exact full text plus the delimiter, plain Space keeps the
-  raw-preview commit, arrows cycle a visible chip, Enter/Tab keep the raw-preview
-  commit, there is no silent post-insertion rewrite, and uncommitted preview is
-  never logged, learned or persisted. The compose-accept shortcut is editable in
-  Settings → Keyboard shortcuts under Compose overlay; plain Space cannot be
-  assigned to it. It hides on clear, gate denial, target/caret change, layout
-  change, tray hide or quit; sensitive, blocked, disabled and ambiguous inputs
-  pass through.
+  keystroke thread, with stale/cancellation guards. Visible chips are numbered
+  1–4 in display order; pressing a plain number key 1–4 accepts the matching
+  numbered visible chip's exact full text plus the delimiter regardless of the
+  current selection highlight, while digits beyond the visible chip count,
+  modified digits and AltGr digits keep their normal typing/shortcut behavior.
+  The visibly selected chip is the exact commit preview: the compose-accept
+  shortcut (default Shift+Space) accepts its exact full text plus the delimiter,
+  plain Space keeps the raw-preview commit, arrows cycle a visible chip,
+  Enter/Tab keep the raw-preview commit, there is no silent post-insertion
+  rewrite, and uncommitted preview is never logged, learned or persisted. The
+  compose-accept shortcut is editable in Settings → Keyboard shortcuts under
+  Compose overlay; plain Space cannot be assigned to it. It hides on clear, gate
+  denial, target/caret change, layout change, tray hide or quit; sensitive,
+  blocked, disabled and ambiguous inputs pass through.
 - **Local models:** llama.cpp is pinned and loaded through a narrow C ABI. A GGUF
   or `.lekhokmodel` pack is data, not executable code. Verify size, SHA-256,
   signature, RAM, disk, language, and capability before load. Fail closed to Tier 0
@@ -124,8 +128,9 @@ in `gaps.md` and do not present the product as compliant.
    explicit accept. The preview and the accepted text must be identical; for a
    compose suggestion chip, the configured compose-accept shortcut (default
    Shift+Space) accepts the visibly selected chip text plus the shown delimiter
-   as the preview and the accepted text, while plain Space keeps the raw-preview
-   commit.
+   as the preview and the accepted text, and a plain number key 1–4 accepts its
+   matching numbered chip's exact text plus the delimiter regardless of the
+   current selection, while plain Space keeps the raw-preview commit.
 6. Accepting at a mid-line caret preserves the suffix. An in-word caret never gets
    an append that would corrupt the word.
 7. A stale offer is dropped, never applied, when the app, field, caret, line, or
@@ -215,10 +220,13 @@ in `gaps.md` and do not present the product as compliant.
   always overrides Auto. Compose suggestion chips follow the same contract:
   the compose-accept shortcut (default Shift+Space) inserts the visibly selected
   chip exact text plus delimiter while plain Space keeps the raw-preview commit;
-  local chips stay primary and AI chips are optional additions after the existing
-  opt-in and quiet-pause gate. The compose-accept shortcut is editable in the
-  Keyboard shortcuts list under Compose overlay, with plain Space reserved for
-  raw preview.
+  visible chips are numbered 1–4 and pressing plain 1–4 accepts the matching
+  numbered chip's exact text plus delimiter independent of the selection
+  highlight (digits beyond the visible count, modified/AltGr digits, stale
+  chips and empty words keep normal behavior); local chips stay primary and AI
+  chips are optional additions after the existing opt-in and quiet-pause gate.
+  The compose-accept shortcut is editable in the Keyboard shortcuts list under
+  Compose overlay, with plain Space reserved for raw preview.
 
 ## 7. Evidence and status
 
@@ -322,11 +330,15 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
   bounded assist focus-context reader where available (preview-only fallback,
   no extra field read; local Tier 0 immediate; opt-in AI continuation only after
   the quiet-pause, AI opt-in and privacy gates off the keystroke thread with
-  stale/cancellation guards; chips visual/click-through only; the visibly
-  selected chip is the exact configured-accept-shortcut-committed text plus
-  delimiter (default Shift+Space) while plain Space keeps raw-preview commit;
-  the editable shortcut is listed in the Keyboard shortcuts list; uncommitted
-  preview never logged, learned or persisted); runs the same
+  stale/cancellation guards; chips visual/click-through only; visible chips are
+  numbered 1–4 and pressing a plain number key 1–4 accepts the matching numbered
+  chip's exact text plus delimiter regardless of the selected highlight (digits
+  beyond the visible count, modified/AltGr digits, stale chips and empty words
+  keep normal behavior); the visibly selected chip is the exact
+  configured-accept-shortcut-committed text plus delimiter (default Shift+Space)
+  while plain Space keeps raw-preview commit; the editable shortcut is listed in
+  the Keyboard shortcuts list; uncommitted preview never logged, learned or
+  persisted); runs the same
   `keyboard_target_allowed` privacy gate for foreground apps/fields before every
   `SendInput`; no network/model call on the keystroke path; preview is memory-only
   and shown in the visible floating bar/keyboard window and the non-activating,
@@ -358,7 +370,9 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
   accept the visibly selected chip with **Shift+Space** (plain Space keeps its
   existing use) and list the shortcut in the Keyboard shortcuts list
   (2027-01-01), followed by the explicit request to make the listed shortcut
-  editable on demand with an Edit button (2027-01-01).
+  editable on demand with an Edit button (2027-01-01), followed by the explicit
+  request to show numbers 1–4 before visible suggestion chips and press a number
+  to accept the chip after that number (2027-01-01).
 - **Scope:** Windows desktop preview only; only while **Auto** is selected
   (default English, so Auto is explicit) and at least one Lekhok surface
   (floating bar, main editor/Settings, or Lekhok Keyboard) is visible. Removed
@@ -395,11 +409,15 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
   keyboard keep an Auto / last committed board badge while idle; the visible
   preview is the exact commit contract (the configured compose-accept shortcut,
   default Shift+Space, accepts the visibly selected chip exact text plus
-  delimiter, falling back to the previewed text when no chip is current; plain
-  Space always commits the raw previewed text; Enter/Tab commit the raw previewed
-  text; arrows cycle a visible chip; ambiguous/low-confidence candidates are
-  visibly marked `Auto?`; Esc/Backspace edit or cancel; explicit board selection
-  overrides Auto); the compose-accept shortcut is an editable Compose overlay row
+  delimiter, falling back to the previewed text when no chip is current; visible
+  chips are numbered 1–4 and pressing plain 1–4 accepts the matching numbered
+  chip's exact text plus delimiter regardless of the selected highlight, while
+  digits beyond the visible count, modified/AltGr digits, stale chips and empty
+  words keep normal typing/shortcut behavior; plain Space always commits the
+  raw previewed text; Enter/Tab commit the raw previewed text; arrows cycle a
+  visible chip; ambiguous/low-confidence candidates are visibly marked `Auto?`;
+  Esc/Backspace edit or cancel; explicit board selection overrides Auto); the
+  compose-accept shortcut is an editable Compose overlay row
   in the Keyboard shortcuts list with an Edit button (default Shift+Space; plain
   Space cannot be assigned and invalid/reserved values fail closed to the
   default), and the native hook binding updates when settings save; chips are
@@ -412,7 +430,8 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
   and bounds; desktop hook/editor/on-screen integration tests plus compose chip
   local-before-AI ordering, exact configured-shortcut chip acceptance with
   plain-Space raw commit, editable shortcut catalog/validation/rebind tests,
-  cycle/clear lifecycle, privacy/sensitive pass-through, AI stale/cancel gates,
+  numbered-chip payload/lookup/acceptance tests (selection-independent 1–4,
+  out-of-range/stale/modifier/empty-word fallbacks), cycle/clear lifecycle, privacy/sensitive pass-through, AI stale/cancel gates,
   overlay payload/static checks and live external host checks; static
   privacy/policy/UI and no storage/network/focusable-control checks. Physical
   hardware key check remains manual (`LLKHF_INJECTED` ignored).

@@ -941,7 +941,10 @@ correction/rewrite). Revision/cancel flags drop stale work on every preview
 change, and the hook thread never calls a model or UIA: the configured
 compose-accept shortcut (default Shift+Space) accepts the visibly selected
 chip's exact full text plus the trailing space (falling back to the raw preview
-when no chip is current), plain Space keeps the raw-preview commit, Left/Right
+when no chip is current), plain Space keeps the raw-preview commit, plain
+number keys `1`-`4` accept the matching numbered visible chip's exact full text
+plus the trailing space independent of the current selection (out-of-range,
+stale, empty-word and modified/AltGr digits keep normal behavior), Left/Right
 cycle visible chips, Enter/Tab keep the raw-preview commit, and Backspace/
 Escape/target/gate/layout/hide/cap paths clear or recompute chips. The
 `compose.accept_chip` shortcut is an editable entry under the Compose overlay
@@ -951,14 +954,15 @@ normalization/save so the hook matches the configured chord. Plain Space is
 rejected for that row (raw-preview preserved) and invalid stored values fail
 closed to the default; compose chords conflict-check against other actions.
 
-`compose_overlay::update` carries exact chip text/source/selected state in the
-`lekhok-compose-update` payload. The page listens to
-`lekhok-compose-update`, `lekhok-compose-hide` and `lekhok-theme`, pulls
-`compose_overlay_payload` on init, renders chip rows with `textContent`, and has
-no focusable controls, no storage, no network and reduced-motion styling. The
-overlay only displays the in-memory composition and suggestion chips visually;
-the target field still changes only on the raw/selected commit and uncommitted
-preview/chips are never logged, learned or persisted.
+`compose_overlay::update` carries each chip's 1-based `number`, exact
+text/source/selected state in the `lekhok-compose-update` payload; chips are
+capped at 4. The page listens to `lekhok-compose-update`, `lekhok-compose-hide`
+and `lekhok-theme`, pulls `compose_overlay_payload` on init, renders numbered
+chip rows (`compose-chip-number` before the source/text) with `textContent`, and
+has no focusable controls, no storage, no network and reduced-motion styling.
+The overlay only displays the in-memory composition and suggestion chips
+visually; the target field still changes only on the raw/selected/numbered
+commit and uncommitted preview/chips are never logged, learned or persisted.
 
 Before every insertion the backend runs the same privacy gates as Write
 anywhere: policy-blocked app names, per-app opt-outs in Settings,
