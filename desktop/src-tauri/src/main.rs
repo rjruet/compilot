@@ -3054,8 +3054,10 @@ async fn ai_run(app: tauri::AppHandle, request: AiActionRequest) -> Result<AiRes
 
 // --- Desktop shell: settings, tray, autostart, window modes -----------------
 
-const BAR_WIDTH: f64 = 330.0;
-const BAR_HEIGHT: f64 = 54.0;
+const BAR_COLLAPSED_WIDTH: f64 = 200.0;
+const BAR_COLLAPSED_HEIGHT: f64 = 40.0;
+const BAR_EXPANDED_WIDTH: f64 = 512.0;
+const BAR_EXPANDED_HEIGHT: f64 = 56.0;
 
 fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = app
@@ -5447,6 +5449,169 @@ fn clamp_window_to_work_area(window: &tauri::WebviewWindow) {
     let _ = window.center();
 }
 
+/// Anchor a resized floating bar on the same bottom-center point. Expanding
+/// grows outward/upward from the collapsed pill; collapsing returns around the
+/// same bottom point, clamped to the monitor work area. Pure geometry so DPI and
+/// edge cases are unit-tested without creating a window.
+fn bar_target_rect(
+    old: (i32, i32, i32, i32),
+    expanded: bool,
+    scale: f64,
+    insets: (i32, i32),
+    work: Option<(i32, i32, i32, i32)>,
+) -> (i32, i32, i32, i32) {
+    let (logical_w, logical_h) = if expanded {
+        (BAR_EXPANDED_WIDTH, BAR_EXPANDED_HEIGHT)
+    } else {
+        (BAR_COLLAPSED_WIDTH, BAR_COLLAPSED_HEIGHT)
+    };
+    let width = (logical_w * scale).round() as i32 + insets.0.max(0);
+    let height = (logical_h * scale).round() as i32 + insets.1.max(0);
+    let (old_x, old_y, old_w, old_h) = old;
+    let mut x = old_x + (old_w - width) / 2;
+    let mut y = old_y + old_h - height;
+    if let Some((work_x, work_y, work_w, work_h)) = work {
+        if width <= work_w {
+            x = x.clamp(work_x, work_x + work_w - width);
+        } else {
+            x = work_x;
+        }
+        if height <= work_h {
+            y = y.clamp(work_y, work_y + work_h - height);
+        } else {
+            y = work_y;
+        }
+    }
+    (x, y, width, height)
+}
+
+#[cfg(windows)]
+fn bar_window_metrics(window: &tauri::WebviewWindow) -> Option<((i32, i32), f64)> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect};
+    let hwnd = window.hwnd().ok()?;
+    unsafe {
+        let mut outer = RECT::default();
+        let mut client = RECT::default();
+        GetWindowRect(hwnd, &mut outer).ok()?;
+        GetClientRect(hwnd, &mut client).ok()?;
+        let dx = ((outer.right - outer.left) - (client.right - client.left)).max(0);
+        let dy = ((outer.bottom - outer.top) - (client.bottom - client.top)).max(0);
+        let dpi = GetDpiForWindow(hwnd);
+        let scale = if dpi > 0 {
+            dpi as f64 / 96.0
+        } else {
+            window.scale_factor().unwrap_or(1.0)
+        };
+        Some(((dx, dy), scale))
+    }
+}
+
+#[cfg(windows)]
+fn bar_work_area_for_hwnd(hwnd: windows::Win32::Foundation::HWND) -> Option<(i32, i32, i32, i32)> {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    unsafe {
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if monitor.is_invalid() {
+            return None;
+        }
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return None;
+        }
+        Some((
+            info.rcWork.left,
+            info.rcWork.top,
+            info.rcWork.right - info.rcWork.left,
+            info.rcWork.bottom - info.rcWork.top,
+        ))
+    }
+}
+
+fn resize_bar_window(window: &tauri::WebviewWindow, expanded: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::RECT;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowRect, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE,
+        };
+        if let Ok(hwnd) = window.hwnd() {
+            let mut outer = RECT::default();
+            if unsafe { GetWindowRect(hwnd, &mut outer) }.is_ok() {
+                if let Some((insets, scale)) = bar_window_metrics(window) {
+                    let old = (
+                        outer.left,
+                        outer.top,
+                        outer.right - outer.left,
+                        outer.bottom - outer.top,
+                    );
+                    let (x, y, width, height) =
+                        bar_target_rect(old, expanded, scale, insets, bar_work_area_for_hwnd(hwnd));
+                    if old != (x, y, width, height) {
+                        unsafe {
+                            let _ = SetWindowPos(
+                                hwnd,
+                                Some(HWND_TOPMOST),
+                                x,
+                                y,
+                                width,
+                                height,
+                                SWP_NOACTIVATE,
+                            );
+                        }
+                    }
+                    return Ok(());
+                }
+            }
+        }
+    }
+    let position = window.outer_position().map_err(|error| error.to_string())?;
+    let size = window.outer_size().map_err(|error| error.to_string())?;
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let work = monitor.map(|monitor| {
+        let area = monitor.work_area();
+        (
+            area.position.x,
+            area.position.y,
+            area.size.width as i32,
+            area.size.height as i32,
+        )
+    });
+    let old = (
+        position.x,
+        position.y,
+        size.width as i32,
+        size.height as i32,
+    );
+    let (x, y, width, height) = bar_target_rect(old, expanded, scale, (0, 0), work);
+    if old == (x, y, width, height) {
+        return Ok(());
+    }
+    let (logical_w, logical_h) = if expanded {
+        (BAR_EXPANDED_WIDTH, BAR_EXPANDED_HEIGHT)
+    } else {
+        (BAR_COLLAPSED_WIDTH, BAR_COLLAPSED_HEIGHT)
+    };
+    window
+        .set_size(tauri::LogicalSize::new(logical_w, logical_h))
+        .map_err(|error| error.to_string())?;
+    window
+        .set_position(tauri::PhysicalPosition::new(x, y))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 fn position_bar_window(window: &tauri::WebviewWindow) {
     // A hidden new window can report the secondary monitor as its current
     // monitor; anchor the always-on bar on the primary display instead.
@@ -5458,10 +5623,34 @@ fn position_bar_window(window: &tauri::WebviewWindow) {
     if let Some(monitor) = monitor {
         let scale = window.scale_factor().unwrap_or(1.0);
         let work = monitor.work_area();
-        let width = (BAR_WIDTH * scale) as i32;
-        let height = (BAR_HEIGHT * scale) as i32;
+        #[cfg(windows)]
+        let (insets, scale) = bar_window_metrics(window).unwrap_or(((0, 0), scale));
+        #[cfg(not(windows))]
+        let insets = (0, 0);
+        let width = (BAR_COLLAPSED_WIDTH * scale).round() as i32 + insets.0.max(0);
+        let height = (BAR_COLLAPSED_HEIGHT * scale).round() as i32 + insets.1.max(0);
         let x = work.position.x + (work.size.width as i32 - width) / 2;
         let y = work.position.y + work.size.height as i32 - height - (32.0 * scale) as i32;
+        #[cfg(windows)]
+        {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE,
+            };
+            if let Ok(hwnd) = window.hwnd() {
+                unsafe {
+                    let _ = SetWindowPos(
+                        hwnd,
+                        Some(HWND_TOPMOST),
+                        x,
+                        y,
+                        width,
+                        height,
+                        SWP_NOACTIVATE,
+                    );
+                }
+                return;
+            }
+        }
         let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
     }
 }
@@ -5476,11 +5665,12 @@ fn ensure_bar_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, Str
         tauri::WebviewUrl::App("bar.html".into()),
     )
     .title("Lekhok Floating Bar")
-    .inner_size(BAR_WIDTH, BAR_HEIGHT)
+    .inner_size(BAR_COLLAPSED_WIDTH, BAR_COLLAPSED_HEIGHT)
     .resizable(false)
     .maximizable(false)
     .minimizable(false)
     .decorations(false)
+    .transparent(true)
     .always_on_top(true)
     .skip_taskbar(true)
     .focused(false)
@@ -5509,8 +5699,11 @@ fn ensure_bar_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, Str
 /// Show the separate floating bar without activating it or stealing focus from
 /// the editor, Settings or the app being typed into. It stays on top and
 /// remains visible independently of the main window's size or visibility.
+/// Every show resets it to the collapsed layout-name pill.
 fn show_bar_window(app: &tauri::AppHandle) -> Result<(), String> {
     let window = ensure_bar_window(app)?;
+    let _ = resize_bar_window(&window, false);
+    let _ = app.emit("lekhok-bar-shown", ());
     #[cfg(windows)]
     {
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -6446,6 +6639,25 @@ fn desktop_set_bar_language(app: tauri::AppHandle, value: String) -> Result<Stri
     } else {
         Ok(apply_suggestion_language(&app, &value))
     }
+}
+
+#[tauri::command]
+async fn desktop_set_bar_expanded(app: tauri::AppHandle, expanded: bool) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("lekhok-bar") {
+        resize_bar_window(&window, expanded)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn desktop_toggle_caret_menu(app: tauri::AppHandle) -> bool {
+    assist::toggle_caret_menu(&app);
+    assist::caret_menu_visible()
+}
+
+#[tauri::command]
+fn desktop_caret_menu_visible() -> bool {
+    assist::caret_menu_visible()
 }
 
 #[tauri::command]
@@ -8098,6 +8310,9 @@ fn main() {
             desktop_auto_layout,
             desktop_set_window_mode,
             desktop_set_bar_language,
+            desktop_set_bar_expanded,
+            desktop_toggle_caret_menu,
+            desktop_caret_menu_visible,
             desktop_quit,
             desktop_start_drag,
             desktop_insert_text,
@@ -8756,6 +8971,40 @@ mod shortcut_tests {
             .expect("meaning popup display functions");
         assert!(displayed.contains("show_meaning_popup(&window);"));
         assert!(!displayed.contains("window.show()"));
+    }
+
+    #[test]
+    fn bar_target_rect_expands_around_bottom_center_and_clamps() {
+        let work = Some((0, 0, 1920, 1040));
+        let collapsed = (860, 968, 200, 40);
+        let (x, y, w, h) = bar_target_rect(collapsed, true, 1.0, (0, 0), work);
+        assert_eq!((x, y, w, h), (704, 952, 512, 56));
+        let (x, y, w, h) = bar_target_rect((x, y, w, h), false, 1.0, (0, 0), work);
+        assert_eq!((x, y, w, h), (860, 968, 200, 40));
+
+        // Native frame insets are preserved around the logical client size.
+        let framed = (852, 927, 216, 49);
+        let (x, y, w, h) = bar_target_rect(framed, true, 1.0, (16, 9), work);
+        assert_eq!((x, y, w, h), (696, 911, 528, 65));
+        let (x, y, w, h) = bar_target_rect((x, y, w, h), false, 1.0, (16, 9), work);
+        assert_eq!((x, y, w, h), (852, 927, 216, 49));
+
+        // 150% DPI scales both logical sizes and the anchor offset.
+        let high_dpi = (860, 968, 200, 40);
+        let (x, y, w, h) = bar_target_rect(high_dpi, true, 1.5, (0, 0), Some((0, 0, 2880, 1560)));
+        assert_eq!((w, h), (768, 84));
+        assert_eq!(x, 860 + (200 - 768) / 2);
+        assert_eq!(y, 968 + 40 - 84);
+
+        // Expansion near a screen edge clamps inside the work area.
+        let near_edge = (1710, 990, 200, 40);
+        let (x, y, w, h) = bar_target_rect(near_edge, true, 1.0, (0, 0), Some((0, 0, 1920, 1040)));
+        assert_eq!((w, h), (512, 56));
+        assert_eq!(x, 1920 - 512);
+        assert_eq!(y, 990 + 40 - 56);
+        let near_top = (100, 10, 200, 40);
+        let (x, y, _, _) = bar_target_rect(near_top, true, 1.0, (0, 0), Some((0, 0, 1920, 1040)));
+        assert_eq!((x, y), (0, 0));
     }
 
     #[test]

@@ -135,6 +135,18 @@ const pairs = [
   ["focus-border", "bg", 3.0, "focus ring against background"],
   ["focus-border", "surface", 3.0, "focus ring against surface"],
   ["bar-focus", "bar-bg", 3.0, "action bar focus ring"],
+  ["bar-text", "bar-grad-1", 4.5, "floating bar text on gradient 1"],
+  ["bar-text", "bar-grad-2", 4.5, "floating bar text on gradient 2"],
+  ["bar-text", "bar-grad-3", 4.5, "floating bar text on gradient 3"],
+  ["bar-focus", "bar-grad-1", 3.0, "floating bar focus ring on gradient 1"],
+  ["bar-focus", "bar-grad-2", 3.0, "floating bar focus ring on gradient 2"],
+  ["bar-focus", "bar-grad-3", 3.0, "floating bar focus ring on gradient 3"],
+  ["bar-success", "bar-grad-1", 3.0, "floating bar status dot on gradient 1"],
+  ["bar-success", "bar-grad-2", 3.0, "floating bar status dot on gradient 2"],
+  ["bar-success", "bar-grad-3", 3.0, "floating bar status dot on gradient 3"],
+  ["bar-danger", "bar-grad-1", 3.0, "floating bar danger dot on gradient 1"],
+  ["bar-danger", "bar-grad-2", 3.0, "floating bar danger dot on gradient 2"],
+  ["bar-danger", "bar-grad-3", 3.0, "floating bar danger dot on gradient 3"],
   // Informational: control borders. WCAG 1.4.11 applies only when the border
   // is what identifies the control; these buttons/fields also carry a fill.
   ["line", "bg", 3.0, "control boundary on background", true],

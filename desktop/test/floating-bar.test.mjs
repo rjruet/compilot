@@ -6,6 +6,10 @@ const index = readFileSync(new URL("../web/index.html", import.meta.url), "utf8"
 const barHtml = readFileSync(new URL("../web/bar.html", import.meta.url), "utf8");
 const mainTs = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
 const barTs = readFileSync(new URL("../src/bar.ts", import.meta.url), "utf8");
+const assistRs = readFileSync(
+  new URL("../src-tauri/src/assist.rs", import.meta.url),
+  "utf8",
+);
 const mainRs = readFileSync(new URL("../src-tauri/src/main.rs", import.meta.url), "utf8");
 const capabilities = readFileSync(
   new URL("../src-tauri/capabilities/default.json", import.meta.url),
@@ -25,6 +29,16 @@ test("floating bar is a separate always-on-top window, not a mode of the main wi
   assert.match(mainRs, /ShowWindow\(hwnd, SW_HIDE\)/);
   assert.match(mainRs, /\.always_on_top\(true\)/);
   assert.match(mainRs, /\.skip_taskbar\(true\)/);
+  assert.match(mainRs, /BAR_COLLAPSED_WIDTH: f64 = 200\.0/);
+  assert.match(mainRs, /BAR_COLLAPSED_HEIGHT: f64 = 40\.0/);
+  assert.match(mainRs, /BAR_EXPANDED_WIDTH: f64 = 512\.0/);
+  assert.match(mainRs, /BAR_EXPANDED_HEIGHT: f64 = 56\.0/);
+  assert.match(mainRs, /fn bar_target_rect\(/);
+  assert.match(mainRs, /fn resize_bar_window\(/);
+  assert.match(mainRs, /fn desktop_set_bar_expanded\(/);
+  assert.match(mainRs, /desktop_set_bar_expanded,/);
+  assert.match(mainRs, /\.transparent\(true\)/);
+  assert.match(mainRs, /app\.emit\("lekhok-bar-shown"/);
 
   const ensure = mainRs.slice(
     mainRs.indexOf("fn ensure_bar_window("),
@@ -79,15 +93,22 @@ test("floating bar page owns only the compact controls and stays synced without 
   assert.match(barHtml, /<body data-window="bar">/);
   assert.match(barHtml, /href="styles\.css"/);
   for (const id of [
+    "barCard",
+    "barCollapsed",
+    "barLayoutName",
     "barMic",
     "barLanguage",
     "barKeyboard",
+    "barCaretMenu",
     "barPower",
     "barVoiceStatus",
     "barContext",
   ]) {
     assert.match(barHtml, new RegExp(`id="${id}"`), `bar.html has #${id}`);
   }
+  assert.match(barHtml, /aria-expanded="false"/);
+  assert.match(barHtml, /title="Toggle caret action panel"/);
+  assert.match(barHtml, /aria-pressed="false"/);
   assert.match(barHtml, /src="bar\.js"/);
   assert.match(barHtml, /data-drag-handle/);
 });
@@ -96,6 +117,9 @@ test("bar controls share language/theme/voice/context/status with the shell", ()
   for (const token of [
     "desktop_get_settings",
     "desktop_set_bar_language",
+    "desktop_set_bar_expanded",
+    "desktop_toggle_caret_menu",
+    "desktop_caret_menu_visible",
     "desktop_set_window_mode",
     "desktop_quit",
     "desktop_start_drag",
@@ -115,12 +139,58 @@ test("bar controls share language/theme/voice/context/status with the shell", ()
     "lekhok-voice-state",
     "lekhok-refresh",
     "lekhok-keyboard-physical",
+    "lekhok-bar-shown",
+    "lekhok-caret-menu-visibility",
   ]) {
     assert.match(barTs, new RegExp(`"${event}"`), `bar.ts listens to ${event}`);
   }
   assert.match(mainRs, /fn desktop_set_bar_language\(/);
   assert.match(mainRs, /desktop_set_bar_language,/);
+  assert.match(mainRs, /fn desktop_toggle_caret_menu\(/);
+  assert.match(mainRs, /desktop_toggle_caret_menu,/);
+  assert.match(mainRs, /fn desktop_caret_menu_visible\(/);
+  assert.match(mainRs, /desktop_caret_menu_visible,/);
+  assert.match(assistRs, /pub fn caret_menu_visible\(\) -> bool/);
+  assert.match(assistRs, /app\.emit\("lekhok-caret-menu-visibility"/);
   assert.match(mainRs, /app\.emit\("lekhok-theme", settings\.theme\.clone\(\)\)/);
   assert.match(barTs, /export \{\};/);
   assert.doesNotMatch(barTs, /record_keystroke|\/learn|learning::|console\.|fetch\(|XMLHttpRequest|https?:\/\//i);
+});
+
+test("floating bar starts collapsed, expands on hover/focus and collapses on leave", () => {
+  assert.match(barTs, /BAR_EXPAND_DELAY = 100/);
+  assert.match(barTs, /BAR_COLLAPSE_DELAY = 220/);
+  assert.match(barTs, /let userInteracted = false;/);
+  assert.match(barTs, /if \(!userInteracted\)/);
+  assert.match(barTs, /function applyBarExpanded\(/);
+  assert.match(barTs, /function scheduleExpand\(/);
+  assert.match(barTs, /function scheduleCollapse\(/);
+  assert.match(barTs, /function syncLayoutLabel\(/);
+  assert.match(barTs, /barLayoutName\.textContent = label/);
+  assert.match(barTs, /barCard\.addEventListener\("pointerenter", pointerEntered\)/);
+  assert.match(barTs, /barCard\.addEventListener\("pointerleave", pointerLeft\)/);
+  assert.match(barTs, /document\.documentElement\.addEventListener\("pointerenter", pointerEntered\)/);
+  assert.match(barTs, /document\.documentElement\.addEventListener\("pointerleave", pointerLeft\)/);
+  assert.match(barTs, /barCard\.addEventListener\("pointerdown"/);
+  assert.match(barTs, /barCard\.addEventListener\("focusin"/);
+  assert.match(barTs, /barCard\.addEventListener\("focusout"/);
+  assert.match(barTs, /document\.body\.classList\.toggle\("bar-expanded", expanded\)/);
+  assert.match(barTs, /barCard\.setAttribute\("aria-expanded", expanded \? "true" : "false"\)/);
+  assert.match(barTs, /call\("desktop_set_bar_expanded", \{ expanded \}\)/);
+  assert.match(barTs, /event\.key === "Escape"/);
+  assert.match(barTs, /pointerInside = barCard\.matches\(":hover"\)/);
+  assert.match(barTs, /"lekhok-bar-shown"[\s\S]*applyBarExpanded\(false, false\)/);
+  assert.match(barTs, /selectOpen[\s\S]*barLanguage\.addEventListener\("blur"/);
+});
+
+test("floating bar caret button toggles the caret action panel with pressed state", () => {
+  assert.match(barTs, /barCaretMenu\.addEventListener\("click"/);
+  assert.match(barTs, /call<boolean>\("desktop_toggle_caret_menu"\)/);
+  assert.match(barTs, /function updateCaretMenuState\(visible: boolean\)/);
+  assert.match(barTs, /barCaretMenu\.setAttribute\("aria-pressed", visible \? "true" : "false"\)/);
+  assert.match(barTs, /Close caret action panel/);
+  assert.match(barTs, /Toggle caret action panel/);
+  assert.match(barTs, /"lekhok-caret-menu-visibility"/);
+  assert.match(barTs, /call<boolean>\("desktop_caret_menu_visible"\)/);
+  assert.match(barHtml, /id="barCaretMenu"[^>]*title="Toggle caret action panel"[^>]*aria-label="Toggle caret action panel"[^>]*aria-pressed="false"/);
 });

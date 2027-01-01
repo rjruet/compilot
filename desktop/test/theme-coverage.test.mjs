@@ -273,6 +273,27 @@ test("bar-select fixed light colours are scoped to the floating bar window", () 
   }
 });
 
+test("floating bar uses six-theme gradient tokens and a collapsed/expanded layout", () => {
+  const blocks = themeBlocks();
+  for (const selector of Object.keys(blocks)) {
+    for (const token of ["bar-grad-1", "bar-grad-2", "bar-grad-3"]) {
+      assert.match(blocks[selector][token] || "", /^#[0-9a-f]{6}$/i, `${selector} defines ${token}`);
+    }
+    assert.notEqual(blocks[selector]["bar-grad-1"], blocks[selector]["bar-grad-2"]);
+    assert.notEqual(blocks[selector]["bar-grad-2"], blocks[selector]["bar-grad-3"]);
+  }
+  const gradients = Object.keys(blocks).map((selector) => blocks[selector]["bar-grad-2"]);
+  assert.ok(new Set(gradients).size >= 4, "themes have distinct gradient mid-stops");
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.editor-card\s*\{[^}]*background:\s*linear-gradient\(135deg,\s*var\(--bar-grad-1\) 0%,\s*var\(--bar-grad-2\) 52%,\s*var\(--bar-grad-3\) 100%\)/,
+  );
+  assert.match(styles, /body\[data-window="bar"\] \.bar-actions\s*\{\s*display:\s*none;/);
+  assert.match(styles, /body\[data-window="bar"\]\.bar-expanded \.bar-actions\s*\{[^}]*display:\s*flex/);
+  assert.match(styles, /body\[data-window="bar"\]\.bar-expanded \.bar-collapsed\s*\{\s*display:\s*none;/);
+  assert.match(styles, /\.bar-icon\.bar-caret\[aria-pressed="true"\]/);
+});
+
 test("shortcut workspace and search clear buttons use defined theme tokens", () => {
   for (const token of ["--line", "--text", "--amber"]) {
     assert.ok(styles.includes(`var(${token})`), `${token} used`);
