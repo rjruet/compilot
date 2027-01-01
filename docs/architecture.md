@@ -832,11 +832,15 @@ language/Bengali board instead of a stale `localStorage` value: on init/show it
 reads `desktop_get_settings` (`layoutFromSettings`), listens to
 `lekhok-language` and `lekhok-bengali-layout`, and its layout buttons persist
 through `desktop_set_bar_language` so the bar/main Settings update live too.
-English sends each key immediately; Avro accumulates a Latin word and UniBijoy
-accumulates physical `(key, shift, altgr)` strokes; on space, punctuation or
-Enter/Tab the rendered Bengali text plus delimiter is sent to the focused app
-through explicit `SendInput` calls. The window never activates, never walks
-under Lekhok's own windows, and returns a clear status message instead of
+English sends each key immediately; Avro accumulates a Latin word (letters,
+digits, `+`, apostrophe, backtick controls, `:` visarga, `^` chandrabindu and
+`$` taka) and UniBijoy/Old accumulate physical `(key, shift, altgr)` strokes; on
+space, punctuation or Enter/Tab the rendered Bengali text plus delimiter is sent
+to the focused app through explicit `SendInput` calls. Preview and commit share
+one renderer. On UniBijoy Old the AltGr layer is checked against the selected
+shift layer (`a` has no AltGr+Shift layer), so undefined layers return a status
+error instead of silently producing nothing. The window never activates, never
+walks under Lekhok's own windows, and returns a clear status message instead of
 stealing focus if Lekhok itself is in front. Backspace edits the local compose
 buffer until empty, then sends a real Backspace.
 
@@ -849,14 +853,19 @@ Bengali is active with a visible surface and stops/clears it when English/Auto
 is chosen, all surfaces are hidden to tray, or `desktop_quit`/tray quit runs;
 `show_bar_window`/`hide_bar_window`, window-mode changes, main close, startup
 and `keyboard_open`/`keyboard_close` all call that sync. The hook ignores
-`LLKHF_INJECTED`/lower-IL events, passes pure modifiers, shortcuts and own-app
-keys through, and keeps the same memory-only compose state (Latin word for
-Avro, raw `(key, shift, altgr)` strokes for UniBijoy/Old) using the shared Rust
-functions. Right Alt is a one-shot AltGr toggle on UniBijoy Old (matching the
-on-screen key error/supported layer rules); Space/punctuation commits through a
-worker thread that re-checks the external target, `assist::keyboard_target_allowed`
-and `SendInput`; Enter/Tab commit then send the key; Backspace pops the compose
-stroke then passes through when empty. A background gate poller stores the
+`LLKHF_INJECTED`/lower-IL events, maps printable keys from US Set-1 scan-code
+positions (independent of the host OS keyboard layout), passes pure modifiers,
+shortcuts, CapsLock and own-app keys through, and keeps the same memory-only
+compose state (Latin word for Avro, raw `(key, shift, altgr)` strokes for
+UniBijoy/Old) using the shared Rust functions. Right Alt on UniBijoy Old acts as
+AltGr: a tap toggles the one-shot layer on release, holding applies AltGr while
+held without latching, and auto-repeat is ignored; undefined layers report an
+error and keep a tapped latch (matching the on-screen key rules). Ctrl/Alt/Win
+shortcuts pass through; Shift+Tab and navigation drop an unfinished word without
+committing. Space/punctuation commits through a worker thread that re-checks the
+external target, `assist::keyboard_target_allowed` and `SendInput`; Enter/Tab
+commit then send the key; Backspace pops the compose stroke then passes through
+when empty. A background gate poller stores the
 allowed foreground/focus token; the hook reads only that token and emits
 `lekhok-keyboard-physical` preview/status events to both the keyboard window
 and the floating bar (`barContext` shows the live compose word then restores

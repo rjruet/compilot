@@ -1288,8 +1288,6 @@ async function applyPhoneticSession(session, version) {
     catch {
         return;
     }
-    if (!converted)
-        return;
     if (phoneticSession !== session || session.version !== version)
         return;
     editor.setRangeText(converted, session.start, session.end, "end");
@@ -1328,8 +1326,6 @@ async function finishLivePhoneticWord() {
     catch {
         return;
     }
-    if (!converted)
-        return;
     const caret = editor.selectionStart;
     const end = Math.max(session.start, caret - 1);
     editor.setRangeText(converted, session.start, end, "end");
@@ -3903,7 +3899,7 @@ async function convertWordEndingAt(caret) {
     while (end > 0 && /[\s.,!?;:।)\]}"']/.test(value[end - 1]))
         end--;
     let start = end;
-    while (start > 0 && /[A-Za-z0-9+']/.test(value[start - 1]))
+    while (start > 0 && /[A-Za-z0-9+'`:^$]/.test(value[start - 1]))
         start--;
     const word = value.slice(start, end);
     if (!/[A-Za-z]/.test(word))
@@ -3979,6 +3975,9 @@ function unibijoyActive() {
 }
 let bijoySession = null;
 let applyingBijoy = false;
+/// True while the physical right Alt key is held in the editor so UniBijoy
+/// Old can use it as AltGr without swallowing Ctrl+Alt shortcuts.
+let altRightDown = false;
 /** Keep the settings pickers, the floating-bar picker and live sessions in sync. */
 function setBengaliScheme(scheme) {
     desktopSettings.bengaliInput = scheme;
@@ -4018,14 +4017,16 @@ async function applyBijoySession(session) {
  * Shift state are retained until a delimiter, navigation, or focus change.
  */
 function tryUnibijoyKey(event) {
-    if (!unibijoyActive() || event.isComposing || event.repeat)
+    if (!unibijoyActive() || event.isComposing)
         return false;
-    // UniBijoy Old uses AltGr for independent vowels. Windows reports AltGr as
-    // Ctrl+Alt; plain Ctrl or Alt remains an application shortcut.
-    const altgr = event.ctrlKey && event.altKey;
-    if (event.metaKey ||
-        (event.ctrlKey && !event.altKey) ||
-        (event.altKey && !event.ctrlKey)) {
+    // UniBijoy Old uses AltGr for independent vowels: right Alt (hold or
+    // Ctrl+Alt on AltGraph layouts) is AltGr; plain Ctrl/Alt or Ctrl+Alt with
+    // left Alt stays an application shortcut.
+    const altGraphState = typeof event.getModifierState === "function" &&
+        event.getModifierState("AltGraph");
+    const altgr = (altRightDown && event.altKey) ||
+        (event.ctrlKey && event.altKey && altGraphState);
+    if (event.metaKey || ((event.ctrlKey || event.altKey) && !altgr)) {
         return false;
     }
     if (event.key === "Backspace" && bijoySession) {
@@ -6179,7 +6180,7 @@ function wireEvents() {
             // WebView2 may report `data = null` for ordinary keys, so read the
             // character that actually landed before the caret. Composition events
             // are accepted here too.
-            if (/^[A-Za-z+]$/.test(before) && inserted.length <= 1) {
+            if (/^[A-Za-z0-9+'`:^$]$/.test(before) && inserted.length <= 1) {
                 handleLivePhoneticInput(before);
                 scheduleRefresh();
                 return;
@@ -6224,10 +6225,19 @@ function wireEvents() {
         dismissSuggestionImmediately();
         scheduleRefresh();
     });
+    editor.addEventListener("blur", () => {
+        altRightDown = false;
+    });
     editor.addEventListener("keydown", (event) => {
         keydownValue = editor.value;
         if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) {
             beginPaintMeasurement();
+        }
+        if (event.code === "AltRight") {
+            altRightDown = true;
+            if (unibijoyActive())
+                event.preventDefault();
+            return;
         }
         if (tryUnibijoyKey(event))
             return;
@@ -6327,6 +6337,12 @@ function wireEvents() {
         }
     });
     editor.addEventListener("keyup", (event) => {
+        if (event.code === "AltRight") {
+            altRightDown = false;
+            if (unibijoyActive())
+                event.preventDefault();
+            return;
+        }
         if (![
             "ArrowLeft",
             "ArrowRight",

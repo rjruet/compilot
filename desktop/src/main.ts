@@ -1725,7 +1725,6 @@ async function applyPhoneticSession(
   } catch {
     return;
   }
-  if (!converted) return;
   if (phoneticSession !== session || session.version !== version) return;
   editor.setRangeText(converted, session.start, session.end, "end");
   session.end = session.start + converted.length;
@@ -1763,7 +1762,6 @@ async function finishLivePhoneticWord(): Promise<void> {
   } catch {
     return;
   }
-  if (!converted) return;
   const caret = editor.selectionStart;
   const end = Math.max(session.start, caret - 1);
   editor.setRangeText(converted, session.start, end, "end");
@@ -4694,7 +4692,7 @@ async function convertWordEndingAt(caret: number): Promise<void> {
   let end = caret;
   while (end > 0 && /[\s.,!?;:।)\]}"']/.test(value[end - 1])) end--;
   let start = end;
-  while (start > 0 && /[A-Za-z0-9+']/.test(value[start - 1])) start--;
+  while (start > 0 && /[A-Za-z0-9+'`:^$]/.test(value[start - 1])) start--;
   const word = value.slice(start, end);
   if (!/[A-Za-z]/.test(word)) return;
   let converted: string;
@@ -4781,6 +4779,9 @@ interface BijoySession {
 
 let bijoySession: BijoySession | null = null;
 let applyingBijoy = false;
+/// True while the physical right Alt key is held in the editor so UniBijoy
+/// Old can use it as AltGr without swallowing Ctrl+Alt shortcuts.
+let altRightDown = false;
 
 /** Keep the settings pickers, the floating-bar picker and live sessions in sync. */
 function setBengaliScheme(scheme: BengaliInput): void {
@@ -4821,15 +4822,17 @@ async function applyBijoySession(session: BijoySession): Promise<void> {
  * Shift state are retained until a delimiter, navigation, or focus change.
  */
 function tryUnibijoyKey(event: KeyboardEvent): boolean {
-  if (!unibijoyActive() || event.isComposing || event.repeat) return false;
-  // UniBijoy Old uses AltGr for independent vowels. Windows reports AltGr as
-  // Ctrl+Alt; plain Ctrl or Alt remains an application shortcut.
-  const altgr = event.ctrlKey && event.altKey;
-  if (
-    event.metaKey ||
-    (event.ctrlKey && !event.altKey) ||
-    (event.altKey && !event.ctrlKey)
-  ) {
+  if (!unibijoyActive() || event.isComposing) return false;
+  // UniBijoy Old uses AltGr for independent vowels: right Alt (hold or
+  // Ctrl+Alt on AltGraph layouts) is AltGr; plain Ctrl/Alt or Ctrl+Alt with
+  // left Alt stays an application shortcut.
+  const altGraphState =
+    typeof event.getModifierState === "function" &&
+    event.getModifierState("AltGraph");
+  const altgr =
+    (altRightDown && event.altKey) ||
+    (event.ctrlKey && event.altKey && altGraphState);
+  if (event.metaKey || ((event.ctrlKey || event.altKey) && !altgr)) {
     return false;
   }
 
@@ -7192,7 +7195,7 @@ function wireEvents(): void {
       // WebView2 may report `data = null` for ordinary keys, so read the
       // character that actually landed before the caret. Composition events
       // are accepted here too.
-      if (/^[A-Za-z+]$/.test(before) && inserted.length <= 1) {
+      if (/^[A-Za-z0-9+'`:^$]$/.test(before) && inserted.length <= 1) {
         handleLivePhoneticInput(before);
         scheduleRefresh();
         return;
@@ -7238,10 +7241,19 @@ function wireEvents(): void {
     scheduleRefresh();
   });
 
+  editor.addEventListener("blur", () => {
+    altRightDown = false;
+  });
+
   editor.addEventListener("keydown", (event) => {
     keydownValue = editor.value;
     if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) {
       beginPaintMeasurement();
+    }
+    if (event.code === "AltRight") {
+      altRightDown = true;
+      if (unibijoyActive()) event.preventDefault();
+      return;
     }
     if (tryUnibijoyKey(event)) return;
     if (
@@ -7344,6 +7356,11 @@ function wireEvents(): void {
   });
 
   editor.addEventListener("keyup", (event) => {
+    if (event.code === "AltRight") {
+      altRightDown = false;
+      if (unibijoyActive()) event.preventDefault();
+      return;
+    }
     if (
       ![
         "ArrowLeft",
