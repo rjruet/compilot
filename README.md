@@ -622,17 +622,23 @@ repository:
   Settings → Writing language have a **Bengali keyboard** choice. `Ctrl+Alt+B`
   switches to বাংলা and cycles the three boards.
   - **Avro phonetic** — Latin keys become Bengali as each word ends
-    (`ami bhalo achhi` → আমি ভালো আছি, `k+sh` → ক্শ, `kk` → ক্ক, `2026` → ২০২৬). Rules live in
-    `core/src/translit.rs`; a small exception table covers words phonetics cannot
-    reach (`kemon`, `school`).
+    (`ami bhalo achhi` → আমি ভালো আছি, `k+sh` → ক্শ, `kk` → ক্ক, `2026` → ২০২৬,
+    `du:kho` → দুঃখ, `$500` → ৳৫০০, and backtick controls for ৎ/independent
+    vowels such as একই). Rules live in `core/src/translit.rs`; a small exception
+    table covers words phonetics cannot reach (`kemon`, `school`). `:`, `^`, `$`,
+    backtick, `+`, apostrophe and digits stay in the active word; other
+    punctuation commits the word literally.
   - **UniBijoy** — the sign-first positional board: `d` `j` → কি, `c` `j` `f` →
     কো, `g` `f` → আ, and `Shift` gives the second letter. A pre-base sign binds
     to the consonant that follows it, so **ভালবাসি হয়েছে** stays correct even
     mid-word.
   - **UniBijoy Old** — the historical four-layer board: consonant first
-    (`j` `d` → কি), the original digit/o-kar positions, and **AltGr** for the
-    independent vowels. Pre-base vowels, conjuncts, reph/phalas and Backspace
-    recomposition use the same pure Rust composer.
+    (`j` `d` → কি), the original digit/o-kar positions, and **AltGr** (right Alt:
+    tap toggles one-shot, hold applies while held) for the independent vowels.
+    AltGr is defined on `a, s, d, f, x, c`; AltGr+Shift on `s, d, f, x, c`
+    (undefined AltGr layers are refused rather than silently dropped). Pre-base
+    vowels, conjuncts, reph/phalas and Backspace recomposition use the same pure
+    Rust composer.
 
   All run entirely on-device. For direct typing in other apps, open the
   app-owned **Lekhok Keyboard** from the main toolbar, the floating bar, or the
@@ -647,20 +653,24 @@ repository:
   surface (floating bar, editor/Settings, or Lekhok Keyboard) is visible — no
   need to open the on-screen keyboard window. Physical Bengali typing uses a
   temporary `WH_KEYBOARD_LL` hook (`keyboard_input.rs`, policy exception B.2)
-  that converts words through the same shared Rust tables (`translit.rs`,
-  `layout.rs`, `layout::old`), shows live composition just below the focused
-  caret (leaving the caret-adjacent AI icon above it clear; falling back above
-  only near the bottom screen edge) in a small, non-activating, click-through,
-  theme-aware compose overlay (`lekhok-compose`, with the floating bar and
-  keyboard preview as fallback), and commits Bengali plus the delimiter through
-  explicit `SendInput` on Space/punctuation/Enter/Tab. The overlay updates on every physical keystroke
-  and Backspace, hides when the composition clears or commits, and clears
-  without committing if the target app, focus, caret, privacy gate or layout
-  changes. Right Alt toggles the UniBijoy Old AltGr layer; Ctrl/Alt/Win
-  shortcuts, own-app keys, and navigation keys pass through. The hook exists
-  only while a Bengali layout is active with a visible Lekhok surface, ignores
-  injected events, never logs/persists/learns key content, and is removed when
-  English/Auto is selected, all surfaces hide to the tray, or the app quits.
+  that maps printable keys from US Set-1 scan-code positions (so a host OS
+  keyboard layout cannot remap them), converts words through the same shared
+  Rust tables (`translit.rs`, `layout.rs`, `layout::old`), shows live
+  composition just below the focused caret (leaving the caret-adjacent AI icon
+  above it clear; falling back above only near the bottom screen edge) in a
+  small, non-activating, click-through, theme-aware compose overlay
+  (`lekhok-compose`, with the floating bar and keyboard preview as fallback),
+  and commits Bengali plus the delimiter through explicit `SendInput` on
+  Space/punctuation/Enter/Tab. Preview and commit use the same renderer. The
+  overlay updates on every physical keystroke and Backspace, hides when the
+  composition clears or commits, and clears without committing if the target
+  app, focus, caret, privacy gate or layout changes. Right Alt toggles or holds
+  the UniBijoy Old AltGr layer on UniBijoy Old only; Ctrl/Alt/Win shortcuts,
+  own-app keys, CapsLock and pass-through navigation (including Shift+Tab) drop
+  an unfinished word without committing. The hook exists only while a Bengali
+  layout is active with a visible Lekhok surface, ignores injected events, never
+  logs/persists/learns key content, and is removed when English/Auto is
+  selected, all surfaces hide to the tray, or the app quits.
   The phonetic fix chip runs only on the Avro board, never on positional
   UniBijoy/UniBijoy Old. English sends each key directly; Avro and UniBijoy render
   words through the same shared tables so focus stays in Notepad/Chrome and no

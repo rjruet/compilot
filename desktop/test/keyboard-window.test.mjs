@@ -104,7 +104,8 @@ test("Lekhok owns English, Avro and UniBijoy layouts in its own keyboard window"
   assert.match(keyboardTs, /\[string, string, string, string, string\]\[\]/);
   assert.match(keyboardTs, /altgrShift/);
   assert.match(keyboardTs, /AltGr/);
-  assert.match(keyboardTs, /\^\[A-Za-z0-9\+'\]\$/);
+  assert.ok(keyboardTs.includes("[A-Za-z0-9+'`:^$]"));
+  assert.ok(mainTs.includes("[A-Za-z0-9+'`:^$]"));
   assert.match(keyboardTs, /assistIncognito/);
   assert.match(keyboardTs, /lekhok-keyboard-show/);
   assert.match(keyboardTs, /lekhok-keyboard-hide/);
@@ -190,6 +191,11 @@ test("physical keyboard hook is temporary, explicit-window scoped and privacy-ga
   assert.match(inputRs, /send_unicode|insert_keyboard_key_to_target/);
   assert.match(inputRs, /lekhok-keyboard-physical/);
   assert.match(inputRs, /process_keydown/);
+  assert.match(inputRs, /process_keyup/);
+  assert.match(inputRs, /LLKHF_EXTENDED/);
+  assert.match(inputRs, /scan_to_base_key/);
+  assert.match(inputRs, /US_SCAN_KEYS/);
+  assert.match(inputRs, /altgr_layer_supported/);
   for (const token of [
     "UniBijoyOld", "transliterate", "layout::render_keystrokes", "layout::old::render_keystrokes",
   ]) {

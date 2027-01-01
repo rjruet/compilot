@@ -98,7 +98,7 @@ function updateKeyLabels() {
                 const mapped = isBengaliLayout() ? layoutRows.get(key) : undefined;
                 if (mapped) {
                     if (altgr && isOldLayout()) {
-                        label = (shift ? mapped.altgrShift : mapped.altgr) || mapped.normal;
+                        label = (shift ? mapped.altgrShift : mapped.altgr) || "\u2014";
                     }
                     else {
                         label = (shift ? mapped.shift : mapped.normal) || mapped.normal;
@@ -334,9 +334,10 @@ async function onKey(key) {
     }
     if (layout === "avro") {
         const char = shift ? shiftedKey(key) : key;
-        // Match the editor's Avro word grammar: letters, digits, the + hasant
-        // and apostrophe stay in the word; other punctuation commits it.
-        if (/^[A-Za-z0-9+']$/.test(char)) {
+        // Match the shared Avro word grammar: letters, digits, `+` hasant,
+        // apostrophe, backtick controls, `:` visarga, `^` chandrabindu and `$`
+        // taka stay in the word; other punctuation commits it.
+        if (/^[A-Za-z0-9+'`:^$]$/.test(char)) {
             latin += char;
             resetModifiers();
             await updatePreview();
@@ -351,8 +352,9 @@ async function onKey(key) {
     const altgrActive = altgr && isOldLayout();
     const char = shift ? shiftedKey(key) : key;
     if (mapped) {
-        if (altgrActive && !mapped.altgr && !mapped.altgrShift) {
-            setStatus("AltGr layer is only on a, s, d, f, x and c.", true);
+        const altgrLayer = shift ? mapped.altgrShift : mapped.altgr;
+        if (altgrActive && !altgrLayer) {
+            setStatus("AltGr layer is only on a, s, d, f, x and c (AltGr+Shift on s, d, f, x, c).", true);
             return;
         }
         bijoyKeys.push([key, shift, altgrActive]);

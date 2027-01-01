@@ -275,20 +275,26 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
   layout and visible-surface state (`sync_keyboard_input_layout` /
   `keyboard_input::sync`); it is installed only when Bengali is active and a
   surface is visible, removed on English/Auto, tray hide, or quit; ignores
-  `LLKHF_INJECTED`/`LLKHF_LOWER_IL_INJECTED`; keeps composition only in memory
-  and clears it on layout/target/hide changes; skips own-process windows,
-  modifier shortcuts and navigation keys; reads no field text; runs the same
-  `keyboard_target_allowed` privacy gate for foreground apps/fields before every
-  `SendInput`; never logs, learns, sends to a model or persists key content;
-  preview is memory-only and shown in the visible floating bar/keyboard window
-  and the non-activating, click-through, below-caret `lekhok-compose` overlay
-  (above-caret fallback near the bottom edge; caret geometry/host font metadata
-  only, no field text; hidden on clear, target/caret/gate/layout/surface
-  change); positional boards never show the phonetic fix chip
-  (`phonetic_active_settings`).
-- **Evidence:** desktop Rust unit tests for Avro, UniBijoy, UniBijoy Old, AltGr,
-  Backspace, gate/denial, target-switch clearing, screenshot UniBijoy words,
-  phonetic-overlay board gating and caret-overlay placement/DPI clamping; static
+  `LLKHF_INJECTED`/`LLKHF_LOWER_IL_INJECTED`; maps printable keys from US Set-1
+  scan-code positions independent of the host OS layout; keeps composition only
+  in memory and clears it on layout/target/hide changes; skips own-process
+  windows, modifier shortcuts and navigation keys (Shift+Tab drops an unfinished
+  word without committing); treats right Alt as AltGr only on UniBijoy Old (tap
+  toggles one-shot, hold applies while held, undefined layers refused); reads no
+  field text; runs the same `keyboard_target_allowed` privacy gate for foreground
+  apps/fields before every `SendInput`; never logs, learns, sends to a model or
+  persists key content; preview is memory-only and shown in the visible floating
+  bar/keyboard window and the non-activating, click-through, below-caret
+  `lekhok-compose` overlay (above-caret fallback near the bottom edge; caret
+  geometry/host font metadata only, no field text; hidden on clear,
+  target/caret/gate/layout/surface change); positional boards never show the
+  phonetic fix chip (`phonetic_active_settings`).
+- **Evidence:** desktop Rust unit tests for Avro (including `:`, `^`, `$`,
+  backtick and punctuation rules), UniBijoy, UniBijoy Old, scan-code key map and
+  layout-independent positions, AltGr tap/hold and undefined layers, Shift+Tab,
+  CapsLock, Backspace, gate/denial, target-switch clearing, screenshot UniBijoy
+  words, phonetic-overlay board gating and caret-overlay placement/DPI clamping;
+  static
   tests guard hook sync/removal, injected filtering, privacy gating,
   non-activating click-through overlay window flags, event lifecycle and
   memory-only rendering; live checks confirm hook auto-activation, per-key

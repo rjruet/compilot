@@ -69,10 +69,38 @@ enum HookOutput {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Modifiers {
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+    left_alt: bool,
+    win: bool,
+}
+
+/// Layout-independent physical key identity. Printable keys come from US
+/// Set-1 scan-code positions, so a host OS layout (QWERTY, AZERTY, Bangla,
+/// Dvorak, ...) cannot change what a physical position types in Lekhok.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ComposeKey {
+    Char(char),
+    Space,
+    Enter,
+    Tab,
+    Backspace,
+    Escape,
+    CapsLock,
+    RightAlt,
+    Modifier,
+    Other,
+}
+
 struct ComposeState {
     latin: String,
     strokes: Vec<(char, bool, bool)>,
     altgr: bool,
+    right_alt_down: bool,
+    right_alt_used: bool,
     target_fg: isize,
     target_focus: isize,
     swallowed: Vec<u32>,
@@ -84,6 +112,8 @@ impl ComposeState {
             latin: String::new(),
             strokes: Vec::new(),
             altgr: false,
+            right_alt_down: false,
+            right_alt_used: false,
             target_fg: 0,
             target_focus: 0,
             swallowed: Vec::new(),
@@ -91,10 +121,16 @@ impl ComposeState {
     }
 
     fn clear_word(&mut self) -> bool {
-        let had = !self.latin.is_empty() || !self.strokes.is_empty() || self.altgr;
+        let had = !self.latin.is_empty()
+            || !self.strokes.is_empty()
+            || self.altgr
+            || self.right_alt_down
+            || self.right_alt_used;
         self.latin.clear();
         self.strokes.clear();
         self.altgr = false;
+        self.right_alt_down = false;
+        self.right_alt_used = false;
         had
     }
 
@@ -102,14 +138,18 @@ impl ComposeState {
         self.latin.is_empty() && self.strokes.is_empty()
     }
 
-    fn swallow(&mut self, vk: u32) {
-        if !self.swallowed.contains(&vk) {
-            self.swallowed.push(vk);
+    fn swallow(&mut self, key_id: u32) {
+        if !self.swallowed.contains(&key_id) {
+            self.swallowed.push(key_id);
         }
     }
 
-    fn release_swallow(&mut self, vk: u32) -> bool {
-        if let Some(index) = self.swallowed.iter().position(|value| *value == vk) {
+    fn is_swallowed(&self, key_id: u32) -> bool {
+        self.swallowed.contains(&key_id)
+    }
+
+    fn release_swallow(&mut self, key_id: u32) -> bool {
+        if let Some(index) = self.swallowed.iter().position(|value| *value == key_id) {
             self.swallowed.swap_remove(index);
             true
         } else {
@@ -166,12 +206,19 @@ fn layout_key_exists(layout: KeyboardLayout, key: char) -> bool {
     }
 }
 
-fn altgr_supported(layout: KeyboardLayout, key: char) -> bool {
+fn altgr_layer_supported(layout: KeyboardLayout, key: char, shift: bool) -> bool {
     if layout != KeyboardLayout::UniBijoyOld {
         return false;
     }
     lekhok_core::layout::old::lookup(key)
-        .map(|entry| !entry.altgr.is_empty() || !entry.altgr_shift.is_empty())
+        .map(|entry| {
+            !(if shift {
+                entry.altgr_shift
+            } else {
+                entry.altgr
+            })
+            .is_empty()
+        })
         .unwrap_or(false)
 }
 
@@ -183,26 +230,8 @@ fn render_strokes(layout: KeyboardLayout, strokes: &[(char, bool, bool)]) -> Str
     }
 }
 
-fn preview_for(layout: KeyboardLayout, state: &ComposeState) -> String {
-    match layout {
-        KeyboardLayout::English => String::new(),
-        KeyboardLayout::Avro => {
-            if state.latin.is_empty() {
-                String::new()
-            } else {
-                lekhok_core::transliterate(&state.latin)
-            }
-        }
-        KeyboardLayout::UniBijoy | KeyboardLayout::UniBijoyOld => {
-            if state.strokes.is_empty() {
-                String::new()
-            } else {
-                render_strokes(layout, &state.strokes)
-            }
-        }
-    }
-}
-
+/// Single renderer shared by preview and commit so the shown text can never
+/// drift from the text sent on Space/punctuation/Enter/Tab.
 fn render_word(layout: KeyboardLayout, state: &ComposeState) -> String {
     match layout {
         KeyboardLayout::English => String::new(),
@@ -213,6 +242,74 @@ fn render_word(layout: KeyboardLayout, state: &ComposeState) -> String {
     }
 }
 
+fn preview_for(layout: KeyboardLayout, state: &ComposeState) -> String {
+    if layout == KeyboardLayout::English || state.word_is_empty() {
+        String::new()
+    } else {
+        render_word(layout, state)
+    }
+}
+
+/// US Set-1 scan codes for the 47 printable keys shared by every Lekhok board.
+const US_SCAN_KEYS: &[(u32, char)] = &[
+    (0x29, '`'),
+    (0x02, '1'),
+    (0x03, '2'),
+    (0x04, '3'),
+    (0x05, '4'),
+    (0x06, '5'),
+    (0x07, '6'),
+    (0x08, '7'),
+    (0x09, '8'),
+    (0x0A, '9'),
+    (0x0B, '0'),
+    (0x0C, '-'),
+    (0x0D, '='),
+    (0x10, 'q'),
+    (0x11, 'w'),
+    (0x12, 'e'),
+    (0x13, 'r'),
+    (0x14, 't'),
+    (0x15, 'y'),
+    (0x16, 'u'),
+    (0x17, 'i'),
+    (0x18, 'o'),
+    (0x19, 'p'),
+    (0x1A, '['),
+    (0x1B, ']'),
+    (0x1E, 'a'),
+    (0x1F, 's'),
+    (0x20, 'd'),
+    (0x21, 'f'),
+    (0x22, 'g'),
+    (0x23, 'h'),
+    (0x24, 'j'),
+    (0x25, 'k'),
+    (0x26, 'l'),
+    (0x27, ';'),
+    (0x28, '\''),
+    (0x2B, '\\'),
+    (0x2C, 'z'),
+    (0x2D, 'x'),
+    (0x2E, 'c'),
+    (0x2F, 'v'),
+    (0x30, 'b'),
+    (0x31, 'n'),
+    (0x32, 'm'),
+    (0x33, ','),
+    (0x34, '.'),
+    (0x35, '/'),
+];
+
+fn scan_to_base_key(scan: u32) -> Option<char> {
+    US_SCAN_KEYS
+        .iter()
+        .find(|(code, _)| *code == scan)
+        .map(|(_, key)| *key)
+}
+
+/// Fallback only for events that carry no scan code (some virtual input
+/// drivers). Real hardware and SendInput test seams use the scan-code table.
 fn vk_to_base_key(vk: u32) -> Option<char> {
     Some(match vk {
         0x30..=0x39 => (b'0' + (vk - 0x30) as u8) as char,
@@ -230,6 +327,39 @@ fn vk_to_base_key(vk: u32) -> Option<char> {
         0xDE => '\'',
         _ => return None,
     })
+}
+
+fn key_id(vk: u32, scan: u32, extended: bool) -> u32 {
+    if scan == 0 {
+        0x200 | (vk & 0xFF)
+    } else {
+        (scan & 0xFF) | if extended { 0x100 } else { 0 }
+    }
+}
+
+fn classify_key(vk: u32, scan: u32, extended: bool) -> ComposeKey {
+    if vk == 0xA5 || (scan == 0x38 && extended) {
+        return ComposeKey::RightAlt;
+    }
+    match vk {
+        0x08 => return ComposeKey::Backspace,
+        0x09 => return ComposeKey::Tab,
+        0x0D if !extended => return ComposeKey::Enter,
+        0x20 => return ComposeKey::Space,
+        0x1B => return ComposeKey::Escape,
+        0x14 => return ComposeKey::CapsLock,
+        0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA4 => return ComposeKey::Modifier,
+        _ => {}
+    }
+    if extended {
+        return ComposeKey::Other;
+    }
+    let mapped = if scan == 0 {
+        vk_to_base_key(vk)
+    } else {
+        scan_to_base_key(scan)
+    };
+    mapped.map(ComposeKey::Char).unwrap_or(ComposeKey::Other)
 }
 
 fn shifted_key(key: char) -> char {
@@ -259,37 +389,37 @@ fn shifted_key(key: char) -> char {
     }
 }
 
+/// Avro word characters match the shared transliterer's in-word controls:
+/// letters/digits, `+` hasant, apostrophe, backtick controls, `:` visarga,
+/// `^` chandrabindu and `$` taka. Ordinary punctuation still commits the word.
 fn is_avro_word_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || ch == '+' || ch == '\''
-}
-
-fn is_pure_modifier(vk: u32) -> bool {
-    matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA4)
+    ch.is_ascii_alphanumeric() || matches!(ch, '+' | '\'' | '`' | ':' | '^' | '$')
 }
 
 fn process_keydown(
     state: &mut ComposeState,
     layout: KeyboardLayout,
-    vk: u32,
+    key: ComposeKey,
+    key_id: u32,
     target_fg: isize,
     target_focus: isize,
     allowed: bool,
-    shift: bool,
-    ctrl: bool,
-    alt: bool,
-    left_alt: bool,
-    win: bool,
+    mods: Modifiers,
 ) -> (bool, Vec<HookOutput>) {
     let mut actions = Vec::new();
     if layout == KeyboardLayout::English {
         if state.clear_word() {
             actions.push(preview_clear());
         }
-        state.release_swallow(vk);
+        state.release_swallow(key_id);
         return (false, actions);
     }
-    if is_pure_modifier(vk) || (vk == 0xA5 && layout != KeyboardLayout::UniBijoyOld) {
-        state.release_swallow(vk);
+    if matches!(key, ComposeKey::Modifier | ComposeKey::CapsLock) {
+        state.release_swallow(key_id);
+        return (false, actions);
+    }
+    if key == ComposeKey::RightAlt && layout != KeyboardLayout::UniBijoyOld {
+        state.release_swallow(key_id);
         return (false, actions);
     }
     // Never compose across a target/field change or while the privacy gate is
@@ -305,46 +435,54 @@ fn process_keydown(
         if state.clear_word() {
             actions.push(preview_clear());
         }
-        state.release_swallow(vk);
+        state.release_swallow(key_id);
         return (false, actions);
     }
-    // UniBijoy Old: right Alt is the one-shot AltGr layer toggle, matching the
-    // on-screen AltGr key. Standard left Alt/Ctrl/Win shortcuts pass through.
-    if vk == 0xA5 && layout == KeyboardLayout::UniBijoyOld {
-        if ctrl || win || left_alt {
-            state.release_swallow(vk);
+    // UniBijoy Old: right Alt is AltGr. A tap toggles the one-shot layer
+    // (matching the on-screen AltGr key) and holding it applies AltGr while
+    // held. Standard left Alt/Ctrl/Win shortcuts pass through.
+    if key == ComposeKey::RightAlt {
+        if state.right_alt_down || state.is_swallowed(key_id) {
+            // Auto-repeat while held (including after a target change) must
+            // not retoggle the layer.
+            return (true, actions);
+        }
+        if mods.ctrl || mods.win || mods.left_alt {
+            state.release_swallow(key_id);
             return (false, actions);
         }
-        state.altgr = !state.altgr;
-        state.swallow(vk);
-        let preview = preview_for(layout, state);
-        let message = if state.altgr {
-            "AltGr on: independent vowels on a, s, d, f, x, c."
-        } else {
-            "AltGr off."
-        };
-        actions.push(preview_update(preview, Some(message.to_string()), false));
+        state.right_alt_down = true;
+        state.right_alt_used = false;
+        state.swallow(key_id);
         return (true, actions);
     }
-    if ctrl || alt || win {
+    if state.right_alt_down {
+        state.right_alt_used = true;
+    }
+    let altgr_held = layout == KeyboardLayout::UniBijoyOld
+        && state.right_alt_down
+        && !mods.ctrl
+        && !mods.left_alt
+        && !mods.win;
+    if mods.ctrl || mods.win || mods.left_alt || (mods.alt && !altgr_held) {
         if state.clear_word() {
             actions.push(preview_clear());
         }
-        state.release_swallow(vk);
+        state.release_swallow(key_id);
         return (false, actions);
     }
 
-    let swallow = |state: &mut ComposeState, vk: u32| {
-        state.swallow(vk);
+    let swallow = |state: &mut ComposeState, key_id: u32| {
+        state.swallow(key_id);
         true
     };
 
-    match vk {
-        0x08 => {
+    match key {
+        ComposeKey::Backspace => {
             // Backspace edits the local compose buffer first.
             if state.word_is_empty() {
                 state.altgr = false;
-                state.release_swallow(vk);
+                state.release_swallow(key_id);
                 return (false, actions);
             }
             if !state.latin.is_empty() {
@@ -355,13 +493,13 @@ fn process_keydown(
             state.altgr = false;
             let preview = preview_for(layout, state);
             actions.push(preview_update(preview, None, false));
-            return (swallow(state, vk), actions);
+            return (swallow(state, key_id), actions);
         }
-        0x20 => {
+        ComposeKey::Space => {
             // Space commits the composed word plus the space delimiter.
             if state.word_is_empty() {
                 state.altgr = false;
-                state.release_swallow(vk);
+                state.release_swallow(key_id);
                 return (false, actions);
             }
             let rendered = render_word(layout, state);
@@ -370,12 +508,12 @@ fn process_keydown(
             actions.push(HookOutput::SendText {
                 text: format!("{rendered} "),
             });
-            return (swallow(state, vk), actions);
+            return (swallow(state, key_id), actions);
         }
-        0x0D | 0x09 => {
+        ComposeKey::Enter => {
             if state.word_is_empty() {
                 state.altgr = false;
-                state.release_swallow(vk);
+                state.release_swallow(key_id);
                 return (false, actions);
             }
             let rendered = render_word(layout, state);
@@ -383,73 +521,122 @@ fn process_keydown(
             actions.push(preview_clear());
             actions.push(HookOutput::SendTextKey {
                 text: rendered,
-                key: if vk == 0x0D { "Enter" } else { "Tab" },
+                key: "Enter",
             });
-            return (swallow(state, vk), actions);
+            return (swallow(state, key_id), actions);
         }
-        _ => {}
-    }
-
-    let Some(base) = vk_to_base_key(vk) else {
-        // Navigation/function keys pass through and drop an unfinished word.
-        if state.clear_word() {
+        ComposeKey::Tab if !mods.shift => {
+            if state.word_is_empty() {
+                state.altgr = false;
+                state.release_swallow(key_id);
+                return (false, actions);
+            }
+            let rendered = render_word(layout, state);
+            state.clear_word();
             actions.push(preview_clear());
+            actions.push(HookOutput::SendTextKey {
+                text: rendered,
+                key: "Tab",
+            });
+            return (swallow(state, key_id), actions);
         }
-        state.release_swallow(vk);
-        return (false, actions);
-    };
-    let key_char = if shift { shifted_key(base) } else { base };
+        ComposeKey::Tab | ComposeKey::Escape | ComposeKey::Other => {
+            // Shift+Tab (back-tab) and navigation/function keys pass through
+            // and drop an unfinished word instead of committing it.
+            if state.clear_word() {
+                actions.push(preview_clear());
+            }
+            state.release_swallow(key_id);
+            return (false, actions);
+        }
+        ComposeKey::RightAlt | ComposeKey::Modifier | ComposeKey::CapsLock => {
+            state.release_swallow(key_id);
+            return (false, actions);
+        }
+        ComposeKey::Char(base) => {
+            let key_char = if mods.shift { shifted_key(base) } else { base };
+            if layout == KeyboardLayout::Avro {
+                if is_avro_word_char(key_char) {
+                    state.latin.push(key_char);
+                    state.altgr = false;
+                    let preview = preview_for(layout, state);
+                    actions.push(preview_update(preview, None, false));
+                    return (swallow(state, key_id), actions);
+                }
+                let rendered = if state.latin.is_empty() {
+                    String::new()
+                } else {
+                    render_word(layout, state)
+                };
+                state.clear_word();
+                actions.push(preview_clear());
+                actions.push(HookOutput::SendText {
+                    text: format!("{rendered}{key_char}"),
+                });
+                return (swallow(state, key_id), actions);
+            }
 
-    if layout == KeyboardLayout::Avro {
-        if is_avro_word_char(key_char) {
-            state.latin.push(key_char);
-            state.altgr = false;
-            let preview = preview_for(layout, state);
-            actions.push(preview_update(preview, None, false));
-            return (swallow(state, vk), actions);
+            if layout_key_exists(layout, base) {
+                let altgr_active =
+                    layout == KeyboardLayout::UniBijoyOld && (state.altgr || altgr_held);
+                if altgr_active && !altgr_layer_supported(layout, base, mods.shift) {
+                    let preview = preview_for(layout, state);
+                    actions.push(preview_update(
+                        preview,
+                        Some(
+                            "AltGr layer is only on a, s, d, f, x and c (AltGr+Shift on s, d, f, x, c)."
+                                .to_string(),
+                        ),
+                        true,
+                    ));
+                    return (swallow(state, key_id), actions);
+                }
+                state.strokes.push((base, mods.shift, altgr_active));
+                state.altgr = false;
+                let preview = preview_for(layout, state);
+                actions.push(preview_update(preview, None, false));
+                return (swallow(state, key_id), actions);
+            }
+
+            let rendered = if state.word_is_empty() {
+                String::new()
+            } else {
+                render_word(layout, state)
+            };
+            state.clear_word();
+            actions.push(preview_clear());
+            actions.push(HookOutput::SendText {
+                text: format!("{rendered}{key_char}"),
+            });
+            (swallow(state, key_id), actions)
         }
-        let rendered = if state.latin.is_empty() {
-            String::new()
-        } else {
-            render_word(layout, state)
-        };
-        state.clear_word();
-        actions.push(preview_clear());
-        actions.push(HookOutput::SendText {
-            text: format!("{rendered}{key_char}"),
-        });
-        return (swallow(state, vk), actions);
     }
+}
 
-    if layout_key_exists(layout, base) {
-        let altgr_active = layout == KeyboardLayout::UniBijoyOld && state.altgr;
-        if altgr_active && !altgr_supported(layout, base) {
-            let preview = preview_for(layout, state);
-            actions.push(preview_update(
-                preview,
-                Some("AltGr layer is only on a, s, d, f, x and c.".to_string()),
-                true,
-            ));
-            return (swallow(state, vk), actions);
-        }
-        state.strokes.push((base, shift, altgr_active));
-        state.altgr = false;
-        let preview = preview_for(layout, state);
-        actions.push(preview_update(preview, None, false));
-        return (swallow(state, vk), actions);
+/// Right Alt on UniBijoy Old toggles the one-shot AltGr layer when tapped
+/// without a composed key. Holding it applies AltGr to keys while held.
+fn process_keyup(
+    state: &mut ComposeState,
+    layout: KeyboardLayout,
+    key: ComposeKey,
+) -> Option<HookOutput> {
+    if layout != KeyboardLayout::UniBijoyOld || key != ComposeKey::RightAlt || !state.right_alt_down
+    {
+        return None;
     }
-
-    let rendered = if state.strokes.is_empty() {
-        String::new()
+    state.right_alt_down = false;
+    let used = std::mem::take(&mut state.right_alt_used);
+    if used {
+        return None;
+    }
+    state.altgr = !state.altgr;
+    let preview = preview_for(layout, state);
+    let message = if state.altgr {
+        "AltGr on: independent vowels on a, s, d, f, x, c."
     } else {
-        render_word(layout, state)
+        "AltGr off."
     };
-    state.clear_word();
-    actions.push(preview_clear());
-    actions.push(HookOutput::SendText {
-        text: format!("{rendered}{key_char}"),
-    });
-    (swallow(state, vk), actions)
+    Some(preview_update(preview, Some(message.to_string()), false))
 }
 
 fn emit_preview(app: &tauri::AppHandle, preview: &str, message: Option<&str>, error: bool) {
@@ -764,7 +951,8 @@ unsafe extern "system" fn keyboard_hook(
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetForegroundWindow, GetWindowThreadProcessId, KBDLLHOOKSTRUCT,
-        LLKHF_INJECTED, LLKHF_LOWER_IL_INJECTED, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+        LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_LOWER_IL_INJECTED, WM_KEYDOWN, WM_KEYUP,
+        WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
     let next = || CallNextHookEx(None, code, wparam, lparam);
@@ -782,8 +970,22 @@ unsafe extern "system" fn keyboard_hook(
         return next();
     }
     let vk = info.vkCode;
+    let extended = info.flags.0 & LLKHF_EXTENDED.0 != 0;
+    let id = key_id(vk, info.scanCode, extended);
     if is_up {
-        let swallowed = lock_compose().release_swallow(vk);
+        let layout = KeyboardLayout::from_code(LAYOUT.load(Ordering::SeqCst));
+        let (swallowed, output) = {
+            let mut state = lock_compose();
+            if state.release_swallow(id) {
+                let key = classify_key(vk, info.scanCode, extended);
+                (true, process_keyup(&mut state, layout, key))
+            } else {
+                (false, None)
+            }
+        };
+        if let Some(output) = output {
+            enqueue(output);
+        }
         return if swallowed { LRESULT(1) } else { next() };
     }
 
@@ -802,18 +1004,19 @@ unsafe extern "system" fn keyboard_hook(
         && GATE_FG.load(Ordering::SeqCst) == fg_isize
         && GATE_FOCUS.load(Ordering::SeqCst) == focus;
     let down = |key: i32| (GetAsyncKeyState(key) as u16 & 0x8000) != 0;
-    let shift = down(0x10);
-    let ctrl = down(0x11);
-    let alt = down(0x12);
-    let left_alt = down(0xA4);
-    let win = down(0x5B) || down(0x5C);
+    let mods = Modifiers {
+        shift: down(0x10) || down(0xA0) || down(0xA1),
+        ctrl: down(0x11) || down(0xA2) || down(0xA3),
+        alt: down(0x12) || down(0xA4) || down(0xA5),
+        left_alt: down(0xA4),
+        win: down(0x5B) || down(0x5C),
+    };
+    let key = classify_key(vk, info.scanCode, extended);
     let layout = KeyboardLayout::from_code(LAYOUT.load(Ordering::SeqCst));
 
     let (swallow, actions) = {
         let mut state = lock_compose();
-        process_keydown(
-            &mut state, layout, vk, fg_isize, focus, allowed, shift, ctrl, alt, left_alt, win,
-        )
+        process_keydown(&mut state, layout, key, id, fg_isize, focus, allowed, mods)
     };
     for action in actions {
         enqueue(action);
@@ -829,15 +1032,122 @@ unsafe extern "system" fn keyboard_hook(
 mod tests {
     use super::*;
 
-    fn press(
+    const TARGET_FG: isize = 1;
+    const TARGET_FOCUS: isize = 2;
+    const RIGHT_ALT_ID: u32 = 0x138;
+
+    fn mods(shift: bool) -> Modifiers {
+        Modifiers {
+            shift,
+            ..Modifiers::default()
+        }
+    }
+
+    /// US physical character -> (base key, shift), matching scan-code mapping.
+    fn physical_char(ch: char) -> (char, bool) {
+        match ch {
+            'A'..='Z' => (ch.to_ascii_lowercase(), true),
+            '!' => ('1', true),
+            '@' => ('2', true),
+            '#' => ('3', true),
+            '$' => ('4', true),
+            '%' => ('5', true),
+            '^' => ('6', true),
+            '&' => ('7', true),
+            '*' => ('8', true),
+            '(' => ('9', true),
+            ')' => ('0', true),
+            '_' => ('-', true),
+            '+' => ('=', true),
+            '{' => ('[', true),
+            '}' => (']', true),
+            '|' => ('\\', true),
+            ':' => (';', true),
+            '"' => ('\'', true),
+            '<' => (',', true),
+            '>' => ('.', true),
+            '?' => ('/', true),
+            '~' => ('`', true),
+            other => (other, false),
+        }
+    }
+
+    fn keydown(
         state: &mut ComposeState,
         layout: KeyboardLayout,
-        vk: u32,
-        shift: bool,
+        key: ComposeKey,
+        key_id: u32,
+        mods: Modifiers,
     ) -> (bool, Vec<HookOutput>) {
         process_keydown(
-            state, layout, vk, 1, 2, true, shift, false, false, false, false,
+            state,
+            layout,
+            key,
+            key_id,
+            TARGET_FG,
+            TARGET_FOCUS,
+            true,
+            mods,
         )
+    }
+
+    fn press_char(
+        state: &mut ComposeState,
+        layout: KeyboardLayout,
+        ch: char,
+    ) -> (bool, Vec<HookOutput>) {
+        let (base, shift) = physical_char(ch);
+        let id = 0x1000 + base as u32 + if shift { 0x100 } else { 0 };
+        keydown(state, layout, ComposeKey::Char(base), id, mods(shift))
+    }
+
+    fn press_base(
+        state: &mut ComposeState,
+        layout: KeyboardLayout,
+        base: char,
+        shift: bool,
+    ) -> (bool, Vec<HookOutput>) {
+        keydown(
+            state,
+            layout,
+            ComposeKey::Char(base),
+            base as u32,
+            mods(shift),
+        )
+    }
+
+    fn press_special(
+        state: &mut ComposeState,
+        layout: KeyboardLayout,
+        key: ComposeKey,
+        shift: bool,
+    ) -> (bool, Vec<HookOutput>) {
+        let id = match key {
+            ComposeKey::Space => 0x139,
+            ComposeKey::Enter => 0x11C,
+            ComposeKey::Tab => 0x10F,
+            ComposeKey::Backspace => 0x10E,
+            ComposeKey::Escape => 0x101,
+            ComposeKey::CapsLock => 0x13A,
+            ComposeKey::RightAlt => RIGHT_ALT_ID,
+            _ => 0x1FF,
+        };
+        keydown(state, layout, key, id, mods(shift))
+    }
+
+    fn type_text(state: &mut ComposeState, layout: KeyboardLayout, text: &str) -> Vec<String> {
+        let mut previews = Vec::new();
+        for ch in text.chars() {
+            let (swallow, actions) = press_char(state, layout, ch);
+            assert!(swallow, "key {ch:?} should be swallowed in {layout:?}");
+            previews.push(preview_of(&actions).unwrap_or("").to_string());
+        }
+        previews
+    }
+
+    fn release_right_alt(state: &mut ComposeState, layout: KeyboardLayout) -> Option<HookOutput> {
+        state.release_swallow(RIGHT_ALT_ID);
+        process_keyup(state, layout, ComposeKey::RightAlt)
     }
 
     fn preview_of(actions: &[HookOutput]) -> Option<&str> {
@@ -859,51 +1169,578 @@ mod tests {
             .join("")
     }
 
+    fn sent_key(actions: &[HookOutput]) -> Option<&'static str> {
+        actions.iter().rev().find_map(|action| match action {
+            HookOutput::SendTextKey { key, .. } => Some(*key),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn scan_code_table_maps_all_printable_keys_without_layout_vk() {
+        let keys = "`1234567890-=qwertyuiop[]\\asdfghjkl;'zxcvbnm,./";
+        assert_eq!(US_SCAN_KEYS.len(), 47);
+        assert_eq!(keys.chars().count(), 47);
+        let mut scans: Vec<u32> = US_SCAN_KEYS.iter().map(|(scan, _)| *scan).collect();
+        scans.sort_unstable();
+        scans.dedup();
+        assert_eq!(scans.len(), 47);
+        for ch in keys.chars() {
+            let scan = US_SCAN_KEYS
+                .iter()
+                .find(|(_, key)| *key == ch)
+                .map(|(scan, _)| *scan)
+                .expect("scan entry for US key");
+            assert_eq!(scan_to_base_key(scan), Some(ch));
+            // A host layout may report a different VK for the same physical
+            // position; the scan-code position still selects the US key.
+            assert_eq!(
+                classify_key(0xE2, scan, false),
+                ComposeKey::Char(ch),
+                "scan {scan:#04x} for {ch:?}"
+            );
+        }
+        assert_eq!(classify_key(0x51, 0x1E, false), ComposeKey::Char('a'));
+        assert_eq!(classify_key(0x41, 0x10, false), ComposeKey::Char('q'));
+        assert_eq!(classify_key(0xBF, 0x135, true), ComposeKey::Other);
+        assert_eq!(classify_key(0x0D, 0x1C, true), ComposeKey::Other);
+        assert_eq!(classify_key(0xA5, 0x38, true), ComposeKey::RightAlt);
+        assert_eq!(classify_key(0x20, 0x39, false), ComposeKey::Space);
+        assert_eq!(classify_key(0x08, 0x0E, false), ComposeKey::Backspace);
+        assert_eq!(classify_key(0x09, 0x0F, false), ComposeKey::Tab);
+        assert_eq!(classify_key(0x0D, 0x1C, false), ComposeKey::Enter);
+        assert_eq!(classify_key(0x1B, 0x01, false), ComposeKey::Escape);
+        assert_eq!(classify_key(0x14, 0x3A, false), ComposeKey::CapsLock);
+        assert_eq!(classify_key(0xA0, 0x2A, false), ComposeKey::Modifier);
+        assert_eq!(key_id(0, 0x38, true), RIGHT_ALT_ID);
+    }
+
     #[test]
     fn avro_physical_keys_buffer_preview_and_commit() {
         let mut state = ComposeState::new();
-        let mut last_preview = String::new();
-        for vk in [0x41, 0x4D, 0x49] {
-            let (swallow, actions) = press(&mut state, KeyboardLayout::Avro, vk, false);
-            assert!(swallow);
-            last_preview = preview_of(&actions).unwrap_or("").to_string();
-        }
-        assert_eq!(last_preview, "আমি");
-        let (swallow, actions) = press(&mut state, KeyboardLayout::Avro, 0x20, false);
+        let previews = type_text(&mut state, KeyboardLayout::Avro, "ami");
+        assert_eq!(previews.last().map(String::as_str), Some("আমি"));
+        let (swallow, actions) =
+            press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Space, false);
         assert!(swallow);
         assert_eq!(sent_text(&actions), "আমি ");
         assert!(state.word_is_empty());
     }
 
     #[test]
+    fn avro_special_rules_match_shared_transliterator() {
+        let cases = [
+            "ami",
+            "bhalo",
+            "k+sh",
+            "kk",
+            "2026",
+            "du:kho",
+            "ca^d",
+            "$500",
+            "t``",
+            "ek`i",
+            "aZDmin",
+            "hoThat``",
+            "OIrabot",
+            "rriju",
+            "aZrOmeTik",
+            "bishwo",
+            "prosonno",
+            "ami's",
+        ];
+        for latin in cases {
+            let mut state = ComposeState::new();
+            let previews = type_text(&mut state, KeyboardLayout::Avro, latin);
+            let mut prefix = String::new();
+            for (ch, preview) in latin.chars().zip(previews.iter()) {
+                prefix.push(ch);
+                let expected_prefix = lekhok_core::transliterate(&prefix);
+                assert_eq!(
+                    preview, &expected_prefix,
+                    "Avro preview after {prefix:?} ({latin:?})"
+                );
+            }
+            let expected = lekhok_core::transliterate(latin);
+            assert_eq!(preview_for(KeyboardLayout::Avro, &state), expected);
+            let (swallow, actions) =
+                press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Space, false);
+            assert!(swallow);
+            assert_eq!(sent_text(&actions), format!("{expected} "));
+            assert!(state.word_is_empty());
+        }
+    }
+
+    #[test]
+    fn avro_punctuation_commits_word_and_delimiter_literally() {
+        for (latin, delimiter, expected) in [
+            ("ami", ',', "আমি,"),
+            ("ami", '.', "আমি."),
+            ("ami", '?', "আমি?"),
+            ("bhalo", '!', "ভালো!"),
+            ("2026", ';', "২০২৬;"),
+            ("k+sh", ',', "ক্শ,"),
+        ] {
+            let mut state = ComposeState::new();
+            type_text(&mut state, KeyboardLayout::Avro, latin);
+            let (swallow, actions) = press_char(&mut state, KeyboardLayout::Avro, delimiter);
+            assert!(swallow);
+            assert_eq!(sent_text(&actions), expected, "{latin} + {delimiter}");
+            assert!(preview_of(&actions).is_some_and(str::is_empty));
+            assert!(state.word_is_empty());
+        }
+    }
+
+    #[test]
     fn unibijoy_and_old_physical_keys_compose_with_shared_core() {
         let mut new_state = ComposeState::new();
-        for vk in [0x44, 0x4A] {
-            press(&mut new_state, KeyboardLayout::UniBijoy, vk, false);
-        }
-        let (_, new_actions) = press(&mut new_state, KeyboardLayout::UniBijoy, 0x20, false);
+        type_text(&mut new_state, KeyboardLayout::UniBijoy, "dj");
+        assert_eq!(preview_for(KeyboardLayout::UniBijoy, &new_state), "কি");
+        let (_, new_actions) = press_special(
+            &mut new_state,
+            KeyboardLayout::UniBijoy,
+            ComposeKey::Space,
+            false,
+        );
         assert_eq!(sent_text(&new_actions), "কি ");
 
         let mut old_state = ComposeState::new();
-        for vk in [0x4A, 0x44] {
-            press(&mut old_state, KeyboardLayout::UniBijoyOld, vk, false);
-        }
-        let (_, old_actions) = press(&mut old_state, KeyboardLayout::UniBijoyOld, 0x20, false);
+        type_text(&mut old_state, KeyboardLayout::UniBijoyOld, "jd");
+        assert_eq!(preview_for(KeyboardLayout::UniBijoyOld, &old_state), "কি");
+        let (_, old_actions) = press_special(
+            &mut old_state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::Space,
+            false,
+        );
         assert_eq!(sent_text(&old_actions), "কি ");
+    }
+
+    #[test]
+    fn screenshot_unibijoy_physical_words_commit_amar_son() {
+        let mut state = ComposeState::new();
+        type_text(&mut state, KeyboardLayout::UniBijoy, "gfmfv");
+        let (_, first) = press_special(
+            &mut state,
+            KeyboardLayout::UniBijoy,
+            ComposeKey::Space,
+            false,
+        );
+        assert_eq!(sent_text(&first), "আমার ");
+        type_text(&mut state, KeyboardLayout::UniBijoy, "cnfb");
+        let (_, second) = press_special(
+            &mut state,
+            KeyboardLayout::UniBijoy,
+            ComposeKey::Space,
+            false,
+        );
+        assert_eq!(sent_text(&second), "সোন ");
+    }
+
+    #[test]
+    fn every_positional_key_and_layer_matches_shared_core() {
+        let keys = "`1234567890-=qwertyuiop[]\\asdfghjkl;'zxcvbnm,./";
+        for layout in [KeyboardLayout::UniBijoy, KeyboardLayout::UniBijoyOld] {
+            for base in keys.chars() {
+                for shift in [false, true] {
+                    let mut state = ComposeState::new();
+                    let (swallow, actions) = press_base(&mut state, layout, base, shift);
+                    assert!(swallow, "{layout:?} {base:?} shift={shift}");
+                    let expected = if layout == KeyboardLayout::UniBijoyOld {
+                        lekhok_core::layout::old::render_keystrokes([(base, shift, false)])
+                    } else {
+                        lekhok_core::layout::render_keystrokes([(base, shift)])
+                    };
+                    assert_eq!(
+                        preview_of(&actions).unwrap_or(""),
+                        expected,
+                        "{layout:?} {base:?} shift={shift}"
+                    );
+                    assert_eq!(preview_for(layout, &state), expected);
+                    let (swallow, commit) =
+                        press_special(&mut state, layout, ComposeKey::Space, false);
+                    assert!(swallow);
+                    assert_eq!(
+                        sent_text(&commit),
+                        format!("{expected} "),
+                        "{layout:?} {base:?} shift={shift} commit"
+                    );
+                }
+                if layout != KeyboardLayout::UniBijoyOld {
+                    continue;
+                }
+                for shift in [false, true] {
+                    let mut state = ComposeState::new();
+                    let (swallow, _) =
+                        press_special(&mut state, layout, ComposeKey::RightAlt, false);
+                    assert!(swallow);
+                    let (swallow, actions) = press_base(&mut state, layout, base, shift);
+                    assert!(swallow);
+                    if altgr_layer_supported(layout, base, shift) {
+                        let expected =
+                            lekhok_core::layout::old::render_keystrokes([(base, shift, true)]);
+                        assert_eq!(
+                            preview_of(&actions).unwrap_or(""),
+                            expected,
+                            "Old AltGr {base:?} shift={shift}"
+                        );
+                    } else {
+                        assert!(
+                            matches!(
+                                actions.last(),
+                                Some(HookOutput::Preview { error: true, .. })
+                            ),
+                            "Old AltGr {base:?} shift={shift} should report an undefined layer"
+                        );
+                        assert_eq!(preview_for(layout, &state), "");
+                    }
+                    let _ = release_right_alt(&mut state, layout);
+                    assert!(!state.altgr, "held AltGr must not latch after release");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn old_altgr_layer_is_one_shot_and_reports_only_supported_keys() {
+        for key in "asdfxc".chars() {
+            assert!(altgr_layer_supported(
+                KeyboardLayout::UniBijoyOld,
+                key,
+                false
+            ));
+        }
+        for key in "sdfxc".chars() {
+            assert!(altgr_layer_supported(
+                KeyboardLayout::UniBijoyOld,
+                key,
+                true
+            ));
+        }
+        assert!(altgr_layer_supported(
+            KeyboardLayout::UniBijoyOld,
+            'a',
+            false
+        ));
+        assert!(!altgr_layer_supported(
+            KeyboardLayout::UniBijoyOld,
+            'a',
+            true
+        ));
+        assert!(!altgr_layer_supported(
+            KeyboardLayout::UniBijoyOld,
+            'q',
+            false
+        ));
+        assert!(!altgr_layer_supported(KeyboardLayout::UniBijoy, 's', false));
+
+        let mut state = ComposeState::new();
+        let (swallow, actions) = press_special(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+            false,
+        );
+        assert!(swallow);
+        assert!(actions.is_empty());
+        assert!(!state.altgr);
+        assert!(state.right_alt_down);
+        let toggled = process_keyup(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+        )
+        .expect("tap toggles AltGr on key up");
+        assert!(state.altgr);
+        assert!(matches!(toggled, HookOutput::Preview { error: false, .. }));
+        state.release_swallow(RIGHT_ALT_ID);
+
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::UniBijoyOld, 'a', false);
+        assert!(swallow);
+        assert_eq!(preview_of(&actions), Some("ঋ"));
+        assert!(!state.altgr);
+
+        let (swallow, _) = press_base(&mut state, KeyboardLayout::UniBijoyOld, 's', false);
+        assert!(swallow);
+        assert_eq!(preview_for(KeyboardLayout::UniBijoyOld, &state), "ঋু");
+
+        press_special(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::Backspace,
+            false,
+        );
+        press_special(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+            false,
+        );
+        let _ = process_keyup(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+        );
+        state.release_swallow(RIGHT_ALT_ID);
+        assert!(state.altgr);
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::UniBijoyOld, 'q', false);
+        assert!(swallow);
+        assert!(matches!(
+            actions.last(),
+            Some(HookOutput::Preview { error: true, .. })
+        ));
+        assert!(state.altgr, "unsupported key keeps the tapped AltGr latch");
+
+        let (_, actions) = press_base(&mut state, KeyboardLayout::UniBijoyOld, 'a', true);
+        assert!(matches!(
+            actions.last(),
+            Some(HookOutput::Preview { error: true, .. })
+        ));
+        assert!(state.altgr, "AltGr+Shift on a is an undefined layer");
+
+        // Tapping right Alt again turns the latch off.
+        press_special(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+            false,
+        );
+        let off = process_keyup(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+        )
+        .expect("second tap toggles AltGr off");
+        assert!(!state.altgr);
+        assert!(matches!(
+            off,
+            HookOutput::Preview {
+                message: Some(message),
+                ..
+            } if message == "AltGr off."
+        ));
+    }
+
+    #[test]
+    fn old_altgr_hold_applies_layer_without_latching_or_toggling_on_repeat() {
+        let mut state = ComposeState::new();
+        let (swallow, _) = press_special(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+            false,
+        );
+        assert!(swallow);
+        // Auto-repeat of the held modifier must not flip the latch.
+        let (swallow, actions) = press_special(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+            false,
+        );
+        assert!(swallow);
+        assert!(actions.is_empty());
+        assert!(!state.altgr);
+
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::UniBijoyOld, 's', false);
+        assert!(swallow);
+        assert_eq!(preview_of(&actions), Some("উ"));
+        assert!(!state.altgr);
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::UniBijoyOld, 's', false);
+        assert!(swallow);
+        assert_eq!(preview_of(&actions), Some("উউ"));
+        assert!(!state.altgr);
+
+        assert!(release_right_alt(&mut state, KeyboardLayout::UniBijoyOld).is_none());
+        assert!(!state.altgr, "hold release must not turn the latch on");
+        let (_, actions) = press_base(&mut state, KeyboardLayout::UniBijoyOld, 's', false);
+        assert_eq!(preview_of(&actions), Some("উউু"));
+
+        // AltGr+Shift on a (empty layer) while held errors and does not latch.
+        let mut state = ComposeState::new();
+        press_special(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+            false,
+        );
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::UniBijoyOld, 'a', true);
+        assert!(swallow);
+        assert!(matches!(
+            actions.last(),
+            Some(HookOutput::Preview { error: true, .. })
+        ));
+        assert!(!state.altgr);
+        assert!(release_right_alt(&mut state, KeyboardLayout::UniBijoyOld).is_none());
+        assert!(!state.altgr);
+        let (_, actions) = press_base(&mut state, KeyboardLayout::UniBijoyOld, 'a', false);
+        assert_eq!(preview_of(&actions), Some("ৃ"));
+
+        // AltGr+Shift on supported keys uses the altgr_shift layer.
+        let mut state = ComposeState::new();
+        press_special(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+            false,
+        );
+        let (_, actions) = press_base(&mut state, KeyboardLayout::UniBijoyOld, 's', true);
+        assert_eq!(preview_of(&actions), Some("ঊ"));
+        let _ = release_right_alt(&mut state, KeyboardLayout::UniBijoyOld);
+    }
+
+    #[test]
+    fn old_altgr_hold_respects_shortcuts_and_passes_left_alt_right_alt_chords() {
+        let mut state = ComposeState::new();
+        type_text(&mut state, KeyboardLayout::UniBijoyOld, "j");
+        press_special(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+            false,
+        );
+        let (swallow, actions) = keydown(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::Char('b'),
+            0x130,
+            Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
+        );
+        assert!(!swallow);
+        assert!(preview_of(&actions).is_some_and(str::is_empty));
+        assert!(state.word_is_empty());
+        assert!(release_right_alt(&mut state, KeyboardLayout::UniBijoyOld).is_none());
+        assert!(
+            !state.altgr,
+            "used chord must not toggle the latch on release"
+        );
+
+        let mut state = ComposeState::new();
+        let (swallow, _) = keydown(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+            RIGHT_ALT_ID,
+            Modifiers {
+                left_alt: true,
+                alt: true,
+                ..Modifiers::default()
+            },
+        );
+        assert!(!swallow);
+        assert!(!state.right_alt_down);
+        assert!(!state.altgr);
+    }
+
+    #[test]
+    fn right_alt_passes_through_on_non_old_boards_and_preserves_word() {
+        for layout in [KeyboardLayout::Avro, KeyboardLayout::UniBijoy] {
+            let mut state = ComposeState::new();
+            type_text(&mut state, layout, "a");
+            let before = preview_for(layout, &state);
+            let (swallow, actions) = press_special(&mut state, layout, ComposeKey::RightAlt, false);
+            assert!(!swallow);
+            assert!(actions.is_empty());
+            assert_eq!(preview_for(layout, &state), before);
+            assert!(!state.altgr);
+        }
+    }
+
+    #[test]
+    fn shift_tab_and_navigation_drop_word_while_tab_enter_commit() {
+        let mut state = ComposeState::new();
+        type_text(&mut state, KeyboardLayout::Avro, "ami");
+        let (swallow, actions) =
+            press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Tab, true);
+        assert!(!swallow, "Shift+Tab must pass through");
+        assert!(sent_text(&actions).is_empty());
+        assert!(preview_of(&actions).is_some_and(str::is_empty));
+        assert!(state.word_is_empty());
+
+        type_text(&mut state, KeyboardLayout::Avro, "ami");
+        let (swallow, actions) =
+            press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Tab, false);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "আমি");
+        assert_eq!(sent_key(&actions), Some("Tab"));
+        assert!(state.word_is_empty());
+
+        type_text(&mut state, KeyboardLayout::Avro, "bhalo");
+        let (swallow, actions) =
+            press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Enter, false);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "ভালো");
+        assert_eq!(sent_key(&actions), Some("Enter"));
+        assert!(state.word_is_empty());
+
+        type_text(&mut state, KeyboardLayout::Avro, "ami");
+        let (swallow, actions) =
+            press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Escape, false);
+        assert!(!swallow);
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            HookOutput::Preview { preview, .. } if preview.is_empty()
+        )));
+        assert!(state.word_is_empty());
+    }
+
+    #[test]
+    fn caps_lock_and_pure_modifiers_keep_pending_composition() {
+        let mut state = ComposeState::new();
+        type_text(&mut state, KeyboardLayout::Avro, "a");
+        for key in [ComposeKey::CapsLock, ComposeKey::Modifier] {
+            let (swallow, actions) = press_special(&mut state, KeyboardLayout::Avro, key, false);
+            assert!(!swallow);
+            assert!(actions.is_empty());
+            assert_eq!(preview_for(KeyboardLayout::Avro, &state), "আ");
+        }
+        type_text(&mut state, KeyboardLayout::Avro, "mi");
+        let (_, actions) =
+            press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Space, false);
+        assert_eq!(sent_text(&actions), "আমি ");
+
+        let mut state = ComposeState::new();
+        type_text(&mut state, KeyboardLayout::UniBijoy, "d");
+        let (swallow, actions) = press_special(
+            &mut state,
+            KeyboardLayout::UniBijoy,
+            ComposeKey::CapsLock,
+            false,
+        );
+        assert!(!swallow);
+        assert!(actions.is_empty());
+        type_text(&mut state, KeyboardLayout::UniBijoy, "j");
+        assert_eq!(preview_for(KeyboardLayout::UniBijoy, &state), "কি");
     }
 
     #[test]
     fn backspace_edits_buffer_until_empty_then_passes_through() {
         let mut state = ComposeState::new();
-        for vk in [0x41, 0x4D] {
-            press(&mut state, KeyboardLayout::Avro, vk, false);
-        }
-        let (swallow, actions) = press(&mut state, KeyboardLayout::Avro, 0x08, false);
+        type_text(&mut state, KeyboardLayout::Avro, "am");
+        let (swallow, actions) = press_special(
+            &mut state,
+            KeyboardLayout::Avro,
+            ComposeKey::Backspace,
+            false,
+        );
         assert!(swallow);
         assert_eq!(preview_of(&actions), Some("আ"));
-        let (swallow, _) = press(&mut state, KeyboardLayout::Avro, 0x08, false);
+        let (swallow, _) = press_special(
+            &mut state,
+            KeyboardLayout::Avro,
+            ComposeKey::Backspace,
+            false,
+        );
         assert!(swallow);
-        let (swallow, _) = press(&mut state, KeyboardLayout::Avro, 0x08, false);
+        let (swallow, _) = press_special(
+            &mut state,
+            KeyboardLayout::Avro,
+            ComposeKey::Backspace,
+            false,
+        );
         assert!(!swallow);
     }
 
@@ -913,15 +1750,12 @@ mod tests {
         let (swallow, actions) = process_keydown(
             &mut state,
             KeyboardLayout::Avro,
-            0x41,
-            1,
-            2,
+            ComposeKey::Char('a'),
+            0x11E,
+            TARGET_FG,
+            TARGET_FOCUS,
             false,
-            false,
-            false,
-            false,
-            false,
-            false,
+            Modifiers::default(),
         );
         assert!(!swallow);
         assert!(actions.is_empty());
@@ -930,79 +1764,106 @@ mod tests {
         let (swallow, actions) = process_keydown(
             &mut state,
             KeyboardLayout::Avro,
-            0x41,
-            1,
-            2,
+            ComposeKey::Char('a'),
+            0x11E,
+            TARGET_FG,
+            TARGET_FOCUS,
             true,
-            false,
-            true,
-            false,
-            false,
-            false,
+            Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
         );
         assert!(!swallow);
         assert!(actions.is_empty());
-    }
 
-    #[test]
-    fn switch_away_clears_pending_composition() {
-        let mut state = ComposeState::new();
-        press(&mut state, KeyboardLayout::Avro, 0x41, false);
-        let (_, actions) = process_keydown(
+        type_text(&mut state, KeyboardLayout::Avro, "a");
+        let (swallow, actions) = keydown(
             &mut state,
             KeyboardLayout::Avro,
-            0x25,
-            9,
-            9,
-            true,
-            false,
-            false,
-            false,
-            false,
-            false,
+            ComposeKey::Char('b'),
+            0x130,
+            Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
         );
-        assert!(preview_of(&actions).is_some_and(|preview| preview.is_empty()));
+        assert!(!swallow);
+        assert!(preview_of(&actions).is_some_and(str::is_empty));
         assert!(state.word_is_empty());
     }
 
     #[test]
-    fn screenshot_unibijoy_physical_words_commit_amar_son() {
+    fn switch_away_clears_pending_composition_and_chord() {
         let mut state = ComposeState::new();
-        for vk in [0x47, 0x46, 0x4D, 0x46, 0x56] {
-            press(&mut state, KeyboardLayout::UniBijoy, vk, false);
-        }
-        let (_, first) = press(&mut state, KeyboardLayout::UniBijoy, 0x20, false);
-        assert_eq!(sent_text(&first), "আমার ");
-        for vk in [0x43, 0x4E, 0x46, 0x42] {
-            press(&mut state, KeyboardLayout::UniBijoy, vk, false);
-        }
-        let (_, second) = press(&mut state, KeyboardLayout::UniBijoy, 0x20, false);
-        assert_eq!(sent_text(&second), "সোন ");
+        type_text(&mut state, KeyboardLayout::Avro, "a");
+        let (swallow, actions) = process_keydown(
+            &mut state,
+            KeyboardLayout::Avro,
+            ComposeKey::Other,
+            0x148,
+            9,
+            9,
+            true,
+            Modifiers::default(),
+        );
+        assert!(!swallow);
+        assert!(preview_of(&actions).is_some_and(str::is_empty));
+        assert!(state.word_is_empty());
+
+        let mut state = ComposeState::new();
+        press_special(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::RightAlt,
+            false,
+        );
+        assert!(state.right_alt_down);
+        let (swallow, actions) = process_keydown(
+            &mut state,
+            KeyboardLayout::UniBijoyOld,
+            ComposeKey::Char('j'),
+            0x124,
+            9,
+            9,
+            true,
+            Modifiers::default(),
+        );
+        assert!(swallow);
+        assert!(!state.right_alt_down);
+        assert!(!state.altgr);
+        assert_eq!(preview_of(&actions), Some("ক"));
     }
 
     #[test]
-    fn old_altgr_layer_is_one_shot_and_reports_only_supported_keys() {
-        let mut state = ComposeState::new();
-        let (swallow, actions) = press(&mut state, KeyboardLayout::UniBijoyOld, 0xA5, false);
-        assert!(swallow);
-        assert!(state.altgr);
-        assert!(matches!(
-            actions.last(),
-            Some(HookOutput::Preview { error: false, .. })
-        ));
-        let (swallow, actions) = press(&mut state, KeyboardLayout::UniBijoyOld, 0x41, false);
-        assert!(swallow);
-        assert_eq!(preview_of(&actions), Some("ঋ"));
-        assert!(!state.altgr);
+    fn preview_and_commit_use_the_same_renderer() {
+        for (layout, text) in [
+            (KeyboardLayout::Avro, "ami"),
+            (KeyboardLayout::UniBijoy, "HfVhfdn"),
+            (KeyboardLayout::UniBijoyOld, "iWcYc"),
+        ] {
+            let mut state = ComposeState::new();
+            type_text(&mut state, layout, text);
+            let preview = preview_for(layout, &state);
+            assert!(!preview.is_empty());
+            let (_, actions) = press_special(&mut state, layout, ComposeKey::Space, false);
+            assert_eq!(sent_text(&actions), format!("{preview} "));
+        }
 
-        press(&mut state, KeyboardLayout::UniBijoyOld, 0x08, false);
-        press(&mut state, KeyboardLayout::UniBijoyOld, 0xA5, false);
-        let (swallow, actions) = press(&mut state, KeyboardLayout::UniBijoyOld, 0x51, false);
+        // A lone pre-base sign renders empty in both preview and commit.
+        let mut state = ComposeState::new();
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::UniBijoy, 'd', false);
         assert!(swallow);
-        assert!(matches!(
-            actions.last(),
-            Some(HookOutput::Preview { error: true, .. })
-        ));
-        assert!(state.altgr);
+        assert_eq!(preview_of(&actions), Some(""));
+        assert_eq!(preview_for(KeyboardLayout::UniBijoy, &state), "");
+        let (swallow, actions) = press_special(
+            &mut state,
+            KeyboardLayout::UniBijoy,
+            ComposeKey::Enter,
+            false,
+        );
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "");
+        assert_eq!(sent_key(&actions), Some("Enter"));
     }
 }
