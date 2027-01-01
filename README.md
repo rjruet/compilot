@@ -898,8 +898,11 @@ repository:
   another Google account has its own separate folder. Click **Sync** to open
   Google sign-in in a browser tab and sign in with your own Gmail/Google
   account: the built-in `lekhok-sync` desktop OAuth client is used
-  automatically, so there are no OAuth client ID/secret fields to fill in
-  Settings. Advanced keeps the passphrase, keep-in-memory toggle, **Remember
+  automatically when the build embeds its secret; a local build compiled
+  without `LEKHOK_GOOGLE_CLIENT_SECRET` reports that clearly, and **Advanced**
+  carries optional custom OAuth client ID/secret fields for those builds or
+  your own Google Cloud project (blank fields keep using the built-in
+  client). Advanced keeps the passphrase, keep-in-memory toggle, **Remember
   sync passphrase on this PC** (explicit opt-in, stored only in Windows
   Credential Manager, never in settings, backups, Drive data or logs),
   passphrase lock (clears memory and the remembered entry), DPAPI status,
@@ -913,10 +916,17 @@ repository:
   build-time client secret is never shown, logged, stored in settings, backed
   up or synced. Each device confirms the shared folder before syncing, and the
   folder/account is verified before every sync. Every Sync auto-merges
-  all devices: learned profile unions conservatively (forgotten words win, max
-  counts), portable settings/permissions/AI endpoint config/dictionary metadata
-  use per-field LWW clocks with app tombstones and deterministic merge;
-  conflicts re-fetch/re-merge up to three times using Drive ETag preconditions.
+  all devices: learned profile unions conservatively with a profile revision
+  clock, hashed tombstone-clear clocks (a re-learned or repaired word can be
+  un-forgotten across devices), and max counts; device-local usage stats and
+  engine preferences are not part of the shared snapshot, so unchanged
+  devices converge instead of re-uploading forever. Portable
+  settings/permissions/AI endpoint config/dictionary metadata use per-field
+  LWW clocks with app tombstones and deterministic merge; a change made
+  while a sync is in flight is re-merged instead of overwritten, and
+  conflicts re-fetch/re-merge up to three times using Drive ETag
+  preconditions. Duplicate shared files, a missing folder, or an unverifiable
+  account fail closed before any upload.
   Portable data includes themes, shortcuts, assist, dictionary toggles, per-app
   permissions/styles, learned data, non-secret AI endpoint config and
   dictionary metadata; API keys, OAuth tokens, remembered or in-memory

@@ -161,14 +161,12 @@ test("Settings has a Backup & Sync panel with passphrase, DPAPI status, export/i
   ]) {
     assert.ok(index.includes(`id="${id}"`), `missing #${id}`);
   }
-  for (const removed of [
-    "driveClientId",
-    "driveClientSecret",
-    "driveConnect",
-    "backupNow",
-    "backupRestore",
-    "driveOAuthNote",
-  ]) {
+  for (const id of ["driveClientId", "driveClientSecret"]) {
+    assert.ok(index.includes(`id="${id}"`), `missing optional custom OAuth #${id}`);
+  }
+  assert.match(main, /driveClientId\.value/);
+  assert.match(main, /driveClientSecret\.value\s*=\s*""/);
+  for (const removed of ["driveConnect", "backupNow", "backupRestore", "driveOAuthNote"]) {
     assert.ok(!index.includes(`id="${removed}"`), `removed #${removed} is still present`);
     assert.ok(!main.includes(`${removed}.`), `removed ${removed} wiring is still present`);
   }

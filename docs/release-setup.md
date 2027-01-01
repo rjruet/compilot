@@ -145,10 +145,14 @@ google_oauth_client=builtin
 google_oauth_client_secret=embedded
 ```
 
-Main installer and release workflow checks fail when either is missing. Users
-do not configure OAuth fields in Settings: clicking Sync uses the built-in
-client automatically. The OAuth override inputs and redundant manual
-Connect/Upload/Merge buttons were removed from Sync → Advanced. For a custom
+Main installer and release workflow checks fail when either is missing.
+Clicking Sync uses the built-in client automatically. Sync → Advanced also
+carries optional custom OAuth client ID/secret fields for local builds
+compiled without `LEKHOK_GOOGLE_CLIENT_SECRET` or for a custom Google Cloud
+project (blank fields keep the built-in client; a supplied secret is stored
+bound to that client ID in Windows Credential Manager only after Google
+accepts the sign-in); the redundant manual Connect/Upload/Merge buttons stay
+removed. For a custom
 Google Cloud project, set `LEKHOK_GOOGLE_CLIENT_ID` /
 `LEKHOK_GOOGLE_CLIENT_SECRET` at build time (or pass explicit arguments to the
 `drive_connect` command for automation; a user-supplied secret is stored bound

@@ -201,6 +201,8 @@ const driveDisconnect = element("driveDisconnect");
 const driveAutoSync = element("driveAutoSync");
 const driveSyncInterval = element("driveSyncInterval");
 const driveRememberPassphrase = element("driveRememberPassphrase");
+const driveClientId = element("driveClientId");
+const driveClientSecret = element("driveClientSecret");
 const backupSyncStatus = element("backupSyncStatus");
 const shortcutLiveState = element("shortcutLiveState");
 const syncNow = element("syncNow");
@@ -1297,6 +1299,8 @@ function renderDesktopSettings(settings) {
     driveAutoSync.checked = Boolean(settings.driveAutoSync);
     driveSyncInterval.value = String(normalizeDriveSyncInterval(Number(settings.driveSyncIntervalSecs)));
     driveRememberPassphrase.checked = Boolean(settings.driveRememberPassphrase);
+    driveClientId.value = settings.driveClientId ?? "";
+    driveClientSecret.value = "";
     setupShowOnStartup.checked = Boolean(settings.showSetupOnStartup);
     if (!recordingShortcut) {
         setShortcutField(settings.languageShortcut);
@@ -1430,6 +1434,7 @@ function collectDesktopSettings(commitSetup = false) {
         driveAutoSync: driveAutoSync.checked,
         driveSyncIntervalSecs: normalizeDriveSyncInterval(Number(driveSyncInterval.value)),
         driveRememberPassphrase: driveRememberPassphrase.checked,
+        driveClientId: driveClientId.value.trim(),
         setupHelperCompleted: setupHelperActive && commitSetup
             ? true
             : Boolean(desktopSettings.setupHelperCompleted),
@@ -4511,6 +4516,8 @@ function setBackupBusy(busy) {
         backupExport,
         backupImport,
         driveDisconnect,
+        driveClientId,
+        driveClientSecret,
         backupLock,
         syncNow,
         syncConfirmButton,
@@ -4686,12 +4693,15 @@ async function doDriveSync(status) {
 }
 async function connectGoogleDrive() {
     setBackupStatusMessage("Waiting for Google sign-in in the browser tab…", "idle");
-    // Blank args select the built-in Lekhok desktop client and clear any legacy
-    // custom override saved by an older build.
+    // Blank args select the built-in Lekhok desktop client (and clear any legacy
+    // custom override); non-blank args support local/custom Google Cloud builds.
+    const clientId = driveClientId.value.trim();
+    const clientSecret = driveClientSecret.value.trim() || null;
     const status = await invoke("drive_connect", {
-        clientId: "",
-        clientSecret: null,
+        clientId,
+        clientSecret,
     });
+    driveClientSecret.value = "";
     renderBackupStatus(status);
     await loadDesktopSettings();
     if (status.folderConfirmed) {
@@ -4836,9 +4846,10 @@ function wireBackupEvents() {
             setBackupStatusMessage("Disconnecting Google Drive…", "idle");
             const status = await invoke("drive_disconnect");
             clearPassphraseInputs();
+            driveClientSecret.value = "";
             renderBackupStatus(status);
             await refreshBackupStatus();
-            setBackupStatusMessage("Google Drive disconnected; stored token, remembered passphrase and client secret were removed.", "ok");
+            setBackupStatusMessage("Google Drive disconnected; stored token, remembered passphrase and any custom client secret were removed.", "ok");
             showSettingsStatus("Google Drive disconnected.");
         });
     });

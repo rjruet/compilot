@@ -1813,6 +1813,13 @@
                     </select>
                   </label>
                   <p class="ai-note sync-folder-identity" id="syncFolderIdentity">Shared folder: app.lekhok.desktop</p>
+                  <div class="backup-fields">
+                    <label for="driveClientId">Custom Google OAuth client ID (optional)</label>
+                    <input id="driveClientId" type="text" autocomplete="off" spellcheck="false" placeholder="Blank uses the built-in Lekhok client" />
+                    <label for="driveClientSecret">Custom Google OAuth client secret (optional)</label>
+                    <input id="driveClientSecret" type="password" autocomplete="new-password" spellcheck="false" placeholder="Only for custom Google Cloud projects" />
+                  </div>
+                  <p class="ai-note" id="driveCustomClientNote">Blank client fields use the built-in Lekhok client. Custom credentials are bound to your Google Cloud project; a supplied secret is stored only in Windows Credential Manager after Google accepts sign-in.</p>
                 </details>
               </section>
             </section>

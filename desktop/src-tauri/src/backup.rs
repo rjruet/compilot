@@ -631,7 +631,7 @@ fn resolve_oauth_client_parts(
             (secret.to_string(), None, true)
         } else {
             return Err(
-                "This build has no built-in Google OAuth client secret. Enter the client secret under Advanced or rebuild with LEKHOK_GOOGLE_CLIENT_SECRET."
+                "This build has no embedded Google OAuth client secret. Use an official Lekhok build, rebuild with LEKHOK_GOOGLE_CLIENT_SECRET set, or enter a custom OAuth client ID and secret under Settings -> Sync -> Advanced."
                     .into(),
             );
         }

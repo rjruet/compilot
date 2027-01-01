@@ -4215,7 +4215,9 @@ async fn perform_sync(
         .ok_or_else(|| "Backup state unavailable.".to_string())?;
     let settings = current_desktop_settings(&app)?;
     let input_provided = !input_passphrase.trim().is_empty();
-    let passphrase = match resolve_backup_passphrase(&backup, &input_passphrase, remember) {
+    let effective_remember = remember || settings.drive_remember_passphrase;
+    let passphrase = match resolve_backup_passphrase(&backup, &input_passphrase, effective_remember)
+    {
         Ok(passphrase) => passphrase,
         Err(error) => {
             backup.note_auto_sync_failure(&settings, unix_now(), false);
@@ -4229,7 +4231,7 @@ async fn perform_sync(
         }
     }
     let guard = backup.begin_sync()?;
-    let result = perform_sync_inner(app.clone(), backup.clone(), passphrase).await;
+    let result = perform_sync_inner(app.clone(), backup.clone(), passphrase, 0).await;
     let latest_settings = current_desktop_settings(&app).unwrap_or(settings);
     match &result {
         Ok(_) => backup.note_auto_sync_success(&latest_settings, unix_now()),
@@ -4237,9 +4239,12 @@ async fn perform_sync(
         Err(error) => {
             let device_id = backup::device_id(&backup.app_data_dir);
             let state = drive_sync::load_state(&backup.sync_state_path(), &device_id);
+            let lower = error.to_lowercase();
             let reconnect = state.needs_reconnect
                 || error.contains("Reconnect Google Drive")
-                || error.contains("Connect Google Drive first");
+                || error.contains("Connect Google Drive first")
+                || lower.contains("expired or revoked")
+                || lower.contains("invalid_grant");
             backup.note_auto_sync_failure(&latest_settings, unix_now(), reconnect);
         }
     }
@@ -4253,6 +4258,7 @@ async fn perform_sync_inner(
     app: tauri::AppHandle,
     backup: Arc<BackupState>,
     passphrase: String,
+    attempt: u32,
 ) -> Result<SyncRunResult, String> {
     let settings = current_desktop_settings(&app)?;
     let oauth = backup::resolve_oauth_client(&settings.drive_client_id, None)?;
@@ -4291,8 +4297,11 @@ async fn perform_sync_inner(
             .map_err(|_| "engine lock poisoned".to_string())?;
         engine.to_profile()
     };
+    let input_settings_fingerprint = serde_json::to_string(&portable).unwrap_or_default();
+    let input_profile_fingerprint = drive_sync::canonical_profile_fingerprint(&profile);
     let app_version = env!("CARGO_PKG_VERSION").to_string();
     let now = unix_now();
+    let profile_for_compare = profile.clone();
     let pass_clone = passphrase.clone();
     let client_id_clone = client_id.clone();
     let client_secret_clone = client_secret.clone();
@@ -4325,7 +4334,11 @@ async fn perform_sync_inner(
                 failed.clocks = state.clocks.clone();
                 failed.last_seen_max_clock = state.last_seen_max_clock;
             }
-            if error.contains("authorization failed") {
+            let lower = error.to_lowercase();
+            if error.contains("authorization failed")
+                || lower.contains("expired or revoked")
+                || lower.contains("invalid_grant")
+            {
                 failed.needs_reconnect = true;
             }
             let truncated: String = error.chars().take(240).collect();
@@ -4337,6 +4350,30 @@ async fn perform_sync_inner(
             return Err(error);
         }
     };
+
+    // If settings or learned data changed while the network sync was in
+    // flight, applying the older merged snapshot could overwrite them.
+    // Re-run against the uploaded/current shared snapshot (bounded).
+    let changed_during_sync = {
+        let current_settings = current_desktop_settings(&app).unwrap_or_else(|_| settings.clone());
+        let current_portable = portable_data_from(&app, &current_settings);
+        let current_profile = app
+            .try_state::<AppState>()
+            .and_then(|app_state| {
+                app_state
+                    .engine
+                    .lock()
+                    .ok()
+                    .map(|engine| engine.to_profile())
+            })
+            .unwrap_or_else(|| profile_for_compare.clone());
+        serde_json::to_string(&current_portable).unwrap_or_default() != input_settings_fingerprint
+            || drive_sync::canonical_profile_fingerprint(&current_profile)
+                != input_profile_fingerprint
+    };
+    if changed_during_sync && attempt < 2 {
+        return Box::pin(perform_sync_inner(app, backup, passphrase, attempt + 1)).await;
+    }
 
     let (changed_settings, changed_profile, changed_ai) = {
         let app_state = app
@@ -4364,6 +4401,12 @@ async fn perform_sync_inner(
             .lock()
             .map_err(|_| "engine lock poisoned".to_string())?;
         let mut local = engine.to_profile();
+        // Drive tombstone clears are authoritative for synced profiles:
+        // applying only the union would resurrect words/phrases/corrections
+        // another device deliberately cleared. Learned entries still merge.
+        local.forgotten = outcome.profile.forgotten.clone();
+        local.removed_phrases = outcome.profile.removed_phrases.clone();
+        local.removed_corrections = outcome.profile.removed_corrections.clone();
         let changed_profile = backup::merge_profile(&mut local, &outcome.profile);
         if changed_profile {
             engine.import_profile(local);
@@ -4628,8 +4671,10 @@ async fn drive_connect(
         .ok_or_else(|| "Settings unavailable.".to_string())?;
     let device_id = backup::device_id(&backup.app_data_dir);
     let state_path = backup.sync_state_path();
+    let _guard = backup.begin_sync()?;
     let mut local_state = drive_sync::load_state(&state_path, &device_id);
     let legacy_checked = local_state.legacy_checked;
+    let expected_account_key = local_state.account_key.clone();
     let app_data_dir = backup.app_data_dir.clone();
     let client_id_for = effective_client_id.clone();
     let secret_for = effective_secret.clone();
@@ -4653,7 +4698,7 @@ async fn drive_connect(
             }
             backup::clear_oauth_token_cache();
             let client = drive_sync::SharedDriveClient::new(&client_id_for, Some(&secret_for))?;
-            client.prepare_account()
+            client.prepare_account(expected_account_key.as_deref(), None)
         },
     )
     .await
@@ -4723,28 +4768,26 @@ async fn drive_confirm_folder(app: tauri::AppHandle) -> Result<BackupStatus, Str
     if backup::load_refresh_token().is_none() {
         return Err("Connect Google Drive first.".into());
     }
+    let _guard = backup.begin_sync()?;
     let device_id = backup::device_id(&backup.app_data_dir);
     let state_path = backup.sync_state_path();
     let mut local = drive_sync::load_state(&state_path, &device_id);
+    let expected_account_key = local.account_key.clone();
+    let known_root_folder_id = local.root_folder_id.clone();
     let prepared = tauri::async_runtime::spawn_blocking(
         move || -> Result<drive_sync::PreparedAccount, String> {
             let client = drive_sync::SharedDriveClient::new(
                 &oauth.client_id,
                 Some(oauth.client_secret.as_str()),
             )?;
-            client.prepare_account()
+            client.prepare_account(
+                expected_account_key.as_deref(),
+                known_root_folder_id.as_deref(),
+            )
         },
     )
     .await
     .map_err(|error| format!("Google Drive folder check failed: {error}"))??;
-    if let Some(existing) = local.account_key.as_deref() {
-        if existing != prepared.account_key {
-            return Err(
-                "This device is linked to a different Google account. Disconnect first, then connect the intended account."
-                    .into(),
-            );
-        }
-    }
     let root_changed = local.root_folder_id.as_deref() != Some(prepared.root.id.as_str());
     local.schema = drive_sync::STATE_SCHEMA;
     local.scope = drive_sync::DRIVE_SCOPE.to_string();
@@ -4785,28 +4828,26 @@ async fn drive_check_folder(app: tauri::AppHandle) -> Result<BackupStatus, Strin
     if backup::load_refresh_token().is_none() {
         return Err("Connect Google Drive first.".into());
     }
+    let _guard = backup.begin_sync()?;
     let device_id = backup::device_id(&backup.app_data_dir);
     let state_path = backup.sync_state_path();
     let mut local = drive_sync::load_state(&state_path, &device_id);
+    let expected_account_key = local.account_key.clone();
+    let known_root_folder_id = local.root_folder_id.clone();
     let prepared = tauri::async_runtime::spawn_blocking(
         move || -> Result<drive_sync::PreparedAccount, String> {
             let client = drive_sync::SharedDriveClient::new(
                 &oauth.client_id,
                 Some(oauth.client_secret.as_str()),
             )?;
-            client.prepare_account()
+            client.prepare_account(
+                expected_account_key.as_deref(),
+                known_root_folder_id.as_deref(),
+            )
         },
     )
     .await
     .map_err(|error| format!("Google Drive folder check failed: {error}"))??;
-    if let Some(existing) = local.account_key.as_deref() {
-        if existing != prepared.account_key {
-            return Err(
-                "This device is linked to a different Google account. Disconnect first, then connect the intended account."
-                    .into(),
-            );
-        }
-    }
     let root_changed = local.root_folder_id.as_deref() != Some(prepared.root.id.as_str());
     local.schema = drive_sync::STATE_SCHEMA;
     local.scope = drive_sync::DRIVE_SCOPE.to_string();
@@ -4843,6 +4884,7 @@ async fn drive_disconnect(app: tauri::AppHandle) -> Result<BackupStatus, String>
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
+    let _guard = backup.begin_sync()?;
     let override_client_id = settings.drive_client_id.trim().to_string();
     let resolved = backup::resolve_oauth_client(&override_client_id, None).ok();
     let (client_id, secret) = match resolved {
@@ -6331,6 +6373,9 @@ fn apply_desktop_settings(
     if let Some((previous_remember, previous_auto, previous_interval)) = previous_drive {
         if previous_remember && !settings.drive_remember_passphrase {
             backup::clear_sync_passphrase()?;
+            if let Some(backup_state) = app.try_state::<Arc<BackupState>>() {
+                backup_state.set_passphrase(None);
+            }
         }
         if let Some(backup_state) = app.try_state::<Arc<BackupState>>() {
             if previous_auto != settings.drive_auto_sync
