@@ -272,7 +272,7 @@ pub const CATALOG: &[ShortcutEntry] = &[
         category: "compose",
         scope: "compose",
         label: "Accept selected compose chip",
-        description: "While the compose overlay shows a selected chip, inserts its exact text plus a space. Plain Space commits the raw preview.",
+        description: "While the compose overlay shows a selected chip, inserts its exact text plus a space. Plain Space commits the raw preview. Number keys 1-4 accept the matching visible chip.",
         default_binding: "shift+space",
         editable: true,
         allow_none: false,

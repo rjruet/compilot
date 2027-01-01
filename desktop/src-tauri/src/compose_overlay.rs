@@ -219,7 +219,7 @@ fn compose_height(chips: &[ComposeChip]) -> f64 {
     let rows: usize = chips
         .iter()
         .map(|chip| {
-            let chars = chip.text.chars().count().max(1);
+            let chars = chip.text.chars().count() + 2;
             chars.div_ceil(COMPOSE_CHIP_LINE_CHARS).max(1)
         })
         .sum();
@@ -243,6 +243,7 @@ fn payload_for(
         .enumerate()
         .map(|(index, chip)| {
             serde_json::json!({
+                "number": index + 1,
                 "text": chip.text,
                 "kind": chip.kind,
                 "source": chip.source,
@@ -582,10 +583,12 @@ mod tests {
         assert_eq!(payload["text"], "আম");
         assert_eq!(payload["board"], "Auto · Avro");
         assert_eq!(payload["chips"][0]["text"], "আমার");
+        assert_eq!(payload["chips"][0]["number"], 1);
         assert_eq!(payload["chips"][0]["source"], "local");
         assert_eq!(payload["chips"][0]["selected"], false);
         assert_eq!(payload["chips"][1]["text"], "আমি ভালো");
         assert_eq!(payload["chips"][1]["kind"], "continuation");
+        assert_eq!(payload["chips"][1]["number"], 2);
         assert_eq!(payload["chips"][1]["source"], "ai");
         assert_eq!(payload["chips"][1]["selected"], true);
     }
