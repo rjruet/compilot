@@ -18,11 +18,11 @@ const barCard = byId("barCard");
 const barLayoutName = byId("barLayoutName");
 const barDragHandle = byId("barDragHandle");
 const barLanguage = byId("barLanguage");
-const barKeyboard = byId("barKeyboard");
 const barCaretMenu = byId("barCaretMenu");
 const barMic = byId("barMic");
 const barVoiceStatus = byId("barVoiceStatus");
 const barContext = byId("barContext");
+const barSettings = byId("barSettings");
 const barPower = byId("barPower");
 const BAR_EXPAND_DELAY = 100;
 const BAR_COLLAPSE_DELAY = 220;
@@ -428,17 +428,17 @@ function wireEvents() {
             applyBarExpanded(false);
         }
     });
-    barKeyboard.addEventListener("click", () => {
-        if (!bridge)
-            return;
-        void bridge.core.invoke("keyboard_open").catch(() => undefined);
-    });
     barCaretMenu.addEventListener("click", () => {
         if (!bridge)
             return;
         void call("desktop_toggle_caret_menu")
             .then((visible) => updateCaretMenuState(Boolean(visible)))
             .catch(() => updateCaretMenuState(caretMenuVisible));
+    });
+    barSettings.addEventListener("click", () => {
+        if (!bridge)
+            return;
+        void call("desktop_open_settings", { section: "appearance" }).catch(() => undefined);
     });
     barPower.addEventListener("click", () => {
         stopVoice();

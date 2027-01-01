@@ -1148,6 +1148,7 @@ body[data-window="bar"] .bar-backdrop {
   bottom: 0;
   width: 200px;
   height: 40px;
+  border-radius: 22px;
   background: var(--bg);
   z-index: 0;
   pointer-events: none;

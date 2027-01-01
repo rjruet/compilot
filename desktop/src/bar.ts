@@ -55,11 +55,11 @@ const barCard = byId<HTMLDivElement>("barCard");
 const barLayoutName = byId<HTMLSpanElement>("barLayoutName");
 const barDragHandle = byId<HTMLButtonElement>("barDragHandle");
 const barLanguage = byId<HTMLSelectElement>("barLanguage");
-const barKeyboard = byId<HTMLButtonElement>("barKeyboard");
 const barCaretMenu = byId<HTMLButtonElement>("barCaretMenu");
 const barMic = byId<HTMLButtonElement>("barMic");
 const barVoiceStatus = byId<HTMLSpanElement>("barVoiceStatus");
 const barContext = byId<HTMLDivElement>("barContext");
+const barSettings = byId<HTMLButtonElement>("barSettings");
 const barPower = byId<HTMLButtonElement>("barPower");
 
 const BAR_EXPAND_DELAY = 100;
@@ -493,15 +493,17 @@ function wireEvents(): void {
       applyBarExpanded(false);
     }
   });
-  barKeyboard.addEventListener("click", () => {
-    if (!bridge) return;
-    void bridge.core.invoke("keyboard_open").catch(() => undefined);
-  });
   barCaretMenu.addEventListener("click", () => {
     if (!bridge) return;
     void call<boolean>("desktop_toggle_caret_menu")
       .then((visible) => updateCaretMenuState(Boolean(visible)))
       .catch(() => updateCaretMenuState(caretMenuVisible));
+  });
+  barSettings.addEventListener("click", () => {
+    if (!bridge) return;
+    void call("desktop_open_settings", { section: "appearance" }).catch(
+      () => undefined,
+    );
   });
   barPower.addEventListener("click", () => {
     stopVoice();

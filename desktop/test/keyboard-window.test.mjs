@@ -116,13 +116,12 @@ test("Lekhok owns English, Avro and UniBijoy layouts in its own keyboard window"
   assert.match(keyboardJs, /keyboard_insert_text/);
 });
 
-test("main window and floating bar open the app-owned keyboard, and backend sends explicitly", () => {
+test("main window opens the app-owned keyboard and backend sends explicitly; the bar omits the keyboard button", () => {
   assert.match(index, /id="openKeyboard"/);
-  assert.match(barHtml, /id="barKeyboard"/);
+  assert.doesNotMatch(barHtml, /id="barKeyboard"|keyboard_open/);
+  assert.doesNotMatch(barTs, /barKeyboard|keyboard_open/);
   assert.match(mainTs, /openKeyboard\.addEventListener\("click"/);
-  assert.match(barTs, /barKeyboard\.addEventListener\("click"/);
   assert.match(mainTs, /invoke\("keyboard_open"\)/);
-  assert.match(barTs, /"keyboard_open"/);
   assert.match(capabilities, /"lekhok-keyboard"/);
 
   assert.match(mainRs, /fn keyboard_window\(/);

@@ -485,10 +485,10 @@ flowchart LR
 **Goal:** Use the compact always-visible floating bar alongside the editor and Settings.
 
 1. The separate always-on-top floating bar appears at launch as a compact colorful gradient pill showing only the current keyboard layout name (Auto / English / বাংলা board), even when the main editor starts hidden, and stays visible beside the editor and Settings.
-2. Hover over the pill (or focus a control) to expand it smoothly rightward/upward from a fixed left/bottom anchor with a slow 460 ms synchronized animation: the theme-colored rectangular backdrop, rounded gradient card border and fill, and front content resize/fade on the same timeline; moving the pointer away shrinks every layer back toward the left/bottom into the layout-name pill together. The frameless bar window disables the native OS drop shadow so no outer border or shadow trails behind the animation. Every show starts collapsed. Press `Ctrl+Alt+K` to show or hide the floating bar from anywhere; drag the expanded bar by the **left-side grip button** or the empty toolbar area.
+2. Hover over the pill (or focus a control) to expand it smoothly rightward/upward from a fixed left/bottom anchor with a slow 460 ms synchronized animation: the rounded theme-colored backdrop (22px corners), rounded gradient card border and fill (18px corners, 4px inset), and front content resize/fade on the same timeline; moving the pointer away shrinks every layer back toward the left/bottom into the layout-name pill together. The frameless bar window disables the native OS drop shadow so no outer border or shadow trails behind the animation. Every show starts collapsed. Press `Ctrl+Alt+K` to show or hide the floating bar from anywhere; drag the expanded bar by the **left-side grip button** or the empty toolbar area.
 3. Use the language pill to switch Auto / English / বাংলা with Avro, UniBijoy or UniBijoy Old. Auto detects the board from typed keys; the collapsed pill updates to the selected layout name.
 4. The expanded bar shows context/privacy state and voice status; it has no text field of its own.
-5. The keyboard button on the bar opens **Lekhok Keyboard** for direct typing in other apps. The **Toggle caret action panel** button opens or closes the caret action panel with the same eligibility/privacy gates as `Ctrl+Shift+Space` and the caret icon, and shows a pressed state while the panel is visible.
+5. The **Open Settings** button on the expanded bar opens Settings directly on the Appearance panel. **Lekhok Keyboard** for direct typing in other apps is opened from the main toolbar or tray menu. The **Toggle caret action panel** button opens or closes the caret action panel with the same eligibility/privacy gates as `Ctrl+Shift+Space` and the caret icon, and shows a pressed state while the panel is visible.
 6. Press the power button to hide Lekhok to tray, or right-click it to quit. Closing the main editor/Settings window hides only that window; the floating bar remains visible.
 
 ```mermaid
@@ -658,9 +658,9 @@ repository:
     overrides Auto.
 
   All run entirely on-device. For direct typing in other apps, open the
-  app-owned **Lekhok Keyboard** from the main toolbar, the floating bar, or the
-  tray menu. It is a non-activating always-on-top window with **English**,
-  **Auto**, **Avro**, **UniBijoy**, and optional **UniBijoy Old** (with its
+  app-owned **Lekhok Keyboard** from the main toolbar or the tray menu. It is a
+  non-activating always-on-top window with **English**, **Auto**, **Avro**,
+  **UniBijoy**, and optional **UniBijoy Old** (with its
   AltGr layer) selectors, a local compose preview, a persistent Auto board
   badge, and controls for on-screen typing. The keyboard layout follows the
   app-wide writing language/Bengali board selected in Settings or the floating
@@ -1051,13 +1051,17 @@ repository:
   Settings is open and even when the main editor starts hidden). **Ctrl+Alt+K**
   shows or hides it. It starts as a collapsed pill showing only the current
   keyboard layout name; hovering the pill (or focusing a control) expands it
-  smoothly with a slow **460 ms shared-timeline animation** (rectangular
-  theme-colored backdrop, rounded gradient card, toolbar and label opacity all
-  use the same duration/easing) into the full toolbar with the left-side drag
-  grip, mic, language pill, keyboard button, **Toggle caret action panel**
-  button and power/status button. Leaving the bar collapses every layer back to
-  the layout-name pill together, so the rectangular back part and front rounded
-  part finish in the same frames. Expansion grows rightward/upward from a fixed
+  smoothly with a slow **460 ms shared-timeline animation** (rounded 22px
+  theme-colored backdrop, rounded 18px gradient card at a 4px inset, toolbar
+  and label opacity all use the same duration/easing) into the full toolbar
+  with the left-side drag grip, mic, language pill, **Open Settings** button,
+  **Toggle caret action panel** button and power/status button. Leaving the bar
+  collapses every layer back to the layout-name pill together, so the rounded
+  backdrop and front card keep their concentric corners and finish in the same
+  frames. The **Open Settings** button calls `desktop_open_settings` with the
+  Appearance section so Settings opens directly on Appearance; the bar no
+  longer carries a keyboard button (Lekhok Keyboard stays on the main toolbar
+  and tray menu). Expansion grows rightward/upward from a fixed
   left/bottom corner and collapse shrinks toward the left/bottom; the frameless
   native window turns off the OS drop shadow (`.shadow(false)`) so no outer
   window border or shadow lags the painted backdrop and card. It has no text
