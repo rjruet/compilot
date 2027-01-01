@@ -315,7 +315,7 @@ Android keeps the same version-3 JSON schema in its private app storage.
 
 The Setup Helper is a mode of the existing Settings sheet (`index.html`/`styles.css`/`main.ts`) rather than a second settings implementation. `init()` opens it when due; **Settings → Getting started → Setup helper** reopens it manually. In normal Settings mode the sidebar places the **Getting started** group and **Setup helper** entry first, above **General**; while the wizard is active the entry and its group heading are hidden so the Advanced All settings step cannot reopen the helper. The controller keeps `setupStep`, mode, AI choice and progress text, with **Skip setup / Back / Next / Save & finish** in the footer plus the **Show on start up** checkbox. The **Choose** step requires Basic or Advanced before Next is enabled and never shows Finish. **Basic** reuses all nine real non-AI Settings panels in their existing order — Appearance (theme), Ghost appearance (opacity/color), Writing language (Auto/English/Bengali, phonetic typing, Bengali layout), Offline Dictionary (pack install/import/remove, meanings, typos, meaning AI source), Keyboard shortcuts (catalog/edit/reset), Startup & window (Start with Windows, hidden in tray), Google Translate dictionary, Network & Proxy and Apps accession permission — with a sticky `#setupBasicJumps` section jump bar (reduced-motion aware) and a note that app permission changes, shortcut save/reset and dictionary pack changes apply immediately while other settings save on Finish. `openSetupHelper` loads the shortcut catalog/live state, dictionary status/catalog/shared status/suggestions and detected apps. Intermediate saves (`saveDesktopSettings(announce, commitSetup=false)`, e.g. shortcut save/reset or app tone) preserve stored helper flags and restore the staged Show on start up checkbox; only Finish passes `commitSetup=true`. Dictionary download/import busy flags (`dictionaryDownloading`/`dictionaryInstalling`) feed `setupNavBusy` and disable wizard navigation; a setup-mode dictionary install updates staged meanings/typos checkboxes and settings flags without a full `loadDesktopSettings()` rerender, and shared-dictionary sync skips the settings reload in setup mode. **Advanced** runs Choose → Basic → AI setup (Keep off / Local AI / Cloud AI) → existing **Local AI Model** panel (catalog install, local file import, Refresh, GPU) or **Cloud AI Model and BYOK** panel (provider preset, Base URL/model, Find models, password API key, Save config, explicit Test) → **All settings**, which shows the full existing sidebar and every advanced panel. Choose/Return navigation preserves control state; Back/Next/Skip/Finish are disabled while a catalog model, dictionary, or local pack download/import is active (`catalogInstalling`/`localPackInstalling`/`dictionaryDownloading`/`dictionaryInstalling`). Next from Cloud saves only the AI configuration; Finish from All settings also saves AI config; **Skip setup**, X, Esc or backdrop persists the Show on start up checkbox and marks the helper completed while reverting other deferred edits (immediate actions already persisted remain). `desktop_set_setup_helper_state` updates only the two helper flags; Finish uses the normal `desktop_save_settings` path. Opening the helper performs only local reads (`loadDesktopSettings`, `loadAiConfig`, `loadLocalPacks`, `loadCatalog`) — no model download, network request or keyring write; API keys remain only in Windows Credential Manager through the existing AI profile store. The setup footer and setup panels are hidden in normal Settings mode, setup CSS only changes the sheet to full width until the All settings step, and keyboard focus/accessible names/reduced-motion rules are preserved.
 
-**Control theming:** **Dark** is the only dark/black-based theme (`color-scheme: dark`, `:root` unchanged). **Light** (daylight paper/crisp blue), **Colorful** (light lavender/violet/pink/mint), **Midnight** (blue moonlight `#e8f0ff`/deep royal blue), **Emerald** (light mint/forest jade) and **Sunrise** (warm dawn/amber/rose) are light palettes (`color-scheme: light`, distinct light `--bg`/`--card`/`--surface` values and dark ink), and all six blocks define the same colour-token set. The theme swatches, Appearance descriptions, `DARK_GHOST_THEMES` (now only `dark`), the startup theme-cache allowlist (all six) and the duplicate token blocks in `caret-menu.html` and `meaning-popup.html` follow the palettes. Shared field rules in `styles.css` theme `select`, text/search/password/number inputs and `textarea` with `--field-bg`/`--text`/`--line`/`--placeholder`/`--focus-border`; the editor keeps its transparent overlay rules. `button.ghost` and `button.primary` share border/radius/padding/font/focus geometry so standalone primary buttons (including Learned Data Clean & correct/Apply) match themed ghost buttons. Search fields use `.search-field` + `.search-clear` with themed clear buttons and hidden native cancel controls. `.bar-select` serves settings selects with normal field tokens; fixed bar styling is scoped to `body[data-window="bar"]` using `--bar-input-bg`/`--bar-input-text`. Legacy undefined tokens (`--border`, `--ink`, `--warn`, `--surface-strong`) are replaced with `--line`, `--text`, `--amber` and `--surface`; `desktop/test/theme-coverage.test.mjs` guards token parity, light-only non-dark palettes, swatches/copy, ghost/cache rules, popup token sync, control selectors, button classes and bar scoping, and live computed-style checks cover all six themes and both popup pages.
+**Control theming:** **Dark** is the only dark/black-based theme (`color-scheme: dark`, `:root` unchanged). **Light** (daylight paper/crisp blue), **Colorful** (light lavender/violet/pink/mint), **Midnight** (blue moonlight `#e8f0ff`/deep royal blue), **Emerald** (light mint/forest jade) and **Sunrise** (warm dawn/amber/rose) are light palettes (`color-scheme: light`, distinct light `--bg`/`--card`/`--surface` values and dark ink), and all six blocks define the same colour-token set. The theme swatches, Appearance descriptions, `DARK_GHOST_THEMES` (now only `dark`), the startup theme-cache allowlist (all six) and the duplicate token blocks in `caret-menu.html` and `meaning-popup.html` follow the palettes. Shared field rules in `styles.css` theme `select`, text/search/password/number inputs and `textarea` with `--field-bg`/`--text`/`--line`/`--placeholder`/`--focus-border`; the editor keeps its transparent overlay rules. `button.ghost` and `button.primary` share border/radius/padding/font/focus geometry so standalone primary buttons (including Learned Data Clean & correct/Apply) match themed ghost buttons. Search fields use `.search-field` + `.search-clear` with themed clear buttons and hidden native cancel controls. `.bar-select` serves settings selects with normal field tokens; fixed bar styling is scoped to `body[data-window="bar"]` using `--bar-input-bg`/`--bar-input-text`. The floating bar adds per-theme `--bar-grad-1..3` stops for its collapsed layout-name pill and hover-expanded gradient toolbar, with `bar-text`/`bar-focus`/status dots audited against every gradient stop. Legacy undefined tokens (`--border`, `--ink`, `--warn`, `--surface-strong`) are replaced with `--line`, `--text`, `--amber` and `--surface`; `desktop/test/theme-coverage.test.mjs` guards token parity, light-only non-dark palettes, swatches/copy, ghost/cache rules, popup token sync, control selectors, button classes and bar scoping, and live computed-style checks cover all six themes and both popup pages.
 
 ## Encrypted backup and opt-in Google Drive sync
 
@@ -783,35 +783,57 @@ count 0 and cannot pass.
 
 ### Floating bar window
 
-The floating control strip is a separate always-on-top Tauri window `lekhok-bar`
+The floating control strip is a separate always-on-top, transparent Tauri window `lekhok-bar`
 loading `desktop/web/bar.html` + `desktop/src/bar.ts`, not a resized mode of the
 main window. `ensure_bar_window` creates it on the primary display at the bottom
-center (330x54 logical, frameless, non-resizable, skip-taskbar) with
-`WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` and
-`position_bar_window` prefers the primary monitor because a hidden new window can
-otherwise report the secondary display. `show_bar_window` uses
-`ShowWindow(SW_SHOWNOACTIVATE)` plus
+center with `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, frameless, non-resizable and
+skip-taskbar. Its target client sizes are **200x40** (collapsed layout-name pill)
+and **512x56** (hover/focus expanded toolbar), with native frame insets preserved
+by `bar_window_metrics`/`resize_bar_window`; `position_bar_window` prefers the
+primary monitor because a hidden new window can otherwise report the secondary
+display. `show_bar_window` resets the window to collapsed, emits
+`lekhok-bar-shown`, uses `ShowWindow(SW_SHOWNOACTIVATE)` plus
 `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW)`
-so button/select clicks and showing it never steal focus from the editor,
-Settings or the app being typed into; `hide_bar_window` uses `ShowWindow(SW_HIDE)`.
-It is shown at startup even when
-`startMinimized` keeps the main window hidden and stays visible alongside the
-editor and Settings. `Ctrl+Alt+K` toggles bar visibility, the bar power button
-hides both windows to the tray, and closing the main window hides only the main
-window.
+so hover/click/show never steal focus from the editor, Settings or the app being
+typed into; `hide_bar_window` uses `ShowWindow(SW_HIDE)`. It is shown at startup
+even when `startMinimized` keeps the main window hidden and stays visible
+alongside the editor and Settings. `Ctrl+Alt+K` toggles bar visibility, the bar
+power button hides both windows to the tray, and closing the main window hides
+only the main window.
+
+The bar starts collapsed showing only the normalized layout label from the
+language picker (`barLayoutName`). `bar.ts` manages hover/focus expansion with
+100 ms expand and 220 ms collapse timers, pointer/focus/drag/select guards, a
+`userInteracted` guard so browser auto-focus cannot expand it on show, and
+Escape collapse; `desktop_set_bar_expanded` is an async Tauri command using the
+pure `bar_target_rect` geometry helper (bottom-center anchored, frame-inset and
+DPI aware, clamped to the monitor work area) so expanding grows around the pill
+without a deadlock or invisible click-blocking area. Each theme defines
+`--bar-grad-1..3` gradient stops and the card renders a 135-degree gradient with
+theme-token controls and audited contrast.
+
+The expanded toolbar includes the mic, layout select, Lekhok Keyboard button,
+**Toggle caret action panel** button, inline context status and power button.
+The caret button invokes async `desktop_toggle_caret_menu` (delegating to
+`assist::toggle_caret_menu`, so existing eligibility/privacy gates are unchanged);
+`assist::caret_menu_visible` and `desktop_caret_menu_visible`, plus the
+`lekhok-caret-menu-visibility` event emitted by show/hide/restore, keep its
+`aria-pressed` accent state in sync without stealing focus.
 
 The main window is always full editor/settings: `apply_window_mode("bar")` only
 shows the bar, `"full"` shows/focuses main and ensures the bar is visible, and
 `"tray"` hides both windows. `bar.ts` stays synced with the main UI through
 `desktop_get_settings`, `desktop_set_bar_language` (shared Rust language/layout
-helpers), `desktop_set_window_mode`, `keyboard_open`,
+helpers), `desktop_set_bar_expanded`, `desktop_toggle_caret_menu`,
+`desktop_caret_menu_visible`, `desktop_set_window_mode`, `keyboard_open`,
 `desktop_voice_start`/`desktop_voice_stop`, `desktop_start_drag`,
 `desktop_quit`, `status`, and events `lekhok-theme`, `lekhok-language`,
-`lekhok-bengali-layout`, `lekhok-assist-context`, `lekhok-voice-state`, and
-`lekhok-refresh`. All six themes come from the same `styles.css` tokens under
-`body[data-window="bar"]`; the bar logs no text and keeps the existing voice
-focus-restore path (`focus_previous_app` now prefers the external window under a
-focused Lekhok window).
+`lekhok-bengali-layout`, `lekhok-assist-context`, `lekhok-voice-state`,
+`lekhok-refresh`, `lekhok-bar-shown` and `lekhok-caret-menu-visibility`. All six
+themes come from the same `styles.css` tokens under `body[data-window="bar"]`;
+the bar logs no text and keeps the existing voice focus-restore path
+(`focus_previous_app` now prefers the external window under a focused Lekhok
+window).
 
 ### Lekhok Keyboard (app-owned external typing)
 

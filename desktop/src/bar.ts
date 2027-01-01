@@ -51,12 +51,18 @@ function byId<T extends HTMLElement>(id: string): T {
   return found as T;
 }
 
+const barCard = byId<HTMLDivElement>("barCard");
+const barLayoutName = byId<HTMLSpanElement>("barLayoutName");
 const barLanguage = byId<HTMLSelectElement>("barLanguage");
 const barKeyboard = byId<HTMLButtonElement>("barKeyboard");
+const barCaretMenu = byId<HTMLButtonElement>("barCaretMenu");
 const barMic = byId<HTMLButtonElement>("barMic");
 const barVoiceStatus = byId<HTMLSpanElement>("barVoiceStatus");
 const barContext = byId<HTMLDivElement>("barContext");
 const barPower = byId<HTMLButtonElement>("barPower");
+
+const BAR_EXPAND_DELAY = 100;
+const BAR_COLLAPSE_DELAY = 220;
 
 let settings: DesktopSettings = {
   theme: "dark",
@@ -67,6 +73,15 @@ let voiceActive = false;
 let voiceStatusTimer = 0;
 let lastAssistContext: AssistContext | null = null;
 let physicalPreview = "";
+let barExpanded = false;
+let pointerInside = false;
+let selectOpen = false;
+let draggingBar = false;
+let userInteracted = false;
+let expandTimer = 0;
+let collapseTimer = 0;
+let lastBarStateToggleAt = 0;
+let caretMenuVisible = false;
 
 function applyTheme(theme: string): void {
   if (!KNOWN_THEMES.has(theme)) return;
@@ -99,8 +114,16 @@ function barLanguageValue(value: DesktopSettings): string {
   return `bengali:${scheme}`;
 }
 
+function syncLayoutLabel(): void {
+  const option = barLanguage.selectedOptions[0];
+  const label = option?.textContent?.trim() || "Auto";
+  barLayoutName.textContent = label;
+  barCard.setAttribute("aria-label", `Lekhok floating bar — ${label}`);
+}
+
 function syncLanguagePicker(): void {
   barLanguage.value = barLanguageValue(settings);
+  syncLayoutLabel();
 }
 
 function applyNormalizedLanguage(value: string): void {
@@ -157,6 +180,7 @@ async function loadSettings(): Promise<void> {
 function showVoiceStatus(message: string, error = false): void {
   window.clearTimeout(voiceStatusTimer);
   barVoiceStatus.textContent = message;
+  barVoiceStatus.title = message;
   barVoiceStatus.hidden = message.length === 0;
   barVoiceStatus.classList.toggle("error", error);
   barVoiceStatus.classList.toggle("listening", !error && message.length > 0);
@@ -165,6 +189,7 @@ function showVoiceStatus(message: string, error = false): void {
       if (!voiceActive) {
         barVoiceStatus.hidden = true;
         barVoiceStatus.textContent = "";
+        barVoiceStatus.title = "";
       }
     }, 6000);
   }
@@ -240,14 +265,93 @@ async function loadAssistContext(): Promise<void> {
 async function updateStatus(): Promise<void> {
   if (!bridge) return;
   try {
-    const status = await call<StatusView>("status");
+    const [status, visible] = await Promise.all([
+      call<StatusView>("status"),
+      call<boolean>("desktop_caret_menu_visible"),
+    ]);
     barPower.classList.toggle("paused", Boolean(status.paused));
     barPower.title = status.paused
       ? "Lekhok is paused — click to hide, right-click to quit"
       : "Hide to tray; right-click to quit";
+    updateCaretMenuState(Boolean(visible));
   } catch {
     /* keep the last state */
   }
+}
+
+function updateCaretMenuState(visible: boolean): void {
+  caretMenuVisible = visible;
+  barCaretMenu.classList.toggle("active", visible);
+  barCaretMenu.setAttribute("aria-pressed", visible ? "true" : "false");
+  const label = visible
+    ? "Close caret action panel"
+    : "Toggle caret action panel";
+  barCaretMenu.title = label;
+  barCaretMenu.setAttribute("aria-label", label);
+}
+
+function invokeBarExpanded(expanded: boolean): void {
+  if (!bridge) return;
+  void call("desktop_set_bar_expanded", { expanded }).catch(() => undefined);
+}
+
+function applyBarExpanded(expanded: boolean, notifyHost = true): void {
+  window.clearTimeout(expandTimer);
+  expandTimer = 0;
+  window.clearTimeout(collapseTimer);
+  collapseTimer = 0;
+  const hasClass = document.body.classList.contains("bar-expanded");
+  if (barExpanded === expanded && hasClass === expanded) return;
+  barExpanded = expanded;
+  lastBarStateToggleAt = performance.now();
+  document.body.classList.toggle("bar-expanded", expanded);
+  barCard.setAttribute("aria-expanded", expanded ? "true" : "false");
+  if (notifyHost) invokeBarExpanded(expanded);
+}
+
+function shouldKeepExpanded(): boolean {
+  return pointerInside || draggingBar || selectOpen;
+}
+
+function scheduleExpand(): void {
+  if (barExpanded || expandTimer) return;
+  window.clearTimeout(collapseTimer);
+  collapseTimer = 0;
+  expandTimer = window.setTimeout(() => {
+    expandTimer = 0;
+    if (shouldKeepExpanded()) applyBarExpanded(true);
+  }, BAR_EXPAND_DELAY);
+}
+
+function scheduleCollapse(): void {
+  window.clearTimeout(expandTimer);
+  expandTimer = 0;
+  if (!barExpanded) return;
+  window.clearTimeout(collapseTimer);
+  const attempt = (): void => {
+    collapseTimer = 0;
+    if (shouldKeepExpanded()) return;
+    const sinceToggle = performance.now() - lastBarStateToggleAt;
+    if (sinceToggle < 320) {
+      collapseTimer = window.setTimeout(attempt, 320 - sinceToggle);
+      return;
+    }
+    applyBarExpanded(false);
+  };
+  collapseTimer = window.setTimeout(attempt, BAR_COLLAPSE_DELAY);
+}
+
+function pointerEntered(): void {
+  userInteracted = true;
+  pointerInside = true;
+  window.clearTimeout(collapseTimer);
+  collapseTimer = 0;
+  scheduleExpand();
+}
+
+function pointerLeft(): void {
+  pointerInside = false;
+  scheduleCollapse();
 }
 
 function wireDragHandles(): void {
@@ -257,16 +361,75 @@ function wireDragHandles(): void {
       const target = event.target as HTMLElement;
       if (target.closest("button, select, input, textarea, a")) return;
       if (!bridge) return;
-      void bridge.core.invoke("desktop_start_drag").catch(() => undefined);
+      draggingBar = true;
+      pointerInside = true;
+      applyBarExpanded(true);
+      void bridge.core
+        .invoke("desktop_start_drag")
+        .catch(() => undefined)
+        .finally(() => {
+          draggingBar = false;
+          pointerInside = barCard.matches(":hover");
+          if (!pointerInside) scheduleCollapse();
+        });
     });
   });
 }
 
 function wireEvents(): void {
   wireDragHandles();
+  document.documentElement.addEventListener("pointerenter", pointerEntered);
+  document.documentElement.addEventListener("pointerleave", pointerLeft);
+  barCard.addEventListener("pointerenter", pointerEntered);
+  barCard.addEventListener("pointerleave", pointerLeft);
+  barCard.addEventListener("pointerdown", () => {
+    userInteracted = true;
+    if (!barExpanded) {
+      pointerInside = true;
+      applyBarExpanded(true);
+    }
+  });
+  document.addEventListener(
+    "keydown",
+    () => {
+      userInteracted = true;
+    },
+    { capture: true },
+  );
+  barCard.addEventListener("focusin", () => {
+    if (!userInteracted) {
+      (document.activeElement as HTMLElement | null)?.blur();
+      return;
+    }
+    applyBarExpanded(true);
+  });
+  barCard.addEventListener("focusout", () => {
+    window.setTimeout(() => {
+      if (!barCard.contains(document.activeElement)) scheduleCollapse();
+    }, 0);
+  });
+  barCard.addEventListener("click", (event) => {
+    const target = event.target as HTMLElement;
+    const button = target.closest("button");
+    if (button && event instanceof MouseEvent && event.detail > 0) {
+      window.setTimeout(() => button.blur(), 0);
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && barExpanded) {
+      (document.activeElement as HTMLElement | null)?.blur();
+      applyBarExpanded(false);
+    }
+  });
   barKeyboard.addEventListener("click", () => {
     if (!bridge) return;
     void bridge.core.invoke("keyboard_open").catch(() => undefined);
+  });
+  barCaretMenu.addEventListener("click", () => {
+    if (!bridge) return;
+    void call<boolean>("desktop_toggle_caret_menu")
+      .then((visible) => updateCaretMenuState(Boolean(visible)))
+      .catch(() => updateCaretMenuState(caretMenuVisible));
   });
   barPower.addEventListener("click", () => {
     stopVoice();
@@ -295,8 +458,28 @@ function wireEvents(): void {
       .then(() => showVoiceStatus("Starting the microphone…", false))
       .catch((error) => showVoiceStatus(String(error), true));
   });
+  barLanguage.addEventListener("pointerdown", () => {
+    selectOpen = true;
+    pointerInside = true;
+    window.clearTimeout(collapseTimer);
+    collapseTimer = 0;
+    applyBarExpanded(true);
+  });
+  barLanguage.addEventListener("focus", () => {
+    if (!userInteracted) {
+      barLanguage.blur();
+      return;
+    }
+    selectOpen = true;
+    applyBarExpanded(true);
+  });
+  barLanguage.addEventListener("blur", () => {
+    selectOpen = false;
+    scheduleCollapse();
+  });
   barLanguage.addEventListener("change", () => {
     if (!bridge) return;
+    selectOpen = false;
     const value = barLanguage.value;
     barLanguage.disabled = true;
     void call<string>("desktop_set_bar_language", { value })
@@ -312,6 +495,8 @@ function wireEvents(): void {
       })
       .finally(() => {
         barLanguage.disabled = false;
+        barLanguage.blur();
+        scheduleCollapse();
       });
   });
 }
@@ -384,6 +569,20 @@ async function wireTauriEvents(): Promise<void> {
     await event.listen("lekhok-refresh", () => {
       void updateStatus();
     });
+    await event.listen("lekhok-bar-shown", () => {
+      pointerInside = false;
+      selectOpen = false;
+      draggingBar = false;
+      userInteracted = false;
+      (document.activeElement as HTMLElement | null)?.blur();
+      applyBarExpanded(false, false);
+      syncLayoutLabel();
+    });
+    await event.listen<boolean>("lekhok-caret-menu-visibility", (message) => {
+      if (typeof message.payload === "boolean") {
+        updateCaretMenuState(message.payload);
+      }
+    });
   } catch {
     /* older shell without events */
   }
@@ -391,8 +590,11 @@ async function wireTauriEvents(): Promise<void> {
 
 async function init(): Promise<void> {
   readCachedTheme();
+  document.body.classList.remove("bar-expanded");
+  barCard.setAttribute("aria-expanded", "false");
   wireEvents();
   renderAssistContext(null);
+  syncLayoutLabel();
   if (!bridge) return;
   await loadSettings();
   void loadAssistContext();

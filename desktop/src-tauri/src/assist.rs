@@ -2087,6 +2087,12 @@ pub fn set_caret_menu_list_open(open: bool) {
     CARET_MENU_LIST_OPEN.store(open, Ordering::SeqCst);
 }
 
+/// Whether the caret action panel is currently visible. Used by the floating
+/// bar button for its pressed state; exposes no field text or app content.
+pub fn caret_menu_visible() -> bool {
+    CARET_MENU_VISIBLE.load(Ordering::SeqCst)
+}
+
 pub fn metrics_snapshot() -> GhostMetricsView {
     state()
         .metrics
@@ -2725,6 +2731,7 @@ fn place_caret_menu(window: &tauri::WebviewWindow, caret: RECT) {
 
 fn hide_caret_menu(app: &AppHandle) {
     CARET_MENU_VISIBLE.store(false, Ordering::SeqCst);
+    let _ = app.emit("lekhok-caret-menu-visibility", false);
     CARET_MENU_LIST_OPEN.store(false, Ordering::SeqCst);
     MENU_KEYS_DOWN.store(0, Ordering::SeqCst);
     MENU_MODIFIERS.store(0, Ordering::SeqCst);
@@ -2979,6 +2986,7 @@ fn show_caret_menu(app: &AppHandle, field: &FocusedField, open_source: &str) {
         });
     }
     CARET_MENU_VISIBLE.store(true, Ordering::SeqCst);
+    let _ = app.emit("lekhok-caret-menu-visibility", true);
     CARET_MENU_LIST_OPEN.store(false, Ordering::SeqCst);
     // Install the temporary key hook before showing the non-activating panel.
     // If Enter/digits arrive immediately after the opening chord, the hook must
@@ -8368,6 +8376,7 @@ fn clear_accepted_text() {
 
 fn restore_hidden_caret_menu(app: &AppHandle, window: Option<&tauri::WebviewWindow>) {
     CARET_MENU_VISIBLE.store(true, Ordering::SeqCst);
+    let _ = app.emit("lekhok-caret-menu-visibility", true);
     MENU_PROMPT_EDITING.store(false, Ordering::SeqCst);
     MENU_PROMPT_PREV_HWND.store(0, Ordering::SeqCst);
     MENU_MODIFIERS.store(0, Ordering::SeqCst);

@@ -484,22 +484,23 @@ flowchart LR
 
 **Goal:** Use the compact always-visible floating bar alongside the editor and Settings.
 
-1. The separate always-on-top floating bar appears at launch, even when the main editor starts hidden, and stays visible beside the editor and Settings.
-2. Press `Ctrl+Alt+K` to show or hide the floating bar from anywhere. Drag it by its toolbar/footer handle.
-3. Use the language pill to switch Auto / English / বাংলা with Avro, UniBijoy or UniBijoy Old. Auto detects the board from typed keys.
-4. The bar shows context/privacy state and voice status; it has no text field of its own.
-5. The keyboard button on the bar opens **Lekhok Keyboard** for direct typing in other apps.
+1. The separate always-on-top floating bar appears at launch as a compact colorful gradient pill showing only the current keyboard layout name (Auto / English / বাংলা board), even when the main editor starts hidden, and stays visible beside the editor and Settings.
+2. Hover over the pill (or focus a control) to expand it into the full gradient toolbar; moving the pointer away collapses it back to the layout-name pill. Every show starts collapsed. Press `Ctrl+Alt+K` to show or hide the floating bar from anywhere; drag the expanded toolbar by its empty area.
+3. Use the language pill to switch Auto / English / বাংলা with Avro, UniBijoy or UniBijoy Old. Auto detects the board from typed keys; the collapsed pill updates to the selected layout name.
+4. The expanded bar shows context/privacy state and voice status; it has no text field of its own.
+5. The keyboard button on the bar opens **Lekhok Keyboard** for direct typing in other apps. The **Toggle caret action panel** button opens or closes the caret action panel with the same eligibility/privacy gates as `Ctrl+Shift+Space` and the caret icon, and shows a pressed state while the panel is visible.
 6. Press the power button to hide Lekhok to tray, or right-click it to quit. Closing the main editor/Settings window hides only that window; the floating bar remains visible.
 
 ```mermaid
 flowchart LR
-  A["Launch or Ctrl+Alt+K"] --> B["Show/hide separate floating bar"]
-  B --> C{"Bar action"}
+  A["Launch or Ctrl+Alt+K"] --> B["Show/hide collapsed gradient pill"]
+  B -->|Hover/focus| C["Expand gradient toolbar"]
   C -->|Language pill| D["Change language / Bengali board"]
   C -->|Drag handle| E["Move bar"]
   C -->|Mic| F["Start/stop voice (UC-18)"]
-  C -->|Power| G["Hide app to tray"]
-  C -->|Right-click| H["Quit"]
+  C -->|Caret panel button| G["Toggle caret action panel"]
+  C -->|Power| H["Hide app to tray"]
+  C -->|Right-click| I["Quit"]
 ```
 
 </details>
@@ -1034,7 +1035,7 @@ repository:
   accepted, dismissed, acceptance rate, model outcomes, and first-token p50/p95
   for local calls. Counters stay in memory and never leave the PC.
 - **Verified local models and packs.** Import an Android-style `.lekhokmodel` ZIP or a catalog GGUF; Lekhok verifies its exact size, SHA-256, schema, RAM, languages, capabilities and prompt format, stores multiple models, and runs the selected GGUF through the bundled x64 llama.cpp runtime. Loading is lazy; an explicit AI action or the opt-in ghost (when **Local model pack** is chosen) can invoke it. Activating or installing a pack selects it as the saved local AI source; an already active pack that is not selected offers **Use for AI**. Imported packs are user-supplied and unsigned; catalog downloads and imports are size/SHA-256 verified against the shared catalog but not publisher-signed.
-- **Themes**: **Dark** is the only black-based theme; **Light**, **Colorful**, **Midnight**, **Emerald** and **Sunrise** are light palettes with distinct color combinations; the compact floating bar uses the active theme tokens.
+- **Themes**: **Dark** is the only black-based theme; **Light**, **Colorful**, **Midnight**, **Emerald** and **Sunrise** are light palettes with distinct color combinations; the compact floating bar uses the active theme tokens for a colorful gradient pill/toolbar.
 - No network access except an AI call you explicitly run and the update check:
   Lekhok reads only public release metadata from the `rjruet/compilot-release`
   GitHub repository to notify you of a newer build. That check sends no
@@ -1045,25 +1046,35 @@ repository:
 
 ### Floating bar — the always-visible system-wide soft keyboard
 
-- A separate, compact, always-on-top control strip appears at launch and stays
-  visible beside the main editor and Settings (even while Settings is open and
-  even when the main editor starts hidden). **Ctrl+Alt+K** shows or hides it. It
-  has no text field of its own: it carries the mic, the language pill, the
-  keyboard button and the power/status button, and the writing happens in the app
-  behind it.
-- Drag it by the empty toolbar area. It is not in the taskbar and does not
-  activate when clicked (`WS_EX_NOACTIVATE`), so button/select clicks keep focus
-  in the editor, Settings or the app behind it. The main editor and Settings are
-  a separate window, opened from the tray menu or **Show Lekhok**.
+- A separate, compact, always-on-top **colorful gradient** control strip appears at
+  launch and stays visible beside the main editor and Settings (even while
+  Settings is open and even when the main editor starts hidden). **Ctrl+Alt+K**
+  shows or hides it. It starts as a collapsed pill showing only the current
+  keyboard layout name; hovering the pill (or focusing a control) expands it
+  into the full toolbar with the mic, language pill, keyboard button,
+  **Toggle caret action panel** button and power/status button. Leaving the bar
+  collapses it back to the layout-name pill. It has no text field of its own:
+  the writing happens in the app behind it.
+- Drag it by the empty expanded toolbar area. It is not in the taskbar and does
+  not activate when hovered or clicked (`WS_EX_NOACTIVATE`), so button/select
+  clicks and the caret action panel toggle keep focus in the editor, Settings
+  or the app behind it. The caret panel button uses the same gated
+  `toggle_caret_menu` path as `Ctrl+Shift+Space` / the caret icon and shows an
+  accent pressed state while the panel is open. The main editor and Settings
+  are a separate window, opened from the tray menu or **Show Lekhok**.
 - The mic dictates on this PC (see **Voice writing** below). The language pill
-  switches Auto / English / বাংলা without opening settings.
+  switches Auto / English / বাংলা without opening settings, and the collapsed
+  pill follows the selected layout name. Each theme has its own gradient stops
+  (dark blue/violet/cyan, light sky/violet/cyan, colorful violet/pink/peach,
+  midnight indigo/blue/cyan, emerald green/teal/lime, sunrise orange/pink/amber)
+  with contrast-audited text and controls.
 - Settings → Apps accession permission lists every app with a switch, so suggestions can be turned
   off per app.
 - Sending is the only moment Lekhok types into another app; there is no global key
   logger.
 - The strip stays quiet: the credit **Developed by MindCoder** is the tooltip of
-  its drag grip, not a chip that takes bar space. The footer appears only while
-  the microphone has a status to show.
+  its drag grip, not a chip that takes bar space. Voice status appears inline
+  only while the microphone has a status to show.
 - The power button hides main and bar to the system tray (right-click quits).
   Closing the main editor/Settings window hides only that window; the floating
   bar stays visible. Tray menu: Show Lekhok, Floating bar, Lekhok Keyboard,
