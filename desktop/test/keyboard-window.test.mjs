@@ -84,9 +84,20 @@ test("Lekhok owns English, Avro and UniBijoy layouts in its own keyboard window"
     "desktop_bengali_render",
     "desktop_bengali_layout",
     "desktop_get_settings",
+    "desktop_set_bar_language",
   ]) {
     assert.match(keyboardTs, new RegExp(`"${command}"`), `keyboard.ts uses ${command}`);
   }
+  for (const event of ["lekhok-language", "lekhok-bengali-layout"]) {
+    assert.match(keyboardTs, new RegExp(`"${event}"`), `keyboard.ts follows ${event}`);
+  }
+  assert.match(keyboardTs, /function layoutFromSettings\(/);
+  assert.match(keyboardTs, /function layoutSettingValue\(/);
+  assert.match(keyboardTs, /async function syncLayoutFromSettings\(/);
+  assert.match(keyboardTs, /function chooseLayout\(/);
+  assert.match(keyboardTs, /lekhok-keyboard-physical/);
+  assert.match(keyboardTs, /keyboard_physical_reset/);
+  assert.doesNotMatch(keyboardTs, /localStorage/);
   assert.match(keyboardTs, /const ROWS: string\[\]\[\] = \[/);
   assert.match(keyboardTs, /"Shift", "z", "x", "c", "v", "b", "n", "m"/);
   assert.match(keyboardTs, /"AltGr", "Space", "Enter", "Tab"/);
@@ -153,4 +164,33 @@ test("main window and floating bar open the app-owned keyboard, and backend send
   assert.match(gate, /focused_field_refused\(\)/);
   assert.match(gate, /focused_read_only_surface\(app\)/);
   assert.doesNotMatch(gate, /record_keystroke|learning::/);
+});
+
+test("physical keyboard hook is temporary, explicit-window scoped and privacy-gated", () => {
+  const inputRs = readFileSync(
+    new URL("../src-tauri/src/keyboard_input.rs", import.meta.url),
+    "utf8",
+  );
+  assert.match(mainRs, /mod keyboard_input;/);
+  assert.match(mainRs, /fn keyboard_open\([\s\S]*keyboard_input::start\(/);
+  assert.match(mainRs, /fn keyboard_close\([\s\S]*keyboard_input::stop\(\)/);
+  assert.match(mainRs, /fn desktop_quit\([\s\S]*keyboard_input::stop\(\)/);
+  assert.match(mainRs, /"quit" => \{\s*keyboard_input::stop\(\)/);
+  assert.match(mainRs, /fn sync_keyboard_input_layout\(/);
+  assert.match(mainRs, /fn keyboard_physical_active\(/);
+  assert.match(inputRs, /SetWindowsHookExW\(WH_KEYBOARD_LL/);
+  assert.match(inputRs, /UnhookWindowsHookEx/);
+  assert.match(inputRs, /LLKHF_INJECTED/);
+  assert.match(inputRs, /GetForegroundWindow\(\)/);
+  assert.match(inputRs, /keyboard_target_allowed\(&app\)/);
+  assert.match(inputRs, /insert_keyboard_text_to_target/);
+  assert.match(inputRs, /send_unicode|insert_keyboard_key_to_target/);
+  assert.match(inputRs, /lekhok-keyboard-physical/);
+  assert.match(inputRs, /process_keydown/);
+  for (const token of [
+    "UniBijoyOld", "transliterate", "layout::render_keystrokes", "layout::old::render_keystrokes",
+  ]) {
+    assert.match(inputRs, new RegExp(token), `keyboard_input uses ${token}`);
+  }
+  assert.doesNotMatch(inputRs, /record_keystroke|\/learn|learning::|console\.|https?:\/\//i);
 });

@@ -26,6 +26,13 @@ test("floating bar is a separate always-on-top window, not a mode of the main wi
   assert.match(mainRs, /\.always_on_top\(true\)/);
   assert.match(mainRs, /\.skip_taskbar\(true\)/);
 
+  const ensure = mainRs.slice(
+    mainRs.indexOf("fn ensure_bar_window("),
+    mainRs.indexOf("/// Show the separate floating bar"),
+  );
+  assert.match(ensure, /WS_EX_NOACTIVATE/);
+  assert.match(ensure, /WS_EX_TOOLWINDOW/);
+
   const mode = mainRs.slice(
     mainRs.indexOf("fn apply_window_mode("),
     mainRs.indexOf("fn build_tray("),

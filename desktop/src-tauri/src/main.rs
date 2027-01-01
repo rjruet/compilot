@@ -7,6 +7,7 @@ mod dictionary;
 mod drive_sync;
 mod google_translate;
 mod issue_report;
+mod keyboard_input;
 mod learning;
 #[cfg(windows)]
 mod legacy_word;
@@ -5254,6 +5255,21 @@ fn remember_shortcut_warning(message: String) {
     }
 }
 
+fn sync_keyboard_input_layout(app: &tauri::AppHandle) {
+    let Some(desktop) = app.try_state::<DesktopState>() else {
+        return;
+    };
+    let Some((language, bengali_input)) = desktop.settings.lock().ok().map(|settings| {
+        (
+            settings.suggestion_language.clone(),
+            settings.bengali_input.clone(),
+        )
+    }) else {
+        return;
+    };
+    keyboard_input::set_layout(app, &language, &bengali_input);
+}
+
 /// Apply and persist a writing-language change coming from the floating bar,
 /// settings or the language shortcut, and let every window follow it.
 fn apply_suggestion_language(app: &tauri::AppHandle, value: &str) -> String {
@@ -5281,6 +5297,7 @@ fn apply_suggestion_language(app: &tauri::AppHandle, value: &str) -> String {
         let _ = save_desktop_settings(app, &settings);
     }
 
+    sync_keyboard_input_layout(app);
     let _ = app.emit("lekhok-language", next.clone());
     next
 }
@@ -5356,6 +5373,7 @@ fn apply_bengali_layout(app: &tauri::AppHandle, value: &str) -> String {
         let _ = save_desktop_settings(app, &settings);
     }
 
+    sync_keyboard_input_layout(app);
     let _ = app.emit("lekhok-language", "bengali".to_string());
     let _ = app.emit("lekhok-bengali-layout", next.clone());
     assist::refresh(app);
@@ -5449,6 +5467,21 @@ fn ensure_bar_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, Str
     .visible(false)
     .build()
     .map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    unsafe {
+        // Clicking the bar's controls must never take foreground away from the
+        // editor, Settings or the external app the writer is typing into.
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        };
+        let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(
+            hwnd,
+            GWL_EXSTYLE,
+            style | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize,
+        );
+    }
     position_bar_window(&window);
     Ok(window)
 }
@@ -5599,6 +5632,7 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                 let _ = app.emit("lekhok-refresh", ());
             }
             "quit" => {
+                keyboard_input::stop();
                 QUITTING.store(true, Ordering::SeqCst);
                 app.exit(0);
             }
@@ -6100,6 +6134,7 @@ fn apply_desktop_settings(
         &settings.force_key,
     );
     assist::set_window_context(settings.assist_window_context);
+    sync_keyboard_input_layout(app);
     let _ = app.emit("lekhok-language", settings.suggestion_language.clone());
     let _ = app.emit("lekhok-bengali-layout", settings.bengali_input.clone());
     let _ = app.emit("lekhok-theme", settings.theme.clone());
@@ -6742,6 +6777,7 @@ fn desktop_open_settings(app: tauri::AppHandle, section: String) -> Result<(), S
 
 #[tauri::command]
 fn desktop_quit(app: tauri::AppHandle) {
+    keyboard_input::stop();
     QUITTING.store(true, Ordering::SeqCst);
     app.exit(0);
 }
@@ -7070,12 +7106,28 @@ async fn keyboard_open(app: tauri::AppHandle) -> Result<(), String> {
     }
     keyboard_show(&window)?;
     let _ = window.set_always_on_top(true);
+    let (language, bengali_input) = app
+        .try_state::<DesktopState>()
+        .and_then(|desktop| {
+            desktop.settings.lock().ok().map(|settings| {
+                (
+                    settings.suggestion_language.clone(),
+                    settings.bengali_input.clone(),
+                )
+            })
+        })
+        .unwrap_or_else(|| ("auto".to_string(), "phonetic".to_string()));
+    keyboard_input::start(
+        app.clone(),
+        keyboard_input::KeyboardLayout::from_settings(&language, &bengali_input),
+    );
     let _ = app.emit("lekhok-keyboard-show", ());
     Ok(())
 }
 
 #[tauri::command]
 fn keyboard_close(app: tauri::AppHandle) -> Result<(), String> {
+    keyboard_input::stop();
     if let Some(window) = app.get_webview_window("lekhok-keyboard") {
         keyboard_hide(&window)?;
         let _ = app.emit("lekhok-keyboard-hide", ());
@@ -7083,37 +7135,47 @@ fn keyboard_close(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-fn keyboard_insert_text(app: tauri::AppHandle, text: String) -> Result<(), String> {
+pub(crate) fn insert_keyboard_text_to_target(
+    app: &tauri::AppHandle,
+    text: &str,
+) -> Result<(), String> {
     if text.is_empty() {
         return Ok(());
     }
     #[cfg(windows)]
     {
-        keyboard_ensure_external_target(&app)?;
-        assist::keyboard_target_allowed(&app)?;
+        keyboard_ensure_external_target(app)?;
+        assist::keyboard_target_allowed(app)?;
     }
     #[cfg(not(windows))]
-    let _ = &app;
-    send_unicode(&text)
+    let _ = app;
+    send_unicode(text)
 }
 
 #[tauri::command]
-fn keyboard_insert_key(app: tauri::AppHandle, key: String) -> Result<(), String> {
+fn keyboard_insert_text(app: tauri::AppHandle, text: String) -> Result<(), String> {
+    keyboard_input::reset_compose();
+    insert_keyboard_text_to_target(&app, &text)
+}
+
+pub(crate) fn insert_keyboard_key_to_target(
+    app: &tauri::AppHandle,
+    key: &str,
+) -> Result<(), String> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
             SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_BACK, VK_RETURN,
             VK_TAB,
         };
-        let vk = match key.as_str() {
+        let vk = match key {
             "Backspace" => VK_BACK,
             "Enter" => VK_RETURN,
             "Tab" => VK_TAB,
             _ => return Err(format!("Unsupported keyboard key: {key}")),
         };
-        keyboard_ensure_external_target(&app)?;
-        assist::keyboard_target_allowed(&app)?;
+        keyboard_ensure_external_target(app)?;
+        assist::keyboard_target_allowed(app)?;
         let mut down: INPUT = unsafe { std::mem::zeroed() };
         down.r#type = INPUT_KEYBOARD;
         down.Anonymous.ki = KEYBDINPUT {
@@ -7147,9 +7209,25 @@ fn keyboard_insert_key(app: tauri::AppHandle, key: String) -> Result<(), String>
     }
     #[cfg(not(windows))]
     {
-        let _ = (&app, key);
+        let _ = (app, key);
         Err("Keyboard sending is implemented on Windows only.".to_string())
     }
+}
+
+#[tauri::command]
+fn keyboard_insert_key(app: tauri::AppHandle, key: String) -> Result<(), String> {
+    keyboard_input::reset_compose();
+    insert_keyboard_key_to_target(&app, &key)
+}
+
+#[tauri::command]
+fn keyboard_physical_reset() {
+    keyboard_input::reset_compose();
+}
+
+#[tauri::command]
+fn keyboard_physical_active() -> bool {
+    keyboard_input::is_active()
 }
 
 // --- Verified local model packs (.lekhokmodel) ------------------------------
@@ -7963,6 +8041,8 @@ fn main() {
             keyboard_close,
             keyboard_insert_text,
             keyboard_insert_key,
+            keyboard_physical_reset,
+            keyboard_physical_active,
             voice::desktop_voice_start,
             voice::desktop_voice_stop
         ])
@@ -8576,6 +8656,13 @@ mod shortcut_tests {
         assert!(source.contains("fn desktop_set_bar_language("));
         assert!(source.contains("app.emit(\"lekhok-theme\""));
         assert!(source.contains("let _ = show_bar_window(app);"));
+        let ensure = source
+            .split("fn ensure_bar_window(")
+            .nth(1)
+            .and_then(|rest| rest.split("/// Show the separate floating bar").next())
+            .expect("ensure_bar_window source");
+        assert!(ensure.contains("WS_EX_NOACTIVATE"));
+        assert!(ensure.contains("WS_EX_TOOLWINDOW"));
         let mode = source
             .split("fn apply_window_mode(")
             .nth(1)

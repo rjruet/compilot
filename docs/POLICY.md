@@ -60,7 +60,12 @@ in `gaps.md` and do not present the product as compliant.
   prediction and inline suggestion path. Legacy `windows-ime/` TSF tooling is
   developer-only and is never staged, bundled, or installed. A hook may exist
   only while a suggestion is visible and must be removed on hide, dismiss, pause,
-  or app switch.
+  or app switch. The explicit **Lekhok Keyboard** window may also install a
+  temporary `WH_KEYBOARD_LL` hook only while that window is visible (recorded
+  exception B.2): it ignores injected events, never logs, learns or persists key
+  content, passes shortcuts and own-app keys through, re-checks the privacy gate
+  and target before every `SendInput`, and is removed on close, hide or quit;
+  in-memory composition clears on layout or target changes.
 - **Local models:** llama.cpp is pinned and loaded through a narrow C ABI. A GGUF
   or `.lekhokmodel` pack is data, not executable code. Verify size, SHA-256,
   signature, RAM, disk, language, and capability before load. Fail closed to Tier 0
@@ -101,7 +106,10 @@ in `gaps.md` and do not present the product as compliant.
    Verified and the owner records the change.
 9. No global keylogger. No background window capture, no OCR, and no reading text
    from pixels. A single background pixel may be sampled only to choose ghost
-   contrast; it is never stored or treated as content.
+   contrast; it is never stored or treated as content. The only keyboard capture
+   allowed is the explicit, visible Lekhok Keyboard window's temporary hook or
+   an active suggestion-window key hook, both bound by A2 and never logged or
+   persisted.
 10. Android has no `INTERNET` permission. iOS has no open-access network path.
 11. Every correction is span-scoped. A wrong correction is a P0 defect.
 12. The deterministic Tier 0 floor must not regress when a model is added.
@@ -215,7 +223,7 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
 | Shared core | Rust 2021, `lekhok-core`; `ai` feature adds `ureq`; mobile builds use `--no-default-features` |
 | FFI | UniFFI 0.32; `cdylib`/`staticlib`; Android binds through JNA 5.17 |
 | Desktop shell | Tauri 2, Rust shell, TypeScript 5.6, HTML/CSS, WebView2; `windows` 0.62 and `windows-sys` 0.59 on Windows |
-| Windows input | App-owned non-activating Lekhok Keyboard (shared Rust `translit`/`layout` tables + `SendInput`) and UIA assist; legacy `windows-ime/` TSF tooling developer-only; Win32 caret icon; WinRT speech |
+| Windows input | App-owned non-activating Lekhok Keyboard (shared Rust `translit`/`layout` tables + `SendInput`, temporary explicit-window `WH_KEYBOARD_LL` hook per B.2) and UIA assist; legacy `windows-ime/` TSF tooling developer-only; Win32 caret icon; WinRT speech |
 | Local model | llama.cpp `v1.0.0` (`b1b770d`) through `libloading`; GGUF and `.lekhokmodel`; optional Vulkan runtime |
 | Android | Kotlin IME, Android SDK 35/min 26, JVM target 17, JDK 21 build, JNA 5.17, no `INTERNET` permission |
 | Future shells | Swift/InputMethodKit (macOS), C/IBus with Meson (Linux), Swift keyboard extension (iOS) |
@@ -237,3 +245,29 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
   this default; installed UI and latency checks recorded in
   `tested_checklist.md`.
 - **Expiry:** the stable channel, or 2027-01-31, whichever comes first.
+
+### B.2 Temporary physical-keyboard hook for the explicit Lekhok Keyboard window, 2027-01-01
+
+- **Owner approval:** project maintainer, explicit selection of the temporary
+  hook option during the 2027-01-01 Bengali external-keyboard fix.
+- **Scope:** Windows desktop preview; only while the `lekhok-keyboard` window is
+  visible and the writing language is Bengali.
+- **Departure:** A2's suggestion-only hook window, extended to the explicit
+  Lekhok Keyboard window; no TSF, admin, language-list edit or permanent hook.
+- **Risk:** a low-level keyboard hook can observe physical keystrokes while the
+  keyboard window is open.
+- **Compensating controls:** `keyboard_input.rs` installs the hook only from
+  `keyboard_open` and stops it on `keyboard_close`, keyboard hide, tray/desktop
+  quit; ignores `LLKHF_INJECTED`/`LLKHF_LOWER_IL_INJECTED`; keeps composition
+  only in memory and clears it on hide/layout/target change; skips own-process
+  windows, modifier shortcuts and navigation keys; reads no field text; runs the
+  same `keyboard_target_allowed` privacy gate for foreground apps/fields before
+  every `SendInput`; never logs, learns, sends to a model or persists key
+  content; preview is memory-only and cleared on close/hide.
+- **Evidence:** desktop Rust unit tests for Avro, UniBijoy, UniBijoy Old, AltGr,
+  Backspace, gate/denial and target-switch clearing; static test guards hook
+  start/stop, injected filtering and privacy gating; live check confirms the
+  hook is active only while the keyboard window is open and injected test keys
+  are not intercepted (physical hardware key conversion requires a real keyboard
+  or manual check).
+- **Expiry:** 2027-06-30; review before any stable release.

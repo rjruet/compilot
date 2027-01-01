@@ -21,7 +21,7 @@ rewriting is a separate, explicit action using **your own API key**.
 | `core/` — Rust prediction engine (Layer A) | ✅ 189 tests passing (157 without the AI feature), 2 live network tests ignored |
 | `desktop/` — Tauri v2 Windows app (editor, suggestions, ghost text keys, stats, learning, BYOK AI, local model packs, caret AI icon, DPAPI profile + encrypted backup/Drive sync) | ✅ Debug exe and NSIS installer build |
 | `android/` — native IME, EN QWERTY + বাংলা direct/phonetic, ghost line + Tab, Rust core via UniFFI | ✅ Debug APK builds |
-| Lekhok Keyboard — app-owned English, Avro, UniBijoy, UniBijoy Old | ✅ Non-activating floating keyboard; no TSF, system layout, admin or UAC; live checks in Notepad, Chrome and test hosts (no workflow Verified) |
+| Lekhok Keyboard — app-owned English, Avro, UniBijoy, UniBijoy Old | ✅ Non-activating floating keyboard + temporary explicit-window physical-key hook (policy B.2); no TSF, system layout, admin or UAC; live checks in Notepad, Chrome and test hosts (no workflow Verified) |
 | Optional AI layer (OpenCode Zen/Go, other BYOK endpoints, verified local packs) | ✅ Desktop only; authenticated OpenCode inference awaiting a user-key live check |
 
 ## Use cases — Windows desktop app
@@ -638,16 +638,30 @@ repository:
   app-owned **Lekhok Keyboard** from the main toolbar, the floating bar, or the
   tray menu. It is a non-activating always-on-top window with **English**,
   **Avro**, **UniBijoy**, and optional **UniBijoy Old** (with its AltGr layer)
-  selectors and a local compose preview. English sends each key directly; Avro
-  and UniBijoy render the word through the same shared Rust tables and commit
-  the Bengali text plus delimiter to the focused app through explicit
-  `SendInput`, so focus stays in Notepad/Chrome and no permanent global hook is
-  installed. It logs and learns nothing, clears its preview on close, and
+  selectors, a local compose preview, and controls for on-screen typing. The
+  keyboard layout follows the app-wide writing language/Bengali board selected
+  in Settings or the floating bar (live-synced via `desktop_set_bar_language`,
+  `lekhok-language` and `lekhok-bengali-layout`), with no separate stale
+  keyboard state. You can click its keys or — while the Lekhok Keyboard window
+  is visible — type on the physical keyboard into the focused external app.
+  Physical Bengali typing uses a temporary, explicit-window `WH_KEYBOARD_LL`
+  hook (`keyboard_input.rs`, policy exception B.2) that converts words through
+  the same shared Rust tables (`translit.rs`, `layout.rs`, `layout::old`),
+  shows live composition in the keyboard preview, and commits Bengali plus the
+  delimiter through explicit `SendInput` on Space/punctuation/Enter/Tab.
+  Right Alt toggles the UniBijoy Old AltGr layer; Backspace edits the compose
+  buffer; Ctrl/Alt/Win shortcuts, own-app keys, and navigation keys pass
+  through. The hook exists only while the keyboard window is open, ignores
+  injected events, never logs/persists/learns key content, and is removed on
+  close/hide/quit. English sends each key directly; Avro and UniBijoy render
+  words through the same shared tables so focus stays in Notepad/Chrome and no
+  permanent global hook is installed. It clears its preview on close and
   refuses policy-blocked apps, per-app opt-outs, password/payment/secret or
-  blocked fields, sensitive site roles, and read-only surfaces. No Windows
-  system keyboard layout, TSF registration, administrator rights, or UAC is
-  needed. Existing legacy TSF users can remove old per-user input tips and HKCU
-  flags without elevation using `windows-ime/scripts/remove-user-profiles.ps1`;
+  blocked fields, sensitive site roles, and read-only surfaces (physical keys
+  pass through unchanged there rather than converting). No Windows system
+  keyboard layout, TSF registration, administrator rights, or UAC is needed.
+  Existing legacy TSF users can remove old per-user input tips and HKCU flags
+  without elevation using `windows-ime/scripts/remove-user-profiles.ps1`;
   leftover HKLM registration is inert and optional manual admin cleanup. The
   *Write anywhere* fallback still converts a finished Latin word with **Tab to
   fix**; transliteration is never drawn at the caret.
@@ -978,9 +992,10 @@ repository:
   has no text field of its own: it carries the mic, the language pill, the
   keyboard button and the power/status button, and the writing happens in the app
   behind it.
-- Drag it by the empty toolbar area. It is not in the taskbar and remembers the app
-  that was in front when it opened. The main editor and Settings are a separate
-  window, opened from the tray menu or **Show Lekhok**.
+- Drag it by the empty toolbar area. It is not in the taskbar and does not
+  activate when clicked (`WS_EX_NOACTIVATE`), so button/select clicks keep focus
+  in the editor, Settings or the app behind it. The main editor and Settings are
+  a separate window, opened from the tray menu or **Show Lekhok**.
 - The mic dictates on this PC (see **Voice writing** below). The language pill
   switches Auto / English / বাংলা without opening settings.
 - Settings → Apps accession permission lists every app with a switch, so suggestions can be turned
