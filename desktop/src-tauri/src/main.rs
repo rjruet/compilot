@@ -4,6 +4,7 @@ mod ai_profiles;
 mod assist;
 mod backup;
 mod compose_overlay;
+mod compose_suggest;
 mod dictionary;
 mod drive_sync;
 mod google_translate;

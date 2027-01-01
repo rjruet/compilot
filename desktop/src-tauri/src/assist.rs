@@ -11704,6 +11704,253 @@ pub(crate) fn compose_caret_geometry(_app: &AppHandle) -> Option<ComposeCaretGeo
     None
 }
 
+/// Bounded focused-field context reused by the compose suggestion workers for
+/// ranking completions/continuations. It comes from the same privacy-gated
+/// `read_focused_field` path as the focus-point ghost (no extra field read) and
+/// is held in memory only for the active composition.
+#[derive(Clone, Debug)]
+pub(crate) struct ComposeFieldContext {
+    pub app_id: String,
+    pub field_kind: FieldKind,
+    pub line: String,
+    pub context: String,
+    pub suffix: String,
+    pub writable: bool,
+    target_fg: isize,
+    target_focus: isize,
+}
+
+pub(crate) fn compose_chips_enabled(app: &AppHandle) -> bool {
+    assist_enabled(app)
+}
+
+/// AI compose chips require the existing Write-anywhere + AI opt-ins and are
+/// withheld in incognito or while an explicit AI action owns the model.
+pub(crate) fn compose_ai_enabled(app: &AppHandle) -> bool {
+    let (enabled, ai_on, _) = settings_snapshot(app);
+    if !enabled || !ai_on {
+        return false;
+    }
+    if prefs(app).incognito || EXPLICIT_AI_ACTIVE.load(Ordering::SeqCst) > 0 {
+        return false;
+    }
+    if assist_ai_source_is_local(app) {
+        app.try_state::<std::sync::Arc<crate::local_model::LocalModelRuntime>>()
+            .map(|runtime| runtime.has_active_pack())
+            .unwrap_or(false)
+    } else {
+        let config = crate::load_ai_config(app);
+        config.enabled && !config.active_model().trim().is_empty()
+    }
+}
+
+/// Minimum gap between distinct AI compose requests, matching the automatic
+/// ghost pacing so slow typing pauses cannot call the model on every key.
+pub(crate) fn compose_ai_min_interval(app: &AppHandle) -> Duration {
+    ai_min_interval(&prefs(app).delay)
+}
+
+/// Quiet-pause delay for the optional AI compose continuation. Mirrors the
+/// automatic ghost gate: cloud uses the configured pause, while a local pack
+/// waits longer when it is cold and would need loading.
+pub(crate) fn compose_ai_delay(app: &AppHandle) -> Duration {
+    let delay = prefs(app).delay;
+    if assist_ai_source_is_local(app) {
+        let loaded = app
+            .try_state::<std::sync::Arc<crate::local_model::LocalModelRuntime>>()
+            .map(|runtime| runtime.is_loaded())
+            .unwrap_or(false);
+        let base = local_ai_delay(&delay);
+        if loaded {
+            base
+        } else {
+            base.max(LOCAL_AI_COLD_IDLE)
+        }
+    } else {
+        ai_delay(&delay)
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn compose_field_context(app: &AppHandle) -> Option<ComposeFieldContext> {
+    let gate = crate::keyboard_input::gate_snapshot()?;
+    let field = read_focused_field()?;
+    if !field.writable || field.field_kind.is_sensitive() {
+        return None;
+    }
+    if PrivacyPolicy::default().app_blocked(Some(&field.app_id)) || app_disabled(app, &field.app_id)
+    {
+        return None;
+    }
+    let current_app = foreground_app_id()?;
+    if !current_app.eq_ignore_ascii_case(&field.app_id) {
+        return None;
+    }
+    if crate::keyboard_input::gate_snapshot() != Some(gate) {
+        return None;
+    }
+    Some(ComposeFieldContext {
+        app_id: field.app_id,
+        field_kind: field.field_kind,
+        line: field.line,
+        context: field.context,
+        suffix: field.suffix,
+        writable: field.writable,
+        target_fg: gate.0,
+        target_focus: gate.1,
+    })
+}
+
+#[cfg(not(windows))]
+pub(crate) fn compose_field_context(_app: &AppHandle) -> Option<ComposeFieldContext> {
+    None
+}
+
+/// Re-check the same privacy/app/foreground gate for cached compose context
+/// before local ranking or an AI continuation is applied.
+pub(crate) fn compose_target_allowed(app: &AppHandle, context: &ComposeFieldContext) -> bool {
+    if !context.writable || context.field_kind.is_sensitive() {
+        return false;
+    }
+    if PrivacyPolicy::default().app_blocked(Some(&context.app_id))
+        || app_disabled(app, &context.app_id)
+    {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        if crate::keyboard_input::gate_snapshot() != Some((context.target_fg, context.target_focus))
+        {
+            return false;
+        }
+        foreground_app_id().is_some_and(|current| current.eq_ignore_ascii_case(&context.app_id))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+/// Turn an `AiAction::Assist` answer into a compose chip replacement for the
+/// in-memory preview. Only a pure continuation of the exact typed text is
+/// accepted; any correction/rewrite of the base is rejected so the overlay
+/// never silently rewrites text.
+fn compose_ai_chip_from_answer(line_before: &str, preview: &str, raw: &str) -> Option<String> {
+    let base = format!("{line_before}{preview}");
+    let analysis = analyze_assist(&base, raw)?;
+    if !analysis.edits.is_empty() || analysis.corrected_base != base {
+        return None;
+    }
+    let merged = analysis.merged?;
+    let suffix = merged.strip_prefix(&base)?;
+    let chip = format!("{preview}{suffix}");
+    if chip.trim().is_empty() || chip.trim_end() == preview.trim_end() {
+        return None;
+    }
+    Some(chip)
+}
+
+/// Ask the already-opted-in AI path for one continuation after the quiet
+/// pause, on the compose AI worker thread (never the keyboard hook). The same
+/// privacy, app, incognito and cancellation gates run before and after the
+/// request; the returned full chip text replaces only the in-memory preview.
+pub(crate) fn compose_ai_suggestion(
+    app: &AppHandle,
+    preview: &str,
+    context: Option<&ComposeFieldContext>,
+    cancel: &AtomicBool,
+) -> Option<String> {
+    let preview = preview.trim();
+    if preview.is_empty() || !compose_ai_enabled(app) || cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    let (line_before, reference, field_kind, app_id) = match context {
+        Some(current) => {
+            if !compose_target_allowed(app, current) {
+                return None;
+            }
+            let mut reference = current.context.clone();
+            if !current.suffix.trim().is_empty() {
+                if !reference.is_empty() {
+                    reference.push_str("\n\n");
+                }
+                reference.push_str("Text after the caret (read-only; do not repeat):\n");
+                reference.push_str(current.suffix.trim_start());
+            }
+            (
+                current.line.clone(),
+                reference,
+                current.field_kind,
+                Some(current.app_id.clone()),
+            )
+        }
+        None => {
+            if crate::keyboard_input::gate_snapshot().is_none() {
+                return None;
+            }
+            (String::new(), String::new(), FieldKind::Normal, None)
+        }
+    };
+    let effective_app_id = app_id.or_else(foreground_app_id);
+    if let Some(id) = effective_app_id.as_deref() {
+        if app_disabled(app, id) || PrivacyPolicy::default().app_blocked(Some(id)) {
+            return None;
+        }
+    }
+    let base = format!("{line_before}{preview}");
+    let reference_tail = tail_chars(&reference, GHOST_CONTEXT_CHARS);
+    let privacy_text = if reference_tail.trim().is_empty() {
+        base.clone()
+    } else {
+        format!("{reference_tail}\n{base}")
+    };
+    if PrivacyPolicy::default()
+        .check(field_kind, effective_app_id.as_deref(), &privacy_text, true)
+        .is_some()
+        || prose_has_sensitive_data(&privacy_text)
+    {
+        return None;
+    }
+    let assist = prefs(app);
+    if assist.incognito || cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    let local = assist.ai_source == "local";
+    let style = effective_app_id
+        .as_deref()
+        .map(|id| app_style(app, id))
+        .unwrap_or_else(|| "neutral".to_string());
+    let raw = run_ai(
+        app,
+        &base,
+        &reference_tail,
+        local,
+        &assist.length,
+        &style,
+        0,
+        false,
+        &mut |_| {},
+        cancel,
+    )?;
+    if cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    match context {
+        Some(current) => {
+            if !compose_target_allowed(app, current) {
+                return None;
+            }
+        }
+        None => {
+            if crate::keyboard_input::gate_snapshot().is_none() {
+                return None;
+            }
+        }
+    }
+    compose_ai_chip_from_answer(&line_before, preview, &raw)
+}
+
 fn text_pattern_caret_rect(
     element: &windows::Win32::UI::Accessibility::IUIAutomationElement,
 ) -> Option<RECT> {
@@ -14757,17 +15004,18 @@ mod tests {
         bound_clipboard_text, bound_menu_prompt, bound_menu_text, caret_icon_anchor,
         caret_instruction, caret_is_continuation, caret_mode_instruction,
         caret_stuck_before_insert, change_label, changed_span_chars, clamp_continuation,
-        classify_field_text, clipboard_fallback_allowed, delete_progress, field_matches_pending,
-        finished_word_offer_with, first_word_offer, font_px_from_points, ghost_char_limit,
-        ghost_fingerprint, ghost_mode_label, ghost_model_chain, ghost_paint_idle, ghost_text,
-        ghost_token_budget, is_learnable_text, is_terminal_surface, language_from_name,
-        last_finished_sentence, layout_chip_boxes, learning_candidate, learning_delta,
-        line_without_linebreaks, local_accept_learning_text, local_ai_delay, match_completion_case,
-        menu_action_can_apply, menu_action_can_apply_with_path, menu_field_from_surface,
-        menu_modifier_bit, menu_target_lost, menu_text_is_blank, merge_ai, merge_ai_offer,
-        merge_field_extension, normalize_key_choice, normalize_theme, offer_matches_line,
-        phonetic_active_settings, preceding_value_context, proofread_token_budget,
-        prose_has_sensitive_data, read_only_should_hide, replacement_plan, resolve_writable,
+        classify_field_text, clipboard_fallback_allowed, compose_ai_chip_from_answer,
+        delete_progress, field_matches_pending, finished_word_offer_with, first_word_offer,
+        font_px_from_points, ghost_char_limit, ghost_fingerprint, ghost_mode_label,
+        ghost_model_chain, ghost_paint_idle, ghost_text, ghost_token_budget, is_learnable_text,
+        is_terminal_surface, language_from_name, last_finished_sentence, layout_chip_boxes,
+        learning_candidate, learning_delta, line_without_linebreaks, local_accept_learning_text,
+        local_ai_delay, match_completion_case, menu_action_can_apply,
+        menu_action_can_apply_with_path, menu_field_from_surface, menu_modifier_bit,
+        menu_target_lost, menu_text_is_blank, merge_ai, merge_ai_offer, merge_field_extension,
+        normalize_key_choice, normalize_theme, offer_matches_line, phonetic_active_settings,
+        preceding_value_context, proofread_token_budget, prose_has_sensitive_data,
+        read_only_should_hide, replacement_plan, resolve_writable,
         resolve_writable_with_active_edit, retain_non_overlapping_ai_fixes, same_offer_line,
         sanitize_font_family, sanitize_font_weight, short_completion_probe, should_request_auto_ai,
         should_start_auto_local_ai, should_stop_ai_fallback, shown_matches, style_for_app,
@@ -17591,6 +17839,29 @@ mod tests {
         let source = include_str!("assist.rs").replace("\r\n", "\n");
         assert!(
             source.contains("if key.trim().is_empty() && !ai::endpoint_accepts_keyless(&config)")
+        );
+    }
+
+    #[test]
+    fn compose_ai_chip_accepts_only_an_exact_continuation() {
+        // Echoed continuation: the chip replaces only the in-memory preview.
+        let chip = compose_ai_chip_from_answer("Earlier ", "আমি", "Earlier আমি ভালো আছি।")
+            .expect("pure continuation");
+        assert_eq!(chip, "আমি ভালো আছি।");
+
+        // Bare continuation from small models is appended after the preview
+        // when the echoed-base split fails closed (for example script switch).
+        let chip = compose_ai_chip_from_answer("", "hello", "বিশ্ব আজ").expect("bare continuation");
+        assert_eq!(chip, "hello বিশ্ব আজ।");
+
+        // Any correction of the typed base is rejected instead of applied
+        // silently through a chip.
+        assert!(compose_ai_chip_from_answer("i ", "went", "I went to the store.").is_none());
+        assert!(compose_ai_chip_from_answer("", "hello", "hello").is_none());
+        assert!(compose_ai_chip_from_answer("", "hello", "").is_none());
+        assert!(
+            compose_ai_chip_from_answer("", "hello", "a completely different sentence here")
+                .is_none()
         );
     }
 }

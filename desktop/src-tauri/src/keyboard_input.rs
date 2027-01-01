@@ -79,6 +79,10 @@ enum HookOutput {
         text: String,
         key: &'static str,
     },
+    /// Re-emit the compose overlay after the hook cycled the selected chip.
+    ComposeSelection {
+        preview: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -96,6 +100,8 @@ struct Modifiers {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ComposeKey {
     Char(char),
+    ArrowLeft,
+    ArrowRight,
     Space,
     Enter,
     Tab,
@@ -417,6 +423,8 @@ fn classify_key(vk: u32, scan: u32, extended: bool) -> ComposeKey {
         0x20 => return ComposeKey::Space,
         0x1B => return ComposeKey::Escape,
         0x14 => return ComposeKey::CapsLock,
+        0x25 if extended => return ComposeKey::ArrowLeft,
+        0x27 if extended => return ComposeKey::ArrowRight,
         0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA4 => return ComposeKey::Modifier,
         _ => {}
     }
@@ -578,11 +586,25 @@ fn process_keydown(
             return (swallow(state, key_id), actions);
         }
         ComposeKey::Space => {
-            // Space commits the composed word plus the space delimiter.
+            // Space accepts the visibly selected suggestion chip, if one is
+            // current for this exact preview; otherwise it commits the composed
+            // word plus the space delimiter (the existing raw-preview path).
             if state.word_is_empty() {
                 state.altgr = false;
                 state.release_swallow(key_id);
                 return (false, actions);
+            }
+            let preview = preview_for(layout, state);
+            if let Some(chip) = crate::compose_suggest::selected_text_for(&preview) {
+                if layout == KeyboardLayout::Auto {
+                    let _ = commit_auto_word(state);
+                }
+                state.clear_word();
+                actions.push(preview_clear());
+                actions.push(HookOutput::SendText {
+                    text: format!("{chip} "),
+                });
+                return (swallow(state, key_id), actions);
             }
             let rendered = if layout == KeyboardLayout::Auto {
                 commit_auto_word(state)
@@ -595,6 +617,27 @@ fn process_keydown(
                 text: format!("{rendered} "),
             });
             return (swallow(state, key_id), actions);
+        }
+        ComposeKey::ArrowLeft | ComposeKey::ArrowRight => {
+            let delta = if key == ComposeKey::ArrowLeft { -1 } else { 1 };
+            if !mods.shift && !state.word_is_empty() {
+                let preview = preview_for(layout, state);
+                if !preview.is_empty()
+                    && crate::compose_suggest::cycle_for(&preview, delta).is_some()
+                {
+                    actions.push(HookOutput::ComposeSelection { preview });
+                    return (swallow(state, key_id), actions);
+                }
+            }
+            // Arrows without a chip alternative navigate normally and drop the
+            // unfinished word/session.
+            let had = state.clear_word();
+            state.clear_auto_session();
+            if had {
+                actions.push(preview_clear());
+            }
+            state.release_swallow(key_id);
+            return (false, actions);
         }
         ComposeKey::Enter => {
             if state.word_is_empty() {
@@ -801,27 +844,32 @@ fn worker_loop(app: tauri::AppHandle, receiver: mpsc::Receiver<HookOutput>, gene
                 error,
             } => {
                 emit_preview(&app, &preview, board.as_deref(), message.as_deref(), error);
-                crate::compose_overlay::preview(&app, &preview, board.as_deref());
+                crate::compose_suggest::update_preview(&app, &preview, board.as_deref(), error);
+            }
+            HookOutput::ComposeSelection { preview } => {
+                crate::compose_suggest::publish_selection(&app, &preview);
             }
             HookOutput::SendText { text } => {
+                crate::compose_suggest::clear(&app);
                 if text.is_empty() {
                     continue;
                 }
                 if let Err(message) = crate::insert_keyboard_text_to_target(&app, &text) {
-                    crate::compose_overlay::hide(&app);
+                    crate::compose_suggest::clear(&app);
                     emit_preview(&app, "", None, Some(&message), true);
                 }
             }
             HookOutput::SendTextKey { text, key } => {
+                crate::compose_suggest::clear(&app);
                 if !text.is_empty() {
                     if let Err(message) = crate::insert_keyboard_text_to_target(&app, &text) {
-                        crate::compose_overlay::hide(&app);
+                        crate::compose_suggest::clear(&app);
                         emit_preview(&app, "", None, Some(&message), true);
                         continue;
                     }
                 }
                 if let Err(message) = crate::insert_keyboard_key_to_target(&app, key) {
-                    crate::compose_overlay::hide(&app);
+                    crate::compose_suggest::clear(&app);
                     emit_preview(&app, "", None, Some(&message), true);
                 }
             }
@@ -844,6 +892,7 @@ pub(crate) fn discard_for_overlay(app: &tauri::AppHandle) {
     let had = state.clear_word();
     state.clear_auto_session();
     drop(state);
+    crate::compose_suggest::clear(app);
     if had {
         emit_preview(app, "", None, None, false);
     }
@@ -856,7 +905,7 @@ pub(crate) fn sync(app: &tauri::AppHandle, layout: KeyboardLayout, surface_visib
     let should_run = surface_visible && layout != KeyboardLayout::English;
     if !should_run {
         if ACTIVE.load(Ordering::SeqCst) {
-            crate::compose_overlay::hide(app);
+            crate::compose_suggest::clear(app);
             emit_preview(app, "", None, None, false);
             stop();
         } else {
@@ -878,7 +927,7 @@ pub(crate) fn sync(app: &tauri::AppHandle, layout: KeyboardLayout, surface_visib
             state.clear_auto_session();
             drop(state);
             if had {
-                crate::compose_overlay::hide(app);
+                crate::compose_suggest::clear(app);
                 enqueue(preview_clear());
             }
         }
@@ -895,7 +944,7 @@ pub(crate) fn reset_compose() {
 
 pub(crate) fn cancel(app: &tauri::AppHandle) {
     reset_compose();
-    crate::compose_overlay::hide(app);
+    crate::compose_suggest::clear(app);
     if ACTIVE.load(Ordering::SeqCst) {
         emit_preview(app, "", None, None, false);
     }
@@ -918,7 +967,7 @@ pub(crate) fn is_active() -> bool {
 }
 
 pub(crate) fn start(app: tauri::AppHandle, layout: KeyboardLayout) {
-    crate::compose_overlay::hide(&app);
+    crate::compose_suggest::clear(&app);
     LAYOUT.store(layout.code(), Ordering::SeqCst);
     {
         let mut state = lock_compose();
@@ -1362,6 +1411,9 @@ mod tests {
         assert_eq!(classify_key(0x1B, 0x01, false), ComposeKey::Escape);
         assert_eq!(classify_key(0x14, 0x3A, false), ComposeKey::CapsLock);
         assert_eq!(classify_key(0xA0, 0x2A, false), ComposeKey::Modifier);
+        assert_eq!(classify_key(0x25, 0x14B, true), ComposeKey::ArrowLeft);
+        assert_eq!(classify_key(0x27, 0x14D, true), ComposeKey::ArrowRight);
+        assert_eq!(classify_key(0x25, 0x14B, false), ComposeKey::Other);
         assert_eq!(key_id(0, 0x38, true), RIGHT_ALT_ID);
     }
 
@@ -2208,5 +2260,71 @@ mod tests {
         assert!(swallow);
         assert_eq!(sent_text(&actions), "");
         assert_eq!(sent_key(&actions), Some("Enter"));
+    }
+
+    #[test]
+    fn compose_chips_cycle_with_arrows_and_space_accepts_the_selected_chip() {
+        let _guard = crate::compose_suggest::test_guard();
+        crate::compose_suggest::test_clear();
+        let mut state = ComposeState::new();
+        state.target_fg = TARGET_FG;
+        state.target_focus = TARGET_FOCUS;
+        state.latin = "amar".into();
+        let preview = preview_for(KeyboardLayout::Avro, &state);
+        assert_eq!(preview, "আমার");
+        let chips = vec![
+            crate::compose_overlay::ComposeChip {
+                text: "chip-one".into(),
+                kind: "completion".into(),
+                source: "local".into(),
+            },
+            crate::compose_overlay::ComposeChip {
+                text: "chip-two".into(),
+                kind: "continuation".into(),
+                source: "local".into(),
+            },
+        ];
+        crate::compose_suggest::set_test_chips(&preview, chips);
+
+        let (swallow, actions) = keydown(
+            &mut state,
+            KeyboardLayout::Avro,
+            ComposeKey::ArrowRight,
+            0x14D,
+            mods(false),
+        );
+        assert!(swallow);
+        assert!(matches!(
+            actions.last(),
+            Some(HookOutput::ComposeSelection { preview: selected })
+                if selected == &preview
+        ));
+        assert_eq!(
+            crate::compose_suggest::selected_text_for(&preview),
+            Some("chip-two".to_string())
+        );
+        let (swallow, _) = keydown(
+            &mut state,
+            KeyboardLayout::Avro,
+            ComposeKey::ArrowLeft,
+            0x14B,
+            mods(false),
+        );
+        assert!(swallow);
+        assert_eq!(
+            crate::compose_suggest::selected_text_for(&preview),
+            Some("chip-one".to_string())
+        );
+
+        let (swallow, actions) =
+            press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Space, false);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "chip-one ");
+        assert!(state.word_is_empty());
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            HookOutput::Preview { preview, .. } if preview.is_empty()
+        )));
+        crate::compose_suggest::test_clear();
     }
 }

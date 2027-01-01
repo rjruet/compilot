@@ -896,30 +896,61 @@ The keyboard layout changes live via `desktop_set_bar_language` and clears any
 pending compose word; the bar itself uses `WS_EX_NOACTIVATE` so clicking its
 keyboard button leaves the external app focused.
 
-Live per-keystroke composition is rendered by `compose_overlay.rs` in the
-`lekhok-compose` window (`desktop/web/compose.html`, `desktop/src/compose.ts`,
-generated `compose.js`, capability `lekhok-compose`). The window is created
-hidden at startup, frameless/transparent/topmost/skip-taskbar, and uses
+Live per-keystroke composition and local-first suggestion chips are rendered by
+`compose_overlay.rs` in the `lekhok-compose` window (`desktop/web/compose.html`,
+`desktop/src/compose.ts`, generated `compose.js`, capability
+`lekhok-compose`). The window is created hidden at startup,
+frameless/transparent/topmost/skip-taskbar, and uses
 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` plus `set_ignore_cursor_events(true)` so
 it is click-through and never steals focus. `keyboard_input.rs` forwards every
-`HookOutput::Preview` to `compose_overlay::preview`: non-empty text shows the
-overlay on first use at the focused caret and updates the text/theme/font on
-subsequent keys, Backspace and AltGr toggles; empty preview (commit, cleared
-buffer, stop/cancel/English/tray/quit) hides and clears it. `assist.rs` exposes
-`compose_caret_geometry` / `compose_work_area` to read only UIA/GetGUIThreadInfo
-caret geometry and host font metadata under the existing UIA lock (no field
-text; sensitive/disabled/blocked targets return None). A 100 ms watchdog
-compares the `keyboard_input::gate_snapshot()` foreground/focus token and the
-caret rect; on mismatch it clears the in-memory compose word and hides the
-overlay without committing. Placement anchors the overlay just below the caret
-with a DPI-scaled gap so the caret line and the AI icon above it stay clear;
-near the bottom work-area edge it falls back above the caret, and horizontal
-position clamps/shifts left within the current monitor work area using DPI
-scale. The overlay page listens to
+`HookOutput::Preview` to `compose_suggest::update_preview`, which updates the
+overlay and schedules the suggestion workers: non-empty text shows the overlay
+on first use at the focused caret and updates text/theme/font on subsequent
+keys, Backspace and AltGr toggles; empty previews and commit/stop/cancel/English/
+tray/quit paths clear suggestions and hide it. `assist.rs` exposes
+`compose_caret_geometry` / `compose_work_area` for caret geometry and host font
+metadata under the existing UIA lock (sensitive/disabled/blocked targets return
+None). A 100 ms watchdog compares the
+`keyboard_input::gate_snapshot()` foreground/focus token and the caret rect; on
+mismatch it clears the in-memory compose word/chips and hides the overlay
+without committing. Placement anchors the overlay just below the caret with a
+DPI-scaled gap so the caret line and the AI icon above it stay clear; near the
+bottom work-area edge it falls back above the caret using the current window
+height (which grows for wrapped chips), and horizontal position clamps/shifts
+left within the current monitor work area using DPI scale.
+
+`compose_suggest.rs` owns the compose-chip state and two off-hook workers
+(`lekhok-compose-suggest`, `lekhok-compose-ai`). Local Tier 0 work runs first,
+with fixed bounds (max 3 local chips, 4 total, 64 chars/5 words per chip):
+word completions come from the shared `Engine::predict` completion pass plus
+the local installed/shared dictionary prefix completion when the composed word
+is not already valid, and next-word/continuation chips come from the engine's
+next-word pass after the composed preview. Ranking uses the existing bounded
+`ComposeFieldContext` from `assist::compose_field_context` (the same
+privacy-gated `read_focused_field` path, cached once per compose word) when
+available, with a preview-only fallback and no extra field read; a suffix that
+starts inside a word suppresses chips so no mid-word append can corrupt text.
+An optional AI continuation is appended only after `compose_ai_enabled` (the
+existing Write-anywhere + AI opt-in, not incognito, no explicit AI active),
+`compose_ai_delay` (configured quiet pause; longer for cold local packs) and
+`compose_ai_min_interval`; `assist::compose_ai_suggestion` re-checks
+`compose_target_allowed`, privacy/secret prose gates and cancellation, calls the
+existing `run_ai` path with bounded tokens/timeout, and accepts only a pure
+continuation of the exact typed base (`compose_ai_chip_from_answer` rejects any
+correction/rewrite). Revision/cancel flags drop stale work on every preview
+change, and the hook thread never calls a model or UIA: Space accepts the
+visibly selected chip's exact full text plus the trailing space, Left/Right
+cycle visible chips, Enter/Tab keep the raw-preview commit, and Backspace/
+Escape/target/gate/layout/hide/cap paths clear or recompute chips.
+
+`compose_overlay::update` carries exact chip text/source/selected state in the
+`lekhok-compose-update` payload. The page listens to
 `lekhok-compose-update`, `lekhok-compose-hide` and `lekhok-theme`, pulls
-`compose_overlay_payload` on init, and has no focusable controls, no storage,
-no network and reduced-motion styling. The compose overlay only displays the
-in-memory word visually; the target field still changes only on commit.
+`compose_overlay_payload` on init, renders chip rows with `textContent`, and has
+no focusable controls, no storage, no network and reduced-motion styling. The
+overlay only displays the in-memory composition and suggestion chips visually;
+the target field still changes only on the raw/selected commit and uncommitted
+preview/chips are never logged, learned or persisted.
 
 Before every insertion the backend runs the same privacy gates as Write
 anywhere: policy-blocked app names, per-app opt-outs in Settings,
@@ -936,8 +967,10 @@ registration, language-list edit, permanent global keyboard hook or
 administrator privilege is involved; the only key hook is the temporary
 active-Bengali/Auto `WH_KEYBOARD_LL` described above and recorded in
 policy B.2/B.3. The `lekhok-compose` overlay reads caret/font geometry metadata
-only, never field text, stores no text, and hides on clear, gate denial,
-target/caret change, layout change, tray hide or quit. Visible board badges are
+and, where available, the existing bounded assist focus-context reader for
+local-first chip ranking (preview-only fallback, no extra field read); it stores
+no persisted text and hides on clear, gate denial, target/caret change, layout
+change, tray hide or quit. Visible board badges are
 rendered by the editor (`autoLayoutBadge`), floating bar (`barContext`), compose
 overlay (`composeBoard`) and on-screen keyboard (`keyboardBoard`) without
 displaying or persisting hidden key content.

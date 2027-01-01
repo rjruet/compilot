@@ -78,10 +78,20 @@ in `gaps.md` and do not present the product as compliant.
   deselected, all surfaces hide to the tray, or the app quits. A
   non-activating, click-through caret-anchored compose overlay (placed just
   below the caret, with an above-caret fallback only near the bottom screen
-  edge) may show that in-memory composition using caret geometry and host font
-  metadata only; it reads no field text, never logs or persists content, and
-  hides on clear, gate denial, target/caret change, layout change, tray hide or
-  quit.
+  edge) may show that in-memory composition and local-first suggestion chips
+  (word completion and next-word/continuation) using caret geometry, host font
+  metadata, and the existing bounded assist focus-context reader where available
+  (`ComposeFieldContext`; preview-only fallback otherwise, with no extra field
+  read). Chips are visual/click-through with no focusable controls; local Tier 0
+  chips render immediately, while an opt-in AI continuation chip may be appended
+  only after the existing quiet-pause, AI opt-in and privacy gates off the
+  keystroke thread, with stale/cancellation guards. The visibly selected chip is
+  the exact commit preview: Space commits its exact full text plus the delimiter,
+  arrows cycle a visible chip, Enter/Tab keep the raw-preview commit, there is no
+  silent post-insertion rewrite, and uncommitted preview is never logged, learned
+  or persisted. It hides on clear, gate denial, target/caret change, layout
+  change, tray hide or quit; sensitive, blocked, disabled and ambiguous inputs
+  pass through.
 - **Local models:** llama.cpp is pinned and loaded through a narrow C ABI. A GGUF
   or `.lekhokmodel` pack is data, not executable code. Verify size, SHA-256,
   signature, RAM, disk, language, and capability before load. Fail closed to Tier 0
@@ -108,7 +118,9 @@ in `gaps.md` and do not present the product as compliant.
 4. Password, PIN, OTP, card, finance, and secret-looking fields are never predicted,
    learned, stored, or sent.
 5. There is no auto-send and no silent replacement. Text changes only after an
-   explicit accept. The preview and the accepted text must be identical.
+   explicit accept. The preview and the accepted text must be identical; for a
+   compose suggestion chip, the visibly selected chip text plus the shown
+   delimiter is the preview and the accepted text.
 6. Accepting at a mid-line caret preserves the suffix. An in-word caret never gets
    an append that would corrupt the word.
 7. A stale offer is dropped, never applied, when the app, field, caret, line, or
@@ -195,7 +207,9 @@ in `gaps.md` and do not present the product as compliant.
   active-board badge and an exact preview→commit contract: the text committed is
   the previewed text, ambiguous/low-confidence candidates stay visibly marked,
   and already-committed text is never rewritten silently. Manual board selection
-  always overrides Auto.
+  always overrides Auto. Compose suggestion chips follow the same contract: the
+  visibly selected chip is the exact inserted text, local chips stay primary and
+  AI chips are optional additions after the existing opt-in and quiet-pause gate.
 
 ## 7. Evidence and status
 
@@ -294,13 +308,19 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
   in memory and clears it on layout/target/hide changes; skips own-process
   windows, modifier shortcuts and navigation keys (Shift+Tab drops an unfinished
   word without committing); treats right Alt as AltGr only on UniBijoy Old (tap
-  toggles one-shot, hold applies while held, undefined layers refused); reads no
-  field text; runs the same `keyboard_target_allowed` privacy gate for foreground
-  apps/fields before every `SendInput`; never logs, learns, sends to a model or
-  persists key content; preview is memory-only and shown in the visible floating
-  bar/keyboard window and the non-activating, click-through, below-caret
-  `lekhok-compose` overlay (above-caret fallback near the bottom edge; caret
-  geometry/host font metadata only, no field text; hidden on clear,
+  toggles one-shot, hold applies while held, undefined layers refused); the
+  compose overlay may show local-first suggestion chips using the existing
+  bounded assist focus-context reader where available (preview-only fallback,
+  no extra field read; local Tier 0 immediate; opt-in AI continuation only after
+  the quiet-pause, AI opt-in and privacy gates off the keystroke thread with
+  stale/cancellation guards; chips visual/click-through only; the visibly
+  selected chip is the exact Space-committed text plus delimiter; uncommitted
+  preview never logged, learned or persisted); runs the same
+  `keyboard_target_allowed` privacy gate for foreground apps/fields before every
+  `SendInput`; no network/model call on the keystroke path; preview is memory-only
+  and shown in the visible floating bar/keyboard window and the non-activating,
+  click-through, below-caret `lekhok-compose` overlay (above-caret fallback near
+  the bottom edge; caret geometry/host font metadata; hidden on clear,
   target/caret/gate/layout/surface change); positional boards never show the
   phonetic fix chip (`phonetic_active_settings`).
 - **Evidence:** desktop Rust unit tests for Avro (including `:`, `^`, `$`,
@@ -320,16 +340,20 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
 ### B.3 Temporary Auto-mode hook and visible layout detection, 2027-01-01
 
 - **Owner approval:** project maintainer, explicit request to build automatic
-  layout detection from typed keystroke combinations (2027-01-01), and
-  follow-up request to remove the separate automatic-layout control and merge
-  its setup into **Auto** (2027-01-01).
+  layout detection from typed keystroke combinations (2027-01-01), follow-up
+  request to remove the separate automatic-layout control and merge its setup
+  into **Auto** (2027-01-01), and explicit request to add local-first compose
+  overlay suggestion/completion chips with Space accepting the visibly selected
+  chip (2027-01-01).
 - **Scope:** Windows desktop preview only; only while **Auto** is selected
   (default English, so Auto is explicit) and at least one Lekhok surface
   (floating bar, main editor/Settings, or Lekhok Keyboard) is visible. Removed
   when English or বাংলা is selected, all Lekhok surfaces are hidden to the tray,
   or the app quits. Explicit English and Bengali boards remain outside this
   hook. Existing saved Auto profiles use the same explicit Auto option after
-  upgrade.
+  upgrade. Compose suggestion chips are scoped to the shared external
+  `lekhok-compose` overlay and do not add chips to the editor or on-screen
+  keyboard.
 - **Departure:** extends the temporary hook window to observe physical
   keystrokes before the writer's board is known (English/Avro/UniBijoy/UniBijoy
   Old); does not install a permanent hook, TSF, system layout, admin/UAC or
@@ -341,23 +365,35 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
   separate automatic-layout switch (default English); public setting/status text
   explains local-only detection; bounded in-memory stroke buffer (max 256
   strokes) used only for deterministic local scoring against shared Rust
-  layout/transliteration tables and built-in local word evidence; no field text
-  read, no network/model call, no logging/learning/persistence;
+  layout/transliteration tables and built-in local word evidence; compose
+  suggestion chips reuse the existing bounded assist focus-context reader where
+  available (preview-only fallback; no extra field read) and keep all state in
+  memory; local Tier 0 completion and next-word/continuation chips render
+  immediately and stay primary, while an optional AI continuation chip is added
+  only after the existing quiet-pause, AI opt-in and privacy gates off the
+  keystroke thread with stale/cancellation guards; no model/network call on the
+  keystroke path and no logging/learning/persistence of uncommitted preview;
   sensitive/password/read-only/blocked/disabled/own-app targets pass through
   without buffering; injected events ignored; shortcuts/CapsLock/modifiers pass
   through; same foreground/focus privacy gate and watchdog clearing; while a
   preview is active the caret overlay, floating bar, editor and keyboard show
   the detected board badge (`Auto · Board` or `Auto? Board`), and the editor and
   keyboard keep an Auto / last committed board badge while idle; the visible
-  preview is the exact commit contract (Space/Enter/Tab commit the previewed
-  text, ambiguous/low-confidence candidates are visibly marked `Auto?`,
-  Esc/Backspace edit or cancel, explicit board selection overrides Auto);
-  committed text is never silently rewritten; in-memory word clears on
-  target/field/caret/gate/layout/hide change and session board memory clears on
-  target/field/gate/layout/hide change without being written to disk.
+  preview is the exact commit contract (Space accepts the visibly selected chip
+  exact text plus delimiter, otherwise commits the previewed text; Enter/Tab
+  commit the raw previewed text; arrows cycle a visible chip; ambiguous/low-
+  confidence candidates are visibly marked `Auto?`; Esc/Backspace edit or
+  cancel; explicit board selection overrides Auto); chips are visual and
+  click-through with no focusable controls; committed text is never silently
+  rewritten; in-memory word, chips and context clear on target/field/caret/gate/
+  layout/hide change and session board memory clears on target/field/gate/
+  layout/hide change without being written to disk.
 - **Evidence:** core automatic-layout unit/conformance tests for English, Avro,
   UniBijoy, UniBijoy Old, ambiguity/fail-closed, session tie-breaks, Backspace
-  and bounds; desktop hook/editor/on-screen integration tests; static privacy/
-  policy/UI checks; live external host and editor checks. Physical hardware key
-  check remains manual (`LLKHF_INJECTED` ignored).
+  and bounds; desktop hook/editor/on-screen integration tests plus compose chip
+  local-before-AI ordering, exact Space acceptance, cycle/clear lifecycle,
+  privacy/sensitive pass-through, AI stale/cancel gates, overlay payload/static
+  checks and live external host checks; static privacy/policy/UI and no
+  storage/network/focusable-control checks. Physical hardware key check remains
+  manual (`LLKHF_INJECTED` ignored).
 - **Expiry:** 2027-06-30; review before any stable release.
