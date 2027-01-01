@@ -65,14 +65,14 @@ test("canonical catalog makes global, ghost and editor actions configurable with
   ]) {
     assert.ok(shortcuts.includes(`id: "${id}"`), `catalog missing ${id}`);
   }
-  assert.match(shortcuts, /id: "compose\.accept_chip"[\s\S]*?category: "compose"[\s\S]*?default_binding: "shift\+space"[\s\S]*?editable: false/);
+  assert.match(shortcuts, /id: "compose\.accept_chip"[\s\S]*?category: "compose"[\s\S]*?default_binding: "shift\+space"[\s\S]*?editable: true/);
   assert.match(shortcuts, /label: "Accept selected compose chip"/);
   assert.match(shortcuts, /\("compose", "Compose overlay"\)/);
-  assert.match(shortcuts, /is fixed for/);
-  assert.match(shortcuts, /\.filter\(\|entry\| !entry\.editable\)/);
+  assert.match(shortcuts, /Plain Space is reserved for the raw compose preview/);
+  assert.match(shortcuts, /bind_compose_accept/);
   assert.match(main, /"compose\.accept_chip": "shift\+space"/);
   assert.match(main, /left === "compose"/);
-  assert.match(main, /fixed for \$\{fixed\.map\(\(other\) => other\.label\)\.join\(", "\)\} and cannot be overridden/);
+  assert.match(main, /Plain Space is reserved for the raw compose preview/);
   assert.match(main, /row\.editable \? "Edit" : "Fixed"/);
   assert.match(shortcuts, /pub fn ensure_migrated/);
   assert.match(shortcuts, /pub fn sync_legacy_fields/);

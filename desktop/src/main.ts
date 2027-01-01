@@ -1087,6 +1087,14 @@ function validateShortcutCandidate(
     }
     return { kind: "ok", message: "", conflictIds: [], forceKind: "" };
   }
+  if (row.id === "compose.accept_chip" && chord === "space") {
+    return {
+      kind: "blocked",
+      message: "Plain Space is reserved for the raw compose preview. Add a modifier or choose another key.",
+      conflictIds: [],
+      forceKind: "",
+    };
+  }
   const parts = chord.split("+");
   const key = parts[parts.length - 1];
   const hasModifier = parts.some((part) => ["ctrl", "alt", "shift", "win"].includes(part));
