@@ -5449,10 +5449,11 @@ fn clamp_window_to_work_area(window: &tauri::WebviewWindow) {
     let _ = window.center();
 }
 
-/// Anchor a resized floating bar on the same bottom-center point. Expanding
-/// grows outward/upward from the collapsed pill; collapsing returns around the
-/// same bottom point, clamped to the monitor work area. Pure geometry so DPI and
-/// edge cases are unit-tested without creating a window.
+/// Anchor a resized floating bar on its fixed left/bottom corner. Expanding
+/// grows rightward/upward from the collapsed pill's fixed left and bottom
+/// edges; collapsing returns toward the left/bottom, clamped to the monitor
+/// work area. Pure geometry so DPI and edge cases are unit-tested without
+/// creating a window.
 fn bar_target_rect(
     old: (i32, i32, i32, i32),
     expanded: bool,
@@ -5467,8 +5468,8 @@ fn bar_target_rect(
     };
     let width = (logical_w * scale).round() as i32 + insets.0.max(0);
     let height = (logical_h * scale).round() as i32 + insets.1.max(0);
-    let (old_x, old_y, old_w, old_h) = old;
-    let mut x = old_x + (old_w - width) / 2;
+    let (old_x, old_y, _old_w, old_h) = old;
+    let mut x = old_x;
     let mut y = old_y + old_h - height;
     if let Some((work_x, work_y, work_w, work_h)) = work {
         if width <= work_w {
@@ -5670,6 +5671,7 @@ fn ensure_bar_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, Str
     .maximizable(false)
     .minimizable(false)
     .decorations(false)
+    .shadow(false)
     .transparent(true)
     .always_on_top(true)
     .skip_taskbar(true)
@@ -7177,6 +7179,10 @@ pub(crate) fn send_paste() -> Result<(), String> {
 /// the UI because plain drag regions are unreliable over the bar's controls.
 #[tauri::command]
 fn desktop_start_drag(window: tauri::WebviewWindow) -> Result<(), String> {
+    // A drag starts from the expanded toolbar; finish the expanded bounds
+    // first so the native move loop starts from the full left-anchored window
+    // instead of a pending collapsed rect.
+    let _ = resize_bar_window(&window, true);
     window.start_dragging().map_err(|error| error.to_string())
 }
 
@@ -8974,26 +8980,26 @@ mod shortcut_tests {
     }
 
     #[test]
-    fn bar_target_rect_expands_around_bottom_center_and_clamps() {
+    fn bar_target_rect_expands_right_from_left_and_clamps() {
         let work = Some((0, 0, 1920, 1040));
         let collapsed = (860, 968, 200, 40);
         let (x, y, w, h) = bar_target_rect(collapsed, true, 1.0, (0, 0), work);
-        assert_eq!((x, y, w, h), (680, 952, 560, 56));
+        assert_eq!((x, y, w, h), (860, 952, 560, 56));
         let (x, y, w, h) = bar_target_rect((x, y, w, h), false, 1.0, (0, 0), work);
         assert_eq!((x, y, w, h), (860, 968, 200, 40));
 
         // Native frame insets are preserved around the logical client size.
         let framed = (852, 927, 216, 49);
         let (x, y, w, h) = bar_target_rect(framed, true, 1.0, (16, 9), work);
-        assert_eq!((x, y, w, h), (672, 911, 576, 65));
+        assert_eq!((x, y, w, h), (852, 911, 576, 65));
         let (x, y, w, h) = bar_target_rect((x, y, w, h), false, 1.0, (16, 9), work);
         assert_eq!((x, y, w, h), (852, 927, 216, 49));
 
-        // 150% DPI scales both logical sizes and the anchor offset.
+        // 150% DPI scales both logical sizes and keeps the left/bottom anchor.
         let high_dpi = (860, 968, 200, 40);
         let (x, y, w, h) = bar_target_rect(high_dpi, true, 1.5, (0, 0), Some((0, 0, 2880, 1560)));
         assert_eq!((w, h), (840, 84));
-        assert_eq!(x, 860 + (200 - 840) / 2);
+        assert_eq!(x, 860);
         assert_eq!(y, 968 + 40 - 84);
 
         // Expansion near a screen edge clamps inside the work area.
@@ -9004,7 +9010,7 @@ mod shortcut_tests {
         assert_eq!(y, 990 + 40 - 56);
         let near_top = (100, 10, 200, 40);
         let (x, y, _, _) = bar_target_rect(near_top, true, 1.0, (0, 0), Some((0, 0, 1920, 1040)));
-        assert_eq!((x, y), (0, 0));
+        assert_eq!((x, y), (100, 0));
     }
 
     #[test]

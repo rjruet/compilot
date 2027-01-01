@@ -44,6 +44,7 @@ test("floating bar is a separate always-on-top window, not a mode of the main wi
     mainRs.indexOf("fn ensure_bar_window("),
     mainRs.indexOf("/// Show the separate floating bar"),
   );
+  assert.match(ensure, /\.decorations\(false\)\s*\.shadow\(false\)\s*\.transparent\(true\)/);
   assert.match(ensure, /WS_EX_NOACTIVATE/);
   assert.match(ensure, /WS_EX_TOOLWINDOW/);
 
@@ -84,11 +85,11 @@ test("main window opens full settings/editor with the bar kept alongside and sho
 test("floating bar page owns only the compact controls and stays synced without duplication in main", () => {
   assert.doesNotMatch(
     index,
-    /id="barLanguage"|id="barKeyboard"|id="barMic"|id="barVoiceStatus"|id="barContext"|id="barPower"|class="bar-actions"|class="bar-foot"/,
+    /id="barLanguage"|id="barKeyboard"|id="barMic"|id="barVoiceStatus"|id="barContext"|id="barSettings"|id="barPower"|class="bar-actions"|class="bar-foot"/,
   );
   assert.doesNotMatch(
     mainTs,
-    /\bbarLanguage\b|\bbarKeyboard\b|\bbarMic\b|\bbarVoiceStatus\b|\bbarContext\b|\bbarPower\b|applyWindowMode|setWindowMode/,
+    /\bbarLanguage\b|\bbarKeyboard\b|\bbarMic\b|\bbarVoiceStatus\b|\bbarContext\b|\bbarSettings\b|\bbarPower\b|applyWindowMode|setWindowMode/,
   );
   assert.match(barHtml, /<body data-window="bar">/);
   assert.match(barHtml, /href="styles\.css"/);
@@ -100,8 +101,8 @@ test("floating bar page owns only the compact controls and stays synced without 
     "barBackdrop",
     "barMic",
     "barLanguage",
-    "barKeyboard",
     "barCaretMenu",
+    "barSettings",
     "barPower",
     "barVoiceStatus",
     "barContext",
@@ -112,6 +113,7 @@ test("floating bar page owns only the compact controls and stays synced without 
   assert.match(barHtml, /title="Drag floating bar"/);
   assert.match(barHtml, /aria-expanded="false"/);
   assert.match(barHtml, /title="Toggle caret action panel"/);
+  assert.match(barHtml, /id="barSettings"[^>]*title="Open Settings"[^>]*aria-label="Open Settings"/);
   assert.match(barHtml, /aria-pressed="false"/);
   assert.match(barHtml, /src="bar\.js"/);
   assert.match(barHtml, /data-drag-handle/);
@@ -124,12 +126,12 @@ test("bar controls share language/theme/voice/context/status with the shell", ()
     "desktop_set_bar_expanded",
     "desktop_toggle_caret_menu",
     "desktop_caret_menu_visible",
+    "desktop_open_settings",
     "desktop_set_window_mode",
     "desktop_quit",
     "desktop_start_drag",
     "desktop_voice_start",
     "desktop_voice_stop",
-    "keyboard_open",
     "assist_current_context",
     "status",
   ]) {
@@ -199,19 +201,47 @@ test("floating bar caret button toggles the caret action panel with pressed stat
   assert.match(barHtml, /id="barCaretMenu"[^>]*title="Toggle caret action panel"[^>]*aria-label="Toggle caret action panel"[^>]*aria-pressed="false"/);
 });
 
+test("floating bar settings button opens Settings directly from the expanded toolbar", () => {
+  assert.match(
+    barTs,
+    /barSettings\.addEventListener\("click",\s*\(\)\s*=>\s*\{[\s\S]*?call\("desktop_open_settings",\s*\{\s*section:\s*"appearance"\s*\}\)/,
+  );
+  assert.match(barHtml, /class="bar-icon bar-settings"[\s\S]*?id="barSettings"/);
+  assert.match(mainRs, /fn desktop_open_settings\(app: tauri::AppHandle, section: String\)[\s\S]*?apply_window_mode\(&app, "full"\)\?[\s\S]*?lekhok-open-settings/);
+  assert.match(mainRs, /desktop_open_settings,/);
+});
+
 test("floating bar animates collapse/expand smoothly and drags from the left button", () => {
   const styles = readFileSync(new URL("../web/styles.css", import.meta.url), "utf8");
   assert.match(mainRs, /fn bar_target_rect\(/);
+  assert.match(mainRs, /let mut x = old_x;/);
+  assert.match(
+    mainRs,
+    /fn desktop_start_drag[\s\S]*?resize_bar_window\(&window, true\)[\s\S]*?start_dragging/,
+  );
   assert.match(mainRs, /async fn desktop_set_bar_expanded\(/);
   assert.match(mainRs, /resize_bar_window\(&window, expanded\)\?/);
-  assert.doesNotMatch(mainRs, /BAR_ANIMATION_MS|animate_bar_window|bar_interpolate_rect/);
+  assert.doesNotMatch(mainRs, /BAR_ANIMATION_MS|animate_bar_window|bar_interpolate_rect|DwmFlush/);
   assert.match(
     styles,
     /body\[data-window="bar"\] \{[\s\S]*?--bar-anim-duration:\s*460ms;[\s\S]*?--bar-anim-ease:\s*cubic-bezier\(0\.22, 1, 0\.36, 1\);/,
   );
   assert.match(
     styles,
-    /body\[data-window="bar"\] \.editor-card\s*\{[^}]*width:\s*192px;[^}]*height:\s*32px;[^}]*transition:[\s\S]*?width var\(--bar-anim-duration\) var\(--bar-anim-ease\),[\s\S]*?height var\(--bar-anim-duration\) var\(--bar-anim-ease\)/,
+    /body\[data-window="bar"\] \.editor-card\s*\{[^}]*left:\s*4px;[^}]*bottom:\s*4px;[^}]*width:\s*192px;[^}]*height:\s*32px;[^}]*transition:[\s\S]*?width var\(--bar-anim-duration\) var\(--bar-anim-ease\),[\s\S]*?height var\(--bar-anim-duration\) var\(--bar-anim-ease\)/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.bar-backdrop\s*\{[^}]*left:\s*0;[^}]*bottom:\s*0;[^}]*width:\s*200px;[^}]*height:\s*40px;[^}]*border-radius:\s*22px;/,
+  );
+  assert.doesNotMatch(styles, /translateX\(-50%\)/);
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.bar-collapsed\s*\{[^}]*justify-self:\s*start;[^}]*width:\s*190px;/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.bar-actions\s*\{[^}]*justify-self:\s*start;[^}]*width:\s*550px;/,
   );
   assert.match(
     styles,

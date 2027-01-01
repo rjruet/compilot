@@ -786,11 +786,14 @@ count 0 and cannot pass.
 The floating control strip is a separate always-on-top, transparent Tauri window `lekhok-bar`
 loading `desktop/web/bar.html` + `desktop/src/bar.ts`, not a resized mode of the
 main window. `ensure_bar_window` creates it on the primary display at the bottom
-center with `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, frameless, non-resizable and
-skip-taskbar. Its target client sizes are **200x40** (collapsed layout-name pill)
-and **560x56** (hover/focus expanded toolbar, including the left drag grip
-button), with native frame insets preserved by
-`bar_window_metrics`/`resize_bar_window`; `position_bar_window` prefers the
+center with `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, frameless
+(`.decorations(false)`), shadowless (`.shadow(false)`), transparent,
+non-resizable and skip-taskbar. Its target client sizes are **200x40**
+(collapsed layout-name pill) and **560x56** (hover/focus expanded toolbar,
+including the left drag grip button); the shadowless frameless window has no
+DWM frame/shadow, so at 100% DPI its outer rect equals the client rect and
+`bar_window_metrics`/`resize_bar_window` still preserve any insets when present;
+`position_bar_window` prefers the
 primary monitor because a hidden new window can otherwise report the secondary
 display. `show_bar_window` resets the window to collapsed, emits
 `lekhok-bar-shown`, uses `ShowWindow(SW_SHOWNOACTIVATE)` plus
@@ -807,32 +810,47 @@ language picker (`barLayoutName`). `bar.ts` manages hover/focus expansion with
 100 ms expand and 220 ms collapse timers, pointer/focus/drag/select guards, a
 `userInteracted` guard so browser auto-focus cannot expand it on show, and
 Escape collapse; `desktop_set_bar_expanded` is an async Tauri command using the
-pure `bar_target_rect` geometry helper (bottom-center anchored, frame-inset and
+pure `bar_target_rect` geometry helper (left/bottom anchored so expansion grows
+rightward/upward and collapse shrinks toward the left/bottom, frame-inset and
 DPI aware, clamped to the monitor work area) to resize the native transparent
-window without a deadlock. Collapse/expand animation is deliberately CSS-first
+window without a deadlock. `desktop_start_drag` first calls
+`resize_bar_window(&window, true)` so a drag starts from the full left-anchored
+expanded bounds before `start_dragging`. Collapse/expand animation is deliberately CSS-first
 to avoid per-frame native resize vibration: the bar window's `html` root is
 transparent in bar mode, and a dedicated `.bar-backdrop` layer paints the
-rectangular theme background (`var(--bg)`), animating 200x40 collapsed ->
-560x56 expanded with the same shared
+rounded theme background (`var(--bg)`, `border-radius: 22px`), animating
+200x40 collapsed -> 560x56 expanded with the same shared
 `--bar-anim-duration: 460ms` / `--bar-anim-ease: cubic-bezier(0.22, 1, 0.36, 1)`
-timeline as `.editor-card` (192x32 -> 552x48, fixed bottom center with 4px inset)
-and the `.bar-actions` / `.bar-collapsed` opacity/visibility transitions. The
-rectangular back part and rounded gradient front therefore move and finish in
-the same frames; the card uses only inset highlights/borders (no outer shadow
+timeline as `.editor-card` (192x32 -> 552x48, fixed from `left: 4px`/`bottom: 4px`
+with a 4px inset and `border-radius: 18px`) and the `.bar-actions` /
+`.bar-collapsed` opacity/visibility transitions (the backdrop and card use
+fixed left/bottom offsets instead of `translateX(-50%)`, so the left edge
+never shifts during the animation). The 22px backdrop and 18px card at the
+4px inset form concentric corners in both collapsed and expanded states, so
+the outer background and inner gradient card read as one rounded surface while
+they animate. The native window also disables the OS drop shadow; without that,
+the DWM border/shadow followed the native outer rect and visibly trailed the
+CSS backdrop/card during collapse. The
+rounded back part and rounded gradient front therefore move and finish in the
+same frames; the card uses only inset highlights/borders (no outer shadow
 that the transparent window could clip). The native window stays expanded during
 the animation and shrinks from the card's `transitionend`
 (`finishNativeCollapse`, with a 480 ms fallback and reduced-motion 0 ms path)
 only after both layers have finished, so the native resize is invisible.
 `bar-resetting` disables transitions during a show reset so re-showing the bar
-is instantly collapsed. `.bar-actions` is a fixed 550 px centered strip so
-toolbar controls never reflow during the animation. Each theme defines
+is instantly collapsed. `.bar-actions` is a fixed 550 px left-aligned strip
+(`justify-self: start; align-self: center`) so toolbar controls never reflow
+during the animation. Each theme defines
 `--bar-grad-1..3` gradient stops and the card renders a 135-degree gradient
 with theme-token controls and audited contrast.
 
 The expanded toolbar begins with the left-side drag grip button
 (`barDragHandle`, `Drag floating bar`, six-dot grip), followed by the mic,
-layout select, Lekhok Keyboard button, **Toggle caret action panel** button,
-inline context status and power button. `wireDragHandles` lets pointerdown on
+layout select, **Open Settings** button (`barSettings`, calls
+`desktop_open_settings` with `{ section: "appearance" }`), **Toggle caret
+action panel** button, inline context status and power button;
+the earlier bar keyboard button was removed, so **Lekhok Keyboard** is opened
+from the main toolbar or tray menu only. `wireDragHandles` lets pointerdown on
 the drag button or empty toolbar/context areas call `desktop_start_drag`, stops
 event propagation and keeps the bar expanded/styled while dragging; mouse
 clicks on other controls remain normal actions. The caret button invokes async
@@ -847,8 +865,9 @@ shows the bar, `"full"` shows/focuses main and ensures the bar is visible, and
 `"tray"` hides both windows. `bar.ts` stays synced with the main UI through
 `desktop_get_settings`, `desktop_set_bar_language` (shared Rust language/layout
 helpers), `desktop_set_bar_expanded`, `desktop_toggle_caret_menu`,
-`desktop_caret_menu_visible`, `desktop_set_window_mode`, `keyboard_open`,
-`desktop_voice_start`/`desktop_voice_stop`, `desktop_start_drag`,
+`desktop_caret_menu_visible`, `desktop_set_window_mode`,
+`desktop_open_settings`, `desktop_voice_start`/`desktop_voice_stop`,
+`desktop_start_drag`,
 `desktop_quit`, `status`, and events `lekhok-theme`, `lekhok-language`,
 `lekhok-bengali-layout`, `lekhok-assist-context`, `lekhok-voice-state`,
 `lekhok-refresh`, `lekhok-bar-shown` and `lekhok-caret-menu-visibility`. All six
@@ -861,8 +880,8 @@ window).
 
 `desktop/web/keyboard.html` + `desktop/src/keyboard.ts` is the app-owned
 floating keyboard for typing into other Windows apps. It is opened from the
-main toolbar **Keyboard** button, the floating bar's keyboard button, or the
-tray item **Lekhok Keyboard**; the backend lazily creates the
+main toolbar **Keyboard** button or the tray item **Lekhok Keyboard**; the
+backend lazily creates the
 `lekhok-keyboard` Tauri window and exposes it with `WS_EX_NOACTIVATE`,
 `WS_EX_TOOLWINDOW` and raw `ShowWindow(SW_SHOWNOACTIVATE)`. The window is
 always-on-top, taskbar-free, draggable and shows a local compose preview with
