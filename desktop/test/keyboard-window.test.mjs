@@ -172,12 +172,15 @@ test("physical keyboard hook is temporary, explicit-window scoped and privacy-ga
     "utf8",
   );
   assert.match(mainRs, /mod keyboard_input;/);
-  assert.match(mainRs, /fn keyboard_open\([\s\S]*keyboard_input::start\(/);
-  assert.match(mainRs, /fn keyboard_close\([\s\S]*keyboard_input::stop\(\)/);
+  assert.match(mainRs, /fn keyboard_open\([\s\S]*sync_keyboard_input_layout\(&app\)/);
+  assert.match(mainRs, /fn keyboard_close\([\s\S]*keyboard_input::cancel\(&app\)/);
   assert.match(mainRs, /fn desktop_quit\([\s\S]*keyboard_input::stop\(\)/);
   assert.match(mainRs, /"quit" => \{\s*keyboard_input::stop\(\)/);
   assert.match(mainRs, /fn sync_keyboard_input_layout\(/);
+  assert.match(mainRs, /fn window_is_visible\(/);
   assert.match(mainRs, /fn keyboard_physical_active\(/);
+  assert.match(mainRs, /show_bar_window[\s\S]*sync_keyboard_input_layout\(app\)/);
+  assert.match(inputRs, /pub\(crate\) fn sync\(/);
   assert.match(inputRs, /SetWindowsHookExW\(WH_KEYBOARD_LL/);
   assert.match(inputRs, /UnhookWindowsHookEx/);
   assert.match(inputRs, /LLKHF_INJECTED/);
@@ -193,4 +196,9 @@ test("physical keyboard hook is temporary, explicit-window scoped and privacy-ga
     assert.match(inputRs, new RegExp(token), `keyboard_input uses ${token}`);
   }
   assert.doesNotMatch(inputRs, /record_keystroke|\/learn|learning::|console\.|https?:\/\//i);
+  const phoneticStart = assistRs.indexOf("fn phonetic_active_settings(");
+  assert.ok(phoneticStart > 0, "assist exposes phonetic_active_settings");
+  const phonetic = assistRs.slice(phoneticStart, phoneticStart + 600);
+  assert.match(phonetic, /settings\.bengali_input == "phonetic"/);
+  assert.match(barTs, /lekhok-keyboard-physical/);
 });

@@ -840,11 +840,15 @@ under Lekhok's own windows, and returns a clear status message instead of
 stealing focus if Lekhok itself is in front. Backspace edits the local compose
 buffer until empty, then sends a real Backspace.
 
-Physical keyboard typing while the keyboard window is visible is handled by
+Physical keyboard typing while a Bengali layout is active and a Lekhok surface
+(floating bar, main editor/Settings or Lekhok Keyboard) is visible is handled by
 `desktop/src-tauri/src/keyboard_input.rs` (temporary `WH_KEYBOARD_LL` hook,
-policy exception B.2). `keyboard_open` calls `keyboard_input::start` with the
-current settings layout; `keyboard_close`, hide and tray/desktop quit call
-`stop`, which unhooks and drops in-memory composition. The hook ignores
+policy exception B.2). `sync_keyboard_input_layout` maps settings to the layout
+and `window_is_visible` state, then `keyboard_input::sync` starts the hook when
+Bengali is active with a visible surface and stops/clears it when English/Auto
+is chosen, all surfaces are hidden to tray, or `desktop_quit`/tray quit runs;
+`show_bar_window`/`hide_bar_window`, window-mode changes, main close, startup
+and `keyboard_open`/`keyboard_close` all call that sync. The hook ignores
 `LLKHF_INJECTED`/lower-IL events, passes pure modifiers, shortcuts and own-app
 keys through, and keeps the same memory-only compose state (Latin word for
 Avro, raw `(key, shift, altgr)` strokes for UniBijoy/Old) using the shared Rust
@@ -854,10 +858,13 @@ worker thread that re-checks the external target, `assist::keyboard_target_allow
 and `SendInput`; Enter/Tab commit then send the key; Backspace pops the compose
 stroke then passes through when empty. A background gate poller stores the
 allowed foreground/focus token; the hook reads only that token and emits
-`lekhok-keyboard-physical` preview/status events to the keyboard window, never
-content logs. The keyboard layout changes live via `desktop_set_bar_language`
-and clears any pending compose word; the bar itself uses `WS_EX_NOACTIVATE` so
-clicking its keyboard button leaves the external app focused.
+`lekhok-keyboard-physical` preview/status events to both the keyboard window
+and the floating bar (`barContext` shows the live compose word then restores
+the focus context), never content logs. Positional boards also suppress the
+phonetic fix chip via `phonetic_active_settings` (`bengali_input == "phonetic"`).
+The keyboard layout changes live via `desktop_set_bar_language` and clears any
+pending compose word; the bar itself uses `WS_EX_NOACTIVATE` so clicking its
+keyboard button leaves the external app focused.
 
 Before every insertion the backend runs the same privacy gates as Write
 anywhere: policy-blocked app names, per-app opt-outs in Settings,
@@ -872,7 +879,7 @@ with visible focus rings and theme tokens for all six themes.
 No TSF component, Windows system keyboard layout, `regsvr32`, HKLM/HKCU TSF
 registration, language-list edit, permanent global keyboard hook or
 administrator privilege is involved; the only key hook is the temporary
-explicit-window `WH_KEYBOARD_LL` described above and recorded in policy B.2.
+active-Bengali `WH_KEYBOARD_LL` described above and recorded in policy B.2.
 `windows-ime/` stays as optional legacy developer tooling only and is not
 staged or bundled: `scripts/verify-tsf-bundle.ps1` fails a build that contains
 any `tsf-payload`, `lekhok_ime.dll`, `ime-hooks.nsh`, NSIS hook or `regsvr32`

@@ -4,6 +4,16 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2027-01-01 — Physical Bengali hook auto-activates from floating bar; bar preview; Avro-only phonetic chip (local + live)
+
+Run on Windows 11 x64, Node 26.13.0, Rust 1.100.0, branch `fix/keyboard-bengali-auto-hook`, final debug exe **30,251,008 bytes** at 2027-01-01 12:09:08 (CDP 9222); user settings restored backup SHA-256 `4D71BBF957AB57A7C62F2A86D7FCF5603D8341FB9C8D32BF7DF6ACD5F7DBFF8C`; no compatibility row becomes **Verified**.
+
+- [x] Auto-hook script **8/8 checks PASS** on user state `bengali/unibijoy`, `phoneticTyping=true`, main hidden, bar visible, keyboard window not open: `keyboard_physical_active` true at startup without opening keyboard; `desktop_bengali_render` UniBijoy `gfmfv` → `আমার`, `cnfb` → `সোন`; `lekhok-keyboard-physical` preview `আমার` shown in `barContext` then focus context restored; English releases hook; UniBijoy from bar re-activates; tray hide releases; full restores bar and hook.
+- [x] Layout/focus script **18/18 checks PASS** on final debug exe: bar keyboard click keeps host focus; keyboard opens Avro from settings; on-screen Avro `আমি `, UniBijoy `কি `, UniBijoy Old `কি `, English `ab ` exact; bar select live-syncs keyboard layout; keyboard layout button updates backend/bar/main; host focus preserved.
+- [x] Rust unit/static coverage: screenshot UniBijoy physical keys `gfmfv`/`cnfb` → `আমার`/`সোন`; `phonetic_active_settings` only on Avro board; hook sync/preview/release lifecycle and bar preview events.
+- [x] Full local gate: desktop Rust **269 passed / 5 ignored**; web build + **154 tests**; core **230 passed / 2 ignored**; mobile **173**; predict_bench **640/210/0** (p50 **0.1549** / p95 **0.3463** / mean **0.1686 ms**); bench **10+1** + `--check` PASS (175 samples p50 **0.004** / p95 **0.007** / p99 **0.011 ms**; mismatch next 137); FFI **12/1+2**; legacy IME **23** + release DLL; caret **25 (+2 ignored)**; fmt six PASS; verify-version `0.1.39-preview` PASS; contrast **174/0/12** PASS; Android sync/privacy PASS + `:app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL (JDK 21).
+- [ ] Limits: real physical-hardware key conversion still requires manual verification (automated SendInput is `LLKHF_INJECTED` and intentionally ignored); B.2 expires 2027-06-30; clean-profile installer proof, Word/Gmail/32-bit/elevated/secure-desktop matrix, legacy HKLM cleanup and all-six-theme keyboard/bar visual switching remain open; no version bump/tag/release.
+
 ## 2027-01-01 — Bengali layout sync + temporary physical-keyboard hook for external typing (local + live)
 
 Run on Windows 11 x64, Node 26.13.0, Rust 1.100.0, branch `fix/keyboard-bengali-sync`, final debug exe **30,251,008 bytes** at 2027-01-01 11:43:54 (PID 20400, CDP 9222); isolated WinForms host; settings restored to backup SHA-256 `BCAED0281A1E1D313E93FD7384CC2A1CB9EEB711DC526AF38A3FE2BCDF2B90A1`; no compatibility row becomes **Verified**.

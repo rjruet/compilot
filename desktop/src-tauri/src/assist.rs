@@ -5809,6 +5809,14 @@ pub fn force_check(app: &AppHandle, mode: &str) {
     );
 }
 
+fn phonetic_active_settings(settings: &crate::DesktopSettings) -> bool {
+    // Positional UniBijoy/UniBijoy Old boards must never show the phonetic
+    // fix chip just because the legacy phonetic_typing flag is still true.
+    settings.suggestion_language == "bengali"
+        && settings.bengali_input == "phonetic"
+        && settings.phonetic_typing
+}
+
 fn phonetic_active(app: &AppHandle) -> bool {
     let Some(state) = app.try_state::<DesktopState>() else {
         return false;
@@ -5816,7 +5824,7 @@ fn phonetic_active(app: &AppHandle) -> bool {
     let Ok(settings) = state.settings.lock() else {
         return false;
     };
-    settings.suggestion_language == "bengali" && settings.phonetic_typing
+    phonetic_active_settings(&settings)
 }
 
 fn line_has_latin(line: &str) -> bool {
@@ -14600,8 +14608,8 @@ mod tests {
         menu_action_can_apply, menu_action_can_apply_with_path, menu_field_from_surface,
         menu_modifier_bit, menu_target_lost, menu_text_is_blank, merge_ai, merge_ai_offer,
         merge_field_extension, normalize_key_choice, normalize_theme, offer_matches_line,
-        preceding_value_context, proofread_token_budget, prose_has_sensitive_data,
-        read_only_should_hide, replacement_plan, resolve_writable,
+        phonetic_active_settings, preceding_value_context, proofread_token_budget,
+        prose_has_sensitive_data, read_only_should_hide, replacement_plan, resolve_writable,
         resolve_writable_with_active_edit, retain_non_overlapping_ai_fixes, same_offer_line,
         sanitize_font_family, sanitize_font_weight, short_completion_probe, should_request_auto_ai,
         should_start_auto_local_ai, should_stop_ai_fallback, shown_matches, style_for_app,
@@ -14694,6 +14702,27 @@ mod tests {
         let (ghost, fix) = ghost_text(&offer("Thanks for reachng out", "Thanks for reaching out."));
         assert!(ghost.is_empty());
         assert!(fix);
+    }
+
+    #[test]
+    fn phonetic_overlay_only_runs_for_the_avro_board() {
+        let mut settings = crate::DesktopSettings {
+            suggestion_language: "bengali".into(),
+            bengali_input: "phonetic".into(),
+            phonetic_typing: true,
+            ..crate::DesktopSettings::default()
+        };
+        assert!(phonetic_active_settings(&settings));
+        settings.bengali_input = "unibijoy".into();
+        assert!(!phonetic_active_settings(&settings));
+        settings.bengali_input = "unibijoy_old".into();
+        assert!(!phonetic_active_settings(&settings));
+        settings.bengali_input = "phonetic".into();
+        settings.phonetic_typing = false;
+        assert!(!phonetic_active_settings(&settings));
+        settings.phonetic_typing = true;
+        settings.suggestion_language = "english".into();
+        assert!(!phonetic_active_settings(&settings));
     }
 
     #[test]

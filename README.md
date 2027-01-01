@@ -642,18 +642,22 @@ repository:
   keyboard layout follows the app-wide writing language/Bengali board selected
   in Settings or the floating bar (live-synced via `desktop_set_bar_language`,
   `lekhok-language` and `lekhok-bengali-layout`), with no separate stale
-  keyboard state. You can click its keys or — while the Lekhok Keyboard window
-  is visible — type on the physical keyboard into the focused external app.
-  Physical Bengali typing uses a temporary, explicit-window `WH_KEYBOARD_LL`
-  hook (`keyboard_input.rs`, policy exception B.2) that converts words through
-  the same shared Rust tables (`translit.rs`, `layout.rs`, `layout::old`),
-  shows live composition in the keyboard preview, and commits Bengali plus the
-  delimiter through explicit `SendInput` on Space/punctuation/Enter/Tab.
-  Right Alt toggles the UniBijoy Old AltGr layer; Backspace edits the compose
-  buffer; Ctrl/Alt/Win shortcuts, own-app keys, and navigation keys pass
-  through. The hook exists only while the keyboard window is open, ignores
-  injected events, never logs/persists/learns key content, and is removed on
-  close/hide/quit. English sends each key directly; Avro and UniBijoy render
+  keyboard state. You can click its keys or type on the physical keyboard into
+  the focused external app whenever a Bengali layout is selected and a Lekhok
+  surface (floating bar, editor/Settings, or Lekhok Keyboard) is visible — no
+  need to open the on-screen keyboard window. Physical Bengali typing uses a
+  temporary `WH_KEYBOARD_LL` hook (`keyboard_input.rs`, policy exception B.2)
+  that converts words through the same shared Rust tables (`translit.rs`,
+  `layout.rs`, `layout::old`), shows live composition in the floating bar and
+  keyboard preview, and commits Bengali plus the delimiter through explicit
+  `SendInput` on Space/punctuation/Enter/Tab. Right Alt toggles the UniBijoy Old
+  AltGr layer; Backspace edits the compose buffer; Ctrl/Alt/Win shortcuts,
+  own-app keys, and navigation keys pass through. The hook exists only while a
+  Bengali layout is active with a visible Lekhok surface, ignores injected
+  events, never logs/persists/learns key content, and is removed when
+  English/Auto is selected, all surfaces hide to the tray, or the app quits.
+  The phonetic fix chip runs only on the Avro board, never on positional
+  UniBijoy/UniBijoy Old. English sends each key directly; Avro and UniBijoy render
   words through the same shared tables so focus stays in Notepad/Chrome and no
   permanent global hook is installed. It clears its preview on close and
   refuses policy-blocked apps, per-app opt-outs, password/payment/secret or

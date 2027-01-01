@@ -65,6 +65,8 @@ let settings: DesktopSettings = {
 };
 let voiceActive = false;
 let voiceStatusTimer = 0;
+let lastAssistContext: AssistContext | null = null;
+let physicalPreview = "";
 
 function applyTheme(theme: string): void {
   if (!KNOWN_THEMES.has(theme)) return;
@@ -184,9 +186,22 @@ function stopVoice(): void {
   }
 }
 
+function renderPhysicalPreview(preview: string): void {
+  physicalPreview = preview;
+  if (preview) {
+    barContext.textContent = preview;
+    barContext.dataset.state = "active";
+    barContext.title = `Physical Bengali typing: ${preview}`;
+    return;
+  }
+  renderAssistContext(lastAssistContext);
+}
+
 function renderAssistContext(
   context: AssistContext | null | undefined,
 ): void {
+  lastAssistContext = context ?? null;
+  if (physicalPreview) return;
   const textValue = (value: unknown): string =>
     typeof value === "string" ? value.trim() : "";
   const appName = textValue(context?.appName);
@@ -331,6 +346,14 @@ async function wireTauriEvents(): Promise<void> {
       "lekhok-assist-context",
       (message) => {
         renderAssistContext(message.payload);
+      },
+    );
+    await event.listen<{ preview?: string }>(
+      "lekhok-keyboard-physical",
+      (message) => {
+        if (typeof message.payload?.preview === "string") {
+          renderPhysicalPreview(message.payload.preview);
+        }
       },
     );
     await event.listen<VoiceStateEvent["payload"]>(
