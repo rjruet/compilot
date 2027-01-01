@@ -31,7 +31,7 @@ test("floating bar is a separate always-on-top window, not a mode of the main wi
   assert.match(mainRs, /\.skip_taskbar\(true\)/);
   assert.match(mainRs, /BAR_COLLAPSED_WIDTH: f64 = 200\.0/);
   assert.match(mainRs, /BAR_COLLAPSED_HEIGHT: f64 = 40\.0/);
-  assert.match(mainRs, /BAR_EXPANDED_WIDTH: f64 = 512\.0/);
+  assert.match(mainRs, /BAR_EXPANDED_WIDTH: f64 = 560\.0/);
   assert.match(mainRs, /BAR_EXPANDED_HEIGHT: f64 = 56\.0/);
   assert.match(mainRs, /fn bar_target_rect\(/);
   assert.match(mainRs, /fn resize_bar_window\(/);
@@ -96,6 +96,7 @@ test("floating bar page owns only the compact controls and stays synced without 
     "barCard",
     "barCollapsed",
     "barLayoutName",
+    "barDragHandle",
     "barMic",
     "barLanguage",
     "barKeyboard",
@@ -106,6 +107,8 @@ test("floating bar page owns only the compact controls and stays synced without 
   ]) {
     assert.match(barHtml, new RegExp(`id="${id}"`), `bar.html has #${id}`);
   }
+  assert.match(barHtml, /class="bar-icon bar-drag"[\s\S]*?id="barDragHandle"/);
+  assert.match(barHtml, /title="Drag floating bar"/);
   assert.match(barHtml, /aria-expanded="false"/);
   assert.match(barHtml, /title="Toggle caret action panel"/);
   assert.match(barHtml, /aria-pressed="false"/);
@@ -193,4 +196,31 @@ test("floating bar caret button toggles the caret action panel with pressed stat
   assert.match(barTs, /"lekhok-caret-menu-visibility"/);
   assert.match(barTs, /call<boolean>\("desktop_caret_menu_visible"\)/);
   assert.match(barHtml, /id="barCaretMenu"[^>]*title="Toggle caret action panel"[^>]*aria-label="Toggle caret action panel"[^>]*aria-pressed="false"/);
+});
+
+test("floating bar animates collapse/expand smoothly and drags from the left button", () => {
+  const styles = readFileSync(new URL("../web/styles.css", import.meta.url), "utf8");
+  assert.match(mainRs, /fn bar_target_rect\(/);
+  assert.match(mainRs, /async fn desktop_set_bar_expanded\(/);
+  assert.match(mainRs, /resize_bar_window\(&window, expanded\)\?/);
+  assert.doesNotMatch(mainRs, /BAR_ANIMATION_MS|animate_bar_window|bar_interpolate_rect/);
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.editor-card\s*\{[^}]*width:\s*192px;[^}]*height:\s*32px;[^}]*transition:[\s\S]*?width 420ms cubic-bezier\(0\.22, 1, 0\.36, 1\),[\s\S]*?height 420ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\]\.bar-expanded \.editor-card\s*\{\s*width:\s*552px;\s*height:\s*48px;/,
+  );
+  assert.match(styles, /body\[data-window="bar"\] \.bar-actions\s*\{[^}]*width:\s*550px;/);
+  assert.match(styles, /\.bar-icon\.bar-drag\s*\{[^}]*cursor:\s*grab/);
+  assert.match(barTs, /BAR_CARD_ANIMATION_MS = 450/);
+  assert.match(barTs, /let barNativeExpanded = false;/);
+  assert.match(barTs, /let nativeCollapseTimer = 0;/);
+  assert.match(barTs, /nativeCollapseTimer = window\.setTimeout/);
+  assert.match(barTs, /if \(!barNativeExpanded\) \{\s*barNativeExpanded = true;\s*invokeBarExpanded\(true\);/);
+  assert.match(barTs, /const barDragHandle = byId<HTMLButtonElement>\("barDragHandle"\)/);
+  assert.match(barTs, /target\.closest\("#barDragHandle"\)/);
+  assert.match(barTs, /pointerdown[\s\S]*?draggingBar = true[\s\S]*?desktop_start_drag/);
+  assert.match(barTs, /barDragHandle\.addEventListener\("keydown"/);
 });

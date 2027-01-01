@@ -288,10 +288,36 @@ test("floating bar uses six-theme gradient tokens and a collapsed/expanded layou
     styles,
     /body\[data-window="bar"\] \.editor-card\s*\{[^}]*background:\s*linear-gradient\(135deg,\s*var\(--bar-grad-1\) 0%,\s*var\(--bar-grad-2\) 52%,\s*var\(--bar-grad-3\) 100%\)/,
   );
-  assert.match(styles, /body\[data-window="bar"\] \.bar-actions\s*\{\s*display:\s*none;/);
-  assert.match(styles, /body\[data-window="bar"\]\.bar-expanded \.bar-actions\s*\{[^}]*display:\s*flex/);
-  assert.match(styles, /body\[data-window="bar"\]\.bar-expanded \.bar-collapsed\s*\{\s*display:\s*none;/);
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.bar-actions\s*\{[^}]*opacity:\s*0;[^}]*visibility:\s*hidden;/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\]\.bar-expanded \.bar-actions\s*\{[^}]*opacity:\s*1;[^}]*visibility:\s*visible;/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\]\.bar-expanded \.bar-collapsed\s*\{[^}]*opacity:\s*0;[^}]*visibility:\s*hidden;/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.bar-collapsed\s*\{[^}]*transition:[\s\S]*?opacity 160ms ease/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.editor-card\s*\{[^}]*position:\s*fixed;[^}]*width:\s*192px;/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\]\.bar-expanded \.editor-card\s*\{[^}]*width:\s*552px;/,
+  );
+  assert.match(styles, /\.bar-icon\.bar-drag\s*\{[^}]*cursor:\s*grab/);
   assert.match(styles, /\.bar-icon\.bar-caret\[aria-pressed="true"\]/);
+  assert.match(
+    styles,
+    /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.bar-collapsed[\s\S]*?\.bar-actions[\s\S]*?transition:\s*none/,
+  );
 });
 
 test("shortcut workspace and search clear buttons use defined theme tokens", () => {

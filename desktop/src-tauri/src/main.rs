@@ -3056,7 +3056,7 @@ async fn ai_run(app: tauri::AppHandle, request: AiActionRequest) -> Result<AiRes
 
 const BAR_COLLAPSED_WIDTH: f64 = 200.0;
 const BAR_COLLAPSED_HEIGHT: f64 = 40.0;
-const BAR_EXPANDED_WIDTH: f64 = 512.0;
+const BAR_EXPANDED_WIDTH: f64 = 560.0;
 const BAR_EXPANDED_HEIGHT: f64 = 56.0;
 
 fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -8978,29 +8978,29 @@ mod shortcut_tests {
         let work = Some((0, 0, 1920, 1040));
         let collapsed = (860, 968, 200, 40);
         let (x, y, w, h) = bar_target_rect(collapsed, true, 1.0, (0, 0), work);
-        assert_eq!((x, y, w, h), (704, 952, 512, 56));
+        assert_eq!((x, y, w, h), (680, 952, 560, 56));
         let (x, y, w, h) = bar_target_rect((x, y, w, h), false, 1.0, (0, 0), work);
         assert_eq!((x, y, w, h), (860, 968, 200, 40));
 
         // Native frame insets are preserved around the logical client size.
         let framed = (852, 927, 216, 49);
         let (x, y, w, h) = bar_target_rect(framed, true, 1.0, (16, 9), work);
-        assert_eq!((x, y, w, h), (696, 911, 528, 65));
+        assert_eq!((x, y, w, h), (672, 911, 576, 65));
         let (x, y, w, h) = bar_target_rect((x, y, w, h), false, 1.0, (16, 9), work);
         assert_eq!((x, y, w, h), (852, 927, 216, 49));
 
         // 150% DPI scales both logical sizes and the anchor offset.
         let high_dpi = (860, 968, 200, 40);
         let (x, y, w, h) = bar_target_rect(high_dpi, true, 1.5, (0, 0), Some((0, 0, 2880, 1560)));
-        assert_eq!((w, h), (768, 84));
-        assert_eq!(x, 860 + (200 - 768) / 2);
+        assert_eq!((w, h), (840, 84));
+        assert_eq!(x, 860 + (200 - 840) / 2);
         assert_eq!(y, 968 + 40 - 84);
 
         // Expansion near a screen edge clamps inside the work area.
         let near_edge = (1710, 990, 200, 40);
         let (x, y, w, h) = bar_target_rect(near_edge, true, 1.0, (0, 0), Some((0, 0, 1920, 1040)));
-        assert_eq!((w, h), (512, 56));
-        assert_eq!(x, 1920 - 512);
+        assert_eq!((w, h), (560, 56));
+        assert_eq!(x, 1920 - 560);
         assert_eq!(y, 990 + 40 - 56);
         let near_top = (100, 10, 200, 40);
         let (x, y, _, _) = bar_target_rect(near_top, true, 1.0, (0, 0), Some((0, 0, 1920, 1040)));

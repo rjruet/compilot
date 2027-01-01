@@ -16,6 +16,7 @@ function byId(id) {
 }
 const barCard = byId("barCard");
 const barLayoutName = byId("barLayoutName");
+const barDragHandle = byId("barDragHandle");
 const barLanguage = byId("barLanguage");
 const barKeyboard = byId("barKeyboard");
 const barCaretMenu = byId("barCaretMenu");
@@ -25,6 +26,7 @@ const barContext = byId("barContext");
 const barPower = byId("barPower");
 const BAR_EXPAND_DELAY = 100;
 const BAR_COLLAPSE_DELAY = 220;
+const BAR_CARD_ANIMATION_MS = 450;
 let settings = {
     theme: "dark",
     suggestionLanguage: "auto",
@@ -41,6 +43,8 @@ let draggingBar = false;
 let userInteracted = false;
 let expandTimer = 0;
 let collapseTimer = 0;
+let nativeCollapseTimer = 0;
+let barNativeExpanded = false;
 let lastBarStateToggleAt = 0;
 let caretMenuVisible = false;
 function applyTheme(theme) {
@@ -243,15 +247,40 @@ function applyBarExpanded(expanded, notifyHost = true) {
     expandTimer = 0;
     window.clearTimeout(collapseTimer);
     collapseTimer = 0;
+    window.clearTimeout(nativeCollapseTimer);
+    nativeCollapseTimer = 0;
     const hasClass = document.body.classList.contains("bar-expanded");
-    if (barExpanded === expanded && hasClass === expanded)
+    if (barExpanded !== expanded || hasClass !== expanded) {
+        barExpanded = expanded;
+        lastBarStateToggleAt = performance.now();
+        document.body.classList.toggle("bar-expanded", expanded);
+        barCard.setAttribute("aria-expanded", expanded ? "true" : "false");
+    }
+    else {
+        barExpanded = expanded;
+    }
+    if (!notifyHost) {
+        barNativeExpanded = false;
         return;
-    barExpanded = expanded;
-    lastBarStateToggleAt = performance.now();
-    document.body.classList.toggle("bar-expanded", expanded);
-    barCard.setAttribute("aria-expanded", expanded ? "true" : "false");
-    if (notifyHost)
-        invokeBarExpanded(expanded);
+    }
+    if (expanded) {
+        if (!barNativeExpanded) {
+            barNativeExpanded = true;
+            invokeBarExpanded(true);
+        }
+        return;
+    }
+    if (!barNativeExpanded)
+        return;
+    // Let the CSS card finish its slow shrink at the same screen position, then
+    // reduce the transparent native window so no invisible area blocks clicks.
+    nativeCollapseTimer = window.setTimeout(() => {
+        nativeCollapseTimer = 0;
+        if (!barExpanded && barNativeExpanded) {
+            barNativeExpanded = false;
+            invokeBarExpanded(false);
+        }
+    }, BAR_CARD_ANIMATION_MS);
 }
 function shouldKeepExpanded() {
     return pointerInside || draggingBar || selectOpen;
@@ -303,10 +332,17 @@ function wireDragHandles() {
             if (event.button !== 0)
                 return;
             const target = event.target;
-            if (target.closest("button, select, input, textarea, a"))
+            const dragButton = Boolean(target.closest("#barDragHandle"));
+            if (!dragButton &&
+                target.closest("button, select, input, textarea, a")) {
                 return;
+            }
             if (!bridge)
                 return;
+            event.stopPropagation();
+            if (dragButton)
+                event.preventDefault();
+            userInteracted = true;
             draggingBar = true;
             pointerInside = true;
             applyBarExpanded(true);
@@ -321,11 +357,18 @@ function wireDragHandles() {
             });
         });
     });
+    barDragHandle.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+            barDragHandle.blur();
+            applyBarExpanded(false);
+        }
+    });
 }
 function wireEvents() {
     wireDragHandles();
     document.documentElement.addEventListener("pointerenter", pointerEntered);
     document.documentElement.addEventListener("pointerleave", pointerLeft);
+    document.addEventListener("pointermove", pointerEntered);
     barCard.addEventListener("pointerenter", pointerEntered);
     barCard.addEventListener("pointerleave", pointerLeft);
     barCard.addEventListener("pointerdown", () => {
