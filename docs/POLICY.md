@@ -46,14 +46,21 @@ in `gaps.md` and do not present the product as compliant.
   conformance snapshot. No platform may own a second predictor or diverge from the
   shared ranking rules.
 - **Desktop:** Tauri 2 with a Rust shell and a TypeScript/HTML/CSS webview. The
-  webview displays and configures; it never owns the system-wide input path. Native
-  code owns UIA, TSF, `SendInput`, global shortcuts, on-device speech, and the caret icon. Generated
-  files such as `desktop/web/main.js` are never edited by hand; edit the TypeScript
-  source and rebuild.
-- **Windows input:** TSF is the primary direct-input path for Bengali and English
-  suggestions. UIA plus `SendInput` is the prediction and fallback path. Do not
-  install a permanent global keyboard hook. A hook may exist only while a
-  suggestion is visible and must be removed on hide, dismiss, pause, or app switch.
+  webview displays and configures through explicit shell commands; it never owns
+  a hidden or permanent system-wide input hook. Native code owns UIA, `SendInput`,
+  global shortcuts, on-device speech, and the caret icon. The app-owned
+  non-activating Lekhok Keyboard composes through shared Rust layout tables and
+  sends only explicit keystrokes. Generated files such as `desktop/web/main.js`
+  are never edited by hand; edit the TypeScript source and rebuild.
+- **Windows input:** The app-owned non-activating **Lekhok Keyboard** (English,
+  Avro, UniBijoy, optional UniBijoy Old) is the direct-input path for explicit
+  typing into other apps; it uses explicit `SendInput` and the shared Rust layout
+  tables with no TSF/system-layout registration, language-list edit, UAC/admin
+  dependency, or permanent global keyboard hook. UIA plus `SendInput` is the
+  prediction and inline suggestion path. Legacy `windows-ime/` TSF tooling is
+  developer-only and is never staged, bundled, or installed. A hook may exist
+  only while a suggestion is visible and must be removed on hide, dismiss, pause,
+  or app switch.
 - **Local models:** llama.cpp is pinned and loaded through a narrow C ABI. A GGUF
   or `.lekhokmodel` pack is data, not executable code. Verify size, SHA-256,
   signature, RAM, disk, language, and capability before load. Fail closed to Tier 0
@@ -208,7 +215,7 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
 | Shared core | Rust 2021, `lekhok-core`; `ai` feature adds `ureq`; mobile builds use `--no-default-features` |
 | FFI | UniFFI 0.32; `cdylib`/`staticlib`; Android binds through JNA 5.17 |
 | Desktop shell | Tauri 2, Rust shell, TypeScript 5.6, HTML/CSS, WebView2; `windows` 0.62 and `windows-sys` 0.59 on Windows |
-| Windows input | Rust TSF DLL (`windows-ime`, `windows`/`windows-core` 0.62); UIA COM; `SendInput`; Win32 caret icon; WinRT speech |
+| Windows input | App-owned non-activating Lekhok Keyboard (shared Rust `translit`/`layout` tables + `SendInput`) and UIA assist; legacy `windows-ime/` TSF tooling developer-only; Win32 caret icon; WinRT speech |
 | Local model | llama.cpp `v1.0.0` (`b1b770d`) through `libloading`; GGUF and `.lekhokmodel`; optional Vulkan runtime |
 | Android | Kotlin IME, Android SDK 35/min 26, JVM target 17, JDK 21 build, JNA 5.17, no `INTERNET` permission |
 | Future shells | Swift/InputMethodKit (macOS), C/IBus with Meson (Linux), Swift keyboard extension (iOS) |

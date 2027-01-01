@@ -91,6 +91,7 @@ test("Lekhok owns English, Avro and UniBijoy layouts in its own keyboard window"
   assert.match(keyboardTs, /\[string, string, string, string, string\]\[\]/);
   assert.match(keyboardTs, /altgrShift/);
   assert.match(keyboardTs, /AltGr/);
+  assert.match(keyboardTs, /\^\[A-Za-z0-9\+'\]\$/);
   assert.match(keyboardTs, /assistIncognito/);
   assert.match(keyboardTs, /lekhok-keyboard-show/);
   assert.match(keyboardTs, /lekhok-keyboard-hide/);
