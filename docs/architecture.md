@@ -788,8 +788,9 @@ loading `desktop/web/bar.html` + `desktop/src/bar.ts`, not a resized mode of the
 main window. `ensure_bar_window` creates it on the primary display at the bottom
 center with `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, frameless, non-resizable and
 skip-taskbar. Its target client sizes are **200x40** (collapsed layout-name pill)
-and **512x56** (hover/focus expanded toolbar), with native frame insets preserved
-by `bar_window_metrics`/`resize_bar_window`; `position_bar_window` prefers the
+and **560x56** (hover/focus expanded toolbar, including the left drag grip
+button), with native frame insets preserved by
+`bar_window_metrics`/`resize_bar_window`; `position_bar_window` prefers the
 primary monitor because a hidden new window can otherwise report the secondary
 display. `show_bar_window` resets the window to collapsed, emits
 `lekhok-bar-shown`, uses `ShowWindow(SW_SHOWNOACTIVATE)` plus
@@ -807,18 +808,29 @@ language picker (`barLayoutName`). `bar.ts` manages hover/focus expansion with
 `userInteracted` guard so browser auto-focus cannot expand it on show, and
 Escape collapse; `desktop_set_bar_expanded` is an async Tauri command using the
 pure `bar_target_rect` geometry helper (bottom-center anchored, frame-inset and
-DPI aware, clamped to the monitor work area) so expanding grows around the pill
-without a deadlock or invisible click-blocking area. Each theme defines
-`--bar-grad-1..3` gradient stops and the card renders a 135-degree gradient with
-theme-token controls and audited contrast.
+DPI aware, clamped to the monitor work area) to resize the native transparent
+window without a deadlock. Collapse/expand animation is deliberately CSS-first
+to avoid per-frame native resize vibration: `.editor-card` is fixed at bottom
+center with explicit 192x32 collapsed and 552x48 expanded sizes and 420 ms
+width/height transitions; the transparent native window expands immediately on
+hover (card stays visually anchored in place) and shrinks 450 ms after a
+collapse starts (after the card has finished shrinking), while `.bar-actions` is
+a fixed 550 px centered strip so toolbar controls never reflow during the
+animation. Each theme defines `--bar-grad-1..3` gradient stops and the card
+renders a 135-degree gradient with theme-token controls and audited contrast.
 
-The expanded toolbar includes the mic, layout select, Lekhok Keyboard button,
-**Toggle caret action panel** button, inline context status and power button.
-The caret button invokes async `desktop_toggle_caret_menu` (delegating to
-`assist::toggle_caret_menu`, so existing eligibility/privacy gates are unchanged);
-`assist::caret_menu_visible` and `desktop_caret_menu_visible`, plus the
-`lekhok-caret-menu-visibility` event emitted by show/hide/restore, keep its
-`aria-pressed` accent state in sync without stealing focus.
+The expanded toolbar begins with the left-side drag grip button
+(`barDragHandle`, `Drag floating bar`, six-dot grip), followed by the mic,
+layout select, Lekhok Keyboard button, **Toggle caret action panel** button,
+inline context status and power button. `wireDragHandles` lets pointerdown on
+the drag button or empty toolbar/context areas call `desktop_start_drag`, stops
+event propagation and keeps the bar expanded/styled while dragging; mouse
+clicks on other controls remain normal actions. The caret button invokes async
+`desktop_toggle_caret_menu` (delegating to `assist::toggle_caret_menu`, so
+existing eligibility/privacy gates are unchanged); `assist::caret_menu_visible`
+and `desktop_caret_menu_visible`, plus the `lekhok-caret-menu-visibility` event
+emitted by show/hide/restore, keep its `aria-pressed` accent state in sync
+without stealing focus.
 
 The main window is always full editor/settings: `apply_window_mode("bar")` only
 shows the bar, `"full"` shows/focuses main and ensures the bar is visible, and

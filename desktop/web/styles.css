@@ -1143,13 +1143,18 @@ body[data-window="bar"] .editor-card {
   --editor-pad-x: 0px;
   --editor-size: 14px;
   --editor-line: 1.3;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: calc(100vh - 8px);
-  margin: 4px;
-  padding: 0 10px;
+  position: fixed;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  width: 192px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
   border: 1px solid var(--bar-line);
   border-radius: 18px;
   background: linear-gradient(135deg, var(--bar-grad-1) 0%, var(--bar-grad-2) 52%, var(--bar-grad-3) 100%);
@@ -1157,7 +1162,10 @@ body[data-window="bar"] .editor-card {
     0 10px 26px rgba(4, 8, 24, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.24);
   overflow: hidden;
-  transition: box-shadow 160ms ease;
+  transition:
+    width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms ease;
 }
 
 body[data-window="bar"] .editor-card:hover {
@@ -1166,19 +1174,31 @@ body[data-window="bar"] .editor-card:hover {
     inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
+body[data-window="bar"].bar-expanded .editor-card {
+  width: 552px;
+  height: 48px;
+}
+
 body[data-window="bar"] .bar-collapsed {
+  grid-area: 1 / 1;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   height: 100%;
   min-width: 0;
+  padding: 0 12px;
   color: var(--bar-text);
   font: 700 12.5px/1.1 "Segoe UI Variable", "Segoe UI", "Noto Sans Bengali", system-ui, sans-serif;
   letter-spacing: 0.01em;
   white-space: nowrap;
   user-select: none;
   cursor: pointer;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 160ms ease,
+    visibility 0s linear 0s;
 }
 
 body[data-window="bar"] .bar-layout-name {
@@ -1189,14 +1209,40 @@ body[data-window="bar"] .bar-layout-name {
   pointer-events: none;
 }
 
-body[data-window="bar"] .bar-actions { display: none; }
-body[data-window="bar"].bar-expanded .bar-collapsed { display: none; }
-body[data-window="bar"].bar-expanded .bar-actions {
+body[data-window="bar"] .bar-actions {
+  grid-area: 1 / 1;
+  justify-self: center;
   display: flex;
   align-items: center;
-  width: 100%;
+  width: 550px;
+  max-width: none;
   height: 100%;
   min-width: 0;
+  padding: 0 10px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 160ms ease,
+    visibility 0s linear 160ms;
+}
+
+body[data-window="bar"].bar-expanded .bar-collapsed {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 120ms ease,
+    visibility 0s linear 120ms;
+}
+
+body[data-window="bar"].bar-expanded .bar-actions {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 240ms ease 110ms,
+    visibility 0s linear 0s;
 }
 
 .bar-toolbar {
@@ -1206,11 +1252,9 @@ body[data-window="bar"].bar-expanded .bar-actions {
   width: 100%;
   height: 32px;
   min-width: 0;
-  cursor: grab;
+  cursor: default;
   user-select: none;
 }
-
-body[data-window="bar"].bar-expanded .bar-toolbar { cursor: default; }
 
 .bar-icon {
   width: 32px;
@@ -1236,6 +1280,13 @@ body[data-window="bar"].bar-expanded .bar-toolbar { cursor: default; }
 }
 .bar-icon:disabled { color: var(--bar-muted); opacity: 0.7; cursor: default; }
 .bar-icon:disabled:hover { background: transparent; }
+
+.bar-icon.bar-drag {
+  background: var(--bar-control-bg);
+  cursor: grab;
+}
+.bar-icon.bar-drag:hover { background: var(--bar-control-hover); }
+.bar-icon.bar-drag:active { background: var(--bar-control-active); cursor: grabbing; }
 
 .bar-power { position: relative; }
 .bar-power-dot {
@@ -1358,6 +1409,8 @@ body[data-window="bar"] .bar-context[data-state="off"]::before { background: var
 
 @media (prefers-reduced-motion: reduce) {
   body[data-window="bar"] .editor-card,
+  body[data-window="bar"] .bar-collapsed,
+  body[data-window="bar"] .bar-actions,
   .bar-icon { transition: none; }
   .bar-icon.recording { animation: none; }
 }
