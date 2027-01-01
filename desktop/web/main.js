@@ -34,13 +34,7 @@ const aboutProfilePath = element("aboutProfilePath");
 const ghostContent = element("ghostContent");
 const chipsLayer = element("chipsLayer");
 const chipsMirror = element("chipsMirror");
-const barLanguage = element("barLanguage");
-const barKeyboard = element("barKeyboard");
 const openKeyboard = element("openKeyboard");
-const barMic = element("barMic");
-const barVoiceStatus = element("barVoiceStatus");
-const barContext = element("barContext");
-const barPower = element("barPower");
 const settingsSheet = element("settingsSheet");
 const settingsStatus = element("settingsStatus");
 const settingsNav = element("settingsNav");
@@ -486,20 +480,6 @@ function setLayoutShortcutField(value) {
     const next = value.trim() || DEFAULT_LAYOUT_SHORTCUT;
     layoutShortcut.value = next;
     layoutShortcut.dataset.value = next;
-}
-/**
- * The floating bar's single select carries both the writing language and, for
- * বাংলা, the chosen board. Auto and English stay plain values.
- */
-function barLanguageValue(settings) {
-    if (settings.suggestionLanguage !== "bengali") {
-        return settings.suggestionLanguage;
-    }
-    const scheme = settings.bengaliInput === "unibijoy" ||
-        settings.bengaliInput === "unibijoy_old"
-        ? settings.bengaliInput
-        : "phonetic";
-    return `bengali:${scheme}`;
 }
 function setForceShortcutField(value) {
     const next = value.trim() || DEFAULT_FORCE_SHORTCUT;
@@ -1279,7 +1259,6 @@ function renderDesktopSettings(settings) {
     driveSyncInterval.value = String(normalizeDriveSyncInterval(Number(settings.driveSyncIntervalSecs)));
     driveRememberPassphrase.checked = Boolean(settings.driveRememberPassphrase);
     setupShowOnStartup.checked = Boolean(settings.showSetupOnStartup);
-    barLanguage.value = barLanguageValue(settings);
     if (!recordingShortcut) {
         setShortcutField(settings.languageShortcut);
     }
@@ -4012,9 +3991,6 @@ function setBengaliScheme(scheme) {
     }
     phoneticSession = null;
     bijoySession = null;
-    if (desktopSettings.suggestionLanguage === "bengali") {
-        barLanguage.value = `bengali:${scheme}`;
-    }
 }
 async function applyBijoySession(session) {
     let converted;
@@ -4920,98 +4896,14 @@ async function skipSetupHelper() {
     settingsStatus.textContent = "";
     editor.focus();
 }
-const FULL_PLACEHOLDER = "Start typing… try “SpaceX will launch an unmanned ” or “I will get ba”";
-const BAR_PLACEHOLDER = "";
-let voiceActive = false;
-let voiceStatusTimer = 0;
-function showVoiceStatus(message, error = false) {
-    window.clearTimeout(voiceStatusTimer);
-    barVoiceStatus.textContent = message;
-    barVoiceStatus.hidden = message.length === 0;
-    barVoiceStatus.classList.toggle("error", error);
-    barVoiceStatus.classList.toggle("listening", !error && message.length > 0);
-    if (message && !error) {
-        voiceStatusTimer = window.setTimeout(() => {
-            if (!voiceActive) {
-                barVoiceStatus.hidden = true;
-                barVoiceStatus.textContent = "";
-            }
-        }, 6000);
-    }
-}
-function setVoiceActive(active) {
-    voiceActive = active;
-    barMic.classList.toggle("recording", active);
-    barMic.setAttribute("aria-pressed", active ? "true" : "false");
-    barMic.title = active ? "Stop voice writing" : "Dictate in English or বাংলা";
-}
-function stopVoice() {
-    if (!voiceActive)
+async function showFloatingBar() {
+    if (!window.__TAURI__)
         return;
-    setVoiceActive(false);
-    showVoiceStatus("", false);
-    if (window.__TAURI__) {
-        void invoke("desktop_voice_stop").catch(() => undefined);
-    }
-}
-function applyWindowMode(mode) {
-    const next = mode === "bar" ? "bar" : "full";
-    document.body.dataset.window = next;
-    editor.placeholder = next === "bar" ? BAR_PLACEHOLDER : FULL_PLACEHOLDER;
-    if (next === "bar") {
-        // The bar is a control strip: no text field, no suggestions of its own.
-        // Predictions appear at the caret of the app the writer is actually in.
-        hideSuggestion();
-        renderGhost();
-    }
-    else {
-        // The microphone lives on the bar; leaving the bar stops it so dictation
-        // can never keep listening with no visible way to turn it off.
-        stopVoice();
-    }
-}
-async function setWindowMode(mode) {
-    if (!window.__TAURI__) {
-        applyWindowMode(mode);
-        return;
-    }
     try {
-        await invoke("desktop_set_window_mode", { mode });
+        await invoke("desktop_set_window_mode", { mode: "bar" });
     }
     catch {
         /* the tray still works even if the webview command fails */
-    }
-}
-// --- Floating bar context header ------------------------------------------
-function renderAssistContext(context) {
-    const textValue = (value) => typeof value === "string" ? value.trim() : "";
-    const appName = textValue(context?.appName);
-    const mode = textValue(context?.mode);
-    const support = textValue(context?.support);
-    let text = "On-device · private";
-    let state = "neutral";
-    if (appName) {
-        text = [appName, mode, support].filter(Boolean).join(" · ");
-        state = /off|blocked|paused|unsupported/i.test(support) ? "off" : "active";
-    }
-    else if (support) {
-        text = support;
-        state = /off|blocked|paused|unsupported/i.test(support) ? "off" : "neutral";
-    }
-    barContext.textContent = text;
-    barContext.dataset.state = state;
-    barContext.title = text;
-}
-async function loadAssistContext() {
-    if (!window.__TAURI__) {
-        renderAssistContext(null);
-        return;
-    }
-    try {
-        renderAssistContext(await invoke("assist_current_context"));
-    }
-    catch {
-        renderAssistContext(null);
     }
 }
 function setEngineState(text, healthy) {
@@ -6032,10 +5924,6 @@ function applyStatus(status) {
     else {
         setEngineState("On-device · no telemetry", true);
     }
-    barPower.classList.toggle("paused", status.paused);
-    barPower.title = status.paused
-        ? "Lekhok is paused — click to hide, right-click to quit"
-        : "Hide to tray; right-click to quit";
     timingSelect.value = status.preferences.timing;
     maxWordsRange.value = String(status.preferences.maxSuggestionWords);
     maxWordsValue.textContent = String(status.preferences.maxSuggestionWords);
@@ -6107,20 +5995,6 @@ async function savePreferences(patch) {
         /* ignore */
     }
     scheduleRefresh(true);
-}
-function wireDragHandles() {
-    document.querySelectorAll("[data-drag-handle]").forEach((handle) => {
-        handle.addEventListener("pointerdown", (event) => {
-            if (event.button !== 0)
-                return;
-            const target = event.target;
-            if (target.closest("button, select, input, textarea, a"))
-                return;
-            if (!window.__TAURI__)
-                return;
-            void invoke("desktop_start_drag").catch(() => undefined);
-        });
-    });
 }
 function wireEvents() {
     wireSettingsNavigation();
@@ -6564,60 +6438,12 @@ function wireEvents() {
         void cleanLearnedProfile();
     });
     element("openBar").addEventListener("click", () => {
-        void setWindowMode("bar");
+        void showFloatingBar();
     });
-    const openLekhokKeyboard = () => {
+    openKeyboard.addEventListener("click", () => {
         if (!window.__TAURI__)
             return;
         void invoke("keyboard_open").catch(() => undefined);
-    };
-    openKeyboard.addEventListener("click", openLekhokKeyboard);
-    barKeyboard.addEventListener("click", openLekhokKeyboard);
-    barPower.addEventListener("click", () => {
-        void setWindowMode("tray");
-    });
-    barPower.addEventListener("contextmenu", (event) => {
-        event.preventDefault();
-        if (window.__TAURI__) {
-            void invoke("desktop_quit");
-        }
-    });
-    barMic.addEventListener("click", () => {
-        if (voiceActive) {
-            stopVoice();
-            return;
-        }
-        if (!window.__TAURI__) {
-            showVoiceStatus("Voice writing needs the desktop app.", true);
-            return;
-        }
-        void invoke("desktop_voice_start", {
-            language: desktopSettings.suggestionLanguage,
-        })
-            .then(() => showVoiceStatus("Starting the microphone…", false))
-            .catch((error) => showVoiceStatus(String(error), true));
-    });
-    barLanguage.addEventListener("change", () => {
-        const raw = barLanguage.value;
-        let language;
-        if (raw.startsWith("bengali:")) {
-            language = "bengali";
-            const scheme = raw.slice("bengali:".length);
-            if (scheme === "phonetic" ||
-                scheme === "unibijoy" ||
-                scheme === "unibijoy_old") {
-                setBengaliScheme(scheme);
-            }
-        }
-        else {
-            language = raw === "english" ? "english" : "auto";
-            phoneticSession = null;
-            bijoySession = null;
-        }
-        const radio = document.querySelector(`input[name="language"][value="${language}"]`);
-        if (radio)
-            radio.checked = true;
-        void saveDesktopSettings(false).catch(() => undefined);
     });
     languageShortcut.addEventListener("focus", () => {
         recordingShortcut = true;
@@ -6957,7 +6783,6 @@ function wireEvents() {
         const bengaliRadio = document.querySelector('input[name="language"][value="bengali"]');
         if (bengaliRadio)
             bengaliRadio.checked = true;
-        barLanguage.value = "bengali:phonetic";
         showSettingsStatus("Writing language set to বাংলা with Avro phonetic typing.");
     });
     quickBengaliLayout.addEventListener("change", () => {
@@ -6969,14 +6794,12 @@ function wireEvents() {
         const bengaliRadio = document.querySelector('input[name="language"][value="bengali"]');
         if (bengaliRadio)
             bengaliRadio.checked = true;
-        barLanguage.value = `bengali:${scheme}`;
         void saveDesktopSettings(true).catch((error) => {
             settingsStatus.textContent = String(error);
         });
     });
     element("settingsOpenBar").addEventListener("click", () => {
-        closeSettings();
-        void setWindowMode("bar");
+        void showFloatingBar();
     });
     element("aiOpenSettings").addEventListener("click", () => {
         openSettings(true);
@@ -7787,7 +7610,6 @@ function applyLanguageEvent(language) {
         ...desktopSettings,
         suggestionLanguage: next,
     };
-    barLanguage.value = barLanguageValue(desktopSettings);
     const radio = document.querySelector(`input[name="language"][value="${next}"]`);
     if (radio)
         radio.checked = true;
@@ -7805,7 +7627,6 @@ function applyBengaliLayoutEvent(scheme) {
         phoneticTyping: scheme === "phonetic" ? true : desktopSettings.phoneticTyping,
     };
     setBengaliScheme(scheme);
-    barLanguage.value = `bengali:${scheme}`;
     const radio = document.querySelector('input[name="language"][value="bengali"]');
     if (radio)
         radio.checked = true;
@@ -8190,9 +8011,6 @@ async function wireTauriEvents() {
     if (!event)
         return;
     try {
-        await event.listen("lekhok-window-mode", (message) => {
-            applyWindowMode(message.payload);
-        });
         await event.listen("lekhok-language", (message) => {
             applyLanguageEvent(message.payload);
         });
@@ -8213,9 +8031,6 @@ async function wireTauriEvents() {
             assistEnabled.checked = desktopSettings.assistEnabled;
             refreshAssistTuning();
         });
-        await event.listen("lekhok-assist-context", (message) => {
-            renderAssistContext(message.payload);
-        });
         await event.listen("lekhok-ai-assist-open", () => {
             const card = document.querySelector(".ai-card");
             if (card) {
@@ -8225,39 +8040,18 @@ async function wireTauriEvents() {
                 "AI Assist opened. This panel runs only on the editor's text; for the focused app use the caret icon or Ctrl+Shift+Space. Nothing is sent until you run it.";
             aiAction.focus();
         });
-        await event.listen("lekhok-voice-state", (message) => {
-            const { state, message: text } = message.payload;
-            if (state === "inserted")
-                return; // still listening, nothing to report
-            if (state === "error") {
-                setVoiceActive(false);
-                showVoiceStatus(text || "Voice writing stopped.", true);
-                return;
-            }
-            const listening = state === "listening";
-            setVoiceActive(listening);
-            if (listening) {
-                showVoiceStatus(text || "Listening…", false);
-            }
-            else {
-                showVoiceStatus("", false);
-            }
-        });
     }
     catch {
         /* older shell without events */
     }
 }
 async function init() {
-    document.body.dataset.window = "full";
     wireEvents();
     wireAppEvents();
     wireNetworkEvents();
     wireIssueEvents();
     wireUpdateEvents();
-    wireDragHandles();
     wireAiEvents();
-    renderAssistContext(null);
     await loadDisabledApps();
     if (!window.__TAURI__) {
         setEngineState("Browser preview", false);
@@ -8269,7 +8063,6 @@ async function init() {
     await loadStartupStatus();
     await loadUpdateState();
     await loadBengaliLayout();
-    await loadAssistContext();
     const shortcutWarning = await takeShortcutWarning();
     if (shortcutWarning) {
         showSettingsStatus(shortcutWarning, true);

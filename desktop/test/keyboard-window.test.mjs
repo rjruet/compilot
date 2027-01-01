@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
 const index = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
+const barHtml = readFileSync(new URL("../web/bar.html", import.meta.url), "utf8");
+const barTs = readFileSync(new URL("../src/bar.ts", import.meta.url), "utf8");
 const keyboardHtml = readFileSync(new URL("../web/keyboard.html", import.meta.url), "utf8");
 const keyboardJs = readFileSync(new URL("../web/keyboard.js", import.meta.url), "utf8");
 const keyboardTs = readFileSync(new URL("../src/keyboard.ts", import.meta.url), "utf8");
@@ -104,10 +106,11 @@ test("Lekhok owns English, Avro and UniBijoy layouts in its own keyboard window"
 
 test("main window and floating bar open the app-owned keyboard, and backend sends explicitly", () => {
   assert.match(index, /id="openKeyboard"/);
-  assert.match(index, /id="barKeyboard"/);
+  assert.match(barHtml, /id="barKeyboard"/);
   assert.match(mainTs, /openKeyboard\.addEventListener\("click"/);
-  assert.match(mainTs, /barKeyboard\.addEventListener\("click"/);
+  assert.match(barTs, /barKeyboard\.addEventListener\("click"/);
   assert.match(mainTs, /invoke\("keyboard_open"\)/);
+  assert.match(barTs, /"keyboard_open"/);
   assert.match(capabilities, /"lekhok-keyboard"/);
 
   assert.match(mainRs, /fn keyboard_window\(/);

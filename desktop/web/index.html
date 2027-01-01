@@ -72,74 +72,6 @@
             </div>
             <div class="alternatives" id="alternatives" hidden></div>
             <div class="blocked" id="blockedBanner" hidden></div>
-
-            <div class="bar-foot" data-tauri-drag-region data-drag-handle>
-              <span>Tab accepts · Ctrl+Enter sends to the app behind</span>
-              <span class="bar-signature">Developed by MindCoder</span>
-              <span class="bar-voice-status" id="barVoiceStatus" hidden></span>
-              <span>On-device · no telemetry</span>
-            </div>
-
-            <div class="bar-actions" data-tauri-drag-region>
-              <div class="bar-toolbar" data-tauri-drag-region data-drag-handle>
-                <button
-                  class="bar-icon"
-                  id="barMic"
-                  type="button"
-                  title="Dictate in English or বাংলা"
-                  aria-label="Start voice dictation"
-                  aria-pressed="false"
-                >
-                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                    <rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
-                    <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                  </svg>
-                </button>
-                <select id="barLanguage" class="bar-select" aria-label="Writing language and Bengali layout">
-                  <option value="auto">Auto</option>
-                  <option value="english">English</option>
-                  <optgroup label="বাংলা">
-                    <option value="bengali:unibijoy">বাংলা · UniBijoy</option>
-                    <option value="bengali:unibijoy_old">বাংলা · UniBijoy Old</option>
-                    <option value="bengali:phonetic">বাংলা · Avro</option>
-                  </optgroup>
-                </select>
-                <button
-                  class="bar-icon"
-                  id="barKeyboard"
-                  type="button"
-                  title="Lekhok keyboard: English, Avro, UniBijoy"
-                  aria-label="Open Lekhok keyboard"
-                >
-                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                    <rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
-                    <path d="M7 10h.01M10.5 10h.01M14 10h.01M17.5 10h.01M7 13.5h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-                  </svg>
-                </button>
-                <span class="bar-spacer" data-tauri-drag-region></span>
-                <button
-                  class="bar-icon bar-power"
-                  id="barPower"
-                  type="button"
-                  title="Hide to tray; right-click to quit"
-                  aria-label="Hide Lekhok to the tray"
-                >
-                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                    <path d="M12 3v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                    <path d="M6.4 6.8a8 8 0 1 0 11.2 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                  </svg>
-                  <span class="bar-power-dot" aria-hidden="true"></span>
-                </button>
-              </div>
-              <div
-                class="bar-context"
-                id="barContext"
-                data-tauri-drag-region
-                data-drag-handle
-                data-state="neutral"
-                aria-live="polite"
-              >On-device · private</div>
-            </div>
           </div>
 
           <div class="card settings-card">
@@ -1248,19 +1180,19 @@
               <section class="sheet-section">
                 <div class="sheet-section-head">
                   <h3>Window &amp; startup</h3>
-                  <span class="muted">Close hides to the tray; the tray menu quits.</span>
+                  <span class="muted">The floating bar stays visible; closing the editor hides it to the tray.</span>
                 </div>
                 <label class="toggle-row">
                   <input id="startWithWindows" type="checkbox" />
-                  <span><strong>Start with Windows</strong><small>Registers Lekhok to launch at sign-in, hidden in the tray.</small></span>
+                  <span><strong>Start with Windows</strong><small>Registers Lekhok to launch at sign-in; the floating bar stays visible.</small></span>
                 </label>
                 <label class="toggle-row">
                   <input id="startMinimized" type="checkbox" />
-                  <span><strong>Start hidden in the tray</strong><small>When you open Lekhok yourself, keep it out of the way until you need it.</small></span>
+                  <span><strong>Start editor hidden</strong><small>Hide the main editor window at launch; the floating bar remains available.</small></span>
                 </label>
                 <div class="row">
-                  <span class="muted">Floating bar anywhere <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>K</kbd></span>
-                  <button class="ghost" id="settingsOpenBar" type="button">Open floating bar</button>
+                  <span class="muted">Floating bar stays beside Settings and the editor; <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>K</kbd> shows or hides it.</span>
+                  <button class="ghost" id="settingsOpenBar" type="button">Show floating bar</button>
                 </div>
                 <p class="ai-note" id="startupStatus" role="status" aria-live="polite">Checking startup status…</p>
                 <div class="row">
