@@ -771,9 +771,9 @@ WhatsApp Web get a bounded raw-view fallback (48 nodes) when the control view
 has no editable pattern; WhatsApp's "Type a message" composer classifies as
 Chat, while the same privacy/site gates still run before reading. Diagnostics
 and trace output are metadata-only. The desktop CSP is restrictive
-rather than `null`. It is not a TSF/IME service:
-direct Bengali keystrokes in other apps still come from `windows-ime/`, and
-browser-host scoping beyond Gmail plus text-change events instead of polling
+rather than `null`. Write anywhere remains a UIA suggestion overlay, not a
+system IME: explicit typing into other apps comes from Lekhok Keyboard below,
+and browser-host scoping beyond Gmail plus text-change events instead of polling
 remain open.
 
 The editor webview samples 1 in 8 keystroke-driven paints after
@@ -781,15 +781,46 @@ The editor webview samples 1 in 8 keystroke-driven paints after
 histogram. No text or app identity is included, and an empty trace reports
 count 0 and cannot pass.
 
-### Windows TSF
+### Lekhok Keyboard (app-owned external typing)
 
-`windows-ime/` is the system-wide Bengali/English service. It consumes the same
-Rust Avro transliterator and sign-first Bijoy Classic composer as the desktop
-playground. The desktop/floating bar additionally exposes the historical
-four-layer UniBijoy Old table with AltGr through the shared `layout::old`
-module; the TSF profile identity stays on the sign-first board. The desktop
-installer stages the payload and registers it through NSIS hooks; the
-clean-profile install path is still unverified.
+`desktop/web/keyboard.html` + `desktop/src/keyboard.ts` is the app-owned
+floating keyboard for typing into other Windows apps. It is opened from the
+main toolbar **Keyboard** button, the floating bar's keyboard button, or the
+tray item **Lekhok Keyboard**; the backend lazily creates the
+`lekhok-keyboard` Tauri window and exposes it with `WS_EX_NOACTIVATE`,
+`WS_EX_TOOLWINDOW` and raw `ShowWindow(SW_SHOWNOACTIVATE)`. The window is
+always-on-top, taskbar-free, draggable and shows a local compose preview with
+**English**, **Avro**, **UniBijoy** and optional **UniBijoy Old** selectors.
+
+The keyboard has no second layout engine: it calls the same Tauri commands as
+the editor (`desktop_transliterate`, `desktop_bengali_render`,
+`desktop_bengali_layout`) which wrap the shared Rust `translit.rs`, `layout.rs`
+and `layout::old` modules. English sends each key immediately; Avro accumulates
+a Latin word and UniBijoy accumulates physical `(key, shift, altgr)` strokes;
+on space, punctuation or Enter/Tab the rendered Bengali text plus delimiter is
+sent to the focused app through explicit `SendInput` calls. The window never
+activates, never walks under Lekhok's own windows, and returns a clear status
+message instead of stealing focus if Lekhok itself is in front. Backspace edits
+the local compose buffer until empty, then sends a real Backspace.
+
+Before every insertion the backend runs the same privacy gates as Write
+anywhere: policy-blocked app names, per-app opt-outs in Settings,
+password/payment/secret/blocked UIA fields, blocked site roles and confirmed
+read-only surfaces are refused. Nothing is logged, learned or sent to a model;
+the preview buffer clears whenever the keyboard hides, and incognito mode is
+surfaced as a reminder. Shift, AltGr, Space, Enter, Tab and Backspace are
+keyboard-accessible with visible focus rings and theme tokens for all six
+themes.
+
+No TSF component, Windows system keyboard layout, `regsvr32`, HKLM/HKCU TSF
+registration, language-list edit, global keyboard hook or administrator
+privilege is involved. `windows-ime/` stays as optional legacy developer
+tooling only and is not staged or bundled: `scripts/verify-tsf-bundle.ps1`
+fails a build that contains any `tsf-payload`, `lekhok_ime.dll`, `ime-hooks.nsh`,
+NSIS hook or `regsvr32` reference. Existing users can remove old per-user
+Lekhok input tips and HKCU TSF flags with the non-elevated
+`windows-ime/scripts/remove-user-profiles.ps1`; leftover HKLM registration is
+inert and optional manual administrator cleanup.
 
 ### Android
 

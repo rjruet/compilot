@@ -1,9 +1,9 @@
 # Gate 1: run inside Windows Sandbox as the logged-in user.
-# Installs the bundled TSF payload, records registration state and the installer
-# log, uninstalls, and verifies cleanup. This version is unattended: it does not
-# open an editor or wait for a human, so it always reaches cleanup.
+# Verifies the admin-free installer: no TSF payload, hooks, registration or
+# elevation, and no language-list changes. This version is unattended: it never
+# opens an editor or waits for a human, so it always reaches cleanup.
 #
-# UI input checks (Notepad/Gmail/Word) are a separate host/VM gate.
+# UI input checks (Notepad/Chrome/editor) are a separate host/VM gate.
 $ErrorActionPreference = "Stop"
 
 $installer = Get-ChildItem "C:\Gate1\installer" -Filter *.exe | Select-Object -First 1
@@ -17,6 +17,7 @@ Start-Transcript -Path $transcript -Force | Out-Null
 $clsid = "{6F3B0A52-7E4C-4A57-9E3B-2D7C1A9F4B61}"
 $avro = "{9C2E4D71-3B5A-4F08-A6D2-8E1B7C5F0A93}"
 $unibijoy = "{B47D2E19-6A83-4C05-9F1D-3E8A5C7B2D64}"
+$english = "{D5A7C2E1-4B96-4F38-8A1D-7C3E9B5F2A64}"
 $appDir = Join-Path $env:LOCALAPPDATA "Lekhok"
 $payload = Join-Path $appDir "tsf-payload"
 $installedDll = Join-Path $env:LOCALAPPDATA "Lekhok\IME\lekhok_ime.dll"
@@ -85,25 +86,26 @@ try {
 
     Write-Host "Installing..."
     try {
-        $install = Start-Process -FilePath $installer.FullName -ArgumentList "/S" -Verb RunAs -Wait -PassThru
+        $install = Start-Process -FilePath $installer.FullName -ArgumentList "/S" -Wait -PassThru
         $report.installExitCode = $install.ExitCode
         Start-Sleep -Seconds 4
-        Check "installer exited 0" ($install.ExitCode -eq 0) "exit=$($install.ExitCode)"
+        Check "installer exited 0 without elevation" ($install.ExitCode -eq 0) "exit=$($install.ExitCode)"
     } catch {
         $report.installError = $_.Exception.Message
-        Check "installer ran" $false $_.Exception.Message
+        Check "installer ran without elevation" $false $_.Exception.Message
     }
 
-    Check "payload staged" (Test-Path (Join-Path $payload "lekhok_ime.dll")) $payload
-    Check "IME DLL copied" (Test-Path $installedDll) $installedDll
-    Check "HKLM InProcServer32" (Test-Path $inproc) $inproc
-    Check "HKLM TSF TIP" (Test-Path $tip) $tip
-    Check "HKCU Avro flag" (Test-Path $avroFlag) $avroFlag
-    Check "HKCU UniBijoy flag" (Test-Path $uniFlag) $uniFlag
+    Check "no tsf-payload staged" (-not (Test-Path (Join-Path $payload "lekhok_ime.dll"))) $payload
+    Check "no IME DLL copied" (-not (Test-Path $installedDll)) $installedDll
+    Check "no HKLM InProcServer32 added" (-not (Test-Path $inproc)) $inproc
+    Check "no HKLM TSF TIP added" (-not (Test-Path $tip)) $tip
+    Check "no HKCU Avro flag added" (-not (Test-Path $avroFlag)) $avroFlag
+    Check "no HKCU UniBijoy flag added" (-not (Test-Path $uniFlag)) $uniFlag
 
     $tips = @((Get-WinUserLanguageList).InputMethodTips)
-    Check "Avro input tip" ($tips -contains "0409:$clsid$avro") "tips=$($tips.Count)"
-    Check "UniBijoy input tip" ($tips -contains "0409:$clsid$unibijoy") "tips=$($tips.Count)"
+    foreach ($profile in @($avro, $unibijoy, $english)) {
+        Check "no Lekhok input tip $profile" (-not ($tips -contains "0409:$clsid$profile")) "tips=$($tips.Count)"
+    }
 
     $installLog = Join-Path $appDir "IME\install.log"
     if (Test-Path $installLog) {
@@ -137,13 +139,14 @@ finally {
 
     Start-Sleep -Seconds 2
     $tipsAfter = @((Get-WinUserLanguageList).InputMethodTips)
-    Check "HKLM InProcServer32 removed" (-not (Test-Path $inproc)) $inproc
-    Check "HKLM TSF TIP removed" (-not (Test-Path $tip)) $tip
-    Check "HKCU Avro flag removed" (-not (Test-Path $avroFlag)) $avroFlag
-    Check "HKCU UniBijoy flag removed" (-not (Test-Path $uniFlag)) $uniFlag
-    Check "Avro input tip removed" (-not ($tipsAfter -contains "0409:$clsid$avro")) "tips=$($tipsAfter.Count)"
-    Check "UniBijoy input tip removed" (-not ($tipsAfter -contains "0409:$clsid$unibijoy")) "tips=$($tipsAfter.Count)"
-    Check "IME directory removed" (-not (Test-Path (Join-Path $env:LOCALAPPDATA "Lekhok\IME"))) "IME dir"
+    Check "no HKLM InProcServer32 left" (-not (Test-Path $inproc)) $inproc
+    Check "no HKLM TSF TIP left" (-not (Test-Path $tip)) $tip
+    Check "no HKCU Avro flag left" (-not (Test-Path $avroFlag)) $avroFlag
+    Check "no HKCU UniBijoy flag left" (-not (Test-Path $uniFlag)) $uniFlag
+    foreach ($profile in @($avro, $unibijoy, $english)) {
+        Check "no leftover Lekhok input tip $profile" (-not ($tipsAfter -contains "0409:$clsid$profile")) "tips=$($tipsAfter.Count)"
+    }
+    Check "no IME directory left" (-not (Test-Path (Join-Path $env:LOCALAPPDATA "Lekhok\IME"))) "IME dir"
 
     $report.checks = $checks
     $report.passed = (-not $report.Contains("error")) -and

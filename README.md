@@ -21,15 +21,15 @@ rewriting is a separate, explicit action using **your own API key**.
 | `core/` — Rust prediction engine (Layer A) | ✅ 189 tests passing (157 without the AI feature), 2 live network tests ignored |
 | `desktop/` — Tauri v2 Windows app (editor, suggestions, ghost text keys, stats, learning, BYOK AI, local model packs, caret AI icon, DPAPI profile + encrypted backup/Drive sync) | ✅ Debug exe and NSIS installer build |
 | `android/` — native IME, EN QWERTY + বাংলা direct/phonetic, ghost line + Tab, Rust core via UniFFI | ✅ Debug APK builds |
-| Windows TSF IME — Avro phonetic, Bijoy Classic Unicode, English suggestions | ✅ Developer preview; Notepad smoke checks pass |
+| Lekhok Keyboard — app-owned English, Avro, UniBijoy, UniBijoy Old | ✅ Non-activating floating keyboard; no TSF, system layout, admin or UAC; live checks in Notepad, Chrome and test hosts (no workflow Verified) |
 | Optional AI layer (OpenCode Zen/Go, other BYOK endpoints, verified local packs) | ✅ Desktop only; authenticated OpenCode inference awaiting a user-key live check |
 
 ## Use cases — Windows desktop app
 
 This section lists the **20 primary user-facing use cases** of the current
 Windows desktop app. Related settings and actions are grouped into one use
-case. Android IME and Windows TSF IME are separate input surfaces and are not
-counted here.
+case. Android IME is a separate input surface and is not counted here; the
+app-owned Lekhok Keyboard is part of the desktop app's external typing story.
 
 | Group | Use cases | Count |
 |---|---|---:|
@@ -488,7 +488,8 @@ flowchart LR
 2. Drag the bar by its toolbar/footer handle.
 3. Use the language pill to switch Auto / English / বাংলা with Avro, UniBijoy or UniBijoy Old.
 4. The bar shows context/privacy state and voice status; it has no text field of its own.
-5. Press the hide/power button to hide to tray, or right-click the tray icon for more actions.
+5. The keyboard button on the bar opens **Lekhok Keyboard** for direct typing in other apps.
+6. Press the hide/power button to hide to tray, or right-click the tray icon for more actions.
 
 ```mermaid
 flowchart LR
@@ -585,7 +586,7 @@ flowchart LR
 
 - **Not counted separately:** theme, startup, shortcuts, proxy, app tones, context preview, diagnostics and forgetting words are part of the 20 workflows above.
 - **Not active in the current UI:** the backend `desktop_insert_text` command exists, but the current frontend has no trigger for “send editor text to another app”; the footer mention of `Ctrl+Enter` is stale. It is not counted as an active use case.
-- **Separate products:** Android IME and Windows TSF IME have their own use-case lists.
+- **Separate products:** Android IME is its own product; legacy `windows-ime/` TSF tooling is developer-only, not bundled and not installed by Lekhok.
 
 ### Public builds
 
@@ -633,10 +634,23 @@ repository:
     independent vowels. Pre-base vowels, conjuncts, reph/phalas and Backspace
     recomposition use the same pure Rust composer.
 
-  All run entirely on-device. For direct system-wide input, install/select the
-  matching **Lekhok Bengali** TSF profile; the TSF profile is sign-first
-  UniBijoy. The *Write anywhere* fallback still converts a finished Latin word
-  with **Tab to fix**; transliteration is never drawn at the caret.
+  All run entirely on-device. For direct typing in other apps, open the
+  app-owned **Lekhok Keyboard** from the main toolbar, the floating bar, or the
+  tray menu. It is a non-activating always-on-top window with **English**,
+  **Avro**, **UniBijoy**, and optional **UniBijoy Old** (with its AltGr layer)
+  selectors and a local compose preview. English sends each key directly; Avro
+  and UniBijoy render the word through the same shared Rust tables and commit
+  the Bengali text plus delimiter to the focused app through explicit
+  `SendInput`, so focus stays in Notepad/Chrome and no permanent global hook is
+  installed. It logs and learns nothing, clears its preview on close, and
+  refuses policy-blocked apps, per-app opt-outs, password/payment/secret or
+  blocked fields, sensitive site roles, and read-only surfaces. No Windows
+  system keyboard layout, TSF registration, administrator rights, or UAC is
+  needed. Existing legacy TSF users can remove old per-user input tips and HKCU
+  flags without elevation using `windows-ime/scripts/remove-user-profiles.ps1`;
+  leftover HKLM registration is inert and optional manual admin cleanup. The
+  *Write anywhere* fallback still converts a finished Latin word with **Tab to
+  fix**; transliteration is never drawn at the caret.
 - **Autocomplete like typeahead:** the ghost sentence can wrap onto up to three
   lines across the screen. `Tab` accepts the whole suggestion, `→` accepts just
   the next word (so a long quote can be taken a word at a time), `Alt+→` cycles
@@ -959,9 +973,9 @@ repository:
 ### Floating bar — the system-wide soft keyboard
 
 - **Ctrl+Alt+K** toggles a compact, always-on-top control strip from anywhere. It
-  has no text field of its own: it carries the mic, the language pill and the
-  power/status button, and the writing happens in the app behind it. Settings and
-  the full editor stay in the tray menu.
+  has no text field of its own: it carries the mic, the language pill, the
+  keyboard button and the power/status button, and the writing happens in the app
+  behind it. Settings and the full editor stay in the tray menu.
 - Drag it by the empty toolbar area. It is not in the taskbar and remembers the app
   that was in front when it opened.
 - The mic dictates on this PC (see **Voice writing** below). The language pill
@@ -974,7 +988,8 @@ repository:
   its drag grip, not a chip that takes bar space. The footer appears only while
   the microphone has a status to show.
 - Close hides to the system tray. Tray right-click menu: Show Lekhok, Floating
-  bar, Settings, Show details, Pause / Resume suggestions, Quit. Optional
+  bar, Lekhok Keyboard, Settings, Show details, Pause / Resume suggestions,
+  Quit. Optional
   **Start with Windows** registers a quoted executable path with `--minimized`,
   launches hidden in the tray, reports Startup Apps-disabled/missing status and
   offers **Repair startup**.
@@ -1223,8 +1238,8 @@ compilot/
 ├─ core/                  Rust engine + BYOK AI layer (shared logic)
 ├─ desktop/               Tauri v2 desktop shell (TypeScript UI in web/)
 │  ├─ caret-icon/         Native caret-adjacent AI icon
-│  └─ src-tauri/resources/ Pinned llama.cpp runtime + TSF payload staging
-├─ windows-ime/           Windows TSF Avro, Bijoy Classic Unicode, English suggestions
+│  └─ src-tauri/resources/ Pinned llama.cpp runtime
+├─ windows-ime/           Legacy Windows TSF developer tooling (not bundled)
 ├─ android/               Native Android IME (Kotlin, no runtime deps)
 ├─ web/                   Original prototype assets
 ├─ docs/                  Policy, architecture, scope, environment, key handling
@@ -1257,9 +1272,10 @@ $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 npx tauri build
 ```
 
-Installer output: `desktop/src-tauri/target/release/bundle/nsis/Lekhok_0.1.1_x64-setup.exe`.
-It bundles the TSF payload and the pinned x64 llama.cpp runtime. The release
-executable is `desktop/src-tauri/target/release/lekhok-desktop.exe`.
+Installer output: `desktop/src-tauri/target/release/bundle/nsis/Lekhok_<version>_x64-setup.exe`.
+It bundles the pinned x64 llama.cpp runtime and no TSF payload, installer hooks,
+system keyboard layouts, or elevation step. The release executable is
+`desktop/src-tauri/target/release/lekhok-desktop.exe`.
 
 ### Android
 

@@ -36,8 +36,8 @@ signatures or live authenticated BYOK inference, and leaves the v0.2 gate unmet.
 |---|---|---|
 | iOS network model | Local-only keyboard extension; `RequestsOpenAccess` off; no cross-app context or mic | Bengali plan’s “cloud/BYOK first” iOS strategy |
 | macOS input path | InputMethodKit IME first; Accessibility overlay second | Bengali plan’s `AXUIElement` + `CGEvent`-only path |
-| Windows input path | TSF/IME primary; UIA + `SendInput` fallback | Low-level hook as the primary path |
-| Windows Bengali behavior | Sign-first Bijoy Classic (`unibijoy`), historical UniBijoy Old (`unibijoy_old`, AltGr) and Avro in the desktop/floating bar; the existing TSF GUID stays sign-first | A new profile identity or the older Latin-then-`Tab` offer as the direct keyboard |
+| Windows input path | App-owned non-activating **Lekhok Keyboard** (Option B) for explicit direct typing with English, Avro, UniBijoy and optional UniBijoy Old; UIA + `SendInput` Write anywhere remains the inline suggestion overlay; legacy TSF tooling is developer-only and not bundled/installed | System TSF/IME install, UAC, language-list edits, global keyboard hook or admin dependency |
+| Windows Bengali behavior | Sign-first UniBijoy, historical UniBijoy Old (`unibijoy_old`, AltGr) and Avro share the pure Rust tables between editor and app-owned keyboard; legacy `windows-ime/` keeps the old sign-first board for developer reference only | A new profile identity or the older Latin-then-`Tab` offer as the direct keyboard |
 | Windows AI provider | One OpenCode provider with Zen/Go lanes, separate URLs/models, and one shared key | Two providers, split keys, or a cloud autocomplete path |
 | Windows local model | `.lekhokmodel` parity with Android; bundled llama.cpp `v1.0.0` (`b1b770d`) x64 for explicit actions | Desktop-only pack format, cloud-only assistance, or inference on the keystroke path |
 | Caret AI access | Native non-activating overlay adjacent to the caret | A focus-taking webview popup or mouse-following window |
@@ -74,12 +74,12 @@ From `verdict-1.md`:
 
 The checkout is now a Git repository on GitHub (`rjruet/compilot`), with:
 
-- `.github/workflows/ci.yml` — core, bench, desktop, Windows TSF IME, FFI, Android, installer.
-- `.github/workflows/release.yml` — tagged/manual release path.
+- `.github/workflows/ci.yml` — core, bench, desktop, legacy Windows TSF tooling (not bundled), FFI, Android, installer, and the admin-free Windows bundle check.
+- `.github/workflows/release.yml` — tagged/manual release path with the same TSF-absence bundle check.
 - `core/` — Rust prediction engine.
 - `core-ffi/` — UniFFI bridge, already used by Android.
-- `desktop/` — Tauri Windows app, UIA assist path, native caret AI overlay, and `.lekhokmodel`/llama.cpp x64 runtime.
-- `windows-ime/` — real TSF text service with Avro, Bijoy Classic Unicode (`unibijoy`), and English suggestion profiles.
+- `desktop/` — Tauri Windows app, app-owned Lekhok Keyboard, UIA assist path, native caret AI overlay, and `.lekhokmodel`/llama.cpp x64 runtime.
+- `windows-ime/` — legacy TSF developer tooling only; not staged, bundled or installed. Optional non-elevated cleanup for old per-user tips is `windows-ime/scripts/remove-user-profiles.ps1`.
 - `android/` — native Android IME using the Rust core through UniFFI; suggestions fail closed if the native library cannot load.
 - `bench/` — offline accuracy/latency harness with CI gate.
 
@@ -144,7 +144,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 | 2 - Neural tier | **Partial (runtime)** | Model lifecycle and shadow linear Tier 1 exist; Windows x64 and Android `.lekhokmodel`/llama.cpp runtimes pass real inference smoke (Windows 184.68 s). Curated catalog, verified download, streaming, cancellation, 4K context, KV prefix reuse, opt-in window context, bundled/measured Vulkan runtime, cache reuse, persisted local-source selection with active-pack controls, weights+headroom pre-load RAM guard, per-app tone, session metrics and a non-activating caret action menu exist. The Intel UHD 630 Vulkan path is slower than CPU (warm first token 88 vs 62 ms; 11.6 vs 16.0 tok/s); no discrete-GPU result, clipboard fallback, trained prediction lift, publisher signature, quality corpus, UI/resource proof, or ARM64 device result. Peak RSS is measured: 1,125 MB CPU / 1,679 MB Vulkan loaded, 8 MB / 243 MB retained after unload; the 250 MB Tier 1 ceiling is not met. |
 | 3 — Multilingual | **Partial** | 20 language packs, sentence-level LID, romanized-Bengali floor, synthetic per-language slices, and focused Bijoy Classic Unicode TSF composition exist; no licensed per-language corpora, neural LID, full code-switch ranking, or broad direct-input host proof. |
 | 4 — Grammar/style | **Partial** | Rule grammar/spellfix plus style profiles, snippets, and undo groups exist; no GEC model or acceptance A/B |
-| 5 — Windows excellence | **Partial** | TSF payload mismatch repaired; Bijoy Classic Unicode Notepad checks and caret AI icon checks pass; English profile code is present. No Verified workflow, live English candidate UI, clean-profile install, publisher signature, or complete Word/Gmail/32-bit/elevated/secure-desktop proof. |
+| 5 — Windows excellence | **Partial** | App-owned non-activating Lekhok Keyboard (English, Avro, UniBijoy, optional UniBijoy Old with AltGr) replaces the bundled TSF path: no TSF payload/hooks/registration/UAC/admin/system layout; shared Rust engine, live checks in Notepad, Chrome, WinForms read-only/password/blocked-app hosts, no-log/no-learning and privacy gates; TSF removed from installer and build; optional non-elevated legacy user cleanup added. No Verified workflow, clean-profile installer proof, publisher signature, or complete Word/Gmail/32-bit/elevated/secure-desktop proof. |
 | 6 — macOS/Linux | **Scaffold only** | InputMethodKit and IBus source scaffolds exist; neither is built or tested |
 | 7 — iOS | **Scaffold only** | Keyboard-extension source + local-only Info.plist exist; not built or tested |
 | 8 — Scale/assurance | **Partial** | `cargo deny check` PASS on five manifests; SBOM review PASS (781 components); automated WCAG contrast PASS (87 pairs); reproducible build PASS (`lekhok_ime.dll` byte-identical). Still open: manual WCAG 2.2 AA audit, 80+ languages, and cross-platform release engineering |
@@ -229,7 +229,7 @@ The gap between the seed and held-out splits is the central quality problem Phas
 
 **Differentiated today**
 
-- EN–BN bilingual core plus a real Windows TSF Bengali IME; Bijoy Classic Unicode passes focused Notepad checks, with the broader host matrix still open.
+- EN–BN bilingual core plus the app-owned non-activating **Lekhok Keyboard** (English, Avro, UniBijoy, optional UniBijoy Old) with shared Rust layout engine, explicit privacy gates and no admin/TSF dependency; live explicit typing checks pass in Notepad and Chrome plus WinForms read-only/password/blocked-app hosts, with clean-profile installer and broader host matrix still open.
 - Offline Android IME with no `INTERNET` permission.
 - Deterministic Tier 0 latency; no model needed for the floor.
 - Exact span-scoped corrections and suffix-safe mid-line acceptance.
@@ -466,14 +466,12 @@ Build:
 
 ### Phase 5 — Windows excellence (verdict weeks 22–32)
 
-**Status: Partial — the TSF artifact mismatch is repaired; Bijoy Classic Unicode passes focused Notepad checks and the native caret AI icon passes live Notepad checks. English profile code is present, but live candidate UI, a clean-profile install, publisher signatures, broad host coverage, and all three Verified workflows remain open.**
+**Status: Partial — the app-owned non-activating Lekhok Keyboard now provides direct English, Avro, UniBijoy and optional UniBijoy Old typing into other apps without TSF/register/language-list/UAC/admin, with live checks passing and privacy/read-only/blocked-app gates verified; the TSF payload, hooks and staging are removed from the installer/build and CI/release assert absence. A clean-profile installer proof, publisher signature, broad host matrix and all three Verified workflows remain open.**
 
 Already present:
 
-- Windows TSF text service with Avro and sign-first Bijoy Classic Unicode. Persisted `unibijoy` selects the fixed sign-first behavior without changing the existing TSF GUID; the desktop/floating bar adds historical UniBijoy Old with AltGr.
-- Focused live Notepad checks pass for **কি, কো, আ, ক্ত**, including pre-base vowels, `g` conversion, conjuncts/reph/phalas, exact Backspace, and no AltGr. Avro and English passthrough still pass.
-- TSF artifact repair: installed/staged release DLL SHA-256 `A7928D76D0C5ACF4A8F5E02CF059A36384756FEBC9D545C5BA66DCAC4A0D542D`; English profile code is present; `status.ps1` reports the corrected state; the bundle verifier now fails on a stale payload.
-- Host NSIS install/reinstall/uninstall history: `/S` exit 0 and profile/tip registration/removal, with the loaded-DLL folder caveat. This is not a clean-profile install result.
+- App-owned non-activating **Lekhok Keyboard** (`desktop/web/keyboard.html`, `desktop/src/keyboard.ts`) with **English**, **Avro**, **UniBijoy** and optional **UniBijoy Old** (AltGr) layouts, local compose preview, Shift/AltGr/Space/Enter/Tab/Backspace, shared Rust commands (`desktop_transliterate`, `desktop_bengali_render`, `desktop_bengali_layout`) wrapping `translit.rs`/`layout.rs`/`layout::old`, explicit `SendInput`, no global hook, no text logging/learning, preview cleared on hide, six theme tokens and focus-visible controls. Live checks pass in Notepad, Chrome, WinForms normal/read-only/password hosts and a policy-blocked app-name host; per-app disabled gate tested and settings restored with matching SHA-256; real mouse clicks keep focus in the target app.
+- Legacy Windows TSF tooling remains in `windows-ime/` for developer reference only; `tauri.conf.json`, NSIS scripts and CI/release exclude all TSF payload/hooks/staging. `scripts/verify-tsf-bundle.ps1` now asserts absence; `windows-ime/scripts/remove-user-profiles.ps1` removes old per-user input tips and HKCU TSF flags without elevation, with optional HKLM residue left to manual admin cleanup. Historical focused Notepad checks and legacy TSF test coverage remain recorded below as history, not as the current product input path.
 - Earlier supplemental WPS Office 64-bit and Chrome contenteditable checks converted `jd` → কি. Gmail and Microsoft Word remain unverified.
 - UIA assist path with caret reading, suffix preservation, app identity, per-app switches, and a floating bar.
 - Native non-activating caret-adjacent AI icon: 22 unit tests (including the 8 px drag threshold) and the native window contract pass; live Notepad visibility, focus, and click pass. The full app matrix and sensitive-field UI check remain open.
@@ -486,15 +484,15 @@ Already present:
 - Restrictive CSP in `tauri.conf.json` (replacing `null`); runtime verification pending.
 - Solid palette and no gradients.
 - `record_paint` / `paint_metrics` Tauri commands plus a webview caller that samples 1 in 8 keystroke-driven paints after `requestAnimationFrame`; a real editor trace is checked in (p95 33.7 ms), while external UIA/native traces are still missing.
-- TSF installer bundle: `scripts/stage-windows-ime.ps1` stages the release DLL and scripts into `tsf-payload`; `windows/ime-hooks.nsh` registers on post-install and unregisters on pre-uninstall. The current staged payload is hash-checked; a signed installer and clean-profile proof are still missing.
-- English suggestion profile and candidate UI: `GUID_PROFILE_ENGLISH` registers under en-US; the service publishes an `ITfCandidateListUIElement` and shows a caret-anchored tooltip fallback; Tab accepts, Esc dismisses, Backspace edits the context, and `ReplaceSession` replaces the typed prefix via `replace_chars`. TSF suite 23 passed; live Notepad/Chrome UI remains unverified, so the Windows English workflow is not Verified.
+- TSF removal from packaging (2027-01-01): `desktop/src-tauri/tauri.conf.json` has no `tsf-payload/*` resource glob, no `stage-windows-ime.ps1` build step and no NSIS `installerHooks`; `desktop/src-tauri/windows/ime-hooks.nsh` and the staged payload placeholder were deleted. `scripts/verify-tsf-bundle.ps1` fails if any TSF payload/hook/`regsvr32` remains; CI/release step names reflect the absence check; `scripts/stage-windows-ime.ps1` is manual legacy-only into `windows-ime/target/legacy-payload`. The legacy DLL still builds for developer tests (23 passed), but it is not product input.
+- Legacy TSF English suggestion profile history remains in `windows-ime/` for developer reference only; no current installer registration, promotion, or live product claim is made.
 
 Build / verify next:
 
-- Keep TSF/IME as the primary path and UIA + `SendInput` as the prediction fallback; extend direct-input proof to 64-bit Word, Gmail/Chrome, 32-bit hosts, elevated windows, and the secure desktop.
+- Keep the app-owned non-activating **Lekhok Keyboard** as the direct external-input path and UIA + `SendInput` as the prediction fallback; extend live keyboard proof to Word/Gmail, 32-bit hosts, elevated windows, and the secure desktop.
 - Pixel-matched ghost text in the target app’s font, with mid-line acceptance.
-- Clean-profile install/uninstall/rollback test for the bundled TSF profiles.
-- Live-verify the implemented TSF English candidate list and tooltip fallback.
+- Clean-profile admin-free installer install/uninstall/rollback proof (no TSF payload/hooks/registration, no UAC), plus optional legacy cleanup script dry-run evidence on a profile that still has old tips.
+- Live-verify remaining host matrix and confirm all six themes/contrast for the keyboard window beyond the current CDP style checks.
 - Complete the caret AI icon app matrix and sensitive-field UI check.
 - Per-site rules beyond Gmail; tray, autostart, pause, and floating-bar parity.
 - Signed installer, install/uninstall/rollback tests.
@@ -992,10 +990,10 @@ Manual workflow checks (record pass/fail, Windows/app/browser versions, and note
 
 ## 11. Immediate next actions
 
-1. **Verify the TSF bundle on a clean Windows profile:** install the current NSIS build, confirm Avro, Bijoy Classic Unicode, and English profiles register, run the codepoint/English checks, then uninstall and confirm removal. Run `scripts/verify-tsf-bundle.ps1` before each installer build; the stale-payload check now fails closed, but clean-profile proof is still missing.
-2. **Verify the three assist workflows:** Notepad, Gmail/Chrome, and Word; record versions and all ten checks. Focused Notepad TSF and caret-icon passes do not make W1 Verified.
-3. **Complete the direct-Bengali host matrix:** 64-bit Word, Gmail/Chrome, 32-bit hosts, elevated windows, and the secure desktop for Bijoy Classic Unicode and Avro.
-4. **Live-verify TSF English suggestions:** candidate list/tooltip, Tab/Esc/Backspace, and prefix replacement in Notepad and Chrome.
+1. **Verify the admin-free Windows bundle on a clean profile:** build the current NSIS installer, run `scripts/verify-tsf-bundle.ps1` (must PASS with no TSF payload/hooks/`regsvr32`), install/uninstall without elevation, confirm no TSF/language-list changes, then run the optional non-elevated `windows-ime/scripts/remove-user-profiles.ps1 -DryRun` on a legacy profile; clean-profile proof is still missing.
+2. **Verify the three assist workflows:** Notepad, Gmail/Chrome, and Word; record versions and all ten checks. Focused Notepad and caret-icon passes do not make W1 Verified.
+3. **Complete the direct-input host matrix:** extend Lekhok Keyboard live proof to 64-bit Word, Gmail/Chrome, 32-bit hosts, elevated windows, and the secure desktop for English, Avro, UniBijoy and UniBijoy Old; keep the read-only/sensitive/disabled-app gates tested.
+4. **Keep legacy TSF out of the product:** do not re-add staging, hooks, payload resources or registration to builds; keep the verifier's TSF-absence check green and the legacy scripts manual-only.
 5. **Complete the caret AI icon matrix:** visibility/focus/click across the supported apps and explicit suppression in sensitive fields.
 6. **Verify authenticated BYOK with a user-supplied key:** exercise both OpenCode Zen and Go request paths. Public catalog discovery (108/37 models) is not authenticated inference evidence.
 7. ~~**Run the Android full-corpus test** (`FullCorpusInstrumentedTest`) on the remaining four device classes.~~ **Done 2026-12-04:** 1/1 passed on API 26, API 30, API 34 phone, API 34 tablet, and API 34 low-RAM (990 MB), after rebuilding the stale `.so` files and bindings; LDPlayer Android 9 already passed 5/5.
@@ -1017,12 +1015,12 @@ mandatory at its gate.
 
 | Need | Why | Blocking? |
 |---|---|---|
-| Clean Windows VM with a snapshot, or permission to uninstall the existing TSF IME | TSF registration is machine-wide (`HKLM`); a new user profile alone is not a clean install | Yes |
-| Admin/UAC access in that environment | `regsvr32` registration needs elevation | Yes |
+| Clean Windows VM with a snapshot, or a clean user profile | Verify the admin-free installer leaves no TSF payload/hooks/registration or language-list edits | Yes |
+| Admin/UAC access in that environment | Not required for the current installer or cleanup script; only optional removal of legacy HKLM residue needs elevation | No |
 | Chrome + a Gmail account | Gmail compose-body workflow | Yes for the Gmail row |
 | Desktop Microsoft Word | Word workflow; Word Online is not equivalent for UIA | Yes for the Word row |
 | Notepad | Built into Windows | No |
-| Sign out/in or reboot | Verify profiles survive and appear in Win+Space | Yes for persistence |
+| Sign out/in or reboot | Verify the admin-free app keyboard/tray state survives and Windows language lists stay untouched | Yes for persistence |
 | Evidence capture | Windows/app/browser versions, pass/fail, screenshots, installer hash | Recommended |
 
 Signing certificates are **not** required for Gate 1; an unsigned preview
@@ -1046,7 +1044,7 @@ installer is sufficient.
 
 | Gate | Required before | Full-proof scope |
 |---|---|---|
-| **1 — Current batch** | Any commit of the Windows input/packaging changes | TSF install → UAC registration → Avro/Bijoy/English profiles → uninstall; Notepad/Gmail/Word ten checks; password, disabled-app, stale-offer, suffix, `Esc`, `Ctrl+Z`, themes; core/mobile/desktop/IME/caret/FFI/npm/bench counts; evidence recorded |
+| **1 — Current batch** | Any commit of the Windows input/packaging changes | Admin-free NSIS install/uninstall with no TSF payload/hooks/registration/UAC/system layout or language-list edits; Lekhok Keyboard live checks (English/Avro/UniBijoy/UniBijoy Old, preview/Backspace/Space/Enter/Tab, non-activating SendInput, Notepad/Chrome/test hosts, read-only/password/blocked-app/disabled-app gates, no logging/learning); Notepad/Gmail/Word ten checks; password, disabled-app, stale-offer, suffix, `Esc`, `Ctrl+Z`, themes; core/mobile/desktop/IME/caret/FFI/npm/bench counts; evidence recorded |
 | **2 — Next preview** | Publishing a preview | Clean install/uninstall, Android 175+50 corpus on API 26/30/34 phone, 34 tablet, 34 low-RAM; SHA-256; launch; rollback to v0.1.1; no-network check; unsigned/debug labels; hosted CI green |
 | **3 — Stable** | Any stable release | Three workflows **Verified**; Authenticode + Android keystore exercised; `RELEASE_REPO_TOKEN`; privacy/support/changelog current; rollback; no open P0; crash-free/ANR and accessibility baseline |
 | **4 — Phase exit** | Closing each phase | Phase 0 licensed corpora + real paint/battery; Phase 1 device parity; Phase 2 real model + ablation + latency/memory/battery + rollback + publisher signatures; Phase 3 licensed language data + LID/spelling gates; Phase 4 GEC + false-fix budget + A/B; Phase 5 Verified workflows + pixel ghost + live TSF English + signed installer; Phase 6 macOS/Linux builds and platform tests; Phase 7 iOS matrix + no-network proof; Phase 8 `cargo-deny` + SBOM + WCAG 2.2 AA + 80+ languages + reproducible builds; Phase 9 external blind A/B + reproducible scorecard |
@@ -1054,11 +1052,11 @@ installer is sufficient.
 
 ### Clean-profile truth
 
-TSF registration is machine-wide. A new Windows user only tests the per-user
-input list and HKCU flags. A true clean install requires a VM snapshot with no
-Lekhok TSF registration, or uninstalling the existing TSF IME and restoring it
-afterward. The current development machine has the separate TSF IME installed,
-so it cannot prove a clean install as-is.
+The current installer writes no machine-wide TSF registration and no per-user
+input tips. A clean install still requires a VM snapshot or clean Windows user
+profile with no legacy Lekhok TSF residue; the development machine has legacy
+TSF history, so its current-user cleanup and a fresh-profile installer proof
+remain required before claiming clean-profile verification.
 
 ### Hosted-CI truth
 
@@ -1069,16 +1067,15 @@ widened.
 
 ### Recommended Gate 1 sequence
 
-1. Create and snapshot a clean Windows VM.
-2. Install the current unsigned NSIS preview.
-3. Approve UAC once; verify Avro, Bijoy Classic Unicode, and English in Win+Space.
-4. Run the ten assist checks in Notepad, Gmail/Chrome, and Word, plus Bijoy codepoint/Backspace and live English candidate checks.
-5. Uninstall; verify profiles, HKCU flags, HKLM COM/TIP keys, and
-   `%LOCALAPPDATA%\Lekhok\IME`.
+1. Create and snapshot a clean Windows VM or clean profile.
+2. Install the current unsigned admin-free NSIS preview without elevation.
+3. Verify no TSF payload/IME directory/HKLM or HKCU TSF keys were added and the Windows language list is unchanged (no UAC prompt).
+4. Run the ten assist checks in Notepad, Gmail/Chrome, and Word, plus Lekhok Keyboard English/Avro/UniBijoy/UniBijoy Old live checks, read-only/password/blocked-app/disabled-app gates and optional `remove-user-profiles.ps1 -DryRun` on a legacy profile.
+5. Uninstall; verify no TSF payload/hooks/files remain and app data cleanup is as expected.
 6. Restore the snapshot.
 7. Record evidence, then commit/push and let CI run.
 
-Until step 6 is complete, the TSF bundle is **code-complete and payload-verified but not clean-profile compatibility-verified**.
+Until step 6 is complete, the admin-free bundle is **code-complete and verifier-checked but not clean-profile compatibility-verified**.
 
 ---
 
@@ -1308,4 +1305,5 @@ These are competitor gaps, but they are not in the verdict’s 12-month critical
 | 2026-12-31 | Setup Helper moved to top of Settings sidebar under Getting started (Partial) | Moved `#settingsOpenSetupHelper` out of General to the start of `#settingsNav` under a new `Getting started` heading (`#settingsGettingStartedGroup`) above General; button id/label/icon/open behavior unchanged; heading hides with button in `refreshSetupNav` and restores in `exitSetupUi` so Advanced → All settings has no orphan heading; settings search still hides the whole nav. Static test asserts sidebar order, exclusion from General and hide/restore; `desktop/web/main.js` regenerated from TS. Gate: desktop Rust 257/5 ignored; npm ci/build +131 tests (+1 setup-helper test); core 222/2 ignored; mobile 165; predict_bench 640/210/0 (p50 0.1471/p95 0.3162/mean 0.1426 ms); bench 10+1 + `--check` PASS (p50 0.004/p95 0.008/p99 0.016 ms; mismatch next 137); langpacks/ablation PASS; FFI 12/1+2; IME 23 + release DLL; caret-icon 25 (+2 ignored); fmt PASS six; verify-version 0.1.39-preview PASS; Android privacy/sync PASS + assembleDebug (JDK 21). Live on branch debug exe 29,756,928 bytes (22:32:27) with UIA checks; settings/AI config restored: normal Settings order Getting started < Setup helper < General < Appearance; clicking Setup helper opened Set up Lekhok; Advanced All settings had entry+heading missing/offscreen while General visible; after Skip reopening Settings restored both. Remaining: prior Setup Helper dictionary busy-lock/app-permission live limits; no compatibility row Verified; no version bump/tag/release. |
 | 2026-12-31 | Learned Data clean & correct button + self-learning hardening (Partial) | Added core `repair.rs` and `Engine::preview_learned_repair_with`/`apply_learned_repair` for dictionary-aware garbage cleanup, local grammar/spelling fixes, atomic apply, tombstones and queued-job invalidation; profile schema 4 adds `removed_phrases`/`removed_corrections` merged in backup/Drive sync. Desktop Settings -> Learned Data adds **Clean & correct learned data** with preview, Apply/Cancel, automatic backup and Restore last backup. Hardened: AI spelling sends only unresolved tokens (never surrounding line); accepted editor AI continuations are excluded from learning; Forget blocks correction-memory reinsertion; Pause/Incognito stop/pause learning and labels corrected; shared `PrivacyPolicy::is_learnable_text` gates core/FFI observe for Android; stale plaintext profile copy fixed; backups retain newest 3. Android core artifacts rebuilt/resynced (no FFI API change). Gate: desktop Rust **260 passed / 5 ignored**; npm ci+build+**135 tests** (+4 `learned-repair.test.mjs`, updated learning-spelling assertions); core `--all-targets` **230 passed / 2 ignored**; mobile `--no-default-features` **173 passed**; `predict_bench` 640/210/0 (p50 0.1555/p95 0.3783/mean 0.1822 ms); bench **10+1** + `--check` PASS (175 samples p50 0.004/p95 0.009/p99 0.018 ms; mismatch next 137); langpacks/ablation PASS; FFI 12/1+2; IME 23 + release DLL; caret-icon 25 (+2 ignored); fmt PASS six; verify-version 0.1.39-preview PASS; Android privacy/sync PASS + assembleDebug BUILD SUCCESSFUL (JDK 21, 35 up-to-date). Live Windows 11 x64 CDP check on debug exe 30,049,792 bytes (23:28:11), original profile backed up: Learned Data 35 words/30 phrases/33 corrections; Clean preview 60 changes/32 stale recency; Cancel left panel closed; Apply removed 32 words, 6 phrases, 0 corrections, fixed 3 phrases and 6 corrections -> 3 words/13 phrases/32 corrections; Restore returned 35/30/33; re-apply returned same cleaned counts, final 13 phrases include grammar/spelling fixes (`apply should work properly...`, `draft sentence...`, `their going`). Remaining limits: optional AI grammar pass, cross-device Clear-all propagation, Android plaintext profile/management UI, rename-word dependent n-gram warning, export/forgotten-list UI not yet implemented; no compatibility row Verified; no version bump/tag/release. |
 | 2026-12-31 | Theme-consistent buttons, search fields, textareas, selects and shortcut workspace (Partial) | Fixed themed controls across the desktop main window: Learned Data Clean & correct / Apply buttons now use `ghost primary` and shared button geometry; shared field CSS covers `input[type="search"]` and `textarea` with theme tokens; themed search clear buttons wired for Learned Data/shortcut search and native search cancel hidden; `.bar-select` fixed colors scoped to `body[data-window="bar"]` using bar input tokens so Settings selects follow all six themes; shortcut workspace undefined vars replaced (`--border`→`--line`, `--ink`→`--text`, `--warn`→`--amber`, `--surface-strong`→`--surface`). Added `theme-coverage.test.mjs` (6 tests) guarding var fallbacks/token parity/control selectors/button base/bar scope/clear wiring; generated `main.js` rebuilt. Gate: desktop Rust 260/5 ignored; npm ci + build + **141 tests**; core 230/2 ignored; mobile 173; predict_bench 640/210/0 (p50 0.2684/p95 0.3608/mean 0.2480 ms); bench 10+1 + `--check` PASS (175 samples p50 0.005/p95 0.009/p99 0.021 ms; mismatch next 137); langpacks/ablation PASS; FFI 12/1+2; IME 23 + release DLL; caret-icon 25 (+2 ignored); fmt six PASS; verify-version 0.1.39-preview PASS; contrast audit PASS (174 pairs, 0 below, 12 manual); Android privacy/sync PASS + assembleDebug BUILD SUCCESSFUL (JDK 21). Live Windows 11 x64 CDP computed-style check on debug exe 30,053,888 bytes at 23:52:02 across dark/light/colorful/midnight/emerald/sunrise: 0 failures; repair button bg = `--primary` + 9 px radius/7px 12px padding; Learned Data search, suggest textarea and status filter = field tokens; shortcut workspace = `--surface`/`--line`/`--text`/`--accent`; bar-window select = `--bar-input-bg`; theme restored to `sunrise`. Remaining: CSS/HTML/TS-only; popup windows not live-switched beyond main window; no compatibility row Verified; no version bump/tag/release. |
+| 2027-01-01 | App-owned admin-free Lekhok Keyboard + TSF removal (Partial) | Added app-owned non-activating floating **Lekhok Keyboard** (`keyboard.html`/`keyboard.ts`/generated `keyboard.js`) with English, Avro, UniBijoy and optional UniBijoy Old (AltGr), local preview, Shift/Space/Enter/Tab/Backspace, shared Rust layout commands, explicit `SendInput`, no global hook/logging/learning, preview clear on hide, six-theme tokens and accessible controls; backend lazy window `WS_EX_NOACTIVATE`/`WS_EX_TOOLWINDOW` + `SW_SHOWNOACTIVATE`/`SW_HIDE`, no focus stealing, `assist::keyboard_target_allowed` gates blocked apps/disabled apps/sensitive/password/payment/secret/site-blocked/read-only fields; wired main toolbar/floating bar/tray. Removed TSF staging/payload/NSIS hooks (`ime-hooks.nsh`/placeholder deleted), verifier now asserts absence, CI/release step names updated, legacy staging manual-only, `gate1-sandbox.ps1` admin-free checks; added non-elevated `windows-ime/scripts/remove-user-profiles.ps1` with dry-run; added `keyboard-window.test.mjs` (+4). Gate: desktop Rust **260 passed / 5 ignored**; npm build + **149 tests**; core 230/2 ignored; mobile 173; predict_bench 640/210/0 (p50 0.3508 / p95 0.8179 / mean 0.4392 ms parallel load); bench 10+1 + `--check` PASS (175 samples p50 0.002 / p95 0.004 / p99 0.013 ms; mismatch next 137); langpacks/ablation PASS; FFI 12/1+2; legacy IME 23 + release DLL; caret-icon 25 (+2 ignored); fmt six PASS; verify-version 0.1.39-preview PASS; contrast PASS (174 pairs, 0 below, 12 manual); Android sync/privacy PASS + JVM 33/0 + assembleDebug BUILD SUCCESSFUL (JDK 21, APK 20,010,327 bytes SHA-256 `E6D6C386077B216A58CF964E651168B6CA078EAE409BC6957590B61EB92B2765`); local unsigned preview installer `Lekhok_0.1.39-preview_x64-setup.exe` 11,937,165 bytes SHA-256 `445D58B84C57F751C3C3D0F39904E7B4E25E903830DE8E50C20BC46D7AACCEBB`, `verify-tsf-bundle.ps1` PASS (no TSF payload/hooks), release exe 19,083,776 bytes. Live (Windows 11 x64, final debug exe 30,112,256 bytes at 2027-01-01 10:08:49, debug app restarted PID 21412/CDP 9222, settings restored SHA-256 `EB76F16A8EF5CFBFACD3087CB44217F5559F3856C81CA1B14311B87355068F34`): Notepad `hello আমি ` (English + Avro, saved scratch file), Chrome textarea `hello আমি ` + password refused, WinForms host English/Backspace/Avro/UniBijoy/UniBijoy Old AltGr labels and commits, all layouts fit 768x356 with 0 clipped keys, real mouse non-activating, main-window foreground click refused without focus theft, read-only/password/policy-blocked/disabled-app gates refused (temporary disable restored settings SHA), cleanup dry-run detected 3 tips + 3 HKCU flags with no changes as non-admin. Remaining: clean-profile admin-free installer proof, Word/Gmail/32-bit/elevated/secure-desktop keyboard matrix, legacy HKLM optional manual cleanup, all-six-theme keyboard visual switching; no compatibility row Verified; no version bump/tag/release. |
 | 2027-01-01 | Light palette redesign for Light, Colorful, Midnight, Emerald and Sunrise (Partial) | Kept Dark as the only black-based theme; redesigned Light (daylight paper/crisp blue), Colorful (light lavender/violet-pink-mint), Midnight (blue moonlight `#e8f0ff`/blue-tinted cards/royal-sky, visibly distinct from neutral Light; key stays `midnight`), Emerald (light mint/forest-teal) and retained warm-light Sunrise with `color-scheme: light`, token parity, updated Appearance descriptions/swatches, and matching popup theme blocks in `caret-menu.html`/`meaning-popup.html`. `DARK_GHOST_THEMES` now only `dark`; startup theme cache recognizes all six; `theme-coverage.test.mjs` +4 tests for light-only non-dark palettes, luminance/ink, swatches/copy, ghost-cache rules and popup sync. Gate: desktop Rust 260/5 ignored; npm ci + build + **145 tests**; core 230/2 ignored; mobile 173; predict_bench serial 640/210/0 (p50 0.1510/p95 0.3974/mean 0.1769 ms); bench 10+1 + `--check` PASS (175 samples p50 0.004/p95 0.009/p99 0.026 ms; mismatch next 137); langpacks/ablation PASS; FFI 12/1+2; IME 23 + release DLL; caret-icon 25 (+2 ignored); fmt six PASS; verify-version 0.1.39-preview PASS; contrast audit PASS (174 pairs, 0 below, 12 manual); Android privacy/sync PASS + assembleDebug BUILD SUCCESSFUL (JDK 21). Live Windows 11 x64 CDP computed-style check on debug exe 30,049,792 bytes at 2027-01-01 00:10:38 across dark/light/colorful/midnight/emerald/sunrise: main window 0 failures (dark only dark color-scheme/bg rgb(15,17,21); five light themes distinct light bg + dark ink + matching swatches/tokens); popup pages 0 failures light panel/text for five light themes. Original theme `midnight` restored; no settings/profile writes. Remaining: CSS/HTML/TS-only; `midnight` key/name unchanged despite blue-moonlight palette distinct from Light; no backend/schema/Android changes; no compatibility row Verified; no version bump/tag/release. |

@@ -35,6 +35,8 @@ const ghostContent = element("ghostContent");
 const chipsLayer = element("chipsLayer");
 const chipsMirror = element("chipsMirror");
 const barLanguage = element("barLanguage");
+const barKeyboard = element("barKeyboard");
+const openKeyboard = element("openKeyboard");
 const barMic = element("barMic");
 const barVoiceStatus = element("barVoiceStatus");
 const barContext = element("barContext");
@@ -3945,9 +3947,9 @@ async function convertWordEndingAt(caret) {
 }
 /**
  * Bijoy Classic Unicode: the traditional positional board. The editor keeps
- * the raw physical keys and asks the same pure Rust composer used by TSF to
- * render them, so pending pre-base vowels, conjuncts and Backspace behave
- * identically without a global key hook.
+ * the raw physical keys and asks the shared pure Rust composer to render them,
+ * so pending pre-base vowels, conjuncts and Backspace behave identically in the
+ * editor and in Lekhok Keyboard without a global key hook.
  */
 let unibijoyKeys = null;
 /// Keys that actually carry an AltGr layer on the old board. Ctrl+Alt on any
@@ -6564,6 +6566,13 @@ function wireEvents() {
     element("openBar").addEventListener("click", () => {
         void setWindowMode("bar");
     });
+    const openLekhokKeyboard = () => {
+        if (!window.__TAURI__)
+            return;
+        void invoke("keyboard_open").catch(() => undefined);
+    };
+    openKeyboard.addEventListener("click", openLekhokKeyboard);
+    barKeyboard.addEventListener("click", openLekhokKeyboard);
     barPower.addEventListener("click", () => {
         void setWindowMode("tray");
     });

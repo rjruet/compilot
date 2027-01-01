@@ -5494,6 +5494,7 @@ fn apply_window_mode(app: &tauri::AppHandle, mode: &str) -> Result<(), String> {
 fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Show Lekhok", true, None::<&str>)?;
     let bar = MenuItem::with_id(app, "bar", "Floating bar", true, None::<&str>)?;
+    let keyboard = MenuItem::with_id(app, "keyboard", "Lekhok Keyboard", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let details = MenuItem::with_id(app, "details", "Show details", true, None::<&str>)?;
     let pause = MenuItem::with_id(
@@ -5507,7 +5508,9 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let separator = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
-        &[&open, &bar, &settings, &details, &separator, &pause, &quit],
+        &[
+            &open, &bar, &keyboard, &settings, &details, &separator, &pause, &quit,
+        ],
     )?;
 
     let mut builder = TrayIconBuilder::with_id("lekhok-tray")
@@ -5520,6 +5523,9 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             }
             "bar" => {
                 let _ = apply_window_mode(app, "bar");
+            }
+            "keyboard" => {
+                let _ = keyboard_open(app.clone());
             }
             "settings" => {
                 let _ = apply_window_mode(app, "full");
@@ -6152,10 +6158,10 @@ fn desktop_bengali_convert(text: String, scheme: String) -> String {
     }
 }
 
-/// Replay physical Bengali keystrokes. The editor keeps the raw
-/// key/modifier sequence so Backspace and pending pre-base vowels recompute
-/// through the same pure core composer as the TSF service. UniBijoy Old also
-/// consumes the AltGr layer; sign-first UniBijoy ignores it.
+/// Replay physical Bengali keystrokes. The editor and Lekhok Keyboard keep the
+/// raw key/modifier sequence so Backspace and pending pre-base vowels recompute
+/// through the shared pure core composer. UniBijoy Old also consumes the AltGr
+/// layer; sign-first UniBijoy ignores it.
 #[tauri::command]
 fn desktop_bengali_render(keys: Vec<(String, bool, bool)>, scheme: String) -> String {
     let keys = keys
@@ -6852,6 +6858,231 @@ fn desktop_insert_text(text: String) -> Result<(), String> {
     }
     focus_previous_app();
     send_unicode(&text)
+}
+
+fn keyboard_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
+    if let Some(window) = app.get_webview_window("lekhok-keyboard") {
+        return Ok(window);
+    }
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        "lekhok-keyboard",
+        tauri::WebviewUrl::App("keyboard.html".into()),
+    )
+    .title("Lekhok Keyboard")
+    .inner_size(768.0, 356.0)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(false)
+    .visible(false)
+    .build()
+    .map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        };
+        let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(
+            hwnd,
+            GWL_EXSTYLE,
+            style | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize,
+        );
+    }
+    Ok(window)
+}
+
+/// Show the keyboard with raw Win32 `SW_SHOWNOACTIVATE` so clicking its keys
+/// never activates the webview or takes focus from the app being typed into.
+fn keyboard_show(window: &tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+        if let Ok(hwnd) = window.hwnd() {
+            let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+            return Ok(());
+        }
+    }
+    window.show().map_err(|error| error.to_string())
+}
+
+fn keyboard_hide(window: &tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+        if let Ok(hwnd) = window.hwnd() {
+            let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+            return Ok(());
+        }
+    }
+    window.hide().map_err(|error| error.to_string())
+}
+
+/// The keyboard is non-activating, so the foreground window should remain the
+/// app the writer chose. Never walk under Lekhok's own windows or steal focus:
+/// if our process is in front, tell the writer to click a text app first.
+#[cfg(windows)]
+fn keyboard_ensure_external_target(app: &tauri::AppHandle) -> Result<(), String> {
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+        SetForegroundWindow,
+    };
+    let keyboard_hwnd = app
+        .get_webview_window("lekhok-keyboard")
+        .and_then(|window| window.hwnd().ok())
+        .map(|hwnd| hwnd.0 as isize)
+        .unwrap_or(0);
+    let has_external_foreground = || -> bool {
+        let foreground = unsafe { GetForegroundWindow() };
+        if foreground.is_null() {
+            return false;
+        }
+        let mut pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(foreground, &mut pid);
+        }
+        pid != 0 && pid != unsafe { GetCurrentProcessId() }
+    };
+    if has_external_foreground() {
+        return Ok(());
+    }
+    let foreground = unsafe { GetForegroundWindow() };
+    if !foreground.is_null() && foreground as isize == keyboard_hwnd {
+        let previous = PREVIOUS_FOREGROUND.load(Ordering::SeqCst);
+        if previous != 0 && previous != keyboard_hwnd {
+            unsafe {
+                let target = previous as *mut core::ffi::c_void;
+                if IsWindow(target) != 0 && IsWindowVisible(target) != 0 {
+                    SetForegroundWindow(target);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(90));
+            if has_external_foreground() {
+                return Ok(());
+            }
+        }
+    }
+    Err("Click a text app first; Lekhok Keyboard types into the focused app.".to_string())
+}
+
+#[tauri::command]
+async fn keyboard_open(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowThreadProcessId,
+        };
+        let foreground = GetForegroundWindow();
+        if !foreground.is_null() {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(foreground, &mut pid);
+            if pid != 0 && pid != GetCurrentProcessId() {
+                PREVIOUS_FOREGROUND.store(foreground as isize, Ordering::SeqCst);
+            }
+        }
+    }
+    let window = keyboard_window(&app)?;
+    if let Ok(Some(monitor)) = window
+        .current_monitor()
+        .or_else(|_| window.primary_monitor())
+    {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let work = monitor.work_area();
+        let width = (768.0 * scale) as i32;
+        let height = (356.0 * scale) as i32;
+        let x = work.position.x + (work.size.width as i32 - width) / 2;
+        let y = work.position.y + work.size.height as i32 - height - (64.0 * scale) as i32;
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+    keyboard_show(&window)?;
+    let _ = window.set_always_on_top(true);
+    let _ = app.emit("lekhok-keyboard-show", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn keyboard_close(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("lekhok-keyboard") {
+        keyboard_hide(&window)?;
+        let _ = app.emit("lekhok-keyboard-hide", ());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn keyboard_insert_text(app: tauri::AppHandle, text: String) -> Result<(), String> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        keyboard_ensure_external_target(&app)?;
+        assist::keyboard_target_allowed(&app)?;
+    }
+    #[cfg(not(windows))]
+    let _ = &app;
+    send_unicode(&text)
+}
+
+#[tauri::command]
+fn keyboard_insert_key(app: tauri::AppHandle, key: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_BACK, VK_RETURN,
+            VK_TAB,
+        };
+        let vk = match key.as_str() {
+            "Backspace" => VK_BACK,
+            "Enter" => VK_RETURN,
+            "Tab" => VK_TAB,
+            _ => return Err(format!("Unsupported keyboard key: {key}")),
+        };
+        keyboard_ensure_external_target(&app)?;
+        assist::keyboard_target_allowed(&app)?;
+        let mut down: INPUT = unsafe { std::mem::zeroed() };
+        down.r#type = INPUT_KEYBOARD;
+        down.Anonymous.ki = KEYBDINPUT {
+            wVk: vk,
+            wScan: 0,
+            dwFlags: 0,
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        let mut up: INPUT = unsafe { std::mem::zeroed() };
+        up.r#type = INPUT_KEYBOARD;
+        up.Anonymous.ki = KEYBDINPUT {
+            wVk: vk,
+            wScan: 0,
+            dwFlags: KEYEVENTF_KEYUP,
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        let pair = [down, up];
+        let sent = unsafe {
+            SendInput(
+                pair.len() as u32,
+                pair.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            )
+        };
+        if sent == 0 {
+            return Err("Windows refused the synthetic key press.".to_string());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (&app, key);
+        Err("Keyboard sending is implemented on Windows only.".to_string())
+    }
 }
 
 // --- Verified local model packs (.lekhokmodel) ------------------------------
@@ -7660,6 +7891,10 @@ fn main() {
             desktop_quit,
             desktop_start_drag,
             desktop_insert_text,
+            keyboard_open,
+            keyboard_close,
+            keyboard_insert_text,
+            keyboard_insert_key,
             voice::desktop_voice_start,
             voice::desktop_voice_stop
         ])
