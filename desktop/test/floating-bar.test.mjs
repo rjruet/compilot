@@ -206,18 +206,31 @@ test("floating bar animates collapse/expand smoothly and drags from the left but
   assert.doesNotMatch(mainRs, /BAR_ANIMATION_MS|animate_bar_window|bar_interpolate_rect/);
   assert.match(
     styles,
-    /body\[data-window="bar"\] \.editor-card\s*\{[^}]*width:\s*192px;[^}]*height:\s*32px;[^}]*transition:[\s\S]*?width 420ms cubic-bezier\(0\.22, 1, 0\.36, 1\),[\s\S]*?height 420ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/,
+    /body\[data-window="bar"\] \{[\s\S]*?--bar-anim-duration:\s*460ms;[\s\S]*?--bar-anim-ease:\s*cubic-bezier\(0\.22, 1, 0\.36, 1\);/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.editor-card\s*\{[^}]*width:\s*192px;[^}]*height:\s*32px;[^}]*transition:[\s\S]*?width var\(--bar-anim-duration\) var\(--bar-anim-ease\),[\s\S]*?height var\(--bar-anim-duration\) var\(--bar-anim-ease\)/,
   );
   assert.match(
     styles,
     /body\[data-window="bar"\]\.bar-expanded \.editor-card\s*\{\s*width:\s*552px;\s*height:\s*48px;/,
   );
-  assert.match(styles, /body\[data-window="bar"\] \.bar-actions\s*\{[^}]*width:\s*550px;/);
+  assert.match(styles, /body\[data-window="bar"\] \.bar-actions\s*\{[^}]*width:\s*550px;[^}]*opacity:\s*0;[^}]*transition:[\s\S]*?opacity var\(--bar-anim-duration\) var\(--bar-anim-ease\)/);
+  assert.match(styles, /body\[data-window="bar"\] \.bar-collapsed\s*\{[^}]*opacity:\s*1;[^}]*transition:[\s\S]*?opacity var\(--bar-anim-duration\) var\(--bar-anim-ease\)/);
+  assert.doesNotMatch(styles, /body\[data-window="bar"\] \.editor-card:hover\s*\{/);
+  assert.doesNotMatch(styles, /0 10px 26px rgba\(4, 8, 24, 0\.28\)/);
   assert.match(styles, /\.bar-icon\.bar-drag\s*\{[^}]*cursor:\s*grab/);
-  assert.match(barTs, /BAR_CARD_ANIMATION_MS = 450/);
+  assert.match(barTs, /BAR_CARD_ANIMATION_MS = 480/);
   assert.match(barTs, /let barNativeExpanded = false;/);
   assert.match(barTs, /let nativeCollapseTimer = 0;/);
-  assert.match(barTs, /nativeCollapseTimer = window\.setTimeout/);
+  assert.match(barTs, /function finishNativeCollapse\(\)/);
+  assert.match(barTs, /barCard\.addEventListener\("transitionend"/);
+  assert.match(barTs, /\(event as TransitionEvent\)\.propertyName === "width"/);
+  assert.match(barTs, /prefers-reduced-motion: reduce/);
+  assert.match(barTs, /nativeCollapseTimer = window\.setTimeout\(/);
+  assert.match(barTs, /document\.body\.classList\.add\("bar-resetting"\)/);
+  assert.match(styles, /body\[data-window="bar"\]\.bar-resetting \.editor-card[\s\S]*?transition:\s*none;/);
   assert.match(barTs, /if \(!barNativeExpanded\) \{\s*barNativeExpanded = true;\s*invokeBarExpanded\(true\);/);
   assert.match(barTs, /const barDragHandle = byId<HTMLButtonElement>\("barDragHandle"\)/);
   assert.match(barTs, /target\.closest\("#barDragHandle"\)/);
