@@ -482,24 +482,24 @@ flowchart LR
 <details>
 <summary><strong>UC-17 — Toggle the floating bar and switch language/layout</strong></summary>
 
-**Goal:** Use the compact always-on-top control strip without opening full Settings.
+**Goal:** Use the compact always-visible floating bar alongside the editor and Settings.
 
-1. Press `Ctrl+Alt+K` to show the floating bar from anywhere.
-2. Drag the bar by its toolbar/footer handle.
+1. The separate always-on-top floating bar appears at launch, even when the main editor starts hidden, and stays visible beside the editor and Settings.
+2. Press `Ctrl+Alt+K` to show or hide the floating bar from anywhere. Drag it by its toolbar/footer handle.
 3. Use the language pill to switch Auto / English / বাংলা with Avro, UniBijoy or UniBijoy Old.
 4. The bar shows context/privacy state and voice status; it has no text field of its own.
 5. The keyboard button on the bar opens **Lekhok Keyboard** for direct typing in other apps.
-6. Press the hide/power button to hide to tray, or right-click the tray icon for more actions.
+6. Press the power button to hide Lekhok to tray, or right-click it to quit. Closing the main editor/Settings window hides only that window; the floating bar remains visible.
 
 ```mermaid
 flowchart LR
-  A["Ctrl+Alt+K"] --> B["Show compact floating bar"]
+  A["Launch or Ctrl+Alt+K"] --> B["Show/hide separate floating bar"]
   B --> C{"Bar action"}
   C -->|Language pill| D["Change language / Bengali board"]
   C -->|Drag handle| E["Move bar"]
   C -->|Mic| F["Start/stop voice (UC-18)"]
-  C -->|Hide/power| G["Hide to tray"]
-  C -->|Tray right-click| H["Open bar / pause / quit"]
+  C -->|Power| G["Hide app to tray"]
+  C -->|Right-click| H["Quit"]
 ```
 
 </details>
@@ -533,8 +533,8 @@ flowchart LR
 
 **Goal:** Control desktop behaviour and global shortcuts.
 
-1. Use the **system tray** menu: Show Lekhok, Floating bar, Settings, Show details, Pause / Resume suggestions, Quit. Closing the window hides to tray.
-2. Settings → **Startup & window**: **Start with Windows**, **Start minimized**, live registration status and **Repair startup**.
+1. Use the **system tray** menu: Show Lekhok, Floating bar, Settings, Show details, Pause / Resume suggestions, Quit. Closing the main editor/Settings window hides only that window; the floating bar remains visible until hidden with `Ctrl+Alt+K` or the bar's power button.
+2. Settings → **Startup & window**: **Start with Windows**, **Start editor hidden** (the floating bar stays visible), live registration status and **Repair startup**.
 3. Settings → **Appearance**: **Dark** (black-based) or one of five light palettes — **Light**, **Colorful**, **Midnight**, **Emerald**, **Sunrise**; window and startup options live under **Startup & window**.
 4. Shortcut fields capture language (`Ctrl+Alt+L`), layout (`Ctrl+Alt+B`), force suggestion (`Ctrl+Space`) and pause (`Ctrl+Alt+P`).
 5. On save, reserved or already-held shortcuts are rejected and a safe fallback is kept with a warning.
@@ -970,14 +970,17 @@ repository:
   opt-in and performs the same verified download and install automatically.
   Preview builds are unsigned.
 
-### Floating bar — the system-wide soft keyboard
+### Floating bar — the always-visible system-wide soft keyboard
 
-- **Ctrl+Alt+K** toggles a compact, always-on-top control strip from anywhere. It
+- A separate, compact, always-on-top control strip appears at launch and stays
+  visible beside the main editor and Settings (even while Settings is open and
+  even when the main editor starts hidden). **Ctrl+Alt+K** shows or hides it. It
   has no text field of its own: it carries the mic, the language pill, the
   keyboard button and the power/status button, and the writing happens in the app
-  behind it. Settings and the full editor stay in the tray menu.
+  behind it.
 - Drag it by the empty toolbar area. It is not in the taskbar and remembers the app
-  that was in front when it opened.
+  that was in front when it opened. The main editor and Settings are a separate
+  window, opened from the tray menu or **Show Lekhok**.
 - The mic dictates on this PC (see **Voice writing** below). The language pill
   switches Auto / English / বাংলা without opening settings.
 - Settings → Apps accession permission lists every app with a switch, so suggestions can be turned
@@ -987,12 +990,13 @@ repository:
 - The strip stays quiet: the credit **Developed by MindCoder** is the tooltip of
   its drag grip, not a chip that takes bar space. The footer appears only while
   the microphone has a status to show.
-- Close hides to the system tray. Tray right-click menu: Show Lekhok, Floating
-  bar, Lekhok Keyboard, Settings, Show details, Pause / Resume suggestions,
-  Quit. Optional
-  **Start with Windows** registers a quoted executable path with `--minimized`,
-  launches hidden in the tray, reports Startup Apps-disabled/missing status and
-  offers **Repair startup**.
+- The power button hides main and bar to the system tray (right-click quits).
+  Closing the main editor/Settings window hides only that window; the floating
+  bar stays visible. Tray menu: Show Lekhok, Floating bar, Lekhok Keyboard,
+  Settings, Show details, Pause / Resume suggestions, Quit. Optional
+  **Start with Windows** registers a quoted executable path with `--minimized`
+  (the main editor starts hidden, the floating bar stays visible), reports
+  Startup Apps-disabled/missing status and offers **Repair startup**.
 - **Appearance and ghost color:** six themes — **Dark** (black/charcoal,
   electric blue), **Light** (daylight paper, crisp blue), **Colorful** (light
   lavender, violet/pink/mint), **Midnight** (blue moonlight, deep royal blue),

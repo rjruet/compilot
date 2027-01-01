@@ -781,6 +781,36 @@ The editor webview samples 1 in 8 keystroke-driven paints after
 histogram. No text or app identity is included, and an empty trace reports
 count 0 and cannot pass.
 
+### Floating bar window
+
+The floating control strip is a separate always-on-top Tauri window `lekhok-bar`
+loading `desktop/web/bar.html` + `desktop/src/bar.ts`, not a resized mode of the
+main window. `ensure_bar_window` creates it on the primary display at the bottom
+center (330x54 logical, frameless, non-resizable, skip-taskbar) and
+`position_bar_window` prefers the primary monitor because a hidden new window can
+otherwise report the secondary display. `show_bar_window` uses
+`ShowWindow(SW_SHOWNOACTIVATE)` plus
+`SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW)`
+so it never steals focus from the editor, Settings or the app being typed into;
+`hide_bar_window` uses `ShowWindow(SW_HIDE)`. It is shown at startup even when
+`startMinimized` keeps the main window hidden and stays visible alongside the
+editor and Settings. `Ctrl+Alt+K` toggles bar visibility, the bar power button
+hides both windows to the tray, and closing the main window hides only the main
+window.
+
+The main window is always full editor/settings: `apply_window_mode("bar")` only
+shows the bar, `"full"` shows/focuses main and ensures the bar is visible, and
+`"tray"` hides both windows. `bar.ts` stays synced with the main UI through
+`desktop_get_settings`, `desktop_set_bar_language` (shared Rust language/layout
+helpers), `desktop_set_window_mode`, `keyboard_open`,
+`desktop_voice_start`/`desktop_voice_stop`, `desktop_start_drag`,
+`desktop_quit`, `status`, and events `lekhok-theme`, `lekhok-language`,
+`lekhok-bengali-layout`, `lekhok-assist-context`, `lekhok-voice-state`, and
+`lekhok-refresh`. All six themes come from the same `styles.css` tokens under
+`body[data-window="bar"]`; the bar logs no text and keeps the existing voice
+focus-restore path (`focus_previous_app` now prefers the external window under a
+focused Lekhok window).
+
 ### Lekhok Keyboard (app-owned external typing)
 
 `desktop/web/keyboard.html` + `desktop/src/keyboard.ts` is the app-owned

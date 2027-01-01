@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lekhok Floating Bar</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body data-window="bar">
+    <div class="app">
+      <main class="layout">
+        <section class="workspace">
+          <div class="editor-card">
+            <div class="bar-foot" data-tauri-drag-region data-drag-handle>
+              <span
+                class="bar-voice-status"
+                id="barVoiceStatus"
+                role="status"
+                aria-live="polite"
+                hidden
+              ></span>
+            </div>
+
+            <div class="bar-actions" data-tauri-drag-region>
+              <div class="bar-toolbar" data-tauri-drag-region data-drag-handle>
+                <button
+                  class="bar-icon"
+                  id="barMic"
+                  type="button"
+                  title="Dictate in English or বাংলা"
+                  aria-label="Start voice dictation"
+                  aria-pressed="false"
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                  </svg>
+                </button>
+                <select id="barLanguage" class="bar-select" aria-label="Writing language and Bengali layout">
+                  <option value="auto">Auto</option>
+                  <option value="english">English</option>
+                  <optgroup label="বাংলা">
+                    <option value="bengali:unibijoy">বাংলা · UniBijoy</option>
+                    <option value="bengali:unibijoy_old">বাংলা · UniBijoy Old</option>
+                    <option value="bengali:phonetic">বাংলা · Avro</option>
+                  </optgroup>
+                </select>
+                <button
+                  class="bar-icon"
+                  id="barKeyboard"
+                  type="button"
+                  title="Lekhok keyboard: English, Avro, UniBijoy"
+                  aria-label="Open Lekhok keyboard"
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                    <path d="M7 10h.01M10.5 10h.01M14 10h.01M17.5 10h.01M7 13.5h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                  </svg>
+                </button>
+                <span class="bar-spacer" data-tauri-drag-region></span>
+                <button
+                  class="bar-icon bar-power"
+                  id="barPower"
+                  type="button"
+                  title="Hide to tray; right-click to quit"
+                  aria-label="Hide Lekhok to the tray"
+                >
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path d="M12 3v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                    <path d="M6.4 6.8a8 8 0 1 0 11.2 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                  </svg>
+                  <span class="bar-power-dot" aria-hidden="true"></span>
+                </button>
+              </div>
+              <div
+                class="bar-context"
+                id="barContext"
+                data-tauri-drag-region
+                data-drag-handle
+                data-state="neutral"
+                aria-live="polite"
+              >On-device · private</div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="bar.js"></script>
+  </body>
+</html>

@@ -44,7 +44,6 @@ use windows_registry::{Type as RegistryType, CURRENT_USER};
 use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
-static BAR_MODE: AtomicBool = AtomicBool::new(false);
 static LEARNED_REPAIR_PLAN: Mutex<Option<lekhok_core::repair::LearnedRepairPlan>> =
     Mutex::new(None);
 static LEARNED_REPAIR_BACKUP: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -5410,84 +5409,138 @@ fn clamp_window_to_work_area(window: &tauri::WebviewWindow) {
     let _ = window.center();
 }
 
-fn apply_window_mode(app: &tauri::AppHandle, mode: &str) -> Result<(), String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "Main window not found".to_string())?;
+fn position_bar_window(window: &tauri::WebviewWindow) {
+    // A hidden new window can report the secondary monitor as its current
+    // monitor; anchor the always-on bar on the primary display instead.
+    let monitor = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten());
+    if let Some(monitor) = monitor {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let work = monitor.work_area();
+        let width = (BAR_WIDTH * scale) as i32;
+        let height = (BAR_HEIGHT * scale) as i32;
+        let x = work.position.x + (work.size.width as i32 - width) / 2;
+        let y = work.position.y + work.size.height as i32 - height - (32.0 * scale) as i32;
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+}
 
-    match mode {
-        "bar" => {
-            #[cfg(windows)]
-            {
-                let was_visible = window.is_visible().unwrap_or(false);
-                if !was_visible {
-                    let foreground = unsafe { GetForegroundWindow() };
-                    if !foreground.is_null() {
-                        PREVIOUS_FOREGROUND.store(foreground as isize, Ordering::SeqCst);
-                    }
+fn ensure_bar_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
+    if let Some(window) = app.get_webview_window("lekhok-bar") {
+        return Ok(window);
+    }
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        "lekhok-bar",
+        tauri::WebviewUrl::App("bar.html".into()),
+    )
+    .title("Lekhok Floating Bar")
+    .inner_size(BAR_WIDTH, BAR_HEIGHT)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(false)
+    .visible(false)
+    .build()
+    .map_err(|error| error.to_string())?;
+    position_bar_window(&window);
+    Ok(window)
+}
+
+/// Show the separate floating bar without activating it or stealing focus from
+/// the editor, Settings or the app being typed into. It stays on top and
+/// remains visible independently of the main window's size or visibility.
+fn show_bar_window(app: &tauri::AppHandle) -> Result<(), String> {
+    let window = ensure_bar_window(app)?;
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
+        };
+        if let Ok(hwnd) = window.hwnd() {
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
+            return Ok(());
+        }
+    }
+    window.show().map_err(|error| error.to_string())
+}
+
+fn hide_bar_window(app: &tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("lekhok-bar") {
+        #[cfg(windows)]
+        {
+            use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+            if let Ok(hwnd) = window.hwnd() {
+                unsafe {
+                    let _ = ShowWindow(hwnd, SW_HIDE);
                 }
             }
-            window
-                .set_decorations(false)
-                .map_err(|error| error.to_string())?;
-            window
-                .set_always_on_top(true)
-                .map_err(|error| error.to_string())?;
-            window
-                .set_resizable(false)
-                .map_err(|error| error.to_string())?;
-            window
-                .set_skip_taskbar(true)
-                .map_err(|error| error.to_string())?;
-            window
-                .set_size(tauri::LogicalSize::new(BAR_WIDTH, BAR_HEIGHT))
-                .map_err(|error| error.to_string())?;
-
-            if let Some(monitor) = window
-                .current_monitor()
-                .map_err(|error| error.to_string())?
-            {
-                let scale = monitor.scale_factor();
-                let position = monitor.position();
-                let size = monitor.size();
-                let width = (BAR_WIDTH * scale) as i32;
-                let height = (BAR_HEIGHT * scale) as i32;
-                let x = position.x + (size.width as i32 - width) / 2;
-                let y = position.y + size.height as i32 - height - (32.0 * scale) as i32;
-                window
-                    .set_position(tauri::PhysicalPosition::new(x, y))
-                    .map_err(|error| error.to_string())?;
-            }
-
-            window.show().map_err(|error| error.to_string())?;
-            window.set_focus().map_err(|error| error.to_string())?;
-            BAR_MODE.store(true, Ordering::SeqCst);
         }
+        window.hide().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn bar_window_is_visible(app: &tauri::AppHandle) -> bool {
+    let Some(window) = app.get_webview_window("lekhok-bar") else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+        if let Ok(hwnd) = window.hwnd() {
+            return unsafe { IsWindowVisible(hwnd).as_bool() };
+        }
+    }
+    window.is_visible().unwrap_or(false)
+}
+
+fn apply_window_mode(app: &tauri::AppHandle, mode: &str) -> Result<(), String> {
+    match mode {
+        // The floating bar is its own always-on-top window; showing it never
+        // resizes, hides or changes the main editor/settings window.
+        "bar" => {
+            show_bar_window(app)?;
+            let _ = app.emit("lekhok-window-mode", "bar");
+        }
+        // Full mode keeps the main window in its normal editor/settings form
+        // and ensures the floating bar stays visible alongside it.
         "full" => {
-            window
-                .set_decorations(true)
-                .map_err(|error| error.to_string())?;
-            window
-                .set_always_on_top(false)
-                .map_err(|error| error.to_string())?;
-            window
-                .set_resizable(true)
-                .map_err(|error| error.to_string())?;
-            window
-                .set_skip_taskbar(false)
-                .map_err(|error| error.to_string())?;
+            let window = app
+                .get_webview_window("main")
+                .ok_or_else(|| "Main window not found".to_string())?;
             clamp_window_to_work_area(&window);
             window.show().map_err(|error| error.to_string())?;
             window.set_focus().map_err(|error| error.to_string())?;
-            BAR_MODE.store(false, Ordering::SeqCst);
+            let _ = show_bar_window(app);
+            let _ = app.emit("lekhok-window-mode", "full");
         }
         "tray" => {
-            window.hide().map_err(|error| error.to_string())?;
+            if let Some(window) = app.get_webview_window("main") {
+                window.hide().map_err(|error| error.to_string())?;
+            }
+            hide_bar_window(app)?;
         }
         other => return Err(format!("Unknown window mode: {other}")),
     }
-
-    let _ = app.emit("lekhok-window-mode", mode);
     Ok(())
 }
 
@@ -5559,16 +5612,11 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             } = event
             {
                 let app = tray.app_handle();
-                let visible = app
-                    .get_webview_window("main")
-                    .and_then(|window| window.is_visible().ok())
-                    .unwrap_or(false);
-                let mode = if visible && BAR_MODE.load(Ordering::SeqCst) {
-                    "full"
+                if bar_window_is_visible(app) {
+                    let _ = apply_window_mode(app, "full");
                 } else {
-                    "bar"
-                };
-                let _ = apply_window_mode(app, mode);
+                    let _ = show_bar_window(app);
+                }
             }
         });
 
@@ -6054,6 +6102,7 @@ fn apply_desktop_settings(
     assist::set_window_context(settings.assist_window_context);
     let _ = app.emit("lekhok-language", settings.suggestion_language.clone());
     let _ = app.emit("lekhok-bengali-layout", settings.bengali_input.clone());
+    let _ = app.emit("lekhok-theme", settings.theme.clone());
     assist::refresh(app);
     Ok(settings)
 }
@@ -6280,6 +6329,16 @@ pub(crate) fn open_ai_assist(app: &tauri::AppHandle) {
 #[tauri::command]
 fn desktop_set_window_mode(app: tauri::AppHandle, mode: String) -> Result<(), String> {
     apply_window_mode(&app, &mode)
+}
+
+#[tauri::command]
+fn desktop_set_bar_language(app: tauri::AppHandle, value: String) -> Result<String, String> {
+    if let Some(scheme) = value.strip_prefix("bengali:") {
+        let next = apply_bengali_layout(&app, scheme);
+        Ok(format!("bengali:{next}"))
+    } else {
+        Ok(apply_suggestion_language(&app, &value))
+    }
 }
 
 #[tauri::command]
@@ -6677,10 +6736,6 @@ fn desktop_repair_startup() -> Result<StartupStatus, String> {
 #[tauri::command]
 fn desktop_open_settings(app: tauri::AppHandle, section: String) -> Result<(), String> {
     apply_window_mode(&app, "full")?;
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
     let _ = app.emit("lekhok-open-settings", section);
     Ok(())
 }
@@ -6818,31 +6873,43 @@ pub(crate) fn focus_previous_app() {
         };
 
         unsafe {
-            let mut target = PREVIOUS_FOREGROUND.load(Ordering::SeqCst) as *mut core::ffi::c_void;
-            if target.is_null() || IsWindow(target) == 0 {
-                target = GetForegroundWindow();
-            }
-            if !target.is_null() {
+            let own = GetCurrentProcessId();
+            let foreground = GetForegroundWindow();
+            let mut target: *mut core::ffi::c_void = core::ptr::null_mut();
+            if !foreground.is_null() {
                 let mut pid = 0u32;
-                GetWindowThreadProcessId(target, &mut pid);
-                if pid == GetCurrentProcessId() {
-                    // The bar itself is in front. Hand focus to the first
-                    // visible top-level window underneath it rather than
-                    // typing the sentence into Lekhok.
-                    let mut next = GetWindow(target, GW_HWNDNEXT);
+                GetWindowThreadProcessId(foreground, &mut pid);
+                if pid != 0 && pid != own {
+                    target = foreground;
+                } else if pid == own {
+                    // The floating bar or another Lekhok window is in front:
+                    // hand focus to the first visible top-level window
+                    // underneath it rather than typing into Lekhok.
+                    let mut next = GetWindow(foreground, GW_HWNDNEXT);
                     while !next.is_null() {
                         let mut next_pid = 0u32;
                         GetWindowThreadProcessId(next, &mut next_pid);
-                        if IsWindowVisible(next) != 0 && next_pid != GetCurrentProcessId() {
+                        if IsWindowVisible(next) != 0 && next_pid != 0 && next_pid != own {
                             target = next;
                             break;
                         }
                         next = GetWindow(next, GW_HWNDNEXT);
                     }
                 }
-                if target != GetForegroundWindow() {
-                    SetForegroundWindow(target);
+            }
+            if target.is_null() {
+                let previous = PREVIOUS_FOREGROUND.load(Ordering::SeqCst) as *mut core::ffi::c_void;
+                if !previous.is_null() && IsWindow(previous) != 0 && IsWindowVisible(previous) != 0
+                {
+                    let mut previous_pid = 0u32;
+                    GetWindowThreadProcessId(previous, &mut previous_pid);
+                    if previous_pid != 0 && previous_pid != own {
+                        target = previous;
+                    }
                 }
+            }
+            if !target.is_null() && target != foreground {
+                SetForegroundWindow(target);
             }
         }
     }
@@ -7590,16 +7657,11 @@ fn main() {
                         "global.typo_check" => trigger_inline_check(app, "typo"),
                         "global.meaning" => trigger_meaning_shortcut(app),
                         "global.toggle_bar" => {
-                            let visible = app
-                                .get_webview_window("main")
-                                .and_then(|window| window.is_visible().ok())
-                                .unwrap_or(false);
-                            let mode = if visible && BAR_MODE.load(Ordering::SeqCst) {
-                                "tray"
+                            if bar_window_is_visible(app) {
+                                let _ = hide_bar_window(app);
                             } else {
-                                "bar"
-                            };
-                            let _ = apply_window_mode(app, mode);
+                                let _ = show_bar_window(app);
+                            }
                         }
                         _ => {}
                     }
@@ -7742,6 +7804,11 @@ fn main() {
                 && !setup_helper_due(&settings)
                 && (settings.start_minimized
                     || std::env::args().any(|argument| argument == "--minimized"));
+            // The floating bar is its own always-on-top window and is shown
+            // from startup even when the main window starts hidden in the tray.
+            if let Err(error) = show_bar_window(app.handle()) {
+                eprintln!("floating bar unavailable: {error}");
+            }
             if !started_minimized {
                 if let Some(window) = app.get_webview_window("main") {
                     window.show()?;
@@ -7888,6 +7955,7 @@ fn main() {
             desktop_bengali_layout,
             desktop_bengali_compose,
             desktop_set_window_mode,
+            desktop_set_bar_language,
             desktop_quit,
             desktop_start_drag,
             desktop_insert_text,
@@ -8494,6 +8562,37 @@ mod shortcut_tests {
             .expect("meaning popup display functions");
         assert!(displayed.contains("show_meaning_popup(&window);"));
         assert!(!displayed.contains("window.show()"));
+    }
+
+    #[test]
+    fn floating_bar_is_separate_and_stays_visible_with_settings() {
+        let source = include_str!("main.rs").replace("\r\n", "\n");
+        assert!(source.contains("fn ensure_bar_window("));
+        assert!(source.contains("fn show_bar_window("));
+        assert!(source.contains("fn hide_bar_window("));
+        assert!(source.contains("fn bar_window_is_visible("));
+        assert!(source.contains("WebviewUrl::App(\"bar.html\".into())"));
+        assert!(source.contains("\"lekhok-bar\""));
+        assert!(source.contains("fn desktop_set_bar_language("));
+        assert!(source.contains("app.emit(\"lekhok-theme\""));
+        assert!(source.contains("let _ = show_bar_window(app);"));
+        let mode = source
+            .split("fn apply_window_mode(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn build_tray(").next())
+            .expect("apply_window_mode source");
+        assert!(mode.contains("show_bar_window(app)"));
+        assert!(mode.contains("hide_bar_window(app)"));
+        assert!(!mode.contains("set_size(tauri::LogicalSize::new(BAR_WIDTH"));
+        assert!(!mode.contains("set_decorations("));
+        assert!(!source.contains(concat!("static ", "BAR_MODE")));
+        assert!(!source.contains(concat!("BAR_MODE", ".store")));
+        let startup = source
+            .split("let started_minimized =")
+            .nth(1)
+            .and_then(|rest| rest.split(".invoke_handler(").next())
+            .expect("startup window source");
+        assert!(startup.contains("show_bar_window(app.handle())"));
     }
 
     #[test]
