@@ -274,7 +274,7 @@ pub const CATALOG: &[ShortcutEntry] = &[
         label: "Accept selected compose chip",
         description: "While the compose overlay shows a selected chip, inserts its exact text plus a space. Plain Space commits the raw preview.",
         default_binding: "shift+space",
-        editable: false,
+        editable: true,
         allow_none: false,
     },
 ];
@@ -511,7 +511,16 @@ fn legacy_ghost_value(canonical: &str) -> String {
 fn normalize_for_scope(entry: &ShortcutEntry, raw: &str) -> Result<String, String> {
     let canonical = canonicalize(raw)?;
     if canonical == EMPTY {
+        if entry.id == "compose.accept_chip" {
+            return Err(format!("{} needs a key combination.", entry.label));
+        }
         return Ok(canonical);
+    }
+    if entry.id == "compose.accept_chip" && canonical == "space" {
+        return Err(
+            "Plain Space is reserved for the raw compose preview. Add a modifier or choose another key."
+                .into(),
+        );
     }
     if entry.scope == "global" && !has_modifier(&canonical) {
         return Err(format!(
@@ -876,6 +885,12 @@ pub fn apply_shortcuts(
         &settings.cycle_key,
         &settings.force_key,
     );
+    let compose_accept = settings
+        .shortcut_bindings
+        .get("compose.accept_chip")
+        .map(String::as_str)
+        .unwrap_or("shift+space");
+    crate::keyboard_input::bind_compose_accept(compose_accept);
     if let Ok(mut slot) = ACTIVE.lock() {
         *slot = Some(registry);
     }
@@ -1121,7 +1136,7 @@ mod tests {
     }
 
     #[test]
-    fn compose_chip_shortcut_is_fixed_listed_and_non_overridable() {
+    fn compose_chip_shortcut_is_editable_listed_and_validated() {
         let mut settings = DesktopSettings::default();
         ensure_migrated(&mut settings);
         normalize_settings(&mut settings).expect("defaults normalize");
@@ -1134,7 +1149,7 @@ mod tests {
         assert_eq!(row.category, "compose");
         assert_eq!(row.binding, "shift+space");
         assert_eq!(row.display_binding, "Shift+Space");
-        assert!(!row.editable);
+        assert!(row.editable, "compose shortcut should have an Edit button");
         assert_eq!(row.status, "active");
         assert!(view
             .categories
@@ -1143,46 +1158,32 @@ mod tests {
                 && category.label == "Compose overlay"
                 && category.count == 1));
 
-        // Another editable action cannot take or override the fixed chord.
-        let mut conflict = settings_with(
-            &[("global.force", "shift+space")],
-            &[("global.force", "override")],
-        );
-        let warnings = normalize_settings(&mut conflict).expect("fixed chord wins with warning");
-        assert!(warnings.iter().any(|line| {
-            line.contains("Accept selected compose chip")
-                && line.contains("fixed for")
-                && line.contains("Shift+Space")
-        }));
+        // Any supported custom chord can be stored and displayed.
+        let mut custom = settings_with(&[("compose.accept_chip", "ctrl+alt+y")], &[]);
+        normalize_settings(&mut custom).expect("custom compose chord");
         assert_eq!(
-            conflict
-                .shortcut_bindings
-                .get("global.force")
-                .map(String::as_str),
-            Some("none")
-        );
-        assert_eq!(
-            conflict
+            custom
                 .shortcut_bindings
                 .get("compose.accept_chip")
                 .map(String::as_str),
-            Some("shift+space")
+            Some("ctrl+alt+y")
         );
+        let view = catalog_view(&custom);
+        let row = view
+            .rows
+            .iter()
+            .find(|row| row.id == "compose.accept_chip")
+            .expect("custom compose row");
+        assert_eq!(row.display_binding, "Ctrl+Alt+Y");
+        assert!(row.editable);
 
-        // Stored tampering cannot disable or rebind the fixed row.
-        let mut tampered = settings_with(
-            &[("compose.accept_chip", "none")],
-            &[("compose.accept_chip", "override")],
-        );
-        normalize_settings(&mut tampered).expect("fixed row clamped");
-        assert_eq!(
-            tampered
-                .shortcut_bindings
-                .get("compose.accept_chip")
-                .map(String::as_str),
-            Some("shift+space")
-        );
-        assert!(!tampered.shortcut_forced.contains_key("compose.accept_chip"));
+        // Plain Space stays reserved for raw preview and none is not allowed.
+        let mut plain_space = settings_with(&[("compose.accept_chip", "space")], &[]);
+        assert!(normalize_settings(&mut plain_space)
+            .expect_err("plain space reserved")
+            .contains("Plain Space"));
+        let mut empty = settings_with(&[("compose.accept_chip", "none")], &[]);
+        assert!(normalize_settings(&mut empty).is_err());
     }
 
     #[test]

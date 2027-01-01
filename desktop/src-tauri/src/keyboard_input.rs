@@ -102,6 +102,15 @@ enum ComposeKey {
     Char(char),
     ArrowLeft,
     ArrowRight,
+    ArrowUp,
+    ArrowDown,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Insert,
+    Delete,
+    Function(u8),
     Space,
     Enter,
     Tab,
@@ -112,6 +121,44 @@ enum ComposeKey {
     Modifier,
     Other,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ComposeChordKey {
+    Char(char),
+    ArrowLeft,
+    ArrowRight,
+    ArrowUp,
+    ArrowDown,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Insert,
+    Delete,
+    Function(u8),
+    Space,
+    Enter,
+    Tab,
+    Backspace,
+    Escape,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ComposeAcceptChord {
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    win: bool,
+    key: ComposeChordKey,
+}
+
+const DEFAULT_COMPOSE_ACCEPT: ComposeAcceptChord = ComposeAcceptChord {
+    ctrl: false,
+    alt: false,
+    shift: true,
+    win: false,
+    key: ComposeChordKey::Space,
+};
 
 struct ComposeState {
     latin: String,
@@ -196,6 +243,7 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static SENDER: Mutex<Option<Sender<HookOutput>>> = Mutex::new(None);
 static COMPOSE: Mutex<ComposeState> = Mutex::new(ComposeState::new());
+static COMPOSE_ACCEPT: Mutex<ComposeAcceptChord> = Mutex::new(DEFAULT_COMPOSE_ACCEPT);
 static GATE_ALLOWED: AtomicBool = AtomicBool::new(false);
 static GATE_FG: AtomicIsize = AtomicIsize::new(0);
 static GATE_FOCUS: AtomicIsize = AtomicIsize::new(0);
@@ -209,6 +257,147 @@ static HOOK_HANDLE: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None
 
 fn lock_compose() -> std::sync::MutexGuard<'static, ComposeState> {
     COMPOSE.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+fn parse_compose_chord_key(token: &str) -> Option<ComposeChordKey> {
+    Some(match token {
+        "space" => ComposeChordKey::Space,
+        "enter" => ComposeChordKey::Enter,
+        "tab" => ComposeChordKey::Tab,
+        "esc" => ComposeChordKey::Escape,
+        "backspace" => ComposeChordKey::Backspace,
+        "left" => ComposeChordKey::ArrowLeft,
+        "right" => ComposeChordKey::ArrowRight,
+        "up" => ComposeChordKey::ArrowUp,
+        "down" => ComposeChordKey::ArrowDown,
+        "home" => ComposeChordKey::Home,
+        "end" => ComposeChordKey::End,
+        "pageup" => ComposeChordKey::PageUp,
+        "pagedown" => ComposeChordKey::PageDown,
+        "insert" => ComposeChordKey::Insert,
+        "delete" => ComposeChordKey::Delete,
+        "backtick" => ComposeChordKey::Char('`'),
+        "minus" => ComposeChordKey::Char('-'),
+        "equal" => ComposeChordKey::Char('='),
+        "comma" => ComposeChordKey::Char(','),
+        "period" => ComposeChordKey::Char('.'),
+        "slash" => ComposeChordKey::Char('/'),
+        "semicolon" => ComposeChordKey::Char(';'),
+        "quote" => ComposeChordKey::Char('\''),
+        "bracketleft" => ComposeChordKey::Char('['),
+        "bracketright" => ComposeChordKey::Char(']'),
+        "backslash" => ComposeChordKey::Char('\\'),
+        _ if token.len() == 1 => {
+            let ch = token.chars().next()?;
+            if !ch.is_ascii_alphanumeric() {
+                return None;
+            }
+            ComposeChordKey::Char(ch.to_ascii_lowercase())
+        }
+        _ if token.starts_with('f') => {
+            let number: u8 = token[1..].parse().ok()?;
+            if !(1..=12).contains(&number) {
+                return None;
+            }
+            ComposeChordKey::Function(number)
+        }
+        _ => return None,
+    })
+}
+
+fn parse_compose_chord(raw: &str) -> Option<ComposeAcceptChord> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if trimmed.is_empty() || trimmed == "none" {
+        return None;
+    }
+    let mut ctrl = false;
+    let mut alt = false;
+    let mut shift = false;
+    let mut win = false;
+    let mut key = None;
+    for part in trimmed.split('+') {
+        let token = part.trim();
+        if token.is_empty() {
+            continue;
+        }
+        match token {
+            "ctrl" => ctrl = true,
+            "alt" => alt = true,
+            "shift" => shift = true,
+            "win" => win = true,
+            _ => {
+                if key.is_some() {
+                    return None;
+                }
+                key = Some(parse_compose_chord_key(token)?);
+            }
+        }
+    }
+    let key = key?;
+    if !ctrl && !alt && !shift && !win && key == ComposeChordKey::Space {
+        // Plain Space always keeps the raw-preview commit.
+        return None;
+    }
+    Some(ComposeAcceptChord {
+        ctrl,
+        alt,
+        shift,
+        win,
+        key,
+    })
+}
+
+/// Apply the canonical `compose.accept_chip` shortcut from Settings. Invalid
+/// or reserved values fail closed to the default Shift+Space chord.
+pub(crate) fn bind_compose_accept(raw: &str) {
+    let chord = parse_compose_chord(raw).unwrap_or(DEFAULT_COMPOSE_ACCEPT);
+    let mut slot = COMPOSE_ACCEPT
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    *slot = chord;
+}
+
+fn current_compose_accept() -> ComposeAcceptChord {
+    *COMPOSE_ACCEPT
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
+
+fn compose_chord_key(key: ComposeKey) -> Option<ComposeChordKey> {
+    Some(match key {
+        ComposeKey::Char(ch) => ComposeChordKey::Char(ch.to_ascii_lowercase()),
+        ComposeKey::ArrowLeft => ComposeChordKey::ArrowLeft,
+        ComposeKey::ArrowRight => ComposeChordKey::ArrowRight,
+        ComposeKey::ArrowUp => ComposeChordKey::ArrowUp,
+        ComposeKey::ArrowDown => ComposeChordKey::ArrowDown,
+        ComposeKey::Home => ComposeChordKey::Home,
+        ComposeKey::End => ComposeChordKey::End,
+        ComposeKey::PageUp => ComposeChordKey::PageUp,
+        ComposeKey::PageDown => ComposeChordKey::PageDown,
+        ComposeKey::Insert => ComposeChordKey::Insert,
+        ComposeKey::Delete => ComposeChordKey::Delete,
+        ComposeKey::Function(number) => ComposeChordKey::Function(number),
+        ComposeKey::Space => ComposeChordKey::Space,
+        ComposeKey::Enter => ComposeChordKey::Enter,
+        ComposeKey::Tab => ComposeChordKey::Tab,
+        ComposeKey::Backspace => ComposeChordKey::Backspace,
+        ComposeKey::Escape => ComposeChordKey::Escape,
+        ComposeKey::CapsLock | ComposeKey::RightAlt | ComposeKey::Modifier | ComposeKey::Other => {
+            return None
+        }
+    })
+}
+
+fn compose_accept_matches(key: ComposeKey, mods: Modifiers) -> bool {
+    let Some(chord_key) = compose_chord_key(key) else {
+        return false;
+    };
+    let chord = current_compose_accept();
+    chord_key == chord.key
+        && mods.ctrl == chord.ctrl
+        && mods.alt == chord.alt
+        && mods.shift == chord.shift
+        && mods.win == chord.win
 }
 
 fn enqueue(output: HookOutput) {
@@ -424,7 +613,16 @@ fn classify_key(vk: u32, scan: u32, extended: bool) -> ComposeKey {
         0x1B => return ComposeKey::Escape,
         0x14 => return ComposeKey::CapsLock,
         0x25 if extended => return ComposeKey::ArrowLeft,
+        0x26 if extended => return ComposeKey::ArrowUp,
         0x27 if extended => return ComposeKey::ArrowRight,
+        0x28 if extended => return ComposeKey::ArrowDown,
+        0x21 if extended => return ComposeKey::PageUp,
+        0x22 if extended => return ComposeKey::PageDown,
+        0x23 if extended => return ComposeKey::End,
+        0x24 if extended => return ComposeKey::Home,
+        0x2D if extended => return ComposeKey::Insert,
+        0x2E if extended => return ComposeKey::Delete,
+        0x70..=0x7B => return ComposeKey::Function((vk - 0x6F) as u8),
         0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA4 => return ComposeKey::Modifier,
         _ => {}
     }
@@ -542,6 +740,33 @@ fn process_keydown(
     }
     let altgr_held =
         layout.uses_altgr() && state.right_alt_down && !mods.ctrl && !mods.left_alt && !mods.win;
+    let swallow = |state: &mut ComposeState, key_id: u32| {
+        state.swallow(key_id);
+        true
+    };
+    if compose_accept_matches(key, mods) {
+        if state.word_is_empty() {
+            state.release_swallow(key_id);
+            return (false, actions);
+        }
+        let preview = preview_for(layout, state);
+        let rendered = if let Some(chip) = crate::compose_suggest::selected_text_for(&preview) {
+            if layout == KeyboardLayout::Auto {
+                let _ = commit_auto_word(state);
+            }
+            chip
+        } else if layout == KeyboardLayout::Auto {
+            commit_auto_word(state)
+        } else {
+            render_word(layout, state)
+        };
+        state.clear_word();
+        actions.push(preview_clear());
+        actions.push(HookOutput::SendText {
+            text: format!("{rendered} "),
+        });
+        return (swallow(state, key_id), actions);
+    }
     if mods.ctrl || mods.win || mods.left_alt || (mods.alt && !altgr_held) {
         let had = state.clear_word();
         state.clear_auto_session();
@@ -551,11 +776,6 @@ fn process_keydown(
         state.release_swallow(key_id);
         return (false, actions);
     }
-
-    let swallow = |state: &mut ComposeState, key_id: u32| {
-        state.swallow(key_id);
-        true
-    };
 
     match key {
         ComposeKey::Backspace => {
@@ -586,28 +806,13 @@ fn process_keydown(
             return (swallow(state, key_id), actions);
         }
         ComposeKey::Space => {
-            // Plain Space keeps the existing raw-preview commit. Shift+Space
-            // accepts the visibly selected suggestion chip when one is current
-            // for this exact preview; without a current chip it falls back to
-            // the same raw-preview commit.
+            // Plain Space always keeps the existing raw-preview commit. The
+            // configured compose-accept shortcut (default Shift+Space) is
+            // handled above and accepts the selected chip when current.
             if state.word_is_empty() {
                 state.altgr = false;
                 state.release_swallow(key_id);
                 return (false, actions);
-            }
-            let preview = preview_for(layout, state);
-            if mods.shift {
-                if let Some(chip) = crate::compose_suggest::selected_text_for(&preview) {
-                    if layout == KeyboardLayout::Auto {
-                        let _ = commit_auto_word(state);
-                    }
-                    state.clear_word();
-                    actions.push(preview_clear());
-                    actions.push(HookOutput::SendText {
-                        text: format!("{chip} "),
-                    });
-                    return (swallow(state, key_id), actions);
-                }
             }
             let rendered = if layout == KeyboardLayout::Auto {
                 commit_auto_word(state)
@@ -680,7 +885,18 @@ fn process_keydown(
             });
             return (swallow(state, key_id), actions);
         }
-        ComposeKey::Tab | ComposeKey::Escape | ComposeKey::Other => {
+        ComposeKey::Tab
+        | ComposeKey::Escape
+        | ComposeKey::ArrowUp
+        | ComposeKey::ArrowDown
+        | ComposeKey::Home
+        | ComposeKey::End
+        | ComposeKey::PageUp
+        | ComposeKey::PageDown
+        | ComposeKey::Insert
+        | ComposeKey::Delete
+        | ComposeKey::Function(_)
+        | ComposeKey::Other => {
             // Shift+Tab (back-tab) and navigation/function keys pass through
             // and drop an unfinished word/session instead of committing it.
             let had = state.clear_word();
@@ -1416,6 +1632,12 @@ mod tests {
         assert_eq!(classify_key(0xA0, 0x2A, false), ComposeKey::Modifier);
         assert_eq!(classify_key(0x25, 0x14B, true), ComposeKey::ArrowLeft);
         assert_eq!(classify_key(0x27, 0x14D, true), ComposeKey::ArrowRight);
+        assert_eq!(classify_key(0x26, 0x148, true), ComposeKey::ArrowUp);
+        assert_eq!(classify_key(0x28, 0x150, true), ComposeKey::ArrowDown);
+        assert_eq!(classify_key(0x24, 0x147, true), ComposeKey::Home);
+        assert_eq!(classify_key(0x23, 0x14F, true), ComposeKey::End);
+        assert_eq!(classify_key(0x70, 0x3B, false), ComposeKey::Function(1));
+        assert_eq!(classify_key(0x7B, 0x58, false), ComposeKey::Function(12));
         assert_eq!(classify_key(0x25, 0x14B, false), ComposeKey::Other);
         assert_eq!(key_id(0, 0x38, true), RIGHT_ALT_ID);
     }
@@ -2401,6 +2623,104 @@ mod tests {
             press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Space, true);
         assert!(swallow);
         assert_eq!(sent_text(&actions), format!("{other_preview} "));
+        crate::compose_suggest::test_clear();
+    }
+
+    #[test]
+    fn compose_accept_shortcut_is_configurable_and_plain_space_stays_raw() {
+        let _guard = crate::compose_suggest::test_guard();
+        crate::compose_suggest::test_clear();
+        assert!(parse_compose_chord("space").is_none());
+        assert!(parse_compose_chord("none").is_none());
+        assert_eq!(
+            parse_compose_chord("shift+space"),
+            Some(DEFAULT_COMPOSE_ACCEPT)
+        );
+        assert_eq!(
+            parse_compose_chord("ctrl+alt+y").map(|chord| chord.key),
+            Some(ComposeChordKey::Char('y'))
+        );
+        assert_eq!(
+            parse_compose_chord("ctrl+shift+f12").map(|chord| chord.key),
+            Some(ComposeChordKey::Function(12))
+        );
+        assert_eq!(
+            parse_compose_chord("alt+bracketleft").map(|chord| chord.key),
+            Some(ComposeChordKey::Char('['))
+        );
+        assert_eq!(
+            parse_compose_chord("right").map(|chord| chord.key),
+            Some(ComposeChordKey::ArrowRight)
+        );
+
+        bind_compose_accept("ctrl+alt+y");
+        let mut state = ComposeState::new();
+        state.target_fg = TARGET_FG;
+        state.target_focus = TARGET_FOCUS;
+        state.latin = "amar".into();
+        let preview = preview_for(KeyboardLayout::Avro, &state);
+        let chips = || {
+            vec![
+                crate::compose_overlay::ComposeChip {
+                    text: "chip-one".into(),
+                    kind: "completion".into(),
+                    source: "local".into(),
+                },
+                crate::compose_overlay::ComposeChip {
+                    text: "chip-two".into(),
+                    kind: "continuation".into(),
+                    source: "local".into(),
+                },
+            ]
+        };
+        crate::compose_suggest::set_test_chips(&preview, chips());
+        // The old Shift+Space chord no longer accepts chips after rebinding.
+        let (swallow, actions) =
+            press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Space, true);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), format!("{preview} "));
+        assert_ne!(sent_text(&actions), "chip-one ");
+
+        let mut state = ComposeState::new();
+        state.target_fg = TARGET_FG;
+        state.target_focus = TARGET_FOCUS;
+        state.latin = "amar".into();
+        crate::compose_suggest::set_test_chips(&preview, chips());
+        let custom_mods = Modifiers {
+            ctrl: true,
+            alt: true,
+            ..Modifiers::default()
+        };
+        let (swallow, actions) = keydown(
+            &mut state,
+            KeyboardLayout::Avro,
+            ComposeKey::Char('y'),
+            0x115,
+            custom_mods,
+        );
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "chip-one ");
+
+        bind_compose_accept("f2");
+        let mut state = ComposeState::new();
+        state.target_fg = TARGET_FG;
+        state.target_focus = TARGET_FOCUS;
+        state.latin = "amar".into();
+        crate::compose_suggest::set_test_chips(&preview, chips());
+        let (swallow, actions) = keydown(
+            &mut state,
+            KeyboardLayout::Avro,
+            ComposeKey::Function(2),
+            0x13C,
+            Modifiers::default(),
+        );
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "chip-one ");
+
+        // Invalid/reserved values fail closed to the default Shift+Space.
+        bind_compose_accept("space");
+        assert_eq!(current_compose_accept(), DEFAULT_COMPOSE_ACCEPT);
+        bind_compose_accept("shift+space");
         crate::compose_suggest::test_clear();
     }
 }

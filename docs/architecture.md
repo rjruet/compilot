@@ -938,15 +938,18 @@ existing Write-anywhere + AI opt-in, not incognito, no explicit AI active),
 existing `run_ai` path with bounded tokens/timeout, and accepts only a pure
 continuation of the exact typed base (`compose_ai_chip_from_answer` rejects any
 correction/rewrite). Revision/cancel flags drop stale work on every preview
-change, and the hook thread never calls a model or UIA: Shift+Space accepts the
-visibly selected chip's exact full text plus the trailing space (falling back
-to the raw preview when no chip is current), plain Space keeps the raw-preview
-commit, Left/Right cycle visible chips, Enter/Tab keep the raw-preview commit,
-and Backspace/Escape/target/gate/layout/hide/cap paths clear or recompute chips.
-The fixed Shift+Space binding is in the shortcut catalog as a non-editable
-`compose.accept_chip` entry under the Compose overlay category; Settings →
-Keyboard shortcuts shows it as a read-only Fixed row and refuses overriding its
-chord from another action.
+change, and the hook thread never calls a model or UIA: the configured
+compose-accept shortcut (default Shift+Space) accepts the visibly selected
+chip's exact full text plus the trailing space (falling back to the raw preview
+when no chip is current), plain Space keeps the raw-preview commit, Left/Right
+cycle visible chips, Enter/Tab keep the raw-preview commit, and Backspace/
+Escape/target/gate/layout/hide/cap paths clear or recompute chips. The
+`compose.accept_chip` shortcut is an editable entry under the Compose overlay
+category in Settings → Keyboard shortcuts (default Shift+Space, Edit button);
+`shortcuts::apply_shortcuts` calls `keyboard_input::bind_compose_accept` after
+normalization/save so the hook matches the configured chord. Plain Space is
+rejected for that row (raw-preview preserved) and invalid stored values fail
+closed to the default; compose chords conflict-check against other actions.
 
 `compose_overlay::update` carries exact chip text/source/selected state in the
 `lekhok-compose-update` payload. The page listens to

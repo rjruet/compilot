@@ -67,8 +67,9 @@ test("caret-anchored compose overlay is non-activating, click-through and memory
   assert.match(inputRs, /pub\(crate\) fn gate_snapshot/);
   assert.match(inputRs, /pub\(crate\) fn shutdown/);
   assert.match(inputRs, /selected_text_for/);
-  assert.match(inputRs, /if mods\.shift \{/);
-  assert.match(inputRs, /Plain Space keeps the existing raw-preview commit/);
+  assert.match(inputRs, /bind_compose_accept/);
+  assert.match(inputRs, /compose_accept_matches/);
+  assert.match(inputRs, /Plain Space always keeps the existing raw-preview commit/);
   assert.match(inputRs, /ComposeKey::ArrowLeft/);
   assert.match(inputRs, /ComposeKey::ArrowRight/);
   assert.match(inputRs, /ComposeSelection/);
