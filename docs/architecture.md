@@ -827,7 +827,11 @@ always-on-top, taskbar-free, draggable and shows a local compose preview with
 The keyboard has no second layout engine: it calls the same Tauri commands as
 the editor (`desktop_transliterate`, `desktop_bengali_render`,
 `desktop_bengali_layout`) which wrap the shared Rust `translit.rs`, `layout.rs`
-and `layout::old` modules. The keyboard layout follows the app-wide writing
+and `layout::old` modules. Both positional boards replay through the shared
+sign-first `Composer`, so pre-base signs bind to the following consonant
+mid-word (`d` `j` and trailing `j` `d` both render কি); `layout::old` keeps the
+original four-layer UniBijoy chart (`q` = ং/ঙ, `\` = ৱ/ৰ, `x` = ো/ৌ,
+AltGr independent vowels). The keyboard layout follows the app-wide writing
 language/Bengali board instead of a stale `localStorage` value: on init/show it
 reads `desktop_get_settings` (`layoutFromSettings`), listens to
 `lekhok-language` and `lekhok-bengali-layout`, and its layout buttons persist

@@ -270,6 +270,8 @@ impl Composer {
                 'ৃ' => "ঋ",
                 'ে' => "এ",
                 'ৈ' => "ঐ",
+                'ো' => "ও",
+                'ৌ' => "ঔ",
                 _ => unreachable!("only Bengali vowel signs reach push_prebase"),
             };
             self.independent_vowel(vowel);
@@ -353,8 +355,9 @@ impl Composer {
             self.push_hasant();
             return;
         }
-        if matches!(text, "ি" | "ে" | "ৈ") {
-            // Only these three signs are typed before their consonant.
+        if matches!(text, "ি" | "ে" | "ৈ" | "ো" | "ৌ") {
+            // Pre-base signs are typed before the consonant they shape. The
+            // old board emits ো/ৌ directly on x, so include them here too.
             self.push_prebase(text.chars().next().expect("non-empty key text"));
             return;
         }
@@ -503,12 +506,13 @@ pub fn convert(text: &str) -> String {
     composer.finish()
 }
 
-/// The historical UniBijoy board, kept exactly as it shipped before the
-/// Bijoy Classic Unicode rewrite. This board is consonant-first: `j` `d` is
-/// ক + ি, and AltGr carries the independent vowel of the same family.
+/// The historical UniBijoy board, kept as it shipped before the Bijoy Classic
+/// Unicode rewrite: the original four-layer key chart (including `x` o-kar
+/// and AltGr independent vowels) with the shared sign-first composer so a
+/// pre-base sign typed before its consonant binds to that consonant.
 ///
 /// It is a separate module so the persisted `unibijoy` value keeps its
-/// sign-first Classic behavior while the floating bar can offer the original
+/// Classic key chart while the floating bar can offer the original
 /// four-layer board as `unibijoy_old`.
 pub mod old {
     /// One physical key: the Bengali text produced in each of the four layers.
@@ -561,7 +565,7 @@ pub mod old {
             '0' => key("০", ")"),
             '-' => key("-", "_"),
             '=' => key("=", "+"),
-            'q' => key("ঙ", "ং"),
+            'q' => key("ং", "ঙ"),
             'w' => key("য", "য়"),
             'e' => key("ড", "ঢ"),
             'r' => key("প", "ফ"),
@@ -573,7 +577,7 @@ pub mod old {
             'p' => key("ড়", "ঢ়"),
             '[' => key("[", "{"),
             ']' => key("]", "}"),
-            '\\' => key("ৎ", "ঃ"),
+            '\\' => key("ৱ", "ৰ"),
             'a' => key4("ৃ", "র্", "ঋ", ""),
             's' => key4("ু", "ূ", "উ", "ঊ"),
             'd' => key4("ি", "ী", "ই", "ঈ"),
@@ -668,34 +672,33 @@ pub mod old {
     /// Type US key characters in the historical board. Uppercase selects Shift;
     /// characters the board does not carry pass through unchanged.
     pub fn convert(text: &str) -> String {
-        let mut out = String::with_capacity(text.len() * 2);
+        let mut composer = super::Composer::default();
         for ch in text.chars() {
             let shift = ch.is_ascii_uppercase();
             match lookup(ch) {
                 Some(_) => {
                     if let Some(mapped) = keystroke(ch, shift, false) {
-                        out.push_str(mapped);
+                        composer.push(mapped);
                     }
                 }
-                None => out.push(ch),
+                None => composer.push_literal(&ch.to_string()),
             }
-            compose_tail(&mut out);
         }
-        out
+        composer.finish()
     }
 
-    /// Replay raw `(key, shift, altgr)` presses. Unlike the sign-first Classic
-    /// composer, this board concatenates in typing order and only repairs the
-    /// documented vowel/conjunct tails, so `j` `d` is কি.
+    /// Replay raw `(key, shift, altgr)` presses through the shared sign-first
+    /// composer. Pre-base signs typed before a consonant bind to that consonant
+    /// (`d` `j` = কি; `... u d Y ...` keeps জ + ছি, not জি + ছ); a trailing
+    /// sign still attaches to the open cluster (`j` `d` = কি).
     pub fn render_keystrokes<'a>(keys: impl IntoIterator<Item = (char, bool, bool)>) -> String {
-        let mut out = String::new();
+        let mut composer = super::Composer::default();
         for (key, shift, altgr) in keys {
             if let Some(mapped) = keystroke(key, shift, altgr) {
-                out.push_str(mapped);
+                composer.push(mapped);
             }
-            compose_tail(&mut out);
         }
-        out
+        composer.finish()
     }
 
     #[cfg(test)]
@@ -725,10 +728,44 @@ pub mod old {
         }
 
         #[test]
-        fn consonant_first_word_and_phrase_render_exactly() {
+        fn historical_chart_matches_original_four_layers() {
+            assert_eq!(keystroke('q', false, false), Some("ং"));
+            assert_eq!(keystroke('q', true, false), Some("ঙ"));
+            assert_eq!(keystroke('\\', false, false), Some("ৱ"));
+            assert_eq!(keystroke('\\', true, false), Some("ৰ"));
+            assert_eq!(keystroke('x', false, false), Some("ো"));
+            assert_eq!(keystroke('x', true, false), Some("ৌ"));
+            assert_eq!(keystroke('x', false, true), Some("ও"));
+            assert_eq!(keystroke('x', true, true), Some("ঔ"));
+            assert_eq!(keystroke('a', false, true), Some("ঋ"));
+            assert_eq!(keystroke('a', false, false), Some("ৃ"));
+        }
+
+        #[test]
+        fn sign_first_prebase_signs_bind_to_the_following_consonant() {
             assert_eq!(convert("jd"), "কি");
+            assert_eq!(convert("dj"), "কি");
+            assert_eq!(convert("cj"), "কে");
+            assert_eq!(convert("Cj"), "কৈ");
+            assert_eq!(convert("xj"), "কো");
+            assert_eq!(convert("Xj"), "কৌ");
+            assert_eq!(convert("jx"), "কো");
             assert_eq!(convert("123"), "১২৩");
-            assert_eq!(convert("HfVhfnd iWcYc"), "ভালবাসি হয়েছে");
+            assert_eq!(convert("HfVhfdn icWcY"), "ভালবাসি হয়েছে");
+            assert_eq!(convert("JsudYVfm"), "খুজছিলাম");
+            assert_eq!(
+                render_keystrokes([
+                    ('j', true, false),
+                    ('s', false, false),
+                    ('u', false, false),
+                    ('d', false, false),
+                    ('y', true, false),
+                    ('v', true, false),
+                    ('f', false, false),
+                    ('m', false, false),
+                ]),
+                "খুজছিলাম"
+            );
         }
 
         #[test]
