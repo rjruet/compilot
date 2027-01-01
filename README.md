@@ -485,7 +485,7 @@ flowchart LR
 **Goal:** Use the compact always-visible floating bar alongside the editor and Settings.
 
 1. The separate always-on-top floating bar appears at launch as a compact colorful gradient pill showing only the current keyboard layout name (Auto / English / বাংলা board), even when the main editor starts hidden, and stays visible beside the editor and Settings.
-2. Hover over the pill (or focus a control) to expand it smoothly with a slow 460 ms synchronized animation: the theme-colored rectangular backdrop and rounded gradient card resize together while the front content fades on the same timeline; moving the pointer away collapses all layers back to the layout-name pill together. Every show starts collapsed. Press `Ctrl+Alt+K` to show or hide the floating bar from anywhere; drag the expanded bar by the **left-side grip button** or the empty toolbar area.
+2. Hover over the pill (or focus a control) to expand it smoothly rightward/upward from a fixed left/bottom anchor with a slow 460 ms synchronized animation: the theme-colored rectangular backdrop, rounded gradient card border and fill, and front content resize/fade on the same timeline; moving the pointer away shrinks every layer back toward the left/bottom into the layout-name pill together. The frameless bar window disables the native OS drop shadow so no outer border or shadow trails behind the animation. Every show starts collapsed. Press `Ctrl+Alt+K` to show or hide the floating bar from anywhere; drag the expanded bar by the **left-side grip button** or the empty toolbar area.
 3. Use the language pill to switch Auto / English / বাংলা with Avro, UniBijoy or UniBijoy Old. Auto detects the board from typed keys; the collapsed pill updates to the selected layout name.
 4. The expanded bar shows context/privacy state and voice status; it has no text field of its own.
 5. The keyboard button on the bar opens **Lekhok Keyboard** for direct typing in other apps. The **Toggle caret action panel** button opens or closes the caret action panel with the same eligibility/privacy gates as `Ctrl+Shift+Space` and the caret icon, and shows a pressed state while the panel is visible.
@@ -1057,14 +1057,17 @@ repository:
   grip, mic, language pill, keyboard button, **Toggle caret action panel**
   button and power/status button. Leaving the bar collapses every layer back to
   the layout-name pill together, so the rectangular back part and front rounded
-  part finish in the same frames. It has no text field of its own: the writing
-  happens in the app behind it.
+  part finish in the same frames. Expansion grows rightward/upward from a fixed
+  left/bottom corner and collapse shrinks toward the left/bottom; the frameless
+  native window turns off the OS drop shadow (`.shadow(false)`) so no outer
+  window border or shadow lags the painted backdrop and card. It has no text
+  field of its own: the writing happens in the app behind it.
 - Drag it by the **left-side grip button** (`Drag floating bar`) or the empty
   expanded toolbar area; the native drag keeps the bar expanded and smooth while
-  moving. The collapse/expand animation is a pure CSS card size/fade transition
-  anchored at the bottom center (the transparent window enlarges immediately and
-  shrinks only after the card finishes collapsing), so the toolbar does not
-  reflow or vibrate while animating. It is not in the taskbar and does not
+  moving. The collapse/expand animation is a pure CSS card/backdrop size/fade
+  transition anchored at the left/bottom corner (the transparent window enlarges
+  immediately and shrinks only after the card finishes collapsing), so the
+  toolbar does not reflow or vibrate while animating. It is not in the taskbar and does not
   activate when hovered or clicked (`WS_EX_NOACTIVATE`), so button/select clicks,
   drag and the caret action panel toggle keep focus in the editor, Settings or
   the app behind it. The caret panel button uses the same gated

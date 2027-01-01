@@ -314,7 +314,11 @@ test("floating bar uses six-theme gradient tokens and a collapsed/expanded layou
   );
   assert.match(
     styles,
-    /body\[data-window="bar"\] \.editor-card\s*\{[^}]*position:\s*fixed;[^}]*width:\s*192px;/,
+    /body\[data-window="bar"\] \.editor-card\s*\{[^}]*position:\s*fixed;[^}]*left:\s*4px;[^}]*bottom:\s*4px;[^}]*width:\s*192px;/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.bar-backdrop\s*\{[^}]*position:\s*fixed;[^}]*left:\s*0;[^}]*bottom:\s*0;[^}]*width:\s*200px;[^}]*height:\s*40px;/,
   );
   assert.match(
     styles,

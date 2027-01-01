@@ -44,6 +44,7 @@ test("floating bar is a separate always-on-top window, not a mode of the main wi
     mainRs.indexOf("fn ensure_bar_window("),
     mainRs.indexOf("/// Show the separate floating bar"),
   );
+  assert.match(ensure, /\.decorations\(false\)\s*\.shadow\(false\)\s*\.transparent\(true\)/);
   assert.match(ensure, /WS_EX_NOACTIVATE/);
   assert.match(ensure, /WS_EX_TOOLWINDOW/);
 
@@ -202,16 +203,34 @@ test("floating bar caret button toggles the caret action panel with pressed stat
 test("floating bar animates collapse/expand smoothly and drags from the left button", () => {
   const styles = readFileSync(new URL("../web/styles.css", import.meta.url), "utf8");
   assert.match(mainRs, /fn bar_target_rect\(/);
+  assert.match(mainRs, /let mut x = old_x;/);
+  assert.match(
+    mainRs,
+    /fn desktop_start_drag[\s\S]*?resize_bar_window\(&window, true\)[\s\S]*?start_dragging/,
+  );
   assert.match(mainRs, /async fn desktop_set_bar_expanded\(/);
   assert.match(mainRs, /resize_bar_window\(&window, expanded\)\?/);
-  assert.doesNotMatch(mainRs, /BAR_ANIMATION_MS|animate_bar_window|bar_interpolate_rect/);
+  assert.doesNotMatch(mainRs, /BAR_ANIMATION_MS|animate_bar_window|bar_interpolate_rect|DwmFlush/);
   assert.match(
     styles,
     /body\[data-window="bar"\] \{[\s\S]*?--bar-anim-duration:\s*460ms;[\s\S]*?--bar-anim-ease:\s*cubic-bezier\(0\.22, 1, 0\.36, 1\);/,
   );
   assert.match(
     styles,
-    /body\[data-window="bar"\] \.editor-card\s*\{[^}]*width:\s*192px;[^}]*height:\s*32px;[^}]*transition:[\s\S]*?width var\(--bar-anim-duration\) var\(--bar-anim-ease\),[\s\S]*?height var\(--bar-anim-duration\) var\(--bar-anim-ease\)/,
+    /body\[data-window="bar"\] \.editor-card\s*\{[^}]*left:\s*4px;[^}]*bottom:\s*4px;[^}]*width:\s*192px;[^}]*height:\s*32px;[^}]*transition:[\s\S]*?width var\(--bar-anim-duration\) var\(--bar-anim-ease\),[\s\S]*?height var\(--bar-anim-duration\) var\(--bar-anim-ease\)/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.bar-backdrop\s*\{[^}]*left:\s*0;[^}]*bottom:\s*0;[^}]*width:\s*200px;[^}]*height:\s*40px;/,
+  );
+  assert.doesNotMatch(styles, /translateX\(-50%\)/);
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.bar-collapsed\s*\{[^}]*justify-self:\s*start;[^}]*width:\s*190px;/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.bar-actions\s*\{[^}]*justify-self:\s*start;[^}]*width:\s*550px;/,
   );
   assert.match(
     styles,
