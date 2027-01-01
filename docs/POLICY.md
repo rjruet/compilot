@@ -60,12 +60,14 @@ in `gaps.md` and do not present the product as compliant.
   prediction and inline suggestion path. Legacy `windows-ime/` TSF tooling is
   developer-only and is never staged, bundled, or installed. A hook may exist
   only while a suggestion is visible and must be removed on hide, dismiss, pause,
-  or app switch. The explicit **Lekhok Keyboard** window may also install a
-  temporary `WH_KEYBOARD_LL` hook only while that window is visible (recorded
-  exception B.2): it ignores injected events, never logs, learns or persists key
-  content, passes shortcuts and own-app keys through, re-checks the privacy gate
-  and target before every `SendInput`, and is removed on close, hide or quit;
-  in-memory composition clears on layout or target changes.
+  or app switch. While a **Bengali layout is selected** and at least one Lekhok
+  surface is visible (the floating bar, main editor/Settings, or the explicit
+  Lekhok Keyboard window), the app may install the temporary `WH_KEYBOARD_LL`
+  hook recorded in exception B.2: it ignores injected events, never logs, learns
+  or persists key content, passes shortcuts and own-app keys through, re-checks
+  the privacy gate and target before every `SendInput`, and is removed when
+  English/Auto is selected, all Lekhok surfaces are hidden to the tray, or the
+  app quits; in-memory composition clears on layout, hide or target changes.
 - **Local models:** llama.cpp is pinned and loaded through a narrow C ABI. A GGUF
   or `.lekhokmodel` pack is data, not executable code. Verify size, SHA-256,
   signature, RAM, disk, language, and capability before load. Fail closed to Tier 0
@@ -246,28 +248,40 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
   `tested_checklist.md`.
 - **Expiry:** the stable channel, or 2027-01-31, whichever comes first.
 
-### B.2 Temporary physical-keyboard hook for the explicit Lekhok Keyboard window, 2027-01-01
+### B.2 Temporary physical-keyboard hook while a Bengali layout is active, 2027-01-01
 
 - **Owner approval:** project maintainer, explicit selection of the temporary
-  hook option during the 2027-01-01 Bengali external-keyboard fix.
-- **Scope:** Windows desktop preview; only while the `lekhok-keyboard` window is
-  visible and the writing language is Bengali.
-- **Departure:** A2's suggestion-only hook window, extended to the explicit
-  Lekhok Keyboard window; no TSF, admin, language-list edit or permanent hook.
-- **Risk:** a low-level keyboard hook can observe physical keystrokes while the
-  keyboard window is open.
-- **Compensating controls:** `keyboard_input.rs` installs the hook only from
-  `keyboard_open` and stops it on `keyboard_close`, keyboard hide, tray/desktop
-  quit; ignores `LLKHF_INJECTED`/`LLKHF_LOWER_IL_INJECTED`; keeps composition
-  only in memory and clears it on hide/layout/target change; skips own-process
-  windows, modifier shortcuts and navigation keys; reads no field text; runs the
-  same `keyboard_target_allowed` privacy gate for foreground apps/fields before
-  every `SendInput`; never logs, learns, sends to a model or persists key
-  content; preview is memory-only and cleared on close/hide.
+  hook option during the 2027-01-01 Bengali external-keyboard fix, followed by
+  the explicit bug report that physical typing must work with the Bengali
+  layout selected from the floating bar without opening the on-screen keyboard
+  window.
+- **Scope:** Windows desktop preview; only while the writing language is a
+  Bengali board (Avro, UniBijoy or UniBijoy Old) and at least one Lekhok surface
+  is visible (floating bar, main editor/Settings, or Lekhok Keyboard). Removed
+  when English/Auto is selected, all Lekhok surfaces are hidden to the tray, or
+  the app quits.
+- **Departure:** A2's suggestion-only hook window, extended to the active
+  Bengali writing mode while a Lekhok surface is visible; no TSF, admin,
+  language-list edit or permanent hook.
+- **Risk:** a low-level keyboard hook can observe physical keystrokes while a
+  Bengali layout is active and a Lekhok surface is visible.
+- **Compensating controls:** `keyboard_input.rs` syncs the hook with the active
+  layout and visible-surface state (`sync_keyboard_input_layout` /
+  `keyboard_input::sync`); it is installed only when Bengali is active and a
+  surface is visible, removed on English/Auto, tray hide, or quit; ignores
+  `LLKHF_INJECTED`/`LLKHF_LOWER_IL_INJECTED`; keeps composition only in memory
+  and clears it on layout/target/hide changes; skips own-process windows,
+  modifier shortcuts and navigation keys; reads no field text; runs the same
+  `keyboard_target_allowed` privacy gate for foreground apps/fields before every
+  `SendInput`; never logs, learns, sends to a model or persists key content;
+  preview is memory-only and shown in the visible floating bar/keyboard window;
+  positional boards never show the phonetic fix chip (`phonetic_active_settings`).
 - **Evidence:** desktop Rust unit tests for Avro, UniBijoy, UniBijoy Old, AltGr,
-  Backspace, gate/denial and target-switch clearing; static test guards hook
-  start/stop, injected filtering and privacy gating; live check confirms the
-  hook is active only while the keyboard window is open and injected test keys
-  are not intercepted (physical hardware key conversion requires a real keyboard
-  or manual check).
+  Backspace, gate/denial, target-switch clearing, screenshot UniBijoy words and
+  phonetic-overlay board gating; static test guards hook sync/removal, injected
+  filtering and privacy gating; live check confirms the hook auto-activates at
+  startup from the floating bar Bengali layout with no keyboard window open,
+  shows the bar preview, releases on English and tray hide, and restores on
+  UniBijoy/full (physical hardware key conversion still requires a real
+  keyboard or manual check).
 - **Expiry:** 2027-06-30; review before any stable release.

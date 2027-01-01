@@ -27,6 +27,8 @@ let settings = {
 };
 let voiceActive = false;
 let voiceStatusTimer = 0;
+let lastAssistContext = null;
+let physicalPreview = "";
 function applyTheme(theme) {
     if (!KNOWN_THEMES.has(theme))
         return;
@@ -135,7 +137,20 @@ function stopVoice() {
         void bridge.core.invoke("desktop_voice_stop").catch(() => undefined);
     }
 }
+function renderPhysicalPreview(preview) {
+    physicalPreview = preview;
+    if (preview) {
+        barContext.textContent = preview;
+        barContext.dataset.state = "active";
+        barContext.title = `Physical Bengali typing: ${preview}`;
+        return;
+    }
+    renderAssistContext(lastAssistContext);
+}
 function renderAssistContext(context) {
+    lastAssistContext = context ?? null;
+    if (physicalPreview)
+        return;
     const textValue = (value) => typeof value === "string" ? value.trim() : "";
     const appName = textValue(context?.appName);
     const mode = textValue(context?.mode);
@@ -280,6 +295,11 @@ async function wireTauriEvents() {
         });
         await event.listen("lekhok-assist-context", (message) => {
             renderAssistContext(message.payload);
+        });
+        await event.listen("lekhok-keyboard-physical", (message) => {
+            if (typeof message.payload?.preview === "string") {
+                renderPhysicalPreview(message.payload.preview);
+            }
         });
         await event.listen("lekhok-voice-state", (message) => {
             const { state, message: text } = message.payload;

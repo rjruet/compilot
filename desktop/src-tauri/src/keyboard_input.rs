@@ -499,20 +499,47 @@ fn worker_loop(app: tauri::AppHandle, receiver: mpsc::Receiver<HookOutput>, gene
     }
 }
 
-pub(crate) fn set_layout(_app: &tauri::AppHandle, language: &str, bengali_input: &str) {
-    let layout = KeyboardLayout::from_settings(language, bengali_input);
-    let previous = KeyboardLayout::from_code(LAYOUT.swap(layout.code(), Ordering::SeqCst));
-    if previous == layout {
+/// Keep the physical hook in step with the visible Lekhok surfaces and the
+/// active writing language. Bengali with any Lekhok surface visible owns the
+/// hook; English/Auto or a hidden app releases it immediately.
+pub(crate) fn sync(app: &tauri::AppHandle, layout: KeyboardLayout, surface_visible: bool) {
+    let should_run = surface_visible && layout != KeyboardLayout::English;
+    if !should_run {
+        if ACTIVE.load(Ordering::SeqCst) {
+            emit_preview(app, "", None, false);
+            stop();
+        } else {
+            LAYOUT.store(layout.code(), Ordering::SeqCst);
+            let mut state = lock_compose();
+            state.clear_word();
+            state.swallowed.clear();
+            state.target_fg = 0;
+            state.target_focus = 0;
+        }
         return;
     }
-    let had = lock_compose().clear_word();
-    if ACTIVE.load(Ordering::SeqCst) && had {
-        enqueue(preview_clear());
+    if ACTIVE.load(Ordering::SeqCst) {
+        let previous = KeyboardLayout::from_code(LAYOUT.swap(layout.code(), Ordering::SeqCst));
+        if previous != layout {
+            let had = lock_compose().clear_word();
+            if had {
+                enqueue(preview_clear());
+            }
+        }
+        return;
     }
+    start(app.clone(), layout);
 }
 
 pub(crate) fn reset_compose() {
     lock_compose().clear_word();
+}
+
+pub(crate) fn cancel(app: &tauri::AppHandle) {
+    reset_compose();
+    if ACTIVE.load(Ordering::SeqCst) {
+        emit_preview(app, "", None, false);
+    }
 }
 
 pub(crate) fn is_active() -> bool {
@@ -906,6 +933,21 @@ mod tests {
         );
         assert!(preview_of(&actions).is_some_and(|preview| preview.is_empty()));
         assert!(state.word_is_empty());
+    }
+
+    #[test]
+    fn screenshot_unibijoy_physical_words_commit_amar_son() {
+        let mut state = ComposeState::new();
+        for vk in [0x47, 0x46, 0x4D, 0x46, 0x56] {
+            press(&mut state, KeyboardLayout::UniBijoy, vk, false);
+        }
+        let (_, first) = press(&mut state, KeyboardLayout::UniBijoy, 0x20, false);
+        assert_eq!(sent_text(&first), "আমার ");
+        for vk in [0x43, 0x4E, 0x46, 0x42] {
+            press(&mut state, KeyboardLayout::UniBijoy, vk, false);
+        }
+        let (_, second) = press(&mut state, KeyboardLayout::UniBijoy, 0x20, false);
+        assert_eq!(sent_text(&second), "সোন ");
     }
 
     #[test]

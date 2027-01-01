@@ -114,6 +114,7 @@ test("bar controls share language/theme/voice/context/status with the shell", ()
     "lekhok-assist-context",
     "lekhok-voice-state",
     "lekhok-refresh",
+    "lekhok-keyboard-physical",
   ]) {
     assert.match(barTs, new RegExp(`"${event}"`), `bar.ts listens to ${event}`);
   }

@@ -5255,6 +5255,20 @@ fn remember_shortcut_warning(message: String) {
     }
 }
 
+fn window_is_visible(app: &tauri::AppHandle, label: &str) -> bool {
+    let Some(window) = app.get_webview_window(label) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+        if let Ok(hwnd) = window.hwnd() {
+            return unsafe { IsWindowVisible(hwnd).as_bool() };
+        }
+    }
+    window.is_visible().unwrap_or(false)
+}
+
 fn sync_keyboard_input_layout(app: &tauri::AppHandle) {
     let Some(desktop) = app.try_state::<DesktopState>() else {
         return;
@@ -5267,7 +5281,11 @@ fn sync_keyboard_input_layout(app: &tauri::AppHandle) {
     }) else {
         return;
     };
-    keyboard_input::set_layout(app, &language, &bengali_input);
+    let layout = keyboard_input::KeyboardLayout::from_settings(&language, &bengali_input);
+    let surface_visible = window_is_visible(app, "lekhok-keyboard")
+        || window_is_visible(app, "lekhok-bar")
+        || window_is_visible(app, "main");
+    keyboard_input::sync(app, layout, surface_visible);
 }
 
 /// Apply and persist a writing-language change coming from the floating bar,
@@ -5510,10 +5528,13 @@ fn show_bar_window(app: &tauri::AppHandle) -> Result<(), String> {
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
                 );
             }
+            sync_keyboard_input_layout(app);
             return Ok(());
         }
     }
-    window.show().map_err(|error| error.to_string())
+    window.show().map_err(|error| error.to_string())?;
+    sync_keyboard_input_layout(app);
+    Ok(())
 }
 
 fn hide_bar_window(app: &tauri::AppHandle) -> Result<(), String> {
@@ -5528,6 +5549,7 @@ fn hide_bar_window(app: &tauri::AppHandle) -> Result<(), String> {
             }
         }
         window.hide().map_err(|error| error.to_string())?;
+        sync_keyboard_input_layout(app);
     }
     Ok(())
 }
@@ -7106,32 +7128,19 @@ async fn keyboard_open(app: tauri::AppHandle) -> Result<(), String> {
     }
     keyboard_show(&window)?;
     let _ = window.set_always_on_top(true);
-    let (language, bengali_input) = app
-        .try_state::<DesktopState>()
-        .and_then(|desktop| {
-            desktop.settings.lock().ok().map(|settings| {
-                (
-                    settings.suggestion_language.clone(),
-                    settings.bengali_input.clone(),
-                )
-            })
-        })
-        .unwrap_or_else(|| ("auto".to_string(), "phonetic".to_string()));
-    keyboard_input::start(
-        app.clone(),
-        keyboard_input::KeyboardLayout::from_settings(&language, &bengali_input),
-    );
+    sync_keyboard_input_layout(&app);
     let _ = app.emit("lekhok-keyboard-show", ());
     Ok(())
 }
 
 #[tauri::command]
 fn keyboard_close(app: tauri::AppHandle) -> Result<(), String> {
-    keyboard_input::stop();
+    keyboard_input::cancel(&app);
     if let Some(window) = app.get_webview_window("lekhok-keyboard") {
         keyboard_hide(&window)?;
         let _ = app.emit("lekhok-keyboard-hide", ());
     }
+    sync_keyboard_input_layout(&app);
     Ok(())
 }
 
@@ -7900,6 +7909,7 @@ fn main() {
                 if !QUITTING.load(Ordering::SeqCst) {
                     api.prevent_close();
                     let _ = window.hide();
+                    sync_keyboard_input_layout(window.app_handle());
                 }
             }
         })
