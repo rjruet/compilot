@@ -117,6 +117,16 @@ pub struct LocalSyncState {
     #[serde(default)]
     pub last_snapshot_writer: Option<String>,
     #[serde(default)]
+    pub profile_clock: FieldClock,
+    #[serde(default)]
+    pub last_known_profile_fingerprint: String,
+    /// Hashed tombstone keys (`kind:sha256(lower-word)`) with their clocks.
+    /// Learned words themselves never enter this machine-local state file.
+    #[serde(default)]
+    pub tombstone_clocks: BTreeMap<String, FieldClock>,
+    #[serde(default)]
+    pub tombstone_clears: BTreeMap<String, FieldClock>,
+    #[serde(default)]
     pub last_remote_etag: Option<String>,
     #[serde(default)]
     pub legacy_checked: bool,
@@ -145,6 +155,10 @@ impl LocalSyncState {
             last_known: None,
             snapshot_updated_at_unix: None,
             last_snapshot_writer: None,
+            profile_clock: FieldClock::default(),
+            last_known_profile_fingerprint: String::new(),
+            tombstone_clocks: BTreeMap::new(),
+            tombstone_clears: BTreeMap::new(),
             last_remote_etag: None,
             legacy_checked: false,
             needs_reconnect: false,
@@ -181,6 +195,15 @@ pub struct SyncSnapshot {
     pub app_version: String,
     pub updated_at_unix: u64,
     pub writer_device_id: String,
+    #[serde(default)]
+    pub profile_clock: FieldClock,
+    /// Hashed tombstone clear events (`kind:sha256(lower-word)` -> clock).
+    /// A clear newer than the matching tombstone clock wins the merge, so
+    /// re-learned/repaired words can be un-forgotten across devices.
+    #[serde(default)]
+    pub tombstone_clears: BTreeMap<String, FieldClock>,
+    #[serde(default)]
+    pub tombstone_clocks: BTreeMap<String, FieldClock>,
     pub profile: lekhok_core::profile::ProfileFile,
     pub settings: BTreeMap<String, ClockedValue>,
     pub app_enabled: BTreeMap<String, ClockedValue>,
@@ -273,6 +296,72 @@ fn update_clock_map(
     }
 }
 
+fn hash_word(word: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(word.to_lowercase().as_bytes());
+    digest
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn tombstone_key(kind: &str, word: &str) -> String {
+    format!("{}:{}", kind, hash_word(word))
+}
+
+/// Canonical fingerprint of learned-data content only. Device-local fields
+/// (stats counters, engine preferences, engine-side disabled apps) are zeroed
+/// first so two devices with identical learned data converge to one snapshot
+/// instead of alternating uploads forever.
+pub fn canonical_profile_fingerprint(profile: &lekhok_core::profile::ProfileFile) -> String {
+    let mut stable = profile.clone();
+    stable.stats = Default::default();
+    stable.preferences = Default::default();
+    stable.disabled_apps = Vec::new();
+    stable.words.sort();
+    stable.bigrams.sort();
+    stable.trigrams.sort();
+    stable.phrases.sort();
+    stable.forgotten.sort();
+    stable.corrections.sort();
+    stable.removed_phrases.sort();
+    stable.removed_corrections.sort();
+    stable.recency.sort();
+    let bytes = serde_json::to_vec(&stable).unwrap_or_default();
+    let mut digest = Sha256::new();
+    digest.update(bytes);
+    digest
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn sanitized_sync_profile(
+    profile: lekhok_core::profile::ProfileFile,
+) -> lekhok_core::profile::ProfileFile {
+    let mut profile = profile;
+    profile.stats = Default::default();
+    profile.preferences = Default::default();
+    profile.disabled_apps = Vec::new();
+    profile
+}
+
+fn current_tombstone_keys(profile: &lekhok_core::profile::ProfileFile) -> BTreeSet<String> {
+    let mut keys = BTreeSet::new();
+    for word in &profile.forgotten {
+        keys.insert(tombstone_key("forgotten", word));
+    }
+    for phrase in &profile.removed_phrases {
+        keys.insert(tombstone_key("phrase", phrase));
+    }
+    for typed in &profile.removed_corrections {
+        keys.insert(tombstone_key("correction", typed));
+    }
+    keys
+}
+
 /// Build this device's clocked snapshot from current portable data. Fields
 /// changed since the last known/merged snapshot get a new hybrid logical
 /// clock; unchanged values keep their existing clock.
@@ -287,6 +376,36 @@ pub fn local_snapshot(
     let first = state.last_known.is_none();
     let previous = state.last_known.clone().unwrap_or_default();
     let mut any_change = false;
+
+    // Learned-data revision: bump the profile clock only when canonical
+    // learned content actually changed, and record tombstone clears so a
+    // re-learned/repaired word can win over an older removal on other devices.
+    let profile = sanitized_sync_profile(profile);
+    let fingerprint = canonical_profile_fingerprint(&profile);
+    let profile_changed = fingerprint != state.last_known_profile_fingerprint;
+    if profile_changed {
+        any_change = true;
+        state.profile_clock = next_clock(state, now, &device_id);
+        state.last_known_profile_fingerprint = fingerprint;
+    }
+    let profile_clock = state.profile_clock.clone();
+    let current_keys = current_tombstone_keys(&profile);
+    let previous_keys: BTreeSet<String> = state.tombstone_clocks.keys().cloned().collect();
+    for key in &current_keys {
+        if !previous_keys.contains(key) {
+            state
+                .tombstone_clocks
+                .insert(key.clone(), profile_clock.clone());
+        }
+    }
+    for key in &previous_keys {
+        if !current_keys.contains(key) {
+            state.tombstone_clocks.remove(key);
+            state
+                .tombstone_clears
+                .insert(key.clone(), profile_clock.clone());
+        }
+    }
 
     let mut settings = BTreeMap::new();
     for (key, value) in &portable.settings {
@@ -489,6 +608,9 @@ pub fn local_snapshot(
         app_version: app_version.to_string(),
         updated_at_unix: updated_at,
         writer_device_id,
+        profile_clock,
+        tombstone_clears: state.tombstone_clears.clone(),
+        tombstone_clocks: state.tombstone_clocks.clone(),
         profile,
         settings,
         app_enabled,
@@ -554,10 +676,64 @@ pub fn initialize_all_clocks(state: &mut LocalSyncState, snapshot: &mut SyncSnap
             state.clocks.ai_config = Some(entry.clock.clone());
         }
     }
+    if snapshot.profile_clock.is_zero() {
+        snapshot.profile_clock = next_clock(state, now, &device_id);
+    }
+    state.profile_clock = snapshot.profile_clock.clone();
+    for key in current_tombstone_keys(&snapshot.profile) {
+        snapshot
+            .tombstone_clocks
+            .entry(key.clone())
+            .or_insert_with(|| snapshot.profile_clock.clone());
+        state
+            .tombstone_clocks
+            .entry(key)
+            .or_insert_with(|| snapshot.profile_clock.clone());
+    }
     snapshot.updated_at_unix = now.max(snapshot.updated_at_unix);
     snapshot.writer_device_id = device_id.clone();
     state.snapshot_updated_at_unix = Some(snapshot.updated_at_unix);
     state.last_snapshot_writer = Some(device_id);
+}
+
+/// Stamp only zero clocks in a merged snapshot (first sync against an
+/// existing remote) without rewriting its writer/version metadata. Returns
+/// true when any clock was stamped (and therefore an upload is needed).
+fn stamp_zero_clocks(state: &mut LocalSyncState, snapshot: &mut SyncSnapshot, now: u64) -> bool {
+    let device_id = state.device_id.clone();
+    let mut stamped = false;
+    macro_rules! stamp_map {
+        ($entries:expr, $state_map:expr) => {
+            for (key, entry) in $entries.iter_mut() {
+                if entry.clock.is_zero() {
+                    entry.clock = next_clock(state, now, &device_id);
+                    $state_map.insert(key.clone(), entry.clock.clone());
+                    stamped = true;
+                }
+            }
+        };
+    }
+    stamp_map!(snapshot.settings, state.clocks.settings);
+    stamp_map!(snapshot.app_enabled, state.clocks.app_enabled);
+    stamp_map!(snapshot.app_disabled, state.clocks.app_disabled);
+    stamp_map!(snapshot.app_styles, state.clocks.app_styles);
+    stamp_map!(snapshot.dictionary_packs, state.clocks.dictionary_packs);
+    if let Some(entry) = snapshot.ai_config.as_mut() {
+        if entry.clock.is_zero() {
+            entry.clock = next_clock(state, now, &device_id);
+            state.clocks.ai_config = Some(entry.clock.clone());
+            stamped = true;
+        }
+    }
+    if snapshot.profile_clock.is_zero() {
+        snapshot.profile_clock = next_clock(state, now, &device_id);
+        stamped = true;
+    }
+    state.profile_clock = snapshot.profile_clock.clone();
+    snapshot.updated_at_unix = snapshot
+        .updated_at_unix
+        .max(state.profile_clock.updated_at_unix);
+    stamped
 }
 
 fn value_key(entry: &ClockedValue) -> String {
@@ -611,7 +787,13 @@ fn merge_profiles(
     b_updated: u64,
     b_device: &str,
 ) -> lekhok_core::profile::ProfileFile {
-    let a_preferred = source_order(a_updated, a_device, b_updated, b_device);
+    // Commutative preference: newer (updated, device) wins; exact ties break
+    // on canonical learned content so argument order never matters.
+    let a_preferred = {
+        let ka = (a_updated, a_device, canonical_profile_fingerprint(a));
+        let kb = (b_updated, b_device, canonical_profile_fingerprint(b));
+        ka >= kb
+    };
     let forgotten: BTreeSet<String> = a
         .forgotten
         .iter()
@@ -746,6 +928,73 @@ fn merge_profiles(
     }
 }
 
+fn clock_cmp(a: &FieldClock, b: &FieldClock) -> std::cmp::Ordering {
+    (a.updated_at_unix, a.device_id.as_str()).cmp(&(b.updated_at_unix, b.device_id.as_str()))
+}
+
+fn merge_clock_maps(
+    a: &BTreeMap<String, FieldClock>,
+    b: &BTreeMap<String, FieldClock>,
+) -> BTreeMap<String, FieldClock> {
+    let mut out = a.clone();
+    for (key, clock) in b {
+        match out.get(key) {
+            Some(existing) if clock_cmp(existing, clock) != std::cmp::Ordering::Less => {}
+            _ => {
+                out.insert(key.clone(), clock.clone());
+            }
+        }
+    }
+    out
+}
+
+fn tombstone_effective(
+    key: &str,
+    profile_clock: &FieldClock,
+    clocks: &BTreeMap<String, FieldClock>,
+    clears: &BTreeMap<String, FieldClock>,
+) -> bool {
+    let since = clocks.get(key).unwrap_or(profile_clock);
+    match clears.get(key) {
+        Some(clear) => clock_cmp(clear, since) == std::cmp::Ordering::Less,
+        None => true,
+    }
+}
+
+fn filter_effective_tombstones(
+    profile: &lekhok_core::profile::ProfileFile,
+    profile_clock: &FieldClock,
+    clocks: &BTreeMap<String, FieldClock>,
+    clears: &BTreeMap<String, FieldClock>,
+) -> lekhok_core::profile::ProfileFile {
+    let mut profile = profile.clone();
+    profile.forgotten.retain(|word| {
+        tombstone_effective(
+            &tombstone_key("forgotten", word),
+            profile_clock,
+            clocks,
+            clears,
+        )
+    });
+    profile.removed_phrases.retain(|phrase| {
+        tombstone_effective(
+            &tombstone_key("phrase", phrase),
+            profile_clock,
+            clocks,
+            clears,
+        )
+    });
+    profile.removed_corrections.retain(|typed| {
+        tombstone_effective(
+            &tombstone_key("correction", typed),
+            profile_clock,
+            clocks,
+            clears,
+        )
+    });
+    profile
+}
+
 /// Deterministic, commutative and idempotent snapshot merge. Any input order
 /// produces the same portable data and field clocks.
 pub fn merge_snapshots(local: &SyncSnapshot, remote: &SyncSnapshot) -> SyncSnapshot {
@@ -768,19 +1017,49 @@ pub fn merge_snapshots(local: &SyncSnapshot, remote: &SyncSnapshot) -> SyncSnaps
             remote.app_version.clone(),
         )
     };
+    let merged_clocks = merge_clock_maps(&local.tombstone_clocks, &remote.tombstone_clocks);
+    let merged_clears = merge_clock_maps(&local.tombstone_clears, &remote.tombstone_clears);
+    let merged_profile_clock =
+        if clock_cmp(&local.profile_clock, &remote.profile_clock) == std::cmp::Ordering::Less {
+            remote.profile_clock.clone()
+        } else {
+            local.profile_clock.clone()
+        };
+    let local_filtered = filter_effective_tombstones(
+        &local.profile,
+        &local.profile_clock,
+        &merged_clocks,
+        &merged_clears,
+    );
+    let remote_filtered = filter_effective_tombstones(
+        &remote.profile,
+        &remote.profile_clock,
+        &merged_clocks,
+        &merged_clears,
+    );
+    let effective_clocks: BTreeMap<String, FieldClock> = merged_clocks
+        .iter()
+        .filter(|(key, _)| {
+            tombstone_effective(key, &merged_profile_clock, &merged_clocks, &merged_clears)
+        })
+        .map(|(key, clock)| (key.clone(), clock.clone()))
+        .collect();
     SyncSnapshot {
         schema: SNAPSHOT_SCHEMA,
         app_version,
         updated_at_unix: updated_at,
         writer_device_id: writer,
-        profile: merge_profiles(
-            &local.profile,
+        profile_clock: merged_profile_clock,
+        tombstone_clears: merged_clears,
+        tombstone_clocks: effective_clocks,
+        profile: sanitized_sync_profile(merge_profiles(
+            &local_filtered,
             local.updated_at_unix,
             &local.writer_device_id,
-            &remote.profile,
+            &remote_filtered,
             remote.updated_at_unix,
             &remote.writer_device_id,
-        ),
+        )),
         settings: merge_map(&local.settings, &remote.settings),
         app_enabled: merge_map(&local.app_enabled, &remote.app_enabled),
         app_disabled: merge_map(&local.app_disabled, &remote.app_disabled),
@@ -902,6 +1181,18 @@ pub fn absorb_snapshot(state: &mut LocalSyncState, snapshot: &SyncSnapshot) {
     state.last_known = Some(snapshot_to_portable(snapshot));
     state.snapshot_updated_at_unix = Some(snapshot.updated_at_unix);
     state.last_snapshot_writer = Some(snapshot.writer_device_id.clone());
+    state.profile_clock = snapshot.profile_clock.clone();
+    state.tombstone_clocks = snapshot.tombstone_clocks.clone();
+    state.tombstone_clears = snapshot.tombstone_clears.clone();
+    state.last_known_profile_fingerprint = canonical_profile_fingerprint(&snapshot.profile);
+    for clock in snapshot
+        .tombstone_clocks
+        .values()
+        .chain(snapshot.tombstone_clears.values())
+        .chain(std::iter::once(&snapshot.profile_clock))
+    {
+        state.last_seen_max_clock = state.last_seen_max_clock.max(clock.updated_at_unix);
+    }
 }
 
 // --- Drive HTTP and shared folder/file API --------------------------------
@@ -1026,6 +1317,16 @@ fn check_status(action: &str, response: &HttpResponse, accepted: &[u16]) -> Resu
     if accepted.contains(&response.status) {
         return Ok(());
     }
+    if response.status == 403
+        && (response.body.contains("rateLimitExceeded")
+            || response.body.contains("userRateLimitExceeded")
+            || response.body.contains("dailyLimitExceeded")
+            || response.body.contains("quotaExceeded"))
+    {
+        return Err(format!(
+            "Google Drive rate limit during {action} (HTTP 403). Try sync again shortly."
+        ));
+    }
     if response.status == 401 || response.status == 403 || response.status == 400 {
         return Err(format!(
             "Google Drive authorization failed during {action} (HTTP {}). Reconnect Google Drive and confirm the shared folder again.",
@@ -1076,33 +1377,47 @@ impl SharedDriveClient {
     }
 
     fn list_query(&self, query: &str) -> Result<Vec<DriveFileMeta>, String> {
-        let url = format!(
-            "{DRIVE_API}/files?spaces=drive&q={}&fields=files(id,name,parents,trashed,appProperties,size,version,modifiedTime)&pageSize=50",
-            percent_encode(query)
-        );
-        let response = drive_request(
-            "GET",
-            &url,
-            &self.access_token,
-            Body::None,
-            None,
-            MAX_LIST_BYTES,
-            REQUEST_TIMEOUT,
-        )?;
-        check_status("file listing", &response, &[200])?;
         #[derive(Deserialize)]
         struct FileList {
             #[serde(default)]
             files: Vec<DriveFileMeta>,
+            #[serde(rename = "nextPageToken", default)]
+            next_page_token: Option<String>,
         }
-        let parsed: FileList = serde_json::from_str(&response.body)
-            .map_err(|error| format!("Google Drive file list was invalid: {error}"))?;
-        Ok(parsed.files)
+        let mut files = Vec::new();
+        let mut page_token: Option<String> = None;
+        for _ in 0..20 {
+            let mut url = format!(
+                "{DRIVE_API}/files?spaces=drive&q={}&fields=files(id,name,parents,trashed,appProperties,size,version,modifiedTime),nextPageToken&pageSize=50",
+                percent_encode(query)
+            );
+            if let Some(token) = &page_token {
+                url.push_str(&format!("&pageToken={}", percent_encode(token)));
+            }
+            let response = drive_request(
+                "GET",
+                &url,
+                &self.access_token,
+                Body::None,
+                None,
+                MAX_LIST_BYTES,
+                REQUEST_TIMEOUT,
+            )?;
+            check_status("file listing", &response, &[200])?;
+            let parsed: FileList = serde_json::from_str(&response.body)
+                .map_err(|error| format!("Google Drive file list was invalid: {error}"))?;
+            files.extend(parsed.files);
+            match parsed.next_page_token {
+                Some(token) if !token.is_empty() => page_token = Some(token),
+                _ => return Ok(files),
+            }
+        }
+        Err("Google Drive file list has too many pages.".into())
     }
 
-    fn account_info(&self, root_folder_id: &str) -> (String, String) {
+    fn account_info(&self) -> Result<(String, String), String> {
         let url = format!("{DRIVE_API}/about?fields=user(displayName,emailAddress,permissionId)");
-        if let Ok(response) = drive_request(
+        let response = drive_request(
             "GET",
             &url,
             &self.access_token,
@@ -1110,31 +1425,52 @@ impl SharedDriveClient {
             None,
             64 * 1024,
             REQUEST_TIMEOUT,
-        ) {
-            if response.status == 200 {
-                if let Ok(value) = serde_json::from_str::<Value>(&response.body) {
-                    if let Some(user) = value.get("user") {
-                        let key = user
-                            .get("permissionId")
-                            .and_then(Value::as_str)
-                            .filter(|value| !value.is_empty())
-                            .or_else(|| {
-                                user.get("emailAddress")
-                                    .and_then(Value::as_str)
-                                    .filter(|value| !value.is_empty())
-                            })
-                            .unwrap_or(root_folder_id);
-                        let label = user
-                            .get("emailAddress")
-                            .and_then(Value::as_str)
-                            .or_else(|| user.get("displayName").and_then(Value::as_str))
-                            .unwrap_or("Google account");
-                        return (key.to_string(), label.to_string());
-                    }
-                }
+        )?;
+        check_status("account lookup", &response, &[200])?;
+        let value: Value = serde_json::from_str(&response.body)
+            .map_err(|error| format!("Google Drive account lookup was invalid: {error}"))?;
+        let user = value
+            .get("user")
+            .ok_or_else(|| "Google Drive account lookup returned no user.".to_string())?;
+        let key = user
+            .get("permissionId")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                user.get("emailAddress")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty())
+            })
+            .ok_or_else(|| {
+                "Google Drive account lookup returned no account identity.".to_string()
+            })?;
+        let label = user
+            .get("emailAddress")
+            .and_then(Value::as_str)
+            .or_else(|| user.get("displayName").and_then(Value::as_str))
+            .unwrap_or("Google account");
+        Ok((key.to_string(), label.to_string()))
+    }
+
+    fn verify_root_folder(&self, root_folder_id: &str) -> Result<DriveFileMeta, String> {
+        let meta = self.get_meta(root_folder_id).map_err(|error| {
+            if error.contains("(HTTP 404)") {
+                "The shared app.lekhok.desktop folder could not be found in Drive. Restore or recreate it, then check the folder again, or disconnect and reconnect."
+                    .to_string()
+            } else {
+                error
             }
+        })?;
+        if meta.trashed
+            || meta.name != ROOT_FOLDER_NAME
+            || meta.app_properties.get("lekhokKind").map(String::as_str) != Some("root")
+        {
+            return Err(
+                "The shared app.lekhok.desktop folder could not be verified. Use Check folder to repair the folder before syncing."
+                    .into(),
+            );
         }
-        (root_folder_id.to_string(), "Google account".to_string())
+        Ok(meta)
     }
 
     fn ensure_root_folder(&self) -> Result<DriveFileMeta, String> {
@@ -1297,10 +1633,28 @@ impl SharedDriveClient {
     }
 
     /// Resolve the signed-in account's root folder and list shared files.
-    pub fn prepare_account(&self) -> Result<PreparedAccount, String> {
-        let root = self.ensure_root_folder()?;
+    /// Verifies the account first so a folder is never created in the wrong
+    /// account, and verifies a known root folder by ID instead of silently
+    /// recreating a missing/moved one.
+    pub fn prepare_account(
+        &self,
+        expected_account_key: Option<&str>,
+        known_root_folder_id: Option<&str>,
+    ) -> Result<PreparedAccount, String> {
+        let (account_key, account_label) = self.account_info()?;
+        if let Some(expected) = expected_account_key {
+            if expected != account_key {
+                return Err(
+                    "This device is linked to a different Google account. Disconnect first, then connect the intended account."
+                        .into(),
+                );
+            }
+        }
+        let root = match known_root_folder_id {
+            Some(root_id) => self.verify_root_folder(root_id)?,
+            None => self.ensure_root_folder()?,
+        };
         let shared_files = self.list_shared_files(&root.id)?;
-        let (account_key, account_label) = self.account_info(&root.id);
         Ok(PreparedAccount {
             root,
             shared_files,
@@ -1321,15 +1675,10 @@ pub fn synchronize_remote(
     passphrase: &str,
     now: u64,
 ) -> Result<(SyncOutcome, LocalSyncState), String> {
-    let prepared = client.prepare_account()?;
-    if let Some(account_key) = &state.account_key {
-        if account_key != &prepared.account_key {
-            return Err(
-                "This device is linked to a different Google account. Disconnect first, then connect the intended account."
-                    .into(),
-            );
-        }
-    }
+    let prepared = client.prepare_account(
+        state.account_key.as_deref(),
+        state.root_folder_id.as_deref(),
+    )?;
     if state.confirmed_folder_id.as_deref() != Some(prepared.root.id.as_str()) {
         return Err(
             "The shared app.lekhok.desktop folder is not confirmed for this device. Confirm the shared folder before syncing."
@@ -1352,6 +1701,12 @@ pub fn synchronize_remote(
             created_empty = true;
         }
         let duplicate_files = existing.len().saturating_sub(1);
+        if duplicate_files > 0 {
+            return Err(
+                "Multiple lekhok-sync.lekbackup files were found in app.lekhok.desktop. Open Drive, keep one shared file, remove the duplicates, then sync again."
+                    .into(),
+            );
+        }
         let canonical = existing[0].clone();
         let canonical_meta = client.get_meta(&canonical.id)?;
         let mut remote_snapshots: Vec<SyncSnapshot> = Vec::new();
@@ -1393,7 +1748,12 @@ pub fn synchronize_remote(
             initialize_all_clocks(&mut state, &mut local, now);
             local
         } else {
-            merge_all_snapshots(&local, &remote_snapshots)
+            let mut merged = merge_all_snapshots(&local, &remote_snapshots);
+            // First sync on this device against an existing remote: local-only
+            // fields may still carry zero clocks. Stamp them so they can win
+            // future merges instead of always losing to remote values.
+            stamp_zero_clocks(&mut state, &mut merged, now);
+            merged
         };
         if remote_entries == 0 {
             merged.updated_at_unix = merged.updated_at_unix.max(now);
@@ -1409,6 +1769,12 @@ pub fn synchronize_remote(
         if upload_needed {
             let envelope = backup::seal_json(&merged, passphrase)?;
             let etag = canonical_meta.etag.clone();
+            if etag.is_none() && !created_empty {
+                return Err(
+                    "Google Drive did not return a version tag for the shared file. Try sync again."
+                        .into(),
+                );
+            }
             match client.upload_file(&canonical.id, &envelope, etag.as_deref())? {
                 Ok(new_etag) => {
                     uploaded = true;
@@ -1443,17 +1809,10 @@ pub fn synchronize_remote(
         absorb_snapshot(&mut state, &merged);
 
         let message = if uploaded {
-            if duplicate_files > 0 {
-                format!(
-                    "Sync complete. Updated app.lekhok.desktop/{} and merged {remote_entries} shared snapshot(s); {duplicate_files} duplicate file(s) were left untouched.",
-                    SHARED_FILE_NAME
-                )
-            } else {
-                format!(
-                    "Sync complete. app.lekhok.desktop/{} is up to date for this Google account.",
-                    SHARED_FILE_NAME
-                )
-            }
+            format!(
+                "Sync complete. app.lekhok.desktop/{} is up to date for this Google account.",
+                SHARED_FILE_NAME
+            )
         } else {
             "Sync complete. This device already matches the shared app.lekhok.desktop data."
                 .to_string()
@@ -1650,7 +2009,7 @@ mod tests {
     fn absorbed_snapshot_prevents_false_local_changes() {
         let mut state = LocalSyncState::new("device-a".into());
         let data = portable();
-        let snap = snapshot(true);
+        let snap = snapshot(false);
         absorb_snapshot(&mut state, &snap);
         let rebuilt = local_snapshot(&mut state, &data, Default::default(), "test", 500);
         assert_eq!(
@@ -1658,6 +2017,84 @@ mod tests {
             snap.settings["theme"].clock
         );
         assert_eq!(rebuilt.updated_at_unix, snap.updated_at_unix);
+    }
+
+    #[test]
+    fn tombstone_clear_propagates_and_relearned_word_stays() {
+        // Device A forgets "hello" and syncs; device B absorbs, then clears
+        // the tombstone (repair/re-learn) and syncs with a newer profile clock.
+        let mut state_a = LocalSyncState::new("device-a".into());
+        let mut profile_a = lekhok_core::profile::ProfileFile::default();
+        profile_a.words = vec![("world".into(), 3)];
+        profile_a.forgotten = vec!["hello".into()];
+        let mut snap_a = local_snapshot(&mut state_a, &portable(), profile_a, "test", 100);
+        initialize_all_clocks(&mut state_a, &mut snap_a, 100);
+
+        let mut state_b = LocalSyncState::new("device-b".into());
+        absorb_snapshot(&mut state_b, &snap_a);
+        let mut profile_b = snap_a.profile.clone();
+        profile_b.forgotten = Vec::new();
+        profile_b.words = vec![("world".into(), 3), ("hello".into(), 1)];
+        let snap_b = local_snapshot(&mut state_b, &portable(), profile_b, "test", 200);
+
+        let merged = merge_snapshots(&snap_a, &snap_b);
+        let merged_reverse = merge_snapshots(&snap_b, &snap_a);
+        assert_eq!(
+            canonical_profile_fingerprint(&merged.profile),
+            canonical_profile_fingerprint(&merged_reverse.profile)
+        );
+        assert!(!merged.profile.forgotten.iter().any(|w| w == "hello"));
+        assert!(merged.profile.words.iter().any(|(w, _)| w == "hello"));
+    }
+
+    #[test]
+    fn profile_only_change_bumps_profile_clock_and_updated_at() {
+        let mut state = LocalSyncState::new("device-a".into());
+        let mut profile = lekhok_core::profile::ProfileFile::default();
+        profile.words = vec![("hello".into(), 1)];
+        let first = local_snapshot(&mut state, &portable(), profile.clone(), "test", 100);
+        initialize_all_clocks(&mut state, &mut first.clone(), 100);
+        let mut snap = first.clone();
+        initialize_all_clocks(&mut state, &mut snap, 100);
+        absorb_snapshot(&mut state, &snap);
+
+        profile.words = vec![("hello".into(), 2), ("world".into(), 1)];
+        let changed = local_snapshot(&mut state, &portable(), profile, "test", 300);
+        assert!(changed.profile_clock.updated_at_unix > snap.profile_clock.updated_at_unix);
+        assert!(changed.updated_at_unix > snap.updated_at_unix);
+    }
+
+    #[test]
+    fn equal_metadata_merge_is_commutative() {
+        let mut a = snapshot(false);
+        let mut b = snapshot(false);
+        a.updated_at_unix = 100;
+        b.updated_at_unix = 100;
+        a.writer_device_id = "device-a".into();
+        b.writer_device_id = "device-a".into();
+        a.profile.corrections = vec![("teh".into(), "the".into())];
+        b.profile.corrections = vec![("teh".into(), "tea".into())];
+        a.profile.words = vec![("alpha".into(), 1)];
+        b.profile.words = vec![("beta".into(), 1)];
+        let ab = merge_snapshots(&a, &b);
+        let ba = merge_snapshots(&b, &a);
+        assert_eq!(
+            canonical_profile_fingerprint(&ab.profile),
+            canonical_profile_fingerprint(&ba.profile)
+        );
+    }
+
+    #[test]
+    fn stamp_zero_clocks_only_stamps_zero_entries() {
+        let mut state = LocalSyncState::new("device-a".into());
+        absorb_snapshot(&mut state, &snapshot(true));
+        let mut merged = snapshot(true);
+        merged.settings.get_mut("theme").unwrap().clock = FieldClock::default();
+        let before_writer = merged.writer_device_id.clone();
+        let stamped = stamp_zero_clocks(&mut state, &mut merged, 500);
+        assert!(stamped);
+        assert!(!merged.settings["theme"].clock.is_zero());
+        assert_eq!(merged.writer_device_id, before_writer);
     }
 
     #[test]

@@ -371,11 +371,16 @@ the typing path:
   `google_oauth_client_secret=embedded|missing`). Clicking Sync resolves the
   built-in client so any user can sign in with their own Gmail/Google account
   and get an encrypted snapshot in that account's own Drive. The Settings
-  Advanced section no longer exposes OAuth client ID/secret fields or manual
-  Connect/Upload/Merge buttons; it keeps passphrase/lock, auto-sync, shared
-  folder identity and Disconnect Google Drive. Each Sync connection calls
-  `drive_connect` with blank client arguments, selecting the built-in client
-  and clearing any legacy saved override. Backend commands and settings keys
+  Advanced section exposes optional custom OAuth client ID/secret fields
+  (blank keeps the built-in client) but no manual Connect/Upload/Merge
+  buttons; it keeps passphrase/lock, auto-sync, shared folder identity and
+  Disconnect Google Drive. Each Sync connection calls `drive_connect` with
+  the trimmed Advanced values: blank selects the built-in client and clears
+  any legacy saved override, non-blank supports local/custom-project builds
+  compiled without the embedded secret. A build missing the embedded secret
+  fails with an actionable message naming the official build,
+  `LEKHOK_GOOGLE_CLIENT_SECRET` rebuild, and the Advanced custom-client path
+  instead of pointing at removed fields. Backend commands and settings keys
   remain compatible, and custom-project builds override the client through the
   build-time variables (or explicit command arguments); a custom client never
   borrows the built-in secret. Built-in secrets are never written to settings,
@@ -390,17 +395,35 @@ the typing path:
   OAuth tokens/client secret, diagnostics/logs, caches, model binaries and
   20 MB+ dictionary pack binaries are never included. Local profile files stay
   Windows DPAPI-encrypted.
-- **Deterministic auto-merge and optimistic concurrency:** `Sync` downloads all
-  readable shared snapshot(s), merges them with local data and uploads the
-  merged snapshot with a Drive `If-Match` ETag precondition; HTTP 409/412
-  conflicts re-fetch, re-merge and retry up to three times. Learned data merges
-  by union with forgotten words winning, max counts and deterministic
-  correction tie-breaks. Portable settings, AI config, dictionary metadata and
-  per-app grants/styles use per-field/per-app hybrid-logical-clock LWW values;
-  app removals carry tombstones; dictionary metadata is additive. Merged
-  results apply through the validated desktop settings path, DPAPI profile save
-  and non-secret AI config update (API key and local AI enable/session state
-  stay untouched).
+- **Deterministic auto-merge and optimistic concurrency:** `Sync` downloads
+  the one shared snapshot, merges it with local data and uploads the merged
+  snapshot with a Drive `If-Match` ETag precondition (fail-closed when no
+  ETag is returned); HTTP 409/412 conflicts re-fetch, re-merge and retry up
+  to three times. Duplicate shared files fail closed. Learned data carries a
+  profile revision clock (profile-only changes advance the snapshot clock)
+  and hashed tombstone clocks/clears (`forgotten:`/`phrase:`/`correction:`
+  + SHA-256 of the lowercased entry, never the entry itself in local state):
+  a clear newer than its tombstone wins, so repair/re-learn/clean-learned
+  propagation survives sync; equal-metadata profile merges break ties on
+  canonical learned content, making merge commutative. Device-local stats,
+  engine preferences and engine disabled-apps are zeroed in the sync
+  snapshot (settings/app maps carry the portable equivalents), so identical
+  learned data converges instead of alternating uploads. `perform_sync_inner`
+  fingerprints settings+profile before the network call and re-runs (bounded)
+  if either changed in flight, instead of applying a stale merged snapshot;
+  synced tombstone sets are applied exactly before the union merge. Portable
+  settings, AI config, dictionary metadata and per-app grants/styles use
+  per-field/per-app hybrid-logical-clock LWW values; app removals carry
+  tombstones; dictionary metadata is additive; zero clocks on a first sync
+  against an existing remote are stamped after merging. Merged results apply
+  through the validated desktop settings path, DPAPI profile save and
+  non-secret AI config update (API key and local AI enable/session state stay
+  untouched). The `about` account lookup is fail-closed (no folder-ID
+  fallback identity), a known root folder is verified by ID instead of
+  recreated, file listings follow `nextPageToken`, 403 rate-limit bodies are
+  transient (not reconnect), revoked refresh tokens map to
+  `needs_reconnect`, and connect/confirm/check/disconnect share the sync
+  guard so disconnect cannot race an in-flight sync.
 - **Legacy migration and automatic sync:** before re-consenting for `drive.file`, a
   best-effort one-time read of the old hidden `appDataFolder/lekhok-profile.lekbackup`
   (existing `drive.appdata` grant) stores an encrypted pending backup that merges
