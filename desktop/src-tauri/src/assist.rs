@@ -5810,12 +5810,11 @@ pub fn force_check(app: &AppHandle, mode: &str) {
 }
 
 fn phonetic_active_settings(settings: &crate::DesktopSettings) -> bool {
-    // Positional UniBijoy/UniBijoy Old boards must never show the phonetic
-    // fix chip just because the legacy phonetic_typing flag is still true.
+    // Positional UniBijoy/UniBijoy Old boards and Auto must never show the
+    // phonetic fix chip just because the legacy phonetic_typing flag is true.
     settings.suggestion_language == "bengali"
         && settings.bengali_input == "phonetic"
         && settings.phonetic_typing
-        && !settings.auto_layout
 }
 
 fn phonetic_active(app: &AppHandle) -> bool {
@@ -14883,10 +14882,9 @@ mod tests {
         settings.suggestion_language = "english".into();
         assert!(!phonetic_active_settings(&settings));
         settings.suggestion_language = "auto".into();
-        settings.auto_layout = true;
         assert!(
             !phonetic_active_settings(&settings),
-            "explicit Auto layout must not run the Avro phonetic fix chip"
+            "Auto must not run the Avro phonetic fix chip"
         );
     }
 

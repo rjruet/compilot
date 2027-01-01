@@ -20,7 +20,6 @@ interface KeyboardSettings {
   theme?: string;
   suggestionLanguage?: string;
   bengaliInput?: string;
-  autoLayout?: boolean;
   assistIncognito?: boolean;
 }
 interface AutoLayoutResult {
@@ -99,7 +98,7 @@ function setBoardBadge(text: string): void {
 }
 
 function autoIdleBadge(): string {
-  return autoAcceptedBadge || "Auto layout";
+  return autoAcceptedBadge || "Auto";
 }
 
 function layoutLabel(value: KeyboardLayout): string {
@@ -113,14 +112,14 @@ function layoutLabel(value: KeyboardLayout): string {
     case "unibijoy_old":
       return "UniBijoy Old";
     case "auto":
-      return "Auto layout";
+      return "Auto";
   }
 }
 
 function readyStatus(): string {
   const privacy = incognito ? " \u00b7 Incognito (nothing saved)" : "";
   if (layout === "auto") {
-    return `Auto layout \u00b7 detected board and preview commit together${privacy}.`;
+    return `Auto \u00b7 detects the board and commits the visible preview${privacy}.`;
   }
   return `${layoutLabel(layout)} layout \u00b7 click a text app, then use these keys${privacy}.`;
 }
@@ -128,7 +127,7 @@ function readyStatus(): string {
 function previewPlaceholder(): string {
   if (layout === "english") return "English keys type directly into the focused app";
   if (layout === "avro") return "Compose an Avro word\u2026";
-  if (layout === "auto") return "Auto layout: type keys to detect the board\u2026";
+  if (layout === "auto") return "Auto: type keys to detect the board\u2026";
   return "Compose a Bengali word\u2026";
 }
 
@@ -234,7 +233,7 @@ function clearBuffer(): void {
     autoBoard = "english";
     autoRowsScheme = "none";
     layoutRows.clear();
-    setBoardBadge("Auto layout");
+    setBoardBadge("Auto");
   } else {
     setBoardBadge("");
   }
@@ -303,7 +302,7 @@ async function updateAutoPreview(): Promise<void> {
   if (!result || seq !== previewSeq) return;
   preview.textContent = result.preview;
   autoBoard = result.board;
-  setBoardBadge(result.badge || "Auto layout");
+  setBoardBadge(result.badge || "Auto");
   setStatus(result.badge ? result.badge : readyStatus());
   await syncAutoRows();
 }
@@ -324,7 +323,7 @@ async function commitAutoBuffer(delimiter = ""): Promise<boolean> {
   autoAcceptedBadge = result.badge;
   preview.textContent = "";
   preview.dataset.placeholder = previewPlaceholder();
-  setBoardBadge(result.badge || "Auto layout");
+  setBoardBadge(result.badge || "Auto");
   setStatus(result.badge ? result.badge : readyStatus());
   await syncAutoRows();
   return true;
@@ -365,7 +364,7 @@ async function sendText(text: string): Promise<boolean> {
     await call("keyboard_insert_text", { text });
     setStatus(
       layout === "auto"
-        ? "Auto layout \u00b7 typing to focused app"
+        ? "Auto \u00b7 typing to focused app"
         : `${layoutLabel(layout)} layout \u00b7 typing to focused app`,
     );
     return true;
@@ -647,7 +646,7 @@ async function refreshSettings(): Promise<KeyboardSettings> {
 
 /** The app-wide writing language/Bengali board is the one keyboard layout. */
 function layoutFromSettings(settings: KeyboardSettings): KeyboardLayout {
-  if (settings.autoLayout) return "auto";
+  if (settings.suggestionLanguage === "auto") return "auto";
   if (settings.suggestionLanguage === "bengali") {
     if (settings.bengaliInput === "unibijoy") return "unibijoy";
     if (settings.bengaliInput === "unibijoy_old") return "unibijoy_old";
@@ -667,7 +666,7 @@ function layoutSettingValue(value: KeyboardLayout): string {
     case "unibijoy_old":
       return "bengali:unibijoy_old";
     case "auto":
-      return "auto-layout";
+      return "auto";
   }
 }
 
@@ -683,7 +682,7 @@ async function applyLayout(next: KeyboardLayout): Promise<void> {
   if (layout === "auto") {
     preview.textContent = "";
     preview.dataset.placeholder = previewPlaceholder();
-    setBoardBadge("Auto layout");
+    setBoardBadge("Auto");
   } else {
     setBoardBadge("");
     await updatePreview();
@@ -732,7 +731,6 @@ function listenBridgeEvents(): void {
   void bridge.event.listen("lekhok-keyboard-show", resync);
   void bridge.event.listen("lekhok-language", resync);
   void bridge.event.listen("lekhok-bengali-layout", resync);
-  void bridge.event.listen("lekhok-auto-layout", resync);
   void bridge.event.listen<{
     preview?: string;
     board?: string;

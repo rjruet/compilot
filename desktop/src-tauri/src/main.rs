@@ -877,11 +877,6 @@ struct DesktopSettings {
     /// (Avro-style, `ami` → আমি), "unibijoy" (sign-first Classic, `dj` → কি),
     /// or "unibijoy_old" (historical four-layer board, `jd` → কি).
     bengali_input: String,
-    /// Explicit Auto layout mode: detect English/Avro/UniBijoy/Old from the
-    /// typed stroke sequence with an in-memory detector and visible preview.
-    /// Off by default; policy exception B.3.
-    #[serde(default)]
-    auto_layout: bool,
     /// Global shortcut that switches to বাংলা and cycles the three boards.
     layout_shortcut: String,
     /// Opt-in OS-wide ghost suggestions. Off by default.
@@ -1025,7 +1020,6 @@ impl Default for DesktopSettings {
             language_shortcut: DEFAULT_LANGUAGE_SHORTCUT.into(),
             phonetic_typing: true,
             bengali_input: "phonetic".into(),
-            auto_layout: false,
             layout_shortcut: DEFAULT_LAYOUT_SHORTCUT.into(),
             assist_enabled: false,
             // A separate opt-in. Enabling Write anywhere must not silently
@@ -3603,7 +3597,6 @@ fn backup_settings_snapshot(settings: &DesktopSettings) -> serde_json::Value {
         "uiLanguage": &settings.ui_language,
         "suggestionLanguage": &settings.suggestion_language,
         "bengaliInput": &settings.bengali_input,
-        "autoLayout": settings.auto_layout,
         "phoneticTyping": settings.phonetic_typing,
         "assistEnabled": settings.assist_enabled,
         "assistAi": settings.assist_ai,
@@ -3697,7 +3690,6 @@ fn merge_backup_settings(settings: &mut DesktopSettings, value: &serde_json::Val
         "bengaliInput",
         ["phonetic", "unibijoy", "unibijoy_old"]
     );
-    set_bool!(auto_layout, "autoLayout");
     set_bool!(phonetic_typing, "phoneticTyping");
     set_bool!(assist_enabled, "assistEnabled");
     set_bool!(assist_ai, "assistAi");
@@ -5282,58 +5274,19 @@ fn sync_keyboard_input_layout(app: &tauri::AppHandle) {
     let Some(desktop) = app.try_state::<DesktopState>() else {
         return;
     };
-    let Some((language, bengali_input, auto_layout)) =
-        desktop.settings.lock().ok().map(|settings| {
-            (
-                settings.suggestion_language.clone(),
-                settings.bengali_input.clone(),
-                settings.auto_layout,
-            )
-        })
-    else {
+    let Some((language, bengali_input)) = desktop.settings.lock().ok().map(|settings| {
+        (
+            settings.suggestion_language.clone(),
+            settings.bengali_input.clone(),
+        )
+    }) else {
         return;
     };
-    let layout = if auto_layout {
-        keyboard_input::KeyboardLayout::Auto
-    } else {
-        keyboard_input::KeyboardLayout::from_settings(&language, &bengali_input)
-    };
+    let layout = keyboard_input::KeyboardLayout::from_settings(&language, &bengali_input);
     let surface_visible = window_is_visible(app, "lekhok-keyboard")
         || window_is_visible(app, "lekhok-bar")
         || window_is_visible(app, "main");
     keyboard_input::sync(app, layout, surface_visible);
-}
-
-/// Explicit opt-in Auto layout mode. The detector runs in memory only; the
-/// board preference in `bengali_input` is kept as a tie-breaker/fallback.
-fn apply_auto_layout(app: &tauri::AppHandle, enabled: bool) -> bool {
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(mut engine) = state.engine.lock() {
-            let mut preferences = engine.preferences().clone();
-            if enabled {
-                preferences.language = Language::Auto;
-            }
-            engine.set_preferences(preferences);
-        }
-    }
-    let snapshot = app.try_state::<DesktopState>().and_then(|desktop| {
-        let mut settings = desktop.settings.lock().ok()?;
-        settings.auto_layout = enabled;
-        if enabled {
-            settings.suggestion_language = "auto".into();
-        }
-        Some(settings.clone())
-    });
-    if let Some(settings) = snapshot {
-        let _ = save_desktop_settings(app, &settings);
-    }
-    sync_keyboard_input_layout(app);
-    let _ = app.emit("lekhok-auto-layout", enabled);
-    if enabled {
-        let _ = app.emit("lekhok-language", "auto".to_string());
-    }
-    assist::refresh(app);
-    enabled
 }
 
 /// Apply and persist a writing-language change coming from the floating bar,
@@ -5357,7 +5310,6 @@ fn apply_suggestion_language(app: &tauri::AppHandle, value: &str) -> String {
     let snapshot = app.try_state::<DesktopState>().and_then(|desktop| {
         let mut settings = desktop.settings.lock().ok()?;
         settings.suggestion_language = next.clone();
-        settings.auto_layout = false;
         Some(settings.clone())
     });
     if let Some(settings) = snapshot {
@@ -5365,7 +5317,6 @@ fn apply_suggestion_language(app: &tauri::AppHandle, value: &str) -> String {
     }
 
     sync_keyboard_input_layout(app);
-    let _ = app.emit("lekhok-auto-layout", false);
     let _ = app.emit("lekhok-language", next.clone());
     next
 }
@@ -5430,7 +5381,6 @@ fn apply_bengali_layout(app: &tauri::AppHandle, value: &str) -> String {
         let mut settings = desktop.settings.lock().ok()?;
         settings.suggestion_language = "bengali".into();
         settings.bengali_input = next.clone();
-        settings.auto_layout = false;
         // Avro only converts when the phonetic pass is on. The layout shortcut
         // must not leave the writer with a checked Avro board that does nothing.
         if next == "phonetic" {
@@ -5443,7 +5393,6 @@ fn apply_bengali_layout(app: &tauri::AppHandle, value: &str) -> String {
     }
 
     sync_keyboard_input_layout(app);
-    let _ = app.emit("lekhok-auto-layout", false);
     let _ = app.emit("lekhok-language", "bengali".to_string());
     let _ = app.emit("lekhok-bengali-layout", next.clone());
     assist::refresh(app);
@@ -6068,9 +6017,6 @@ fn apply_desktop_settings(
         "unibijoy_old" => "unibijoy_old".into(),
         _ => "phonetic".into(),
     };
-    if settings.auto_layout {
-        settings.suggestion_language = "auto".into();
-    }
     settings.layout_shortcut = settings.layout_shortcut.trim().to_string();
     settings.assist_opacity = if settings.assist_opacity.is_finite() {
         settings.assist_opacity.clamp(0.35, 1.0)
@@ -6212,7 +6158,6 @@ fn apply_desktop_settings(
     );
     assist::set_window_context(settings.assist_window_context);
     sync_keyboard_input_layout(app);
-    let _ = app.emit("lekhok-auto-layout", settings.auto_layout);
     let _ = app.emit("lekhok-language", settings.suggestion_language.clone());
     let _ = app.emit("lekhok-bengali-layout", settings.bengali_input.clone());
     let _ = app.emit("lekhok-theme", settings.theme.clone());
@@ -6348,7 +6293,7 @@ struct AutoLayoutView {
     word_len: usize,
 }
 
-/// Stateless auto-layout evaluator for the editor and on-screen keyboard.
+/// Stateless automatic-layout evaluator for the editor and on-screen keyboard.
 /// The caller keeps only the in-memory stroke list and the session board; the
 /// shared core detector computes the visible preview and badge.
 #[tauri::command]
@@ -6494,10 +6439,6 @@ fn desktop_set_window_mode(app: tauri::AppHandle, mode: String) -> Result<(), St
 
 #[tauri::command]
 fn desktop_set_bar_language(app: tauri::AppHandle, value: String) -> Result<String, String> {
-    if value == "auto-layout" {
-        apply_auto_layout(&app, true);
-        return Ok("auto-layout".into());
-    }
     if let Some(scheme) = value.strip_prefix("bengali:") {
         let next = apply_bengali_layout(&app, scheme);
         Ok(format!("bengali:{next}"))
@@ -8519,36 +8460,48 @@ mod shortcut_tests {
     }
 
     #[test]
-    fn auto_layout_setting_defaults_off_and_backs_up_explicitly() {
-        assert!(!DesktopSettings::default().auto_layout);
-        let json = serde_json::to_string(&DesktopSettings::default()).expect("settings json");
-        assert!(json.contains("\"autoLayout\":false"));
+    fn auto_language_is_the_single_automatic_mode_and_backs_up_explicitly() {
+        let defaults = DesktopSettings::default();
+        assert_eq!(defaults.suggestion_language, "english");
+        let json = serde_json::to_string(&defaults).expect("settings json");
+        assert!(!json.contains("autoLayout"));
         let legacy = parse_desktop_settings("{}").expect("legacy settings parse");
-        assert!(!legacy.auto_layout);
+        assert_eq!(legacy.suggestion_language, "english");
+        let legacy_auto_layout =
+            parse_desktop_settings(r#"{"autoLayout":true,"suggestionLanguage":"english"}"#)
+                .expect("legacy auto layout flag parse");
+        assert_eq!(
+            legacy_auto_layout.suggestion_language, "english",
+            "removed separate autoLayout flag is ignored"
+        );
+        let legacy_auto =
+            parse_desktop_settings(r#"{"autoLayout":false,"suggestionLanguage":"auto"}"#)
+                .expect("legacy auto parse");
+        assert_eq!(legacy_auto.suggestion_language, "auto");
 
         let settings = DesktopSettings {
-            auto_layout: true,
             suggestion_language: "auto".into(),
             ..DesktopSettings::default()
         };
         let snapshot = backup_settings_snapshot(&settings);
-        assert_eq!(snapshot["autoLayout"], true);
+        assert_eq!(snapshot["suggestionLanguage"], "auto");
+        assert!(snapshot.get("autoLayout").is_none());
         let mut restored = DesktopSettings::default();
         assert!(merge_backup_settings(
             &mut restored,
-            &serde_json::json!({ "autoLayout": true })
+            &serde_json::json!({ "suggestionLanguage": "auto" })
         ));
-        assert!(restored.auto_layout);
+        assert_eq!(restored.suggestion_language, "auto");
         assert!(merge_backup_settings(
             &mut restored,
-            &serde_json::json!({ "autoLayout": false })
+            &serde_json::json!({ "suggestionLanguage": "english" })
         ));
-        assert!(!restored.auto_layout);
+        assert_eq!(restored.suggestion_language, "english");
         assert!(!merge_backup_settings(
             &mut restored,
-            &serde_json::json!({ "autoLayout": "yes" })
+            &serde_json::json!({ "suggestionLanguage": "klingon" })
         ));
-        assert!(!restored.auto_layout);
+        assert_eq!(restored.suggestion_language, "english");
     }
 
     #[test]

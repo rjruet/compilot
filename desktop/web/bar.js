@@ -24,7 +24,6 @@ let settings = {
     theme: "dark",
     suggestionLanguage: "auto",
     bengaliInput: "phonetic",
-    autoLayout: false,
 };
 let voiceActive = false;
 let voiceStatusTimer = 0;
@@ -54,8 +53,6 @@ function readCachedTheme() {
     }
 }
 function barLanguageValue(value) {
-    if (value.autoLayout)
-        return "auto-layout";
     if (value.suggestionLanguage !== "bengali")
         return value.suggestionLanguage;
     const scheme = value.bengaliInput === "unibijoy" || value.bengaliInput === "unibijoy_old"
@@ -67,13 +64,6 @@ function syncLanguagePicker() {
     barLanguage.value = barLanguageValue(settings);
 }
 function applyNormalizedLanguage(value) {
-    if (value === "auto-layout") {
-        settings.autoLayout = true;
-        settings.suggestionLanguage = "auto";
-        syncLanguagePicker();
-        return;
-    }
-    settings.autoLayout = false;
     if (value.startsWith("bengali:")) {
         const scheme = value.slice("bengali:".length);
         settings.suggestionLanguage = "bengali";
@@ -111,7 +101,6 @@ async function loadSettings() {
             loaded.bengaliInput === "unibijoy_old") {
             settings.bengaliInput = loaded.bengaliInput;
         }
-        settings.autoLayout = Boolean(loaded.autoLayout);
         syncLanguagePicker();
     }
     catch {
@@ -303,10 +292,6 @@ async function wireTauriEvents() {
             }
             settings.suggestionLanguage = "bengali";
             settings.bengaliInput = message.payload;
-            syncLanguagePicker();
-        });
-        await event.listen("lekhok-auto-layout", (message) => {
-            settings.autoLayout = Boolean(message.payload);
             syncLanguagePicker();
         });
         await event.listen("lekhok-assist-context", (message) => {

@@ -71,47 +71,50 @@ test("auto layout is an explicit local-only shared core detector", () => {
   );
 });
 
-test("auto layout is opt-in and wired across settings, bar, editor and keyboard", () => {
-  assert.match(mainRs, /auto_layout: bool/);
-  assert.match(mainRs, /auto_layout: false/);
-  assert.match(mainRs, /fn apply_auto_layout\(/);
-  assert.match(mainRs, /autoLayout/);
-  assert.match(mainRs, /auto-layout/);
+test("Auto is the single opt-in automatic layout mode across settings, bar, editor and keyboard", () => {
+  assert.doesNotMatch(
+    mainRs,
+    /auto_layout: bool|fn apply_auto_layout|"auto-layout"|lekhok-auto-layout/,
+  );
   assert.match(mainRs, /fn desktop_auto_layout\(/);
-  assert.match(mainRs, /lekhok-auto-layout/);
   assert.match(inputRs, /KeyboardLayout::Auto|Auto,/);
+  assert.match(inputRs, /"auto" => Self::Auto/);
   assert.match(inputRs, /AutoLayoutState/);
   assert.match(inputRs, /preview_update_auto/);
-  assert.match(inputRs, /lekhok-auto-layout|Auto layout/);
+  assert.doesNotMatch(inputRs, /lekhok-auto-layout|Auto layout/);
   assert.match(composeRs, /"board"/);
   assert.match(composeHtml, /id="composeBoard"/);
   assert.match(composeTs, /payload\.board/);
-  assert.match(indexHtml, /id="autoLayoutEnabled"/);
+  assert.doesNotMatch(indexHtml, /id="autoLayoutEnabled"|Auto layout/);
   assert.match(indexHtml, /id="autoLayoutBadge"/);
+  assert.doesNotMatch(
+    mainTs,
+    /autoLayoutEnabled|desktopSettings\.autoLayout|"auto-layout"|lekhok-auto-layout|Auto layout/,
+  );
+  assert.match(mainTs, /suggestionLanguage === "auto"/);
   assert.match(mainTs, /desktop_auto_layout/);
   assert.match(mainTs, /tryAutoLayoutKey/);
-  assert.match(mainTs, /lekhok-auto-layout/);
-  assert.ok(mainTs.includes('"auto-layout"') || mainTs.includes('autoLayout'));
-  assert.match(barHtml, /value="auto-layout"/);
-  assert.match(barTs, /auto-layout/);
-  assert.match(barTs, /lekhok-auto-layout/);
+  assert.match(barHtml, /<option value="auto">Auto<\/option>/);
+  assert.doesNotMatch(barHtml, /auto-layout|Auto layout/);
+  assert.doesNotMatch(barTs, /autoLayout|auto-layout|lekhok-auto-layout|Auto layout/);
   assert.match(barTs, /payload\.board/);
   assert.match(keyboardTs, /desktop_auto_layout/);
   assert.match(keyboardTs, /autoKeys/);
-  assert.match(keyboardTs, /lekhok-auto-layout/);
-  assert.match(keyboardTs, /"auto"/);
-  assert.match(keyboardTs, /lekhok-auto-layout/);
+  assert.match(keyboardTs, /suggestionLanguage === "auto"/);
+  assert.doesNotMatch(keyboardTs, /autoLayout|auto-layout|lekhok-auto-layout|Auto layout/);
 });
 
-test("auto layout policy is recorded as visible fail-closed and time-bound", () => {
-  assert.match(policy, /Auto layout/);
-  assert.match(policy, /B\.3 Temporary Auto-layout hook/);
+test("Auto policy is recorded as visible fail-closed and time-bound", () => {
+  assert.match(policy, /Auto is selected/);
+  assert.match(policy, /B\.3 Temporary Auto-mode hook/);
+  assert.match(policy, /merge\s+its\s+setup\s+into\s+\*\*Auto\*\*/);
+  assert.match(policy, /Auto is a distinct explicit picker option/);
   assert.match(policy, /Do not switch language\s+silently/);
   assert.match(policy, /preview[\s\S]{0,80}commit contract|commit contract/i);
-  assert.match(policy, /Auto-layout/);
   assert.match(policy, /expiry:\*\*\s+2027-06-30/i);
   assert.match(policy, /never logs, learns[\s\S]{0,30}persists/);
   assert.match(policy, /sensitive|password/i);
+  assert.doesNotMatch(policy, /Auto layout|Auto-layout/);
 });
 
 test("auto layout hook is bounded and never persists content", () => {
@@ -126,9 +129,14 @@ test("auto layout hook is bounded and never persists content", () => {
   );
 });
 
-test("auto layout UI keeps a visible board badge and bounded editor/keyboard buffers", () => {
+test("Auto UI keeps a visible board badge and bounded editor/keyboard buffers", () => {
   assert.match(indexHtml, /class="auto-badge"[^>]*id="autoLayoutBadge"/);
-  assert.match(keyboardHtml, /data-layout="auto"[^>]*>Auto layout</);
+  assert.match(
+    indexHtml,
+    /Detect English, Avro, UniBijoy or UniBijoy Old from typed keys/,
+  );
+  assert.match(keyboardHtml, /data-layout="auto"[^>]*>Auto</);
+  assert.doesNotMatch(keyboardHtml, /Auto layout/);
   assert.match(keyboardHtml, /id="keyboardBoard"/);
   assert.match(keyboardTs, /setBoardBadge/);
   assert.match(keyboardTs, /AUTO_MAX_STROKES = 256/);

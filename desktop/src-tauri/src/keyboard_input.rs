@@ -1,9 +1,9 @@
 //! Physical-keyboard Bengali/English input for the visible Lekhok surfaces.
 //!
-//! A temporary low-level keyboard hook exists only while a Bengali layout or
-//! explicit Auto layout is selected and a Lekhok surface is visible (policy
-//! exceptions B.2/B.3). It converts or detects physical keys through the same
-//! shared Rust layout, transliteration and auto-layout tables as the editor and
+//! A temporary low-level keyboard hook exists only while Auto or a Bengali
+//! layout is selected and a Lekhok surface is visible (policy exceptions
+//! B.2/B.3). It converts or detects physical keys through the same shared Rust
+//! layout, transliteration and automatic-layout tables as the editor and
 //! on-screen keyboard, sends only committed words/delimiters with explicit
 //! `SendInput`, ignores injected events, passes shortcuts and own-window keys
 //! through, and removes itself on selection change/hide/quit. It never logs,
@@ -28,14 +28,14 @@ pub(crate) enum KeyboardLayout {
 
 impl KeyboardLayout {
     pub(crate) fn from_settings(language: &str, bengali_input: &str) -> Self {
-        if language == "bengali" {
-            match bengali_input {
+        match language {
+            "auto" => Self::Auto,
+            "bengali" => match bengali_input {
                 "unibijoy" => Self::UniBijoy,
                 "unibijoy_old" => Self::UniBijoyOld,
                 _ => Self::Avro,
-            }
-        } else {
-            Self::English
+            },
+            _ => Self::English,
         }
     }
 
@@ -2028,7 +2028,7 @@ mod tests {
         );
         assert!(swallow);
         let toggled = process_keyup(&mut state, KeyboardLayout::Auto, ComposeKey::RightAlt)
-            .expect("AltGr tap toggles in Auto layout");
+            .expect("AltGr tap toggles in Auto");
         assert!(matches!(toggled, HookOutput::Preview { error: false, .. }));
         state.release_swallow(RIGHT_ALT_ID);
         let (_, actions) = press_base(&mut state, KeyboardLayout::Auto, 's', false);
@@ -2165,8 +2165,16 @@ mod tests {
         assert!(!KeyboardLayout::Avro.uses_altgr());
         assert_eq!(
             KeyboardLayout::from_settings("auto", "unibijoy"),
-            KeyboardLayout::English,
-            "plain Auto stays English input, not Auto layout"
+            KeyboardLayout::Auto,
+            "Auto is the single automatic layout mode"
+        );
+        assert_eq!(
+            KeyboardLayout::from_settings("english", "unibijoy"),
+            KeyboardLayout::English
+        );
+        assert_eq!(
+            KeyboardLayout::from_settings("bengali", "unibijoy_old"),
+            KeyboardLayout::UniBijoyOld
         );
     }
 

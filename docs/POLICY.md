@@ -66,17 +66,16 @@ in `gaps.md` and do not present the product as compliant.
   hook recorded in exception B.2: it ignores injected events, never logs, learns
   or persists key content, passes shortcuts and own-app keys through, re-checks
   the privacy gate and target before every `SendInput`, and is removed when
-  English/plain Auto is selected, all Lekhok surfaces are hidden to the tray, or
-  the app quits; in-memory composition clears on layout, hide or target changes.
-  When the writer explicitly selects **Auto layout**, the temporary
-  `WH_KEYBOARD_LL` hook recorded in exception B.3 may also run while a Lekhok
-  surface is visible: it detects English/Avro/UniBijoy/Old locally from bounded
-  in-memory stroke state, never logs, learns, persists or sends key content to a
-  model/network, passes shortcuts/own-app/sensitive-field keys through, re-checks
-  the privacy gate/target before `SendInput`, keeps the detected board and
-  preview visibly on screen, commits only the previewed text, and is removed
-  when Auto layout is deselected, all surfaces hide to the tray, or the app
-  quits. A
+  English is selected, all Lekhok surfaces are hidden to the tray, or the app
+  quits; in-memory composition clears on layout, hide or target changes. While
+  **Auto** is selected and at least one Lekhok surface is visible, the temporary
+  `WH_KEYBOARD_LL` hook recorded in exception B.3 may also run: it detects
+  English/Avro/UniBijoy/Old locally from bounded in-memory stroke state, never
+  logs, learns, persists or sends key content to a model/network, passes
+  shortcuts/own-app/sensitive-field keys through, re-checks the privacy
+  gate/target before `SendInput`, keeps the detected board and preview visibly
+  on screen, commits only the previewed text, and is removed when Auto is
+  deselected, all surfaces hide to the tray, or the app quits. A
   non-activating, click-through caret-anchored compose overlay (placed just
   below the caret, with an above-caret fallback only near the bottom screen
   edge) may show that in-memory composition using caret geometry and host font
@@ -125,10 +124,9 @@ in `gaps.md` and do not present the product as compliant.
    from pixels. A single background pixel may be sampled only to choose ghost
    contrast; it is never stored or treated as content. The only keyboard capture
    allowed is the temporary Bengali-layout hook while a Lekhok surface is
-   visible (exception B.2), the temporary Auto-layout hook only while Auto
-   layout is explicitly selected and a Lekhok surface is visible (exception
-   B.3), or an active suggestion-window key hook, all bound by A2 and never
-   logged or persisted.
+   visible (exception B.2), the temporary Auto hook only while Auto is selected
+   and a Lekhok surface is visible (exception B.3), or an active
+   suggestion-window key hook, all bound by A2 and never logged or persisted.
 10. Android has no `INTERNET` permission. iOS has no open-access network path.
 11. Every correction is span-scoped. A wrong correction is a P0 defect.
 12. The deterministic Tier 0 floor must not regress when a model is added.
@@ -193,11 +191,11 @@ in `gaps.md` and do not present the product as compliant.
   screen-reader labels, contrast, 200% scaling, and reduced motion.
 - Language handling is script-aware and code-switch safe. Do not switch language
   silently. Do not claim a language until its UI, dictionary, and evaluation exist.
-- Auto layout may switch the detected board only with a clearly visible
+- Auto mode may switch the detected board only with a clearly visible
   active-board badge and an exact preview→commit contract: the text committed is
   the previewed text, ambiguous/low-confidence candidates stay visibly marked,
   and already-committed text is never rewritten silently. Manual board selection
-  always overrides Auto layout.
+  always overrides Auto.
 
 ## 7. Evidence and status
 
@@ -319,41 +317,45 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
   hardware key conversion still requires a real keyboard or manual check).
 - **Expiry:** 2027-06-30; review before any stable release.
 
-### B.3 Temporary Auto-layout hook and visible layout detection, 2027-01-01
+### B.3 Temporary Auto-mode hook and visible layout detection, 2027-01-01
 
 - **Owner approval:** project maintainer, explicit request to build automatic
-  layout detection from typed keystroke combinations with the policy amendments
-  documented in the reviewed plan (2027-01-01).
-- **Scope:** Windows desktop preview only; only while **Auto layout** is
-  explicitly selected (off by default) and at least one Lekhok surface (floating
-  bar, main editor/Settings, or Lekhok Keyboard) is visible. Removed when Auto
-  layout is deselected, all Lekhok surfaces are hidden to the tray, or the app
-  quits. Plain Auto suggestions and explicit English remain outside this hook.
+  layout detection from typed keystroke combinations (2027-01-01), and
+  follow-up request to remove the separate automatic-layout control and merge
+  its setup into **Auto** (2027-01-01).
+- **Scope:** Windows desktop preview only; only while **Auto** is selected
+  (default English, so Auto is explicit) and at least one Lekhok surface
+  (floating bar, main editor/Settings, or Lekhok Keyboard) is visible. Removed
+  when English or বাংলা is selected, all Lekhok surfaces are hidden to the tray,
+  or the app quits. Explicit English and Bengali boards remain outside this
+  hook. Existing saved Auto profiles use the same explicit Auto option after
+  upgrade.
 - **Departure:** extends the temporary hook window to observe physical
   keystrokes before the writer's board is known (English/Avro/UniBijoy/UniBijoy
   Old); does not install a permanent hook, TSF, system layout, admin/UAC or
   language-list edit.
 - **Risk:** the hook can observe keystrokes that become English or Bengali while
-  Auto layout is selected; a wrong guess could send wrong text if not strictly
+  Auto is selected; a wrong guess could send wrong text if not strictly
   controlled.
-- **Compensating controls:** explicit opt-in Auto layout setting only; public
-  setting/status text explains local-only detection; bounded in-memory stroke
-  buffer (max 256 strokes) used only for deterministic local scoring against
-  shared Rust layout/transliteration tables and built-in local word evidence;
-  no field text read, no network/model call, no logging/learning/persistence;
+- **Compensating controls:** Auto is a distinct explicit picker option with no
+  separate automatic-layout switch (default English); public setting/status text
+  explains local-only detection; bounded in-memory stroke buffer (max 256
+  strokes) used only for deterministic local scoring against shared Rust
+  layout/transliteration tables and built-in local word evidence; no field text
+  read, no network/model call, no logging/learning/persistence;
   sensitive/password/read-only/blocked/disabled/own-app targets pass through
   without buffering; injected events ignored; shortcuts/CapsLock/modifiers pass
   through; same foreground/focus privacy gate and watchdog clearing; while a
   preview is active the caret overlay, floating bar, editor and keyboard show
   the detected board badge (`Auto · Board` or `Auto? Board`), and the editor and
-  keyboard keep an Auto layout / last committed board badge while idle; the
-  visible preview is the exact commit contract (Space/Enter/Tab commit the
-  previewed text, ambiguous/low-confidence candidates are visibly marked
-  `Auto?`, Esc/Backspace edit or cancel, explicit board selection overrides Auto
-  layout); committed text is never silently rewritten; in-memory word clears on
+  keyboard keep an Auto / last committed board badge while idle; the visible
+  preview is the exact commit contract (Space/Enter/Tab commit the previewed
+  text, ambiguous/low-confidence candidates are visibly marked `Auto?`,
+  Esc/Backspace edit or cancel, explicit board selection overrides Auto);
+  committed text is never silently rewritten; in-memory word clears on
   target/field/caret/gate/layout/hide change and session board memory clears on
   target/field/gate/layout/hide change without being written to disk.
-- **Evidence:** core auto-layout unit/conformance tests for English, Avro,
+- **Evidence:** core automatic-layout unit/conformance tests for English, Avro,
   UniBijoy, UniBijoy Old, ambiguity/fail-closed, session tie-breaks, Backspace
   and bounds; desktop hook/editor/on-screen integration tests; static privacy/
   policy/UI checks; live external host and editor checks. Physical hardware key
