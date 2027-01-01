@@ -267,6 +267,16 @@ pub const CATALOG: &[ShortcutEntry] = &[
         editable: true,
         allow_none: true,
     },
+    ShortcutEntry {
+        id: "compose.accept_chip",
+        category: "compose",
+        scope: "compose",
+        label: "Accept selected compose chip",
+        description: "While the compose overlay shows a selected chip, inserts its exact text plus a space. Plain Space commits the raw preview.",
+        default_binding: "shift+space",
+        editable: false,
+        allow_none: false,
+    },
 ];
 
 const HARD_RESERVED: &[&str] = &[
@@ -525,7 +535,11 @@ fn normalize_for_scope(entry: &ShortcutEntry, raw: &str) -> Result<String, Strin
 }
 
 fn conflicts_overlap(a: &ShortcutEntry, b: &ShortcutEntry) -> bool {
-    a.scope == b.scope || a.scope == "global" || b.scope == "global"
+    a.scope == b.scope
+        || a.scope == "global"
+        || b.scope == "global"
+        || a.scope == "compose"
+        || b.scope == "compose"
 }
 
 fn entry_label(id: &str) -> String {
@@ -612,27 +626,33 @@ pub fn normalize_settings(settings: &mut DesktopSettings) -> Result<Vec<String>,
     let mut warnings = Vec::new();
     let mut canonical: BTreeMap<String, String> = BTreeMap::new();
     for entry in CATALOG {
-        let raw = settings
-            .shortcut_bindings
-            .get(entry.id)
-            .cloned()
-            .unwrap_or_else(|| entry.default_binding.to_string());
-        let value = normalize_for_scope(entry, &raw)
-            .map_err(|error| format!("{}: {error}", entry.label))?;
+        let value = if entry.editable {
+            let raw = settings
+                .shortcut_bindings
+                .get(entry.id)
+                .cloned()
+                .unwrap_or_else(|| entry.default_binding.to_string());
+            normalize_for_scope(entry, &raw).map_err(|error| format!("{}: {error}", entry.label))?
+        } else {
+            // Fixed catalog rows always use their built-in binding.
+            entry.default_binding.to_string()
+        };
         canonical.insert(entry.id.to_string(), value);
     }
-    let mut forced_order: Vec<&ShortcutEntry> = CATALOG
-        .iter()
-        .filter(|entry| settings.shortcut_forced.contains_key(entry.id))
-        .collect();
-    let mut normal_order: Vec<&ShortcutEntry> = CATALOG
-        .iter()
-        .filter(|entry| !settings.shortcut_forced.contains_key(entry.id))
-        .collect();
-    forced_order.extend(normal_order.drain(..));
+    let mut ordered: Vec<&ShortcutEntry> = CATALOG.iter().filter(|entry| !entry.editable).collect();
+    ordered.extend(
+        CATALOG
+            .iter()
+            .filter(|entry| entry.editable && settings.shortcut_forced.contains_key(entry.id)),
+    );
+    ordered.extend(
+        CATALOG
+            .iter()
+            .filter(|entry| entry.editable && !settings.shortcut_forced.contains_key(entry.id)),
+    );
     let mut resolved: BTreeMap<String, String> = BTreeMap::new();
     let mut claims: BTreeMap<String, Vec<(String, &'static ShortcutEntry, bool)>> = BTreeMap::new();
-    for entry in forced_order {
+    for entry in ordered {
         let value = canonical
             .get(entry.id)
             .cloned()
@@ -641,8 +661,11 @@ pub fn normalize_settings(settings: &mut DesktopSettings) -> Result<Vec<String>,
             resolved.insert(entry.id.into(), value);
             continue;
         }
-        let is_forced = settings.shortcut_forced.contains_key(entry.id);
-        if !is_forced && SOFT_APP_CHORDS.contains(&value.as_str()) && value != entry.default_binding
+        let is_forced = entry.editable && settings.shortcut_forced.contains_key(entry.id);
+        if entry.editable
+            && !is_forced
+            && SOFT_APP_CHORDS.contains(&value.as_str())
+            && value != entry.default_binding
         {
             return Err(format!(
                 "{} ({}) is commonly used by other applications. Choose another key or enable Force override.",
@@ -656,6 +679,23 @@ pub fn normalize_settings(settings: &mut DesktopSettings) -> Result<Vec<String>,
                 continue;
             }
             conflict = true;
+            if !entry.editable {
+                return Err(format!(
+                    "{} conflicts with {}.",
+                    display_binding(&value),
+                    entry_label(&owner_id)
+                ));
+            }
+            if !owner_entry.editable {
+                resolved.insert(entry.id.into(), EMPTY.into());
+                warnings.push(format!(
+                    "{} is disabled because {} is fixed for {}.",
+                    entry.label,
+                    entry_label(&owner_id),
+                    display_binding(&value)
+                ));
+                break;
+            }
             if is_forced && !owner_forced {
                 resolved.insert(owner_id.clone(), EMPTY.into());
                 warnings.push(format!(
@@ -695,6 +735,22 @@ pub fn normalize_settings(settings: &mut DesktopSettings) -> Result<Vec<String>,
         }
     }
     settings.shortcut_bindings = resolved;
+    let stale_forced: Vec<String> = settings
+        .shortcut_forced
+        .keys()
+        .filter(|id| {
+            !catalog_entry(id).is_some_and(|entry| entry.editable)
+                || settings
+                    .shortcut_bindings
+                    .get(id.as_str())
+                    .map(String::as_str)
+                    == Some(EMPTY)
+        })
+        .cloned()
+        .collect();
+    for id in stale_forced {
+        settings.shortcut_forced.remove(&id);
+    }
     settings.shortcut_catalog_version = CATALOG_VERSION;
     sync_legacy_fields(settings);
     Ok(warnings)
@@ -844,19 +900,28 @@ pub fn catalog_view(settings: &DesktopSettings) -> ShortcutCatalogView {
     let category_specs = [
         ("global", "Global / system"),
         ("ghost", "Ghost overlay"),
+        ("compose", "Compose overlay"),
         ("editor", "Editor & Settings"),
     ];
     for entry in CATALOG {
-        let binding = settings
-            .shortcut_bindings
-            .get(entry.id)
-            .cloned()
-            .unwrap_or_else(|| entry.default_binding.to_string());
-        let forced = settings
-            .shortcut_forced
-            .get(entry.id)
-            .cloned()
-            .unwrap_or_default();
+        let binding = if entry.editable {
+            settings
+                .shortcut_bindings
+                .get(entry.id)
+                .cloned()
+                .unwrap_or_else(|| entry.default_binding.to_string())
+        } else {
+            entry.default_binding.to_string()
+        };
+        let forced = if entry.editable {
+            settings
+                .shortcut_forced
+                .get(entry.id)
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         let status = if binding == EMPTY {
             "disabled".to_string()
         } else if entry.scope == "global" {
@@ -1053,6 +1118,71 @@ mod tests {
                 .map(String::as_str),
             Some("none")
         );
+    }
+
+    #[test]
+    fn compose_chip_shortcut_is_fixed_listed_and_non_overridable() {
+        let mut settings = DesktopSettings::default();
+        ensure_migrated(&mut settings);
+        normalize_settings(&mut settings).expect("defaults normalize");
+        let view = catalog_view(&settings);
+        let row = view
+            .rows
+            .iter()
+            .find(|row| row.id == "compose.accept_chip")
+            .expect("compose chip shortcut row");
+        assert_eq!(row.category, "compose");
+        assert_eq!(row.binding, "shift+space");
+        assert_eq!(row.display_binding, "Shift+Space");
+        assert!(!row.editable);
+        assert_eq!(row.status, "active");
+        assert!(view
+            .categories
+            .iter()
+            .any(|category| category.id == "compose"
+                && category.label == "Compose overlay"
+                && category.count == 1));
+
+        // Another editable action cannot take or override the fixed chord.
+        let mut conflict = settings_with(
+            &[("global.force", "shift+space")],
+            &[("global.force", "override")],
+        );
+        let warnings = normalize_settings(&mut conflict).expect("fixed chord wins with warning");
+        assert!(warnings.iter().any(|line| {
+            line.contains("Accept selected compose chip")
+                && line.contains("fixed for")
+                && line.contains("Shift+Space")
+        }));
+        assert_eq!(
+            conflict
+                .shortcut_bindings
+                .get("global.force")
+                .map(String::as_str),
+            Some("none")
+        );
+        assert_eq!(
+            conflict
+                .shortcut_bindings
+                .get("compose.accept_chip")
+                .map(String::as_str),
+            Some("shift+space")
+        );
+
+        // Stored tampering cannot disable or rebind the fixed row.
+        let mut tampered = settings_with(
+            &[("compose.accept_chip", "none")],
+            &[("compose.accept_chip", "override")],
+        );
+        normalize_settings(&mut tampered).expect("fixed row clamped");
+        assert_eq!(
+            tampered
+                .shortcut_bindings
+                .get("compose.accept_chip")
+                .map(String::as_str),
+            Some("shift+space")
+        );
+        assert!(!tampered.shortcut_forced.contains_key("compose.accept_chip"));
     }
 
     #[test]

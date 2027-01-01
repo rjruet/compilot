@@ -586,25 +586,28 @@ fn process_keydown(
             return (swallow(state, key_id), actions);
         }
         ComposeKey::Space => {
-            // Space accepts the visibly selected suggestion chip, if one is
-            // current for this exact preview; otherwise it commits the composed
-            // word plus the space delimiter (the existing raw-preview path).
+            // Plain Space keeps the existing raw-preview commit. Shift+Space
+            // accepts the visibly selected suggestion chip when one is current
+            // for this exact preview; without a current chip it falls back to
+            // the same raw-preview commit.
             if state.word_is_empty() {
                 state.altgr = false;
                 state.release_swallow(key_id);
                 return (false, actions);
             }
             let preview = preview_for(layout, state);
-            if let Some(chip) = crate::compose_suggest::selected_text_for(&preview) {
-                if layout == KeyboardLayout::Auto {
-                    let _ = commit_auto_word(state);
+            if mods.shift {
+                if let Some(chip) = crate::compose_suggest::selected_text_for(&preview) {
+                    if layout == KeyboardLayout::Auto {
+                        let _ = commit_auto_word(state);
+                    }
+                    state.clear_word();
+                    actions.push(preview_clear());
+                    actions.push(HookOutput::SendText {
+                        text: format!("{chip} "),
+                    });
+                    return (swallow(state, key_id), actions);
                 }
-                state.clear_word();
-                actions.push(preview_clear());
-                actions.push(HookOutput::SendText {
-                    text: format!("{chip} "),
-                });
-                return (swallow(state, key_id), actions);
             }
             let rendered = if layout == KeyboardLayout::Auto {
                 commit_auto_word(state)
@@ -2263,7 +2266,7 @@ mod tests {
     }
 
     #[test]
-    fn compose_chips_cycle_with_arrows_and_space_accepts_the_selected_chip() {
+    fn compose_chips_cycle_with_arrows_and_shift_space_accepts_the_selected_chip() {
         let _guard = crate::compose_suggest::test_guard();
         crate::compose_suggest::test_clear();
         let mut state = ComposeState::new();
@@ -2316,15 +2319,88 @@ mod tests {
             Some("chip-one".to_string())
         );
 
+        // Plain Space keeps the existing raw-preview commit even while a chip
+        // is visibly selected.
         let (swallow, actions) =
             press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Space, false);
         assert!(swallow);
-        assert_eq!(sent_text(&actions), "chip-one ");
+        assert_eq!(sent_text(&actions), format!("{preview} "));
+        assert_ne!(sent_text(&actions), "chip-one ");
         assert!(state.word_is_empty());
         assert!(actions.iter().any(|action| matches!(
             action,
             HookOutput::Preview { preview, .. } if preview.is_empty()
         )));
+
+        // Shift+Space accepts the selected chip exact text plus trailing space.
+        let mut state = ComposeState::new();
+        state.target_fg = TARGET_FG;
+        state.target_focus = TARGET_FOCUS;
+        state.latin = "amar".into();
+        crate::compose_suggest::set_test_chips(
+            &preview,
+            vec![
+                crate::compose_overlay::ComposeChip {
+                    text: "chip-one".into(),
+                    kind: "completion".into(),
+                    source: "local".into(),
+                },
+                crate::compose_overlay::ComposeChip {
+                    text: "chip-two".into(),
+                    kind: "continuation".into(),
+                    source: "local".into(),
+                },
+            ],
+        );
+        let (swallow, _) = keydown(
+            &mut state,
+            KeyboardLayout::Avro,
+            ComposeKey::ArrowRight,
+            0x14D,
+            mods(false),
+        );
+        assert!(swallow);
+        let (swallow, actions) =
+            press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Space, true);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), "chip-two ");
+        assert!(state.word_is_empty());
+        crate::compose_suggest::test_clear();
+    }
+
+    #[test]
+    fn shift_space_without_a_current_chip_falls_back_to_raw_preview() {
+        let _guard = crate::compose_suggest::test_guard();
+        crate::compose_suggest::test_clear();
+        let mut state = ComposeState::new();
+        state.target_fg = TARGET_FG;
+        state.target_focus = TARGET_FOCUS;
+        state.latin = "amar".into();
+        let preview = preview_for(KeyboardLayout::Avro, &state);
+        let (swallow, actions) =
+            press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Space, true);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), format!("{preview} "));
+        assert!(state.word_is_empty());
+
+        // A chip for a different preview is stale and must not be accepted.
+        let mut state = ComposeState::new();
+        state.target_fg = TARGET_FG;
+        state.target_focus = TARGET_FOCUS;
+        state.latin = "ami".into();
+        let other_preview = preview_for(KeyboardLayout::Avro, &state);
+        crate::compose_suggest::set_test_chips(
+            &preview,
+            vec![crate::compose_overlay::ComposeChip {
+                text: "stale-chip".into(),
+                kind: "completion".into(),
+                source: "local".into(),
+            }],
+        );
+        let (swallow, actions) =
+            press_special(&mut state, KeyboardLayout::Avro, ComposeKey::Space, true);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), format!("{other_preview} "));
         crate::compose_suggest::test_clear();
     }
 }

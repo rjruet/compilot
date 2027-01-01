@@ -67,6 +67,8 @@ test("caret-anchored compose overlay is non-activating, click-through and memory
   assert.match(inputRs, /pub\(crate\) fn gate_snapshot/);
   assert.match(inputRs, /pub\(crate\) fn shutdown/);
   assert.match(inputRs, /selected_text_for/);
+  assert.match(inputRs, /if mods\.shift \{/);
+  assert.match(inputRs, /Plain Space keeps the existing raw-preview commit/);
   assert.match(inputRs, /ComposeKey::ArrowLeft/);
   assert.match(inputRs, /ComposeKey::ArrowRight/);
   assert.match(inputRs, /ComposeSelection/);
@@ -141,7 +143,9 @@ test("compose chip policy covers exact visible selection, bounded context and ga
   assert.match(policy, /suggestion chip|suggestion chips/i);
   assert.match(policy, /bounded.*(context|focus)/i);
   assert.match(policy, /preview-only fallback/i);
-  assert.match(policy, /Space/);
+  assert.match(policy, /Shift\+Space/);
+  assert.match(policy, /plain Space|raw-preview|raw preview/i);
+  assert.match(policy, /shortcut list|Keyboard shortcuts/i);
   assert.match(policy, /never.*model.*keystroke|keystroke.*never.*model|off the keystroke|keystroke thread/i);
   assert.match(policy, /no extra field read/i);
   assert.match(policy, /quiet[- ]pause|quiet pause/i);
