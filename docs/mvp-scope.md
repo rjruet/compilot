@@ -16,7 +16,7 @@ repository actually does today, not what the plan intends.
 | 7 | Real-time spelling correction | ✅ | Edit distance, script-compatible typo map, context-biased ranking and min word frequency |
 | 11 | Typing-speed adaptation | ✅ | `core/src/adaptive.rs`, timing preference, WPM |
 | 12 | Personal learning on-device | ✅ | Word/bigram/trigram counts; desktop profile JSON, Android SharedPreferences |
-| 22 | Windows desktop app | ✅ app, ◐ system-wide | Tauri app with its own editor, the opt-in Write-anywhere UIA overlay, and the Windows TSF Bengali/English service; the full host matrix is unverified |
+| 22 | Windows desktop app | ✅ app, ◐ system-wide | Tauri app with its own editor, the app-owned non-activating Lekhok Keyboard (English, Avro, UniBijoy, optional UniBijoy Old), and the opt-in Write-anywhere UIA overlay; no TSF/system keyboard install, full host matrix live checks recorded in `tested_checklist.md` |
 | 25 | Manually add any app | ◐ | Explicit per-app allow-list with discovery for any app, semantic UIA field roles, and Gmail compose rules; arbitrary per-app profiles and browser host rules beyond Gmail remain open |
 | 26 | Password / finance block | ✅ | Core field kinds + app patterns + secret scan; Android input-type gate |
 | 28 | No telemetry | ✅ | No analytics, no crash upload, no network in the IME |

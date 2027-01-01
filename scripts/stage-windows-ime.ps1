@@ -1,5 +1,6 @@
-# Stage the Windows TSF IME for the desktop installer.
-# Runs before `tauri build`; the payload is a build artifact and is gitignored.
+# Stage the legacy Windows TSF IME for optional manual developer testing only.
+# Lekhok no longer bundles, stages, registers or installs TSF from the desktop
+# build; tauri.conf.json and the NSIS installer contain no TSF payload or hooks.
 param(
     [string]$Destination = ""
 )
@@ -28,7 +29,7 @@ function Get-Sha256Hex([string]$Path) {
 
 $root = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($Destination)) {
-    $Destination = Join-Path $root "desktop\src-tauri\tsf-payload"
+    $Destination = Join-Path $root "windows-ime\target\legacy-payload"
 }
 $cargo = Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe"
 if (-not (Test-Path $cargo)) { $cargo = "cargo" }
@@ -59,15 +60,12 @@ if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) {
 }
 
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
-# Preserve the tracked placeholder so the resources glob stays valid for tests.
-Get-ChildItem -LiteralPath $Destination -Force |
-    Where-Object { $_.Name -ne "README.txt" } |
-    Remove-Item -Recurse -Force
+Get-ChildItem -LiteralPath $Destination -Force | Remove-Item -Recurse -Force
 Copy-Item -LiteralPath $dll -Destination (Join-Path $Destination "lekhok_ime.dll") -Force
 Copy-Item -LiteralPath (Join-Path $root "windows-ime\scripts\install.ps1") -Destination $Destination -Force
 Copy-Item -LiteralPath (Join-Path $root "windows-ime\scripts\uninstall.ps1") -Destination $Destination -Force
 Copy-Item -LiteralPath (Join-Path $root "windows-ime\scripts\status.ps1") -Destination $Destination -Force
 
 $hash = Get-Sha256Hex (Join-Path $Destination "lekhok_ime.dll")
-Write-Host "TSF payload staged: $Destination"
+Write-Host "Legacy TSF payload staged for manual testing only (not bundled): $Destination"
 Write-Host "  lekhok_ime.dll SHA256: $hash"

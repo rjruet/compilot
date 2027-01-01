@@ -141,7 +141,7 @@ jobs:
         run: cargo test --manifest-path desktop/caret-icon/Cargo.toml
 
   windows-ime:
-    name: Windows TSF IME (tests + release DLL)
+    name: Legacy Windows TSF tooling (not bundled)
     runs-on: windows-latest
     steps:
       - name: Check out repository
@@ -322,7 +322,7 @@ jobs:
           }
           $text
 
-      - name: Verify the TSF payload is bundled
+      - name: Verify Windows bundle excludes TSF payload and hooks
         shell: pwsh
         run: ./scripts/verify-tsf-bundle.ps1
 

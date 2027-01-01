@@ -5,7 +5,7 @@
   "identifier": "app.lekhok.desktop",
   "build": {
     "beforeDevCommand": "npm run build",
-    "beforeBuildCommand": "npm run build && powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/stage-windows-ime.ps1",
+    "beforeBuildCommand": "npm run build",
     "frontendDist": "../web"
   },
   "app": {
@@ -30,11 +30,8 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "resources": ["tsf-payload/*", "resources/runtime/llama.cpp-v1.0.0-b1b770d/*", "resources/runtime/llama.cpp-v1.0.0-b1b770d-vulkan/*"],
+    "resources": ["resources/runtime/llama.cpp-v1.0.0-b1b770d/*", "resources/runtime/llama.cpp-v1.0.0-b1b770d-vulkan/*"],
     "windows": {
-      "nsis": {
-        "installerHooks": "windows/ime-hooks.nsh"
-      },
       "signCommand": {
         "cmd": "powershell",
         "args": [

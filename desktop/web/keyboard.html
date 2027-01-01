@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lekhok Keyboard</title>
+    <link rel="stylesheet" href="styles.css" />
+    <style>
+      html, body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        user-select: none;
+      }
+      body.keyboard-window {
+        padding: 0;
+        background: var(--bg);
+        color: var(--text);
+      }
+      .keyboard-shell {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        background: var(--bg);
+      }
+      .keyboard-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        border-bottom: 1px solid var(--line);
+        background: var(--card);
+      }
+      .keyboard-title {
+        font-size: 12.5px;
+        font-weight: 650;
+        white-space: nowrap;
+      }
+      .keyboard-layouts {
+        display: flex;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .keyboard-layout-btn {
+        padding: 5px 9px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--button-bg);
+        color: var(--button-text);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .keyboard-layout-btn:hover {
+        border-color: var(--focus-border);
+        background: var(--button-hover);
+      }
+      .keyboard-layout-btn[aria-pressed="true"] {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+        color: var(--accent-text);
+        font-weight: 650;
+      }
+      .keyboard-layout-btn:focus-visible,
+      .keyboard-key:focus-visible,
+      .keyboard-close:focus-visible {
+        outline: 2px solid var(--focus-border);
+        outline-offset: 1px;
+      }
+      .keyboard-status {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--muted);
+        font-size: 10.5px;
+      }
+      .keyboard-status[data-tone="error"] {
+        color: var(--danger);
+      }
+      .keyboard-close {
+        flex: 0 0 auto;
+        width: 26px;
+        height: 26px;
+        display: grid;
+        place-items: center;
+        padding: 0;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 17px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      .keyboard-close:hover {
+        background: var(--button-hover);
+        color: var(--text);
+      }
+      .keyboard-preview {
+        min-height: 30px;
+        display: flex;
+        align-items: center;
+        padding: 4px 14px;
+        border-bottom: 1px solid var(--line-soft);
+        background: var(--surface);
+        color: var(--accent-text);
+        font: 600 15px/1.25 "Segoe UI Variable", "Segoe UI", "Noto Sans Bengali", system-ui, sans-serif;
+        direction: auto;
+        white-space: pre;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .keyboard-preview:empty::before {
+        content: attr(data-placeholder);
+        color: var(--placeholder);
+        font-weight: 400;
+        font-size: 11px;
+      }
+      .keyboard-keys {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 5px;
+        padding: 8px 10px 10px;
+      }
+      .keyboard-row {
+        display: flex;
+        justify-content: center;
+        gap: 5px;
+      }
+      .keyboard-key {
+        height: 37px;
+        min-width: 40px;
+        padding: 0 5px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--button-bg);
+        color: var(--button-text);
+        font: inherit;
+        font-size: 12px;
+        line-height: 1.1;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .keyboard-key:hover {
+        border-color: var(--focus-border);
+        background: var(--button-hover);
+      }
+      .keyboard-key:active {
+        transform: translateY(1px);
+      }
+      .keyboard-key.wide {
+        min-width: 62px;
+        font-size: 11px;
+      }
+      .keyboard-key.space {
+        flex: 1 1 auto;
+        max-width: 330px;
+        min-width: 170px;
+      }
+      .keyboard-key[aria-pressed="true"] {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+        color: var(--accent-text);
+      }
+      .keyboard-key.primary-key {
+        background: var(--primary);
+        border-color: var(--primary-line);
+        color: #fff;
+      }
+      .keyboard-key.primary-key:hover {
+        background: var(--primary-hover);
+      }
+    </style>
+  </head>
+  <body class="keyboard-window">
+    <div class="keyboard-shell">
+      <header class="keyboard-head" data-tauri-drag-region>
+        <span class="keyboard-title">Lekhok Keyboard</span>
+        <div class="keyboard-layouts" role="group" aria-label="Keyboard layout">
+          <button class="keyboard-layout-btn" type="button" data-layout="english" aria-pressed="false">English</button>
+          <button class="keyboard-layout-btn" type="button" data-layout="avro" aria-pressed="false">Avro</button>
+          <button class="keyboard-layout-btn" type="button" data-layout="unibijoy" aria-pressed="false">UniBijoy</button>
+          <button class="keyboard-layout-btn" type="button" data-layout="unibijoy_old" aria-pressed="false">UniBijoy Old</button>
+        </div>
+        <span class="keyboard-status" id="keyboardStatus" role="status" aria-live="polite">Click a text app, then use these keys.</span>
+        <button class="keyboard-close" id="keyboardClose" type="button" aria-label="Close Lekhok keyboard">&times;</button>
+      </header>
+      <div
+        class="keyboard-preview"
+        id="keyboardPreview"
+        data-placeholder="Compose preview"
+        aria-live="polite"
+      ></div>
+      <div class="keyboard-keys" id="keyboardKeys" role="group" aria-label="On-screen keyboard"></div>
+    </div>
+    <script type="module" src="keyboard.js"></script>
+  </body>
+</html>

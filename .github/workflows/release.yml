@@ -127,7 +127,7 @@ jobs:
           }
           $text
 
-      - name: Verify the TSF payload is bundled
+      - name: Verify Windows bundle excludes TSF payload and hooks
         shell: pwsh
         run: ./scripts/verify-tsf-bundle.ps1
 

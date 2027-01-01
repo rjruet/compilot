@@ -228,7 +228,8 @@ workflow only.
   Windows app install/uninstall passed, and the previous preview rollback asset
   hash matches. A true clean-Windows-user test is still pending because this
   profile already had the separate TSF IME installed.
-- The **unreleased** source installer now bundles the TSF payload and
-  install/uninstall hooks (`scripts/verify-tsf-bundle.ps1` passes). The
-  published v0.1.1 assets do not contain that change; a new preview is required
-  after the clean-profile install test and signing decision.
+- Historical v0.1.1 assets contained the old TSF payload and hooks. The current
+  source installer has removed the TSF payload, staging and NSIS hooks, and
+  `scripts/verify-tsf-bundle.ps1` now fails if any TSF payload/hook or
+  `regsvr32` reference appears. A new preview is required after the clean-profile
+  install test and signing decision.

@@ -6641,6 +6641,40 @@ fn app_disabled(app: &AppHandle, app_id: &str) -> bool {
     !enabled || app_vetoed(app, app_id)
 }
 
+/// Gate for Lekhok's app-owned on-screen keyboard before any synthetic text is
+/// sent. The keyboard window is non-activating, so the focused element belongs
+/// to the target app. Apply the same privacy decisions as Write anywhere:
+/// policy-blocked apps, per-app opt-outs, password/payment/secret fields,
+/// blocked site roles and read-only surfaces. No field text is read here.
+pub(crate) fn keyboard_target_allowed(app: &AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        if let Some(app_id) = foreground_app_id() {
+            if PrivacyPolicy::default().app_blocked(Some(&app_id)) {
+                return Err("Lekhok Keyboard is off in this app for privacy.".to_string());
+            }
+            if app_disabled(app, &app_id) {
+                return Err("Lekhok Keyboard is disabled for this app in Settings.".to_string());
+            }
+        }
+        if focused_field_refused() {
+            return Err(
+                "Lekhok Keyboard is off in password, payment, secret or blocked fields."
+                    .to_string(),
+            );
+        }
+        if focused_read_only_surface(app) {
+            return Err("This field is read-only. Click an editable text field first.".to_string());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err("Lekhok Keyboard typing is implemented on Windows only.".to_string())
+    }
+}
+
 fn maybe_ai(app: &AppHandle, field: &FocusedField, idle: Duration) {
     maybe_ai_with(app, field, idle, false);
 }

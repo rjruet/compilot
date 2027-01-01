@@ -18,9 +18,10 @@ defect, not permission to proceed.
 
 ## 1. Scope and precedence
 
-This policy applies to the shared Rust core, desktop shell, Windows TSF IME,
-Android IME, caret icon, FFI bridge, local model runtime, platform shells, build
-and release scripts, documentation, model packs, and any future shell.
+This policy applies to the shared Rust core, desktop shell, legacy Windows TSF
+developer tooling, Android IME, caret icon, FFI bridge, local model runtime,
+platform shells, build and release scripts, documentation, model packs, and any
+future shell.
 
 Precedence:
 
