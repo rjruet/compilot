@@ -1121,6 +1121,8 @@ button.primary:disabled { opacity: 0.6; cursor: progress; }
 
 /* --- Floating bar mode ---------------------------------------------------- */
 
+html:has(body[data-window="bar"]) { background: transparent; }
+
 body[data-window="bar"] {
   --bar-anim-duration: 460ms;
   --bar-anim-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -1140,6 +1142,26 @@ body[data-window="bar"] .app {
 body[data-window="bar"] .layout { display: block; }
 body[data-window="bar"] .workspace { gap: 0; }
 
+body[data-window="bar"] .bar-backdrop {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 200px;
+  height: 40px;
+  background: var(--bg);
+  z-index: 0;
+  pointer-events: none;
+  transition:
+    width var(--bar-anim-duration) var(--bar-anim-ease),
+    height var(--bar-anim-duration) var(--bar-anim-ease);
+}
+
+body[data-window="bar"].bar-expanded .bar-backdrop {
+  width: 560px;
+  height: 56px;
+}
+
 body[data-window="bar"] .editor-card {
   --editor-pad-y: 0px;
   --editor-pad-x: 0px;
@@ -1152,6 +1174,7 @@ body[data-window="bar"] .editor-card {
   width: 192px;
   height: 32px;
   margin: 0;
+  z-index: 1;
   padding: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1223,6 +1246,7 @@ body[data-window="bar"] .bar-actions {
 }
 
 body[data-window="bar"].bar-resetting .editor-card,
+body[data-window="bar"].bar-resetting .bar-backdrop,
 body[data-window="bar"].bar-resetting .bar-collapsed,
 body[data-window="bar"].bar-resetting .bar-actions {
   transition: none;
@@ -1410,6 +1434,7 @@ body[data-window="bar"] .bar-context[data-state="off"]::before { background: var
 
 @media (prefers-reduced-motion: reduce) {
   body[data-window="bar"] .editor-card,
+  body[data-window="bar"] .bar-backdrop,
   body[data-window="bar"] .bar-collapsed,
   body[data-window="bar"] .bar-actions,
   .bar-icon { transition: none; }
