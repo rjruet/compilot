@@ -28,8 +28,9 @@
       }
       .compose-card {
         display: inline-flex;
-        align-items: center;
-        gap: 2px;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 4px;
         max-width: 100%;
         min-height: 34px;
         padding: 4px 9px 4px 10px;
@@ -43,11 +44,18 @@
         font-weight: var(--compose-weight, 400);
         font-style: normal;
         line-height: 1.25;
-        white-space: pre;
         overflow: hidden;
       }
       .compose-card.italic {
         font-style: italic;
+      }
+      .compose-line {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        min-width: 0;
+        min-height: 24px;
+        white-space: pre;
       }
       .compose-text {
         min-width: 0;
@@ -72,11 +80,56 @@
         border-radius: 5px;
         color: var(--muted);
         font-size: 10px;
+        font-style: normal;
         font-weight: 600;
         line-height: 1.3;
       }
       .compose-board[hidden] {
         display: none;
+      }
+      .compose-chips {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding-top: 4px;
+        border-top: 1px solid var(--line);
+        font-size: 12px;
+        font-style: normal;
+        font-weight: 400;
+        line-height: 1.25;
+      }
+      .compose-chips[hidden] {
+        display: none;
+      }
+      .compose-chip {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        padding: 2px 6px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        color: var(--muted);
+        background: transparent;
+      }
+      .compose-chip.ai {
+        border-style: dashed;
+      }
+      .compose-chip.selected {
+        border-color: var(--accent);
+        color: var(--text);
+      }
+      .compose-chip-source {
+        flex: 0 0 auto;
+        padding-top: 1px;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+      }
+      .compose-chip-text {
+        min-width: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
       }
       @keyframes compose-blink {
         0%,
@@ -98,9 +151,12 @@
   </head>
   <body class="compose-window">
     <main class="compose-card" id="composeCard" aria-hidden="true">
-      <span class="compose-board" id="composeBoard" hidden></span>
-      <span class="compose-text" id="composeText"></span>
-      <span class="compose-caret" id="composeCaret" aria-hidden="true"></span>
+      <div class="compose-line">
+        <span class="compose-board" id="composeBoard" hidden></span>
+        <span class="compose-text" id="composeText"></span>
+        <span class="compose-caret" id="composeCaret" aria-hidden="true"></span>
+      </div>
+      <div class="compose-chips" id="composeChips" hidden></div>
     </main>
     <script type="module" src="compose.js"></script>
   </body>

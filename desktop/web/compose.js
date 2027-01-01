@@ -8,9 +8,11 @@ const KNOWN_THEMES = new Set([
     "sunrise",
 ]);
 const FALLBACK_FAMILY = '"Segoe UI Variable", "Segoe UI", "Noto Sans Bengali", system-ui, sans-serif';
+const MAX_CHIPS = 4;
 const card = document.getElementById("composeCard");
 const composeText = document.getElementById("composeText");
 const composeBoard = document.getElementById("composeBoard");
+const composeChips = document.getElementById("composeChips");
 function applyTheme(theme) {
     if (typeof theme === "string" && KNOWN_THEMES.has(theme)) {
         document.documentElement.dataset.theme = theme;
@@ -23,9 +25,42 @@ function clearComposition() {
         composeBoard.textContent = "";
         composeBoard.hidden = true;
     }
+    if (composeChips) {
+        composeChips.textContent = "";
+        composeChips.hidden = true;
+    }
     if (card)
         card.classList.remove("italic");
     document.body.classList.remove("align-right");
+}
+function validChip(chip) {
+    return Boolean(chip &&
+        typeof chip.text === "string" &&
+        chip.text.trim().length > 0 &&
+        chip.text.length <= 512 &&
+        (chip.source === "local" || chip.source === "ai"));
+}
+function renderChips(chips) {
+    if (!composeChips)
+        return;
+    composeChips.textContent = "";
+    const visible = chips.filter(validChip).slice(0, MAX_CHIPS);
+    for (const chip of visible) {
+        const row = document.createElement("div");
+        row.className = "compose-chip";
+        row.classList.add(chip.source === "ai" ? "ai" : "local");
+        if (chip.selected)
+            row.classList.add("selected");
+        const source = document.createElement("span");
+        source.className = "compose-chip-source";
+        source.textContent = chip.source === "ai" ? "AI" : "Local";
+        const text = document.createElement("span");
+        text.className = "compose-chip-text";
+        text.textContent = typeof chip.text === "string" ? chip.text : "";
+        row.append(source, text);
+        composeChips.append(row);
+    }
+    composeChips.hidden = visible.length === 0;
 }
 function applyPayload(payload) {
     if (!payload ||
@@ -43,6 +78,7 @@ function applyPayload(payload) {
         composeBoard.textContent = board;
         composeBoard.hidden = board.length === 0;
     }
+    renderChips(Array.isArray(payload.chips) ? payload.chips : []);
     if (card) {
         card.classList.toggle("italic", Boolean(payload.italic));
     }

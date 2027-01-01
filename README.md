@@ -679,12 +679,22 @@ repository:
   overlay (`lekhok-compose`, with the floating bar and keyboard preview as
   fallback), and commits through explicit `SendInput`. Explicit boards commit on
   Space/punctuation/Enter/Tab; Auto shows `Auto · Board` or `Auto? Board` with
-  the exact preview and commits only that previewed text on Space/Enter/Tab
-  (punctuation stays literal in the preview, Backspace edits, Esc cancels).
-  Preview and commit use the same renderer. The overlay updates on every
-  physical keystroke and Backspace, hides when the composition clears or
-  commits, and clears without committing if the target app, focus, caret,
-  privacy gate or layout changes. Right Alt toggles or holds the UniBijoy Old
+  the exact preview and commits only the visible preview (the raw composition,
+  or the visibly selected suggestion chip) on Space, while Enter/Tab commit the
+  raw previewed text (punctuation stays literal in the preview, Backspace edits,
+  Esc cancels).
+  Preview and commit use the same renderer. The overlay also shows local-first
+  suggestion chips (word completions and next-word/continuation suggestions
+  from local learned data, the shared engine and the installed dictionary,
+  using the existing bounded focus context when available); Space accepts the
+  visibly selected chip exactly (full text plus trailing space), Left/Right
+  cycle visible chips, and an optional AI continuation is appended only after
+  the existing quiet-pause, AI opt-in and privacy gates off the keystroke path.
+  Chips are visual and click-through with no focusable controls. The overlay
+  updates on every physical keystroke and Backspace, recomputes or clears chips
+  with the preview, hides when the composition clears or commits, and clears
+  without committing if the target app, focus, caret, privacy gate or layout
+  changes. Right Alt toggles or holds the UniBijoy Old
   AltGr layer (and Auto's Old layer); Ctrl/Alt/Win shortcuts, own-app keys,
   CapsLock and pass-through navigation (including Shift+Tab) drop an unfinished
   word without committing. The hook exists only while Auto or a Bengali layout
