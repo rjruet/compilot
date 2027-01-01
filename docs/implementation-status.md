@@ -2567,6 +2567,21 @@ See `docs/release-setup.md` for the secrets and signing setup.
 - No workflow is **Verified**. W1 and W2 remain **Partial** until line-end undo,
   the TSF English candidate, and the Word workflow are proven.
 
+## 2027-01-01 — Lekhok Keyboard live outside Lekhok in real system apps (local + live)
+
+- **Live evidence (Windows 11 x64, Node 26.13.0, Rust 1.100.0, `main` commit `0a2d14e`, debug exe 30,112,256 bytes at 2027-01-01 10:26:37, PID 2288/CDP 9222; scratch files/profiles/instances only; app settings not written; keyboard window hidden and layout restored to `unibijoy_old` at end):**
+  - **Notepad (Windows 11 Notepad, scratch tab):** typed one line per layout with the real keyboard window and saved with Ctrl+S; UTF-8 read-back matched exactly (88 bytes, CRLF normalized):
+    ```
+    hello 123
+    আমি ভালো আছি 
+    কি কো আ 
+    কি ো উ ঋ 
+    ```
+    Foreground stayed the Notepad window through every layout switch and commit (7 focus/status checks PASS); scratch tab closed restoring the pre-existing `*lekhok-live-test4.txt` tab unchanged.
+  - **Chrome (isolated profile, CDP 9223, scratch page with textarea/contenteditable/password):** English textarea `hello 123`; Avro textarea `আমি ভালো আছি `; UniBijoy textarea `কি কো `; UniBijoy Old contenteditable `কি ো উ ` (Chrome represents contenteditable spaces as NBSP; normalized display text matched exactly); password input refused with `Lekhok Keyboard is off in password, payment, secret or blocked fields.` and stayed empty; foreground stayed Chrome across all fields/layouts (16 checks PASS). Isolated Chrome processes stopped.
+  - **Notepad++ 8.6.2 (separate `-multiInst -nosession` scratch instance):** all four layouts typed and saved; UTF-8 read-back matched the same exact 88-byte body as Notepad; foreground stayed the scratch window through every layout switch (7 checks PASS); scratch instance closed and pre-existing `*new 7` instance remained alive and unchanged.
+  - No code/build change in this slice; no compatibility row becomes **Verified** (Notepad, Chrome and Notepad++ live checks passed, while the broader Word/Gmail/clean-profile/signing matrix remains open).
+
 ## 2027-01-01 — Per-layout Lekhok Keyboard verification + Avro word-buffer fix (local + live)
 
 - **Fixed (`desktop/src/keyboard.ts`, generated `desktop/web/keyboard.js`, `desktop/test/keyboard-window.test.mjs`):**
