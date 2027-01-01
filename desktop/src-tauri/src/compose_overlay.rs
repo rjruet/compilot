@@ -16,6 +16,7 @@ use crate::assist::ComposeCaretGeometry;
 
 const COMPOSE_WIDTH: f64 = 380.0;
 const COMPOSE_HEIGHT: f64 = 44.0;
+const COMPOSE_GAP: f64 = 4.0;
 const WATCHDOG_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug, PartialEq)]
@@ -201,7 +202,9 @@ fn emit_update(window: &tauri::WebviewWindow, payload: &Value) {
     let _ = window.emit("lekhok-compose-update", payload.clone());
 }
 
-/// Compute the physical window position for a caret rect. Returns the top-left
+/// Compute the physical window position for a caret rect. The overlay sits just
+/// below the caret so it cannot overlap the caret-adjacent AI icon above it;
+/// near the bottom edge it falls back above the caret. Returns the top-left
 /// position and whether the text should align to the right of the surface.
 fn compute_placement(
     caret: (i32, i32, i32, i32),
@@ -215,10 +218,10 @@ fn compute_placement(
     };
     let width = (COMPOSE_WIDTH * scale).round() as i32;
     let height = (COMPOSE_HEIGHT * scale).round() as i32;
+    let gap = (COMPOSE_GAP * scale).round() as i32;
     let (left, top, _right, bottom) = caret;
-    let caret_height = (bottom - top).max(1);
     let mut x = left;
-    let mut y = top + (caret_height - height) / 2;
+    let mut y = bottom + gap;
     let mut align_right = false;
     if let Some((work_left, work_top, work_right, work_bottom)) = work {
         if x + width > work_right {
@@ -227,7 +230,7 @@ fn compute_placement(
         }
         x = x.clamp(work_left, (work_right - width).max(work_left));
         if y + height > work_bottom {
-            y = top - height - 4;
+            y = top - height - gap;
         }
         y = y.clamp(work_top, (work_bottom - height).max(work_top));
     }
@@ -380,15 +383,17 @@ mod tests {
     #[test]
     fn placement_clamps_and_flips_inside_work_area() {
         let work = Some((0, 0, 1280, 720));
+        // Below the caret, never centered over the caret line or AI icon above.
         let ((x, y), align_right) = compute_placement((200, 300, 200, 324), work, 1.0);
-        assert_eq!((x, y), (200, 290));
+        assert_eq!((x, y), (200, 328));
         assert!(!align_right);
 
         let ((x, y), align_right) = compute_placement((1200, 300, 1200, 324), work, 1.0);
         assert_eq!(x, 1200 - 380 + 12);
-        assert_eq!(y, 290);
+        assert_eq!(y, 328);
         assert!(align_right);
 
+        // Bottom edge falls back above the caret rather than clipping off-screen.
         let ((x, y), _) = compute_placement((200, 700, 200, 724), work, 1.0);
         assert_eq!(x, 200);
         assert_eq!(y, 700 - 44 - 4);
@@ -396,18 +401,24 @@ mod tests {
         let ((x, y), _) =
             compute_placement((-1000, 200, -1000, 224), Some((-1280, 0, 0, 1024)), 1.0);
         assert_eq!(x, -1000);
-        assert_eq!(y, 190);
+        assert_eq!(y, 228);
     }
 
     #[test]
     fn placement_respects_dpi_scale() {
         let ((x, y), _) = compute_placement((100, 100, 102, 126), Some((0, 0, 1920, 1080)), 1.5);
         assert_eq!(x, 100);
-        assert!(y <= 100);
+        // Gap and window height scale together at 150%.
+        assert_eq!(y, 126 + 6);
         assert_eq!(some_width(1.5), 570);
+        assert_eq!(some_height(1.5), 66);
     }
 
     fn some_width(scale: f64) -> i32 {
         (COMPOSE_WIDTH * scale).round() as i32
+    }
+
+    fn some_height(scale: f64) -> i32 {
+        (COMPOSE_HEIGHT * scale).round() as i32
     }
 }

@@ -648,11 +648,12 @@ repository:
   need to open the on-screen keyboard window. Physical Bengali typing uses a
   temporary `WH_KEYBOARD_LL` hook (`keyboard_input.rs`, policy exception B.2)
   that converts words through the same shared Rust tables (`translit.rs`,
-  `layout.rs`, `layout::old`), shows live composition at the focused caret in a
-  small, non-activating, click-through, theme-aware compose overlay
-  (`lekhok-compose`, with the floating bar and keyboard preview as fallback),
-  and commits Bengali plus the delimiter through explicit `SendInput` on
-  Space/punctuation/Enter/Tab. The overlay updates on every physical keystroke
+  `layout.rs`, `layout::old`), shows live composition just below the focused
+  caret (leaving the caret-adjacent AI icon above it clear; falling back above
+  only near the bottom screen edge) in a small, non-activating, click-through,
+  theme-aware compose overlay (`lekhok-compose`, with the floating bar and
+  keyboard preview as fallback), and commits Bengali plus the delimiter through
+  explicit `SendInput` on Space/punctuation/Enter/Tab. The overlay updates on every physical keystroke
   and Backspace, hides when the composition clears or commits, and clears
   without committing if the target app, focus, caret, privacy gate or layout
   changes. Right Alt toggles the UniBijoy Old AltGr layer; Ctrl/Alt/Win
