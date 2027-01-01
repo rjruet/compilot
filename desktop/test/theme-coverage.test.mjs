@@ -320,6 +320,15 @@ test("floating bar uses six-theme gradient tokens and a collapsed/expanded layou
     styles,
     /body\[data-window="bar"\]\.bar-expanded \.editor-card\s*\{[^}]*width:\s*552px;/,
   );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.bar-backdrop\s*\{[^}]*transition:[\s\S]*?width var\(--bar-anim-duration\) var\(--bar-anim-ease\)[\s\S]*?height var\(--bar-anim-duration\) var\(--bar-anim-ease\)/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\]\.bar-expanded \.bar-backdrop\s*\{\s*width:\s*560px;\s*height:\s*56px;/,
+  );
+  assert.match(styles, /html:has\(body\[data-window="bar"\]\)\s*\{\s*background:\s*transparent;\s*\}/);
   assert.match(styles, /\.bar-icon\.bar-drag\s*\{[^}]*cursor:\s*grab/);
   assert.match(styles, /\.bar-icon\.bar-caret\[aria-pressed="true"\]/);
   assert.match(

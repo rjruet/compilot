@@ -97,6 +97,7 @@ test("floating bar page owns only the compact controls and stays synced without 
     "barCollapsed",
     "barLayoutName",
     "barDragHandle",
+    "barBackdrop",
     "barMic",
     "barLanguage",
     "barKeyboard",
@@ -231,6 +232,33 @@ test("floating bar animates collapse/expand smoothly and drags from the left but
   assert.match(barTs, /nativeCollapseTimer = window\.setTimeout\(/);
   assert.match(barTs, /document\.body\.classList\.add\("bar-resetting"\)/);
   assert.match(styles, /body\[data-window="bar"\]\.bar-resetting \.editor-card[\s\S]*?transition:\s*none;/);
+  assert.match(barHtml, /<div class="bar-backdrop" id="barBackdrop" aria-hidden="true"><\/div>/);
+  assert.match(
+    styles,
+    /html:has\(body\[data-window="bar"\]\)\s*\{\s*background:\s*transparent;\s*\}/,
+  );
+  assert.match(
+    styles,
+    /html, body\s*\{\s*margin:\s*0;\s*min-height:\s*100%;\s*background:\s*var\(--bg\);/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.bar-backdrop\s*\{[^}]*width:\s*200px;[^}]*height:\s*40px;[^}]*background:\s*var\(--bg\);[^}]*transition:[\s\S]*?width var\(--bar-anim-duration\) var\(--bar-anim-ease\),[\s\S]*?height var\(--bar-anim-duration\) var\(--bar-anim-ease\)/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\]\.bar-expanded \.bar-backdrop\s*\{\s*width:\s*560px;\s*height:\s*56px;/,
+  );
+  assert.match(styles, /body\[data-window="bar"\] \.editor-card\s*\{[^}]*z-index:\s*1;/);
+  assert.match(styles, /body\[data-window="bar"\] \.bar-backdrop\s*\{[^}]*z-index:\s*0;/);
+  assert.match(
+    styles,
+    /body\[data-window="bar"\]\.bar-resetting \.editor-card,\s*body\[data-window="bar"\]\.bar-resetting \.bar-backdrop,/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.editor-card,\s*body\[data-window="bar"\] \.bar-backdrop,\s*body\[data-window="bar"\] \.bar-collapsed/,
+  );
   assert.match(barTs, /if \(!barNativeExpanded\) \{\s*barNativeExpanded = true;\s*invokeBarExpanded\(true\);/);
   assert.match(barTs, /const barDragHandle = byId<HTMLButtonElement>\("barDragHandle"\)/);
   assert.match(barTs, /target\.closest\("#barDragHandle"\)/);
