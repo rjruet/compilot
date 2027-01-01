@@ -26,7 +26,7 @@ const barContext = byId("barContext");
 const barPower = byId("barPower");
 const BAR_EXPAND_DELAY = 100;
 const BAR_COLLAPSE_DELAY = 220;
-const BAR_CARD_ANIMATION_MS = 450;
+const BAR_CARD_ANIMATION_MS = 480;
 let settings = {
     theme: "dark",
     suggestionLanguage: "auto",
@@ -260,7 +260,16 @@ function applyBarExpanded(expanded, notifyHost = true) {
         barExpanded = expanded;
     }
     if (!notifyHost) {
+        document.body.classList.add("bar-resetting");
+        barExpanded = false;
         barNativeExpanded = false;
+        document.body.classList.remove("bar-expanded");
+        barCard.setAttribute("aria-expanded", "false");
+        window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+                document.body.classList.remove("bar-resetting");
+            });
+        });
         return;
     }
     if (expanded) {
@@ -272,15 +281,20 @@ function applyBarExpanded(expanded, notifyHost = true) {
     }
     if (!barNativeExpanded)
         return;
-    // Let the CSS card finish its slow shrink at the same screen position, then
-    // reduce the transparent native window so no invisible area blocks clicks.
-    nativeCollapseTimer = window.setTimeout(() => {
-        nativeCollapseTimer = 0;
-        if (!barExpanded && barNativeExpanded) {
-            barNativeExpanded = false;
-            invokeBarExpanded(false);
-        }
-    }, BAR_CARD_ANIMATION_MS);
+    // Let the CSS card and its content finish shrinking together at the same
+    // screen position; the transparent window only shrinks once nothing is
+    // painted outside the pill, so the native resize is invisible.
+    const reducedMotion = typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    nativeCollapseTimer = window.setTimeout(finishNativeCollapse, reducedMotion ? 0 : BAR_CARD_ANIMATION_MS);
+}
+function finishNativeCollapse() {
+    if (barExpanded || !barNativeExpanded)
+        return;
+    window.clearTimeout(nativeCollapseTimer);
+    nativeCollapseTimer = 0;
+    barNativeExpanded = false;
+    invokeBarExpanded(false);
 }
 function shouldKeepExpanded() {
     return pointerInside || draggingBar || selectOpen;
@@ -371,6 +385,13 @@ function wireEvents() {
     document.addEventListener("pointermove", pointerEntered);
     barCard.addEventListener("pointerenter", pointerEntered);
     barCard.addEventListener("pointerleave", pointerLeft);
+    barCard.addEventListener("transitionend", (event) => {
+        if (event.target === barCard &&
+            event.propertyName === "width" &&
+            !barExpanded) {
+            finishNativeCollapse();
+        }
+    });
     barCard.addEventListener("pointerdown", () => {
         userInteracted = true;
         if (!barExpanded) {

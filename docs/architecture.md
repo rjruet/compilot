@@ -811,13 +811,21 @@ pure `bar_target_rect` geometry helper (bottom-center anchored, frame-inset and
 DPI aware, clamped to the monitor work area) to resize the native transparent
 window without a deadlock. Collapse/expand animation is deliberately CSS-first
 to avoid per-frame native resize vibration: `.editor-card` is fixed at bottom
-center with explicit 192x32 collapsed and 552x48 expanded sizes and 420 ms
-width/height transitions; the transparent native window expands immediately on
-hover (card stays visually anchored in place) and shrinks 450 ms after a
-collapse starts (after the card has finished shrinking), while `.bar-actions` is
-a fixed 550 px centered strip so toolbar controls never reflow during the
-animation. Each theme defines `--bar-grad-1..3` gradient stops and the card
-renders a 135-degree gradient with theme-token controls and audited contrast.
+center with explicit 192x32 collapsed and 552x48 expanded sizes and one shared
+`--bar-anim-duration: 460ms` / `--bar-anim-ease: cubic-bezier(0.22, 1, 0.36, 1)`
+timeline used by card width/height and by both `.bar-actions` and
+`.bar-collapsed` opacity/visibility transitions, so background and front content
+finish together. The card uses only inset highlights/borders (no outer shadow
+that the transparent window could clip), so the native window shrinks from the
+card's `transitionend` (`finishNativeCollapse`, with a 480 ms fallback and
+reduced-motion 0 ms path) only after the card has completely collapsed; the
+resize is invisible. The transparent native window expands immediately on
+hover (card stays visually anchored in place), while `.bar-actions` is a fixed
+550 px centered strip so toolbar controls never reflow during the animation.
+`bar-resetting` disables transitions during a show reset so re-showing the bar
+is instantly collapsed. Each theme defines `--bar-grad-1..3` gradient stops and
+the card renders a 135-degree gradient with theme-token controls and audited
+contrast.
 
 The expanded toolbar begins with the left-side drag grip button
 (`barDragHandle`, `Drag floating bar`, six-dot grip), followed by the mic,

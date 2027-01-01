@@ -302,7 +302,15 @@ test("floating bar uses six-theme gradient tokens and a collapsed/expanded layou
   );
   assert.match(
     styles,
-    /body\[data-window="bar"\] \.bar-collapsed\s*\{[^}]*transition:[\s\S]*?opacity 160ms ease/,
+    /body\[data-window="bar"\] \.bar-collapsed\s*\{[^}]*transition:[\s\S]*?opacity var\(--bar-anim-duration\) var\(--bar-anim-ease\)/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\] \.bar-actions\s*\{[^}]*transition:[\s\S]*?opacity var\(--bar-anim-duration\) var\(--bar-anim-ease\)[\s\S]*?visibility 0s linear var\(--bar-anim-duration\)/,
+  );
+  assert.match(
+    styles,
+    /body\[data-window="bar"\]\.bar-expanded \.bar-actions\s*\{[^}]*transition:[\s\S]*?opacity var\(--bar-anim-duration\) var\(--bar-anim-ease\)[\s\S]*?visibility 0s linear 0s/,
   );
   assert.match(
     styles,

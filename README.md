@@ -485,7 +485,7 @@ flowchart LR
 **Goal:** Use the compact always-visible floating bar alongside the editor and Settings.
 
 1. The separate always-on-top floating bar appears at launch as a compact colorful gradient pill showing only the current keyboard layout name (Auto / English / বাংলা board), even when the main editor starts hidden, and stays visible beside the editor and Settings.
-2. Hover over the pill (or focus a control) to expand it smoothly with a slow 420 ms card animation into the full gradient toolbar; moving the pointer away collapses it back to the layout-name pill with the same slow animation. Every show starts collapsed. Press `Ctrl+Alt+K` to show or hide the floating bar from anywhere; drag the expanded bar by the **left-side grip button** or the empty toolbar area.
+2. Hover over the pill (or focus a control) to expand it smoothly with a slow 460 ms synchronized card-and-content animation into the full gradient toolbar; moving the pointer away collapses it back to the layout-name pill with the same shared timeline so the background and front content finish together. Every show starts collapsed. Press `Ctrl+Alt+K` to show or hide the floating bar from anywhere; drag the expanded bar by the **left-side grip button** or the empty toolbar area.
 3. Use the language pill to switch Auto / English / বাংলা with Avro, UniBijoy or UniBijoy Old. Auto detects the board from typed keys; the collapsed pill updates to the selected layout name.
 4. The expanded bar shows context/privacy state and voice status; it has no text field of its own.
 5. The keyboard button on the bar opens **Lekhok Keyboard** for direct typing in other apps. The **Toggle caret action panel** button opens or closes the caret action panel with the same eligibility/privacy gates as `Ctrl+Shift+Space` and the caret icon, and shows a pressed state while the panel is visible.
@@ -1051,11 +1051,13 @@ repository:
   Settings is open and even when the main editor starts hidden). **Ctrl+Alt+K**
   shows or hides it. It starts as a collapsed pill showing only the current
   keyboard layout name; hovering the pill (or focusing a control) expands it
-  smoothly with a slow **420 ms card animation** into the full toolbar with the
-  left-side drag grip, mic, language pill, keyboard button, **Toggle caret
-  action panel** button and power/status button. Leaving the bar collapses it
-  back to the layout-name pill with the same slow animation. It has no text field
-  of its own: the writing happens in the app behind it.
+  smoothly with a slow **460 ms shared-timeline animation** (card size, gradient
+  background, toolbar and label opacity use the same duration/easing) into the
+  full toolbar with the left-side drag grip, mic, language pill, keyboard
+  button, **Toggle caret action panel** button and power/status button. Leaving
+  the bar collapses it back to the layout-name pill with the same shared
+  timeline, so the front content and background finish together. It has no text
+  field of its own: the writing happens in the app behind it.
 - Drag it by the **left-side grip button** (`Drag floating bar`) or the empty
   expanded toolbar area; the native drag keeps the bar expanded and smooth while
   moving. The collapse/expand animation is a pure CSS card size/fade transition
