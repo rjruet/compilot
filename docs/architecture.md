@@ -881,8 +881,11 @@ caret geometry and host font metadata under the existing UIA lock (no field
 text; sensitive/disabled/blocked targets return None). A 100 ms watchdog
 compares the `keyboard_input::gate_snapshot()` foreground/focus token and the
 caret rect; on mismatch it clears the in-memory compose word and hides the
-overlay without committing. Placement clamps/flips within the current monitor
-work area using DPI scale. The overlay page listens to
+overlay without committing. Placement anchors the overlay just below the caret
+with a DPI-scaled gap so the caret line and the AI icon above it stay clear;
+near the bottom work-area edge it falls back above the caret, and horizontal
+position clamps/shifts left within the current monitor work area using DPI
+scale. The overlay page listens to
 `lekhok-compose-update`, `lekhok-compose-hide` and `lekhok-theme`, pulls
 `compose_overlay_payload` on init, and has no focusable controls, no storage,
 no network and reduced-motion styling. The compose overlay only displays the

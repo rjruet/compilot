@@ -4,6 +4,15 @@
 **Rule:** a box is checked **only** when the item was actually tested and passed.
 Unchecked items are either not done or not yet verified; they are for later work.
 
+## 2027-01-01 — Compose overlay anchors below the caret to avoid AI icon overlap (local + live)
+
+Run on Windows 11 x64, Node 26.13.0, Rust 1.100.0, branch `fix/compose-overlay-below-caret`, final debug exe **30,320,640 bytes** at 2027-01-01 13:04:38; user settings restored backup SHA-256 `97D1362067C5329B6097066CEEFBB34196CF599AEDBA1D8DB016F5441F09B61C`; no compatibility row becomes **Verified**.
+
+- [x] `compute_placement` anchors overlay top at `caret.bottom + 4px` logical gap (DPI-scaled), preserving right-edge horizontal shift/alignment and work-area clamp; bottom-edge fallback above caret; updated unit tests for normal, right-edge, bottom-edge, negative secondary monitor and 150% DPI.
+- [x] Development live seam (temporary non-committed injected-key acceptance): measured target caret screen bottom `320`, overlay window top `324`, gap `4 px` below caret; composition visible while foreground stayed target. Final build contains no seam/debug strings.
+- [x] Full local gate: desktop Rust **271 passed / 5 ignored**; web build + **155 tests**; core **230 passed / 2 ignored**; mobile **173**; predict_bench **640/210/0** (p50 **0.1486** / p95 **0.2152** / mean **0.1370 ms**); bench **10+1** + `--check` PASS (175 samples p50 **0.004** / p95 **0.008** / p99 **0.020 ms**; mismatch next 137); FFI **12/1+2**; legacy IME **23** + release DLL; caret **25 (+2 ignored)**; fmt six PASS; verify-version `0.1.39-preview` PASS; contrast **174/0/12** PASS; Android sync/privacy PASS + `:app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL (JDK 21).
+- [ ] Limits: bottom-edge fallback above caret may be near AI icon; real physical-hardware key check remains manual (`LLKHF_INJECTED` ignored); B.2 expires 2027-06-30; clean-profile installer proof, Word/Gmail/32-bit/elevated/secure-desktop matrix, legacy HKLM cleanup and all-six-theme overlay/keyboard switching remain open; no version bump/tag/release.
+
 ## 2027-01-01 — Caret-anchored live Bengali composition overlay for physical typing (local + live)
 
 Run on Windows 11 x64, Node 26.13.0, Rust 1.100.0, branch `feat/compose-overlay`, final debug exe **30,320,640 bytes** at 2027-01-01 12:51:48 (CDP 9222); user settings restored backup SHA-256 `97D1362067C5329B6097066CEEFBB34196CF599AEDBA1D8DB016F5441F09B61C`; no compatibility row becomes **Verified**.

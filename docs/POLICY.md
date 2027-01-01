@@ -68,10 +68,12 @@ in `gaps.md` and do not present the product as compliant.
   the privacy gate and target before every `SendInput`, and is removed when
   English/Auto is selected, all Lekhok surfaces are hidden to the tray, or the
   app quits; in-memory composition clears on layout, hide or target changes. A
-  non-activating, click-through caret-anchored compose overlay may show that
-  in-memory composition using caret geometry and host font metadata only; it
-  reads no field text, never logs or persists content, and hides on clear, gate
-  denial, target/caret change, layout change, tray hide or quit.
+  non-activating, click-through caret-anchored compose overlay (placed just
+  below the caret, with an above-caret fallback only near the bottom screen
+  edge) may show that in-memory composition using caret geometry and host font
+  metadata only; it reads no field text, never logs or persists content, and
+  hides on clear, gate denial, target/caret change, layout change, tray hide or
+  quit.
 - **Local models:** llama.cpp is pinned and loaded through a narrow C ABI. A GGUF
   or `.lekhokmodel` pack is data, not executable code. Verify size, SHA-256,
   signature, RAM, disk, language, and capability before load. Fail closed to Tier 0
@@ -279,10 +281,11 @@ stack changes; it exists so an agent or reviewer can see the whole family at onc
   `keyboard_target_allowed` privacy gate for foreground apps/fields before every
   `SendInput`; never logs, learns, sends to a model or persists key content;
   preview is memory-only and shown in the visible floating bar/keyboard window
-  and the non-activating, click-through caret-anchored `lekhok-compose` overlay
-  (caret geometry/host font metadata only, no field text; hidden on clear,
-  target/caret/gate/layout/surface change); positional boards never show the
-  phonetic fix chip (`phonetic_active_settings`).
+  and the non-activating, click-through, below-caret `lekhok-compose` overlay
+  (above-caret fallback near the bottom edge; caret geometry/host font metadata
+  only, no field text; hidden on clear, target/caret/gate/layout/surface
+  change); positional boards never show the phonetic fix chip
+  (`phonetic_active_settings`).
 - **Evidence:** desktop Rust unit tests for Avro, UniBijoy, UniBijoy Old, AltGr,
   Backspace, gate/denial, target-switch clearing, screenshot UniBijoy words,
   phonetic-overlay board gating and caret-overlay placement/DPI clamping; static
