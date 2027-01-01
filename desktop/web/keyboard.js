@@ -52,7 +52,7 @@ function setBoardBadge(text) {
     boardEl.hidden = text.length === 0;
 }
 function autoIdleBadge() {
-    return autoAcceptedBadge || "Auto layout";
+    return autoAcceptedBadge || "Auto";
 }
 function layoutLabel(value) {
     switch (value) {
@@ -65,13 +65,13 @@ function layoutLabel(value) {
         case "unibijoy_old":
             return "UniBijoy Old";
         case "auto":
-            return "Auto layout";
+            return "Auto";
     }
 }
 function readyStatus() {
     const privacy = incognito ? " \u00b7 Incognito (nothing saved)" : "";
     if (layout === "auto") {
-        return `Auto layout \u00b7 detected board and preview commit together${privacy}.`;
+        return `Auto \u00b7 detects the board and commits the visible preview${privacy}.`;
     }
     return `${layoutLabel(layout)} layout \u00b7 click a text app, then use these keys${privacy}.`;
 }
@@ -81,7 +81,7 @@ function previewPlaceholder() {
     if (layout === "avro")
         return "Compose an Avro word\u2026";
     if (layout === "auto")
-        return "Auto layout: type keys to detect the board\u2026";
+        return "Auto: type keys to detect the board\u2026";
     return "Compose a Bengali word\u2026";
 }
 function setStatus(message, error = false) {
@@ -173,7 +173,7 @@ function clearBuffer() {
         autoBoard = "english";
         autoRowsScheme = "none";
         layoutRows.clear();
-        setBoardBadge("Auto layout");
+        setBoardBadge("Auto");
     }
     else {
         setBoardBadge("");
@@ -239,7 +239,7 @@ async function updateAutoPreview() {
         return;
     preview.textContent = result.preview;
     autoBoard = result.board;
-    setBoardBadge(result.badge || "Auto layout");
+    setBoardBadge(result.badge || "Auto");
     setStatus(result.badge ? result.badge : readyStatus());
     await syncAutoRows();
 }
@@ -262,7 +262,7 @@ async function commitAutoBuffer(delimiter = "") {
     autoAcceptedBadge = result.badge;
     preview.textContent = "";
     preview.dataset.placeholder = previewPlaceholder();
-    setBoardBadge(result.badge || "Auto layout");
+    setBoardBadge(result.badge || "Auto");
     setStatus(result.badge ? result.badge : readyStatus());
     await syncAutoRows();
     return true;
@@ -304,7 +304,7 @@ async function sendText(text) {
     try {
         await call("keyboard_insert_text", { text });
         setStatus(layout === "auto"
-            ? "Auto layout \u00b7 typing to focused app"
+            ? "Auto \u00b7 typing to focused app"
             : `${layoutLabel(layout)} layout \u00b7 typing to focused app`);
         return true;
     }
@@ -593,7 +593,7 @@ async function refreshSettings() {
 }
 /** The app-wide writing language/Bengali board is the one keyboard layout. */
 function layoutFromSettings(settings) {
-    if (settings.autoLayout)
+    if (settings.suggestionLanguage === "auto")
         return "auto";
     if (settings.suggestionLanguage === "bengali") {
         if (settings.bengaliInput === "unibijoy")
@@ -615,7 +615,7 @@ function layoutSettingValue(value) {
         case "unibijoy_old":
             return "bengali:unibijoy_old";
         case "auto":
-            return "auto-layout";
+            return "auto";
     }
 }
 async function applyLayout(next) {
@@ -632,7 +632,7 @@ async function applyLayout(next) {
     if (layout === "auto") {
         preview.textContent = "";
         preview.dataset.placeholder = previewPlaceholder();
-        setBoardBadge("Auto layout");
+        setBoardBadge("Auto");
     }
     else {
         setBoardBadge("");
@@ -683,7 +683,6 @@ function listenBridgeEvents() {
     void bridge.event.listen("lekhok-keyboard-show", resync);
     void bridge.event.listen("lekhok-language", resync);
     void bridge.event.listen("lekhok-bengali-layout", resync);
-    void bridge.event.listen("lekhok-auto-layout", resync);
     void bridge.event.listen("lekhok-keyboard-physical", (message) => {
         const payload = message.payload;
         if (!payload || typeof payload.preview !== "string")

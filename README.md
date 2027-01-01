@@ -486,7 +486,7 @@ flowchart LR
 
 1. The separate always-on-top floating bar appears at launch, even when the main editor starts hidden, and stays visible beside the editor and Settings.
 2. Press `Ctrl+Alt+K` to show or hide the floating bar from anywhere. Drag it by its toolbar/footer handle.
-3. Use the language pill to switch Auto / Auto layout / English / বাংলা with Avro, UniBijoy or UniBijoy Old.
+3. Use the language pill to switch Auto / English / বাংলা with Avro, UniBijoy or UniBijoy Old. Auto detects the board from typed keys.
 4. The bar shows context/privacy state and voice status; it has no text field of its own.
 5. The keyboard button on the bar opens **Lekhok Keyboard** for direct typing in other apps.
 6. Press the power button to hide Lekhok to tray, or right-click it to quit. Closing the main editor/Settings window hides only that window; the floating bar remains visible.
@@ -618,9 +618,10 @@ repository:
 - Bengali and English suggestions are **script-ranked**. Auto keeps the language
   at the caret first, while spelling, grammar and alternatives can still cover
   the other language in a mixed document.
-- **Bengali typing, four layouts plus Auto layout.** The floating-bar language picker and
+- **Bengali typing, four layouts plus Auto.** The floating-bar language picker and
   Settings → Writing language have a **Bengali keyboard** choice. `Ctrl+Alt+B`
-  switches to বাংলা and cycles the three explicit boards.
+  switches to বাংলা and cycles the three explicit boards. Auto is the single
+  automatic mode for English/Avro/UniBijoy/UniBijoy Old detection.
   - **Avro phonetic** — Latin keys become Bengali as each word ends
     (`ami bhalo achhi` → আমি ভালো আছি, `k+sh` → ক্শ, `kk` → ক্ক, `2026` → ২০২৬,
     `du:kho` → দুঃখ, `$500` → ৳৫০০, and backtick controls for ৎ/independent
@@ -642,56 +643,56 @@ repository:
     AltGr layers are refused rather than silently dropped). Pre-base vowels,
     conjuncts, reph/phalas and Backspace recomposition use the same pure Rust
     composer.
-  - **Auto layout** — optional explicit mode (off by default, in Settings and
-    the floating-bar language picker). A local in-memory detector
-    (`core/src/auto_layout.rs`) replays the typed physical strokes through
-    English, Avro, UniBijoy and UniBijoy Old, shows the detected board badge
-    (`Auto · Board` or `Auto? Board`) with the active preview, and commits
-    exactly the previewed text on Space/Enter/Tab; Backspace/Esc edit or cancel.
+  - **Auto** — the automatic language/layout mode (default is English, so Auto
+    is an explicit choice in Settings, the floating-bar picker and Lekhok
+    Keyboard). A local in-memory detector (`core/src/auto_layout.rs`) replays the
+    typed physical strokes through English, Avro, UniBijoy and UniBijoy Old,
+    shows the detected board badge (`Auto · Board` or `Auto? Board`) with the
+    active preview, and commits exactly the previewed text on Space/Enter/Tab;
+    Backspace edits and Esc cancels. Suggestions also follow the typed script.
     It is deterministic and offline (no network, model, logging or persistence;
     sensitive/read-only/blocked fields pass through). In external apps the
-    temporary hook runs only while Auto layout is explicitly selected and a
-    Lekhok surface is visible (policy B.2/B.3); manual board selection always
-    overrides Auto layout.
+    temporary hook runs only while Auto is selected and a Lekhok surface is
+    visible (policy B.2/B.3); explicit English or বাংলা board selection always
+    overrides Auto.
 
   All run entirely on-device. For direct typing in other apps, open the
   app-owned **Lekhok Keyboard** from the main toolbar, the floating bar, or the
   tray menu. It is a non-activating always-on-top window with **English**,
-  **Auto layout**, **Avro**, **UniBijoy**, and optional **UniBijoy Old** (with
-  its AltGr layer) selectors, a local compose preview, a persistent Auto
-  board badge, and controls for on-screen typing. The keyboard layout follows
-  the app-wide writing language/Bengali board selected in Settings or the
-  floating bar (live-synced via `desktop_set_bar_language`, `lekhok-language`,
-  `lekhok-bengali-layout` and `lekhok-auto-layout`), with no separate stale
-  keyboard state. You can click its keys or type on the physical keyboard into
-  the focused external app whenever a Bengali layout or explicit Auto layout is
-  selected and a Lekhok surface (floating bar, editor/Settings, or Lekhok
-  Keyboard) is visible — no need to open the on-screen keyboard window.
-  Physical Bengali/Auto typing uses a temporary `WH_KEYBOARD_LL` hook
-  (`keyboard_input.rs`, policy exceptions B.2/B.3) that maps printable keys from
-  US Set-1 scan-code positions (so a host OS keyboard layout cannot remap them),
-  converts or detects words through the same shared Rust tables (`translit.rs`,
-  `layout.rs`, `layout::old`, `auto_layout.rs`), shows live composition just
-  below the focused caret (leaving the caret-adjacent AI icon above it clear;
-  falling back above only near the bottom screen edge) in a small,
-  non-activating, click-through, theme-aware compose overlay (`lekhok-compose`,
-  with the floating bar and keyboard preview as fallback), and commits through
-  explicit `SendInput`. Explicit boards commit on Space/punctuation/Enter/Tab;
-  Auto layout shows `Auto · Board` or `Auto? Board` with the exact preview and
-  commits only that previewed text on Space/Enter/Tab (punctuation stays literal
-  in the preview, Backspace edits, Esc cancels). Preview and commit use the same
-  renderer. The overlay updates on every physical keystroke and Backspace, hides
-  when the composition clears or commits, and clears without committing if the
-  target app, focus, caret, privacy gate or layout changes. Right Alt toggles or
-  holds the UniBijoy Old AltGr layer (and Auto layout's Old layer); Ctrl/Alt/Win
-  shortcuts, own-app keys, CapsLock and pass-through navigation (including
-  Shift+Tab) drop an unfinished word without committing. The hook exists only
-  while a Bengali layout or explicit Auto layout is active with a visible Lekhok
-  surface, ignores injected events, never logs/persists/learns key content, and
-  is removed when English/plain Auto is selected, all surfaces hide to the tray,
-  or the app quits.
+  **Auto**, **Avro**, **UniBijoy**, and optional **UniBijoy Old** (with its
+  AltGr layer) selectors, a local compose preview, a persistent Auto board
+  badge, and controls for on-screen typing. The keyboard layout follows the
+  app-wide writing language/Bengali board selected in Settings or the floating
+  bar (live-synced via `desktop_set_bar_language`, `lekhok-language` and
+  `lekhok-bengali-layout`), with no separate stale keyboard state. You can click
+  its keys or type on the physical keyboard into the focused external app
+  whenever a Bengali layout or Auto is selected and a Lekhok surface (floating
+  bar, editor/Settings, or Lekhok Keyboard) is visible — no need to open the
+  on-screen keyboard window. Physical Bengali/Auto typing uses a temporary
+  `WH_KEYBOARD_LL` hook (`keyboard_input.rs`, policy exceptions B.2/B.3) that
+  maps printable keys from US Set-1 scan-code positions (so a host OS keyboard
+  layout cannot remap them), converts or detects words through the same shared
+  Rust tables (`translit.rs`, `layout.rs`, `layout::old`, `auto_layout.rs`),
+  shows live composition just below the focused caret (leaving the
+  caret-adjacent AI icon above it clear; falling back above only near the bottom
+  screen edge) in a small, non-activating, click-through, theme-aware compose
+  overlay (`lekhok-compose`, with the floating bar and keyboard preview as
+  fallback), and commits through explicit `SendInput`. Explicit boards commit on
+  Space/punctuation/Enter/Tab; Auto shows `Auto · Board` or `Auto? Board` with
+  the exact preview and commits only that previewed text on Space/Enter/Tab
+  (punctuation stays literal in the preview, Backspace edits, Esc cancels).
+  Preview and commit use the same renderer. The overlay updates on every
+  physical keystroke and Backspace, hides when the composition clears or
+  commits, and clears without committing if the target app, focus, caret,
+  privacy gate or layout changes. Right Alt toggles or holds the UniBijoy Old
+  AltGr layer (and Auto's Old layer); Ctrl/Alt/Win shortcuts, own-app keys,
+  CapsLock and pass-through navigation (including Shift+Tab) drop an unfinished
+  word without committing. The hook exists only while Auto or a Bengali layout
+  is active with a visible Lekhok surface, ignores injected events, never
+  logs/persists/learns key content, and is removed when English is selected, all
+  surfaces hide to the tray, or the app quits.
   The phonetic fix chip runs only on the Avro board, never on positional
-  UniBijoy/UniBijoy Old or Auto layout. English sends each key directly; Avro and
+  UniBijoy/UniBijoy Old or Auto. English sends each key directly; Avro and
   UniBijoy render words through the same shared tables so focus stays in
   Notepad/Chrome and no permanent global hook is installed. It clears its
   preview on close and refuses policy-blocked apps, per-app opt-outs,

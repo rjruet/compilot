@@ -77,7 +77,6 @@ interface DesktopSettings {
   layoutShortcut: string;
   phoneticTyping: boolean;
   bengaliInput: BengaliInput;
-  autoLayout: boolean;
   assistEnabled: boolean;
   assistAi: boolean;
   assistAiSource: "remote" | "local";
@@ -497,7 +496,6 @@ const layoutShortcutHint = element<HTMLElement>("layoutShortcutHint");
 const phoneticTyping = element<HTMLInputElement>("phoneticTyping");
 const bengaliInput = element<HTMLSelectElement>("bengaliInput");
 const quickBengaliLayout = element<HTMLSelectElement>("quickBengaliLayout");
-const autoLayoutEnabled = element<HTMLInputElement>("autoLayoutEnabled");
 const autoLayoutBadge = element<HTMLElement>("autoLayoutBadge");
 const assistEnabled = element<HTMLInputElement>("assistEnabled");
 const assistAi = element<HTMLInputElement>("assistAi");
@@ -752,7 +750,6 @@ let desktopSettings: DesktopSettings = {
   layoutShortcut: DEFAULT_LAYOUT_SHORTCUT,
   phoneticTyping: true,
   bengaliInput: "phonetic",
-  autoLayout: false,
   assistEnabled: false,
   assistAi: false,
   assistAiSource: "remote",
@@ -1624,8 +1621,7 @@ function renderDesktopSettings(settings: DesktopSettings): void {
       : "phonetic";
   bengaliInput.value = scheme;
   quickBengaliLayout.value = scheme;
-  autoLayoutEnabled.checked = Boolean(settings.autoLayout);
-  if (!settings.autoLayout) {
+  if (settings.suggestionLanguage !== "auto") {
     autoSession = null;
     autoLastBoard = null;
     autoPendingVersion = 0;
@@ -1805,7 +1801,6 @@ function collectDesktopSettings(commitSetup = false): DesktopSettings {
     startMinimized: startMinimized.checked,
     phoneticTyping: phoneticTyping.checked,
     bengaliInput: bengaliInput.value as BengaliInput,
-    autoLayout: autoLayoutEnabled.checked,
     assistEnabled: assistEnabled.checked,
     assistAi: assistAi.checked,
     assistAiSource: assistAiSource.value as DesktopSettings["assistAiSource"],
@@ -4829,7 +4824,7 @@ let altRightLatched = false;
 let altRightUsed = false;
 
 function autoLayoutActive(): boolean {
-  return Boolean(desktopSettings.autoLayout);
+  return desktopSettings.suggestionLanguage === "auto";
 }
 
 function autoBoardLabel(code: string): string {
@@ -4843,7 +4838,7 @@ function autoBoardLabel(code: string): string {
     case "unibijoy_old":
       return "UniBijoy Old";
     default:
-      return "Auto layout";
+      return "Auto";
   }
 }
 
@@ -4862,9 +4857,7 @@ function showAutoIdleBadge(): void {
     return;
   }
   setAutoBadge(
-    autoLastBoard
-      ? `Auto · ${autoBoardLabel(autoLastBoard)}`
-      : "Auto layout",
+    autoLastBoard ? `Auto · ${autoBoardLabel(autoLastBoard)}` : "Auto",
   );
 }
 
@@ -4912,7 +4905,7 @@ async function applyAutoSession(
   session.lastBoard = result.board;
   session.badge = result.badge;
   autoAppliedVersion = version;
-  setAutoBadge(result.badge || `Auto layout · ${result.boardLabel}`);
+  setAutoBadge(result.badge || `Auto · ${result.boardLabel}`);
   renderGhost();
   scheduleRefresh(true);
 }
@@ -8216,48 +8209,10 @@ function wireEvents(): void {
     applyGhostPreviewAppearance();
   });
 
-  autoLayoutEnabled.addEventListener("change", () => {
-    const enabled = autoLayoutEnabled.checked;
-    desktopSettings.autoLayout = enabled;
-    autoSession = null;
-    autoLastBoard = null;
-    autoPendingVersion = 0;
-    autoAppliedVersion = 0;
-    resetAltGrState();
-    if (enabled) {
-      desktopSettings.suggestionLanguage = "auto";
-      const autoRadio = document.querySelector<HTMLInputElement>(
-        'input[name="language"][value="auto"]',
-      );
-      if (autoRadio) autoRadio.checked = true;
-      showAutoIdleBadge();
-    } else {
-      clearAutoBadge();
-    }
-  });
-
-  document
-    .querySelectorAll<HTMLInputElement>('input[name="language"]')
-    .forEach((input) => {
-      input.addEventListener("change", () => {
-        if (!input.checked) return;
-        autoLayoutEnabled.checked = false;
-        desktopSettings.autoLayout = false;
-        autoSession = null;
-        autoLastBoard = null;
-        autoPendingVersion = 0;
-        autoAppliedVersion = 0;
-        resetAltGrState();
-        clearAutoBadge();
-      });
-    });
-
   phoneticTyping.addEventListener("change", () => {
     if (!phoneticTyping.checked) return;
     // Phonetic typing is only meaningful in Bengali mode and with the Avro
     // board. Selecting the checkbox without both would silently do nothing.
-    autoLayoutEnabled.checked = false;
-    desktopSettings.autoLayout = false;
     setBengaliScheme("phonetic");
     desktopSettings.suggestionLanguage = "bengali";
     const bengaliRadio = document.querySelector<HTMLInputElement>(
@@ -8272,8 +8227,6 @@ function wireEvents(): void {
   quickBengaliLayout.addEventListener("change", () => {
     // Every choice is a Bengali input method; keep the writing language on
     // বাংলা so the picked board actually applies.
-    autoLayoutEnabled.checked = false;
-    desktopSettings.autoLayout = false;
     autoSession = null;
     clearAutoBadge();
     const scheme = quickBengaliLayout.value as BengaliInput;
@@ -9251,42 +9204,22 @@ async function removeLocalPack(id: string, version: string): Promise<void> {
   }
 }
 
-function applyAutoLayoutEvent(enabled: boolean): void {
-  desktopSettings = { ...desktopSettings, autoLayout: enabled };
-  autoLayoutEnabled.checked = enabled;
-  autoSession = null;
-  autoLastBoard = null;
-  autoPendingVersion = 0;
-  autoAppliedVersion = 0;
-  resetAltGrState();
-  if (enabled) showAutoIdleBadge();
-  else clearAutoBadge();
-}
-
 function applyLanguageEvent(language: string): void {
   const next =
     language === "english" || language === "bengali" ? language : "auto";
   phoneticSession = null;
   bijoySession = null;
-  if (next !== "auto") {
-    autoLayoutEnabled.checked = false;
-    desktopSettings = {
-      ...desktopSettings,
-      autoLayout: false,
-      suggestionLanguage: next as WritingLanguage,
-    };
-    autoSession = null;
-    autoLastBoard = null;
-    autoPendingVersion = 0;
-    autoAppliedVersion = 0;
-    resetAltGrState();
-    clearAutoBadge();
-  } else {
-    desktopSettings = {
-      ...desktopSettings,
-      suggestionLanguage: next as WritingLanguage,
-    };
-  }
+  desktopSettings = {
+    ...desktopSettings,
+    suggestionLanguage: next as WritingLanguage,
+  };
+  autoSession = null;
+  autoLastBoard = null;
+  autoPendingVersion = 0;
+  autoAppliedVersion = 0;
+  resetAltGrState();
+  if (next === "auto") showAutoIdleBadge();
+  else clearAutoBadge();
   const radio = document.querySelector<HTMLInputElement>(
     `input[name="language"][value="${next}"]`,
   );
@@ -9304,7 +9237,6 @@ function applyBengaliLayoutEvent(scheme: string): void {
   }
   desktopSettings = {
     ...desktopSettings,
-    autoLayout: false,
     suggestionLanguage: "bengali",
     phoneticTyping:
       scheme === "phonetic" ? true : desktopSettings.phoneticTyping,
@@ -9714,9 +9646,6 @@ async function wireTauriEvents(): Promise<void> {
     });
     await event.listen<string>("lekhok-bengali-layout", (message) => {
       applyBengaliLayoutEvent(message.payload);
-    });
-    await event.listen<boolean>("lekhok-auto-layout", (message) => {
-      applyAutoLayoutEvent(Boolean(message.payload));
     });
     await event.listen<CatalogDownloadEvent>(
       "lekhok-model-download",

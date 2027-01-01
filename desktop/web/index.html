@@ -574,12 +574,12 @@
               <section class="sheet-section">
                 <div class="sheet-section-head">
                   <h3>Language &amp; script</h3>
-                  <span class="muted">Autocomplete follows this choice.</span>
+                  <span class="muted">Autocomplete follows this choice; Auto also detects the typed board.</span>
                 </div>
                 <div class="choice-row">
                   <label class="choice">
                     <input type="radio" name="language" value="auto" />
-                    <span><strong>Auto</strong><small>Follow the script you are typing — English or Bengali.</small></span>
+                    <span><strong>Auto</strong><small>Detect English, Avro, UniBijoy or UniBijoy Old from typed keys and show the preview and board badge before Space/Enter/Tab commits; suggestions follow the script. Runs only in memory on this PC; external apps use the temporary Auto hook while a Lekhok surface is visible (policy B.3).</small></span>
                   </label>
                   <label class="choice">
                     <input type="radio" name="language" value="english" />
@@ -590,19 +590,6 @@
                     <span><strong>বাংলা</strong><small>Suggestions stay in Bengali script.</small></span>
                   </label>
                 </div>
-                <label class="toggle-row">
-                  <input id="autoLayoutEnabled" type="checkbox" />
-                  <span>
-                    <strong>Auto layout</strong>
-                    <small>
-                      Detect English, Avro, UniBijoy and UniBijoy Old from the
-                      typed keys. Shows the detected board and preview before
-                      Space/Enter/Tab commits. Runs only in memory on this PC;
-                      external apps use the temporary Auto-layout hook while a
-                      Lekhok surface is visible (policy B.3).
-                    </small>
-                  </span>
-                </label>
                 <label class="toggle-row">
                   <input id="phoneticTyping" type="checkbox" />
                   <span>
