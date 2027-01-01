@@ -786,13 +786,15 @@ count 0 and cannot pass.
 The floating control strip is a separate always-on-top Tauri window `lekhok-bar`
 loading `desktop/web/bar.html` + `desktop/src/bar.ts`, not a resized mode of the
 main window. `ensure_bar_window` creates it on the primary display at the bottom
-center (330x54 logical, frameless, non-resizable, skip-taskbar) and
+center (330x54 logical, frameless, non-resizable, skip-taskbar) with
+`WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` and
 `position_bar_window` prefers the primary monitor because a hidden new window can
 otherwise report the secondary display. `show_bar_window` uses
 `ShowWindow(SW_SHOWNOACTIVATE)` plus
 `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW)`
-so it never steals focus from the editor, Settings or the app being typed into;
-`hide_bar_window` uses `ShowWindow(SW_HIDE)`. It is shown at startup even when
+so button/select clicks and showing it never steal focus from the editor,
+Settings or the app being typed into; `hide_bar_window` uses `ShowWindow(SW_HIDE)`.
+It is shown at startup even when
 `startMinimized` keeps the main window hidden and stays visible alongside the
 editor and Settings. `Ctrl+Alt+K` toggles bar visibility, the bar power button
 hides both windows to the tray, and closing the main window hides only the main
@@ -825,30 +827,57 @@ always-on-top, taskbar-free, draggable and shows a local compose preview with
 The keyboard has no second layout engine: it calls the same Tauri commands as
 the editor (`desktop_transliterate`, `desktop_bengali_render`,
 `desktop_bengali_layout`) which wrap the shared Rust `translit.rs`, `layout.rs`
-and `layout::old` modules. English sends each key immediately; Avro accumulates
-a Latin word and UniBijoy accumulates physical `(key, shift, altgr)` strokes;
-on space, punctuation or Enter/Tab the rendered Bengali text plus delimiter is
-sent to the focused app through explicit `SendInput` calls. The window never
-activates, never walks under Lekhok's own windows, and returns a clear status
-message instead of stealing focus if Lekhok itself is in front. Backspace edits
-the local compose buffer until empty, then sends a real Backspace.
+and `layout::old` modules. The keyboard layout follows the app-wide writing
+language/Bengali board instead of a stale `localStorage` value: on init/show it
+reads `desktop_get_settings` (`layoutFromSettings`), listens to
+`lekhok-language` and `lekhok-bengali-layout`, and its layout buttons persist
+through `desktop_set_bar_language` so the bar/main Settings update live too.
+English sends each key immediately; Avro accumulates a Latin word and UniBijoy
+accumulates physical `(key, shift, altgr)` strokes; on space, punctuation or
+Enter/Tab the rendered Bengali text plus delimiter is sent to the focused app
+through explicit `SendInput` calls. The window never activates, never walks
+under Lekhok's own windows, and returns a clear status message instead of
+stealing focus if Lekhok itself is in front. Backspace edits the local compose
+buffer until empty, then sends a real Backspace.
+
+Physical keyboard typing while the keyboard window is visible is handled by
+`desktop/src-tauri/src/keyboard_input.rs` (temporary `WH_KEYBOARD_LL` hook,
+policy exception B.2). `keyboard_open` calls `keyboard_input::start` with the
+current settings layout; `keyboard_close`, hide and tray/desktop quit call
+`stop`, which unhooks and drops in-memory composition. The hook ignores
+`LLKHF_INJECTED`/lower-IL events, passes pure modifiers, shortcuts and own-app
+keys through, and keeps the same memory-only compose state (Latin word for
+Avro, raw `(key, shift, altgr)` strokes for UniBijoy/Old) using the shared Rust
+functions. Right Alt is a one-shot AltGr toggle on UniBijoy Old (matching the
+on-screen key error/supported layer rules); Space/punctuation commits through a
+worker thread that re-checks the external target, `assist::keyboard_target_allowed`
+and `SendInput`; Enter/Tab commit then send the key; Backspace pops the compose
+stroke then passes through when empty. A background gate poller stores the
+allowed foreground/focus token; the hook reads only that token and emits
+`lekhok-keyboard-physical` preview/status events to the keyboard window, never
+content logs. The keyboard layout changes live via `desktop_set_bar_language`
+and clears any pending compose word; the bar itself uses `WS_EX_NOACTIVATE` so
+clicking its keyboard button leaves the external app focused.
 
 Before every insertion the backend runs the same privacy gates as Write
 anywhere: policy-blocked app names, per-app opt-outs in Settings,
 password/payment/secret/blocked UIA fields, blocked site roles and confirmed
-read-only surfaces are refused. Nothing is logged, learned or sent to a model;
-the preview buffer clears whenever the keyboard hides, and incognito mode is
-surfaced as a reminder. Shift, AltGr, Space, Enter, Tab and Backspace are
-keyboard-accessible with visible focus rings and theme tokens for all six
-themes.
+read-only surfaces are refused. Physical keys pass through unchanged when the
+gate is denied for an app/field rather than converting into a sensitive or
+read-only target. Nothing is logged, learned or sent to a model; the preview
+buffer clears whenever the keyboard hides, and incognito mode is surfaced as a
+reminder. Shift, AltGr, Space, Enter, Tab and Backspace are keyboard-accessible
+with visible focus rings and theme tokens for all six themes.
 
 No TSF component, Windows system keyboard layout, `regsvr32`, HKLM/HKCU TSF
-registration, language-list edit, global keyboard hook or administrator
-privilege is involved. `windows-ime/` stays as optional legacy developer
-tooling only and is not staged or bundled: `scripts/verify-tsf-bundle.ps1`
-fails a build that contains any `tsf-payload`, `lekhok_ime.dll`, `ime-hooks.nsh`,
-NSIS hook or `regsvr32` reference. Existing users can remove old per-user
-Lekhok input tips and HKCU TSF flags with the non-elevated
+registration, language-list edit, permanent global keyboard hook or
+administrator privilege is involved; the only key hook is the temporary
+explicit-window `WH_KEYBOARD_LL` described above and recorded in policy B.2.
+`windows-ime/` stays as optional legacy developer tooling only and is not
+staged or bundled: `scripts/verify-tsf-bundle.ps1` fails a build that contains
+any `tsf-payload`, `lekhok_ime.dll`, `ime-hooks.nsh`, NSIS hook or `regsvr32`
+reference. Existing users can remove old per-user Lekhok input tips and HKCU
+TSF flags with the non-elevated
 `windows-ime/scripts/remove-user-profiles.ps1`; leftover HKLM registration is
 inert and optional manual administrator cleanup.
 

@@ -5,7 +5,10 @@ interface Bridge {
     invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
   };
   event?: {
-    listen(event: string, handler: () => void): Promise<() => void>;
+    listen<T = unknown>(
+      event: string,
+      handler: (event: { payload: T }) => void,
+    ): Promise<() => void>;
   };
 }
 interface KeyboardSettings {
@@ -320,6 +323,7 @@ async function onBackspace(): Promise<void> {
 }
 
 async function onKey(key: string): Promise<void> {
+  void call("keyboard_physical_reset").catch(() => undefined);
   if (key === "Shift") {
     shift = !shift;
     updateKeyLabels();
@@ -414,13 +418,15 @@ function buildKeys(): void {
 }
 
 async function loadLayoutRows(): Promise<void> {
+  const target = layout;
   layoutRows.clear();
   if (!isBengaliLayout()) return;
   try {
     const rows = await call<[string, string, string, string, string][]>(
       "desktop_bengali_layout",
-      { scheme: layout },
+      { scheme: target },
     );
+    if (layout !== target) return;
     layoutRows = new Map(
       rows.map(([key, normal, shiftLabel, altgrLabel, altgrShiftLabel]) => [
         key,
@@ -433,7 +439,7 @@ async function loadLayoutRows(): Promise<void> {
       ]),
     );
   } catch (error) {
-    setStatus(String(error), true);
+    if (layout === target) setStatus(String(error), true);
   }
 }
 
@@ -450,11 +456,34 @@ async function refreshSettings(): Promise<KeyboardSettings> {
   }
 }
 
-async function setLayout(next: KeyboardLayout): Promise<void> {
+/** The app-wide writing language/Bengali board is the one keyboard layout. */
+function layoutFromSettings(settings: KeyboardSettings): KeyboardLayout {
+  if (settings.suggestionLanguage === "bengali") {
+    if (settings.bengaliInput === "unibijoy") return "unibijoy";
+    if (settings.bengaliInput === "unibijoy_old") return "unibijoy_old";
+    return "avro";
+  }
+  return "english";
+}
+
+function layoutSettingValue(value: KeyboardLayout): string {
+  switch (value) {
+    case "english":
+      return "english";
+    case "avro":
+      return "bengali:phonetic";
+    case "unibijoy":
+      return "bengali:unibijoy";
+    case "unibijoy_old":
+      return "bengali:unibijoy_old";
+  }
+}
+
+async function applyLayout(next: KeyboardLayout): Promise<void> {
   if (next === layout) return;
   layout = next;
+  layoutRows.clear();
   clearBuffer();
-  localStorage.setItem("lekhok-keyboard-layout", layout);
   await loadLayoutRows();
   updateLayoutButtons();
   updateKeyLabels();
@@ -462,16 +491,26 @@ async function setLayout(next: KeyboardLayout): Promise<void> {
   await updatePreview();
 }
 
-function initialLayout(settings: KeyboardSettings): KeyboardLayout {
-  const saved = localStorage.getItem("lekhok-keyboard-layout") ?? "";
-  if (isLayout(saved)) return saved;
-  if (settings.suggestionLanguage === "english") return "english";
-  if (settings.suggestionLanguage === "bengali") {
-    if (settings.bengaliInput === "unibijoy") return "unibijoy";
-    if (settings.bengaliInput === "unibijoy_old") return "unibijoy_old";
-    return "avro";
+async function syncLayoutFromSettings(
+  settings: KeyboardSettings,
+): Promise<void> {
+  if (!settings.suggestionLanguage) return;
+  await applyLayout(layoutFromSettings(settings));
+}
+
+async function chooseLayout(next: KeyboardLayout): Promise<void> {
+  if (next === layout) return;
+  const previous = layout;
+  await applyLayout(next);
+  if (!bridge) return;
+  try {
+    await call<string>("desktop_set_bar_language", {
+      value: layoutSettingValue(next),
+    });
+  } catch (error) {
+    await applyLayout(previous);
+    setStatus(String(error), true);
   }
-  return "english";
 }
 
 function closeKeyboard(): void {
@@ -482,8 +521,35 @@ function closeKeyboard(): void {
 
 function listenBridgeEvents(): void {
   if (!bridge?.event?.listen) return;
-  void bridge.event.listen("lekhok-keyboard-show", () => {
-    void refreshSettings().then(() => setStatus(readyStatus()));
+  let syncSeq = 0;
+  const resync = () => {
+    const seq = ++syncSeq;
+    void refreshSettings().then(async (settings) => {
+      if (seq !== syncSeq) return;
+      await syncLayoutFromSettings(settings);
+      if (seq === syncSeq) setStatus(readyStatus());
+    });
+  };
+  void bridge.event.listen("lekhok-keyboard-show", resync);
+  void bridge.event.listen("lekhok-language", resync);
+  void bridge.event.listen("lekhok-bengali-layout", resync);
+  void bridge.event.listen<{
+    preview?: string;
+    message?: string;
+    error?: boolean;
+  }>("lekhok-keyboard-physical", (message) => {
+    const payload = message.payload;
+    if (!payload || typeof payload.preview !== "string") return;
+    previewSeq += 1;
+    latin = "";
+    bijoyKeys = [];
+    shift = false;
+    altgr = false;
+    preview.dataset.placeholder = previewPlaceholder();
+    preview.textContent = payload.preview;
+    if (typeof payload.message === "string" && payload.message) {
+      setStatus(payload.message, Boolean(payload.error));
+    }
   });
   void bridge.event.listen("lekhok-keyboard-hide", () => {
     clearBuffer();
@@ -500,7 +566,7 @@ async function init(): Promise<void> {
   for (const button of layoutButtons) {
     button.addEventListener("click", () => {
       const next = button.dataset.layout;
-      if (next && isLayout(next)) void setLayout(next);
+      if (next && isLayout(next)) void chooseLayout(next);
     });
   }
   closeButton.addEventListener("click", closeKeyboard);
@@ -509,10 +575,7 @@ async function init(): Promise<void> {
   });
 
   const settings = await refreshSettings();
-  layout = initialLayout(settings);
-  await loadLayoutRows();
-  updateLayoutButtons();
-  updateKeyLabels();
+  await applyLayout(layoutFromSettings(settings));
   setStatus(readyStatus());
   await updatePreview();
 }

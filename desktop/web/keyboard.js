@@ -294,6 +294,7 @@ async function onBackspace() {
     }
 }
 async function onKey(key) {
+    void call("keyboard_physical_reset").catch(() => undefined);
     if (key === "Shift") {
         shift = !shift;
         updateKeyLabels();
@@ -390,11 +391,14 @@ function buildKeys() {
     }
 }
 async function loadLayoutRows() {
+    const target = layout;
     layoutRows.clear();
     if (!isBengaliLayout())
         return;
     try {
-        const rows = await call("desktop_bengali_layout", { scheme: layout });
+        const rows = await call("desktop_bengali_layout", { scheme: target });
+        if (layout !== target)
+            return;
         layoutRows = new Map(rows.map(([key, normal, shiftLabel, altgrLabel, altgrShiftLabel]) => [
             key,
             {
@@ -406,7 +410,8 @@ async function loadLayoutRows() {
         ]));
     }
     catch (error) {
-        setStatus(String(error), true);
+        if (layout === target)
+            setStatus(String(error), true);
     }
 }
 async function refreshSettings() {
@@ -422,24 +427,8 @@ async function refreshSettings() {
         return {};
     }
 }
-async function setLayout(next) {
-    if (next === layout)
-        return;
-    layout = next;
-    clearBuffer();
-    localStorage.setItem("lekhok-keyboard-layout", layout);
-    await loadLayoutRows();
-    updateLayoutButtons();
-    updateKeyLabels();
-    setStatus(readyStatus());
-    await updatePreview();
-}
-function initialLayout(settings) {
-    const saved = localStorage.getItem("lekhok-keyboard-layout") ?? "";
-    if (isLayout(saved))
-        return saved;
-    if (settings.suggestionLanguage === "english")
-        return "english";
+/** The app-wide writing language/Bengali board is the one keyboard layout. */
+function layoutFromSettings(settings) {
     if (settings.suggestionLanguage === "bengali") {
         if (settings.bengaliInput === "unibijoy")
             return "unibijoy";
@@ -449,6 +438,52 @@ function initialLayout(settings) {
     }
     return "english";
 }
+function layoutSettingValue(value) {
+    switch (value) {
+        case "english":
+            return "english";
+        case "avro":
+            return "bengali:phonetic";
+        case "unibijoy":
+            return "bengali:unibijoy";
+        case "unibijoy_old":
+            return "bengali:unibijoy_old";
+    }
+}
+async function applyLayout(next) {
+    if (next === layout)
+        return;
+    layout = next;
+    layoutRows.clear();
+    clearBuffer();
+    await loadLayoutRows();
+    updateLayoutButtons();
+    updateKeyLabels();
+    setStatus(readyStatus());
+    await updatePreview();
+}
+async function syncLayoutFromSettings(settings) {
+    if (!settings.suggestionLanguage)
+        return;
+    await applyLayout(layoutFromSettings(settings));
+}
+async function chooseLayout(next) {
+    if (next === layout)
+        return;
+    const previous = layout;
+    await applyLayout(next);
+    if (!bridge)
+        return;
+    try {
+        await call("desktop_set_bar_language", {
+            value: layoutSettingValue(next),
+        });
+    }
+    catch (error) {
+        await applyLayout(previous);
+        setStatus(String(error), true);
+    }
+}
 function closeKeyboard() {
     clearBuffer();
     setStatus(readyStatus());
@@ -457,8 +492,34 @@ function closeKeyboard() {
 function listenBridgeEvents() {
     if (!bridge?.event?.listen)
         return;
-    void bridge.event.listen("lekhok-keyboard-show", () => {
-        void refreshSettings().then(() => setStatus(readyStatus()));
+    let syncSeq = 0;
+    const resync = () => {
+        const seq = ++syncSeq;
+        void refreshSettings().then(async (settings) => {
+            if (seq !== syncSeq)
+                return;
+            await syncLayoutFromSettings(settings);
+            if (seq === syncSeq)
+                setStatus(readyStatus());
+        });
+    };
+    void bridge.event.listen("lekhok-keyboard-show", resync);
+    void bridge.event.listen("lekhok-language", resync);
+    void bridge.event.listen("lekhok-bengali-layout", resync);
+    void bridge.event.listen("lekhok-keyboard-physical", (message) => {
+        const payload = message.payload;
+        if (!payload || typeof payload.preview !== "string")
+            return;
+        previewSeq += 1;
+        latin = "";
+        bijoyKeys = [];
+        shift = false;
+        altgr = false;
+        preview.dataset.placeholder = previewPlaceholder();
+        preview.textContent = payload.preview;
+        if (typeof payload.message === "string" && payload.message) {
+            setStatus(payload.message, Boolean(payload.error));
+        }
     });
     void bridge.event.listen("lekhok-keyboard-hide", () => {
         clearBuffer();
@@ -475,7 +536,7 @@ async function init() {
         button.addEventListener("click", () => {
             const next = button.dataset.layout;
             if (next && isLayout(next))
-                void setLayout(next);
+                void chooseLayout(next);
         });
     }
     closeButton.addEventListener("click", closeKeyboard);
@@ -484,10 +545,7 @@ async function init() {
             closeKeyboard();
     });
     const settings = await refreshSettings();
-    layout = initialLayout(settings);
-    await loadLayoutRows();
-    updateLayoutButtons();
-    updateKeyLabels();
+    await applyLayout(layoutFromSettings(settings));
     setStatus(readyStatus());
     await updatePreview();
 }
