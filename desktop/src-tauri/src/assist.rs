@@ -5815,6 +5815,7 @@ fn phonetic_active_settings(settings: &crate::DesktopSettings) -> bool {
     settings.suggestion_language == "bengali"
         && settings.bengali_input == "phonetic"
         && settings.phonetic_typing
+        && !settings.auto_layout
 }
 
 fn phonetic_active(app: &AppHandle) -> bool {
@@ -14881,6 +14882,12 @@ mod tests {
         settings.phonetic_typing = true;
         settings.suggestion_language = "english".into();
         assert!(!phonetic_active_settings(&settings));
+        settings.suggestion_language = "auto".into();
+        settings.auto_layout = true;
+        assert!(
+            !phonetic_active_settings(&settings),
+            "explicit Auto layout must not run the Avro phonetic fix chip"
+        );
     }
 
     #[test]

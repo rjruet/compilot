@@ -79,6 +79,18 @@
       .keyboard-status[data-tone="error"] {
         color: var(--danger);
       }
+      .keyboard-board {
+        flex: 0 0 auto;
+        padding: 1px 7px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent-text);
+        font-size: 10px;
+        font-weight: 650;
+        line-height: 1.45;
+        white-space: nowrap;
+      }
       .keyboard-close {
         flex: 0 0 auto;
         width: 26px;
@@ -182,10 +194,12 @@
         <span class="keyboard-title">Lekhok Keyboard</span>
         <div class="keyboard-layouts" role="group" aria-label="Keyboard layout">
           <button class="keyboard-layout-btn" type="button" data-layout="english" aria-pressed="false">English</button>
+          <button class="keyboard-layout-btn" type="button" data-layout="auto" aria-pressed="false">Auto layout</button>
           <button class="keyboard-layout-btn" type="button" data-layout="avro" aria-pressed="false">Avro</button>
           <button class="keyboard-layout-btn" type="button" data-layout="unibijoy" aria-pressed="false">UniBijoy</button>
           <button class="keyboard-layout-btn" type="button" data-layout="unibijoy_old" aria-pressed="false">UniBijoy Old</button>
         </div>
+        <span class="keyboard-board" id="keyboardBoard" aria-live="polite" hidden></span>
         <span class="keyboard-status" id="keyboardStatus" role="status" aria-live="polite">Click a text app, then use these keys.</span>
         <button class="keyboard-close" id="keyboardClose" type="button" aria-label="Close Lekhok keyboard">&times;</button>
       </header>

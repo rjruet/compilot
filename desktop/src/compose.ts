@@ -2,6 +2,7 @@ export {};
 
 interface ComposePayload {
   text?: string;
+  board?: string;
   theme?: string;
   fontPx?: number;
   fontFamily?: string;
@@ -39,6 +40,9 @@ const card = document.getElementById("composeCard") as HTMLElement | null;
 const composeText = document.getElementById(
   "composeText",
 ) as HTMLSpanElement | null;
+const composeBoard = document.getElementById(
+  "composeBoard",
+) as HTMLSpanElement | null;
 
 function applyTheme(theme: unknown): void {
   if (typeof theme === "string" && KNOWN_THEMES.has(theme)) {
@@ -48,6 +52,10 @@ function applyTheme(theme: unknown): void {
 
 function clearComposition(): void {
   if (composeText) composeText.textContent = "";
+  if (composeBoard) {
+    composeBoard.textContent = "";
+    composeBoard.hidden = true;
+  }
   if (card) card.classList.remove("italic");
   document.body.classList.remove("align-right");
 }
@@ -64,6 +72,12 @@ function applyPayload(payload: ComposePayload | null | undefined): void {
   }
   applyTheme(payload.theme);
   if (composeText) composeText.textContent = payload.text;
+  if (composeBoard) {
+    const board =
+      typeof payload.board === "string" ? payload.board.trim() : "";
+    composeBoard.textContent = board;
+    composeBoard.hidden = board.length === 0;
+  }
   if (card) {
     card.classList.toggle("italic", Boolean(payload.italic));
   }

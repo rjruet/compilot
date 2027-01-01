@@ -172,6 +172,8 @@ const layoutShortcutHint = element("layoutShortcutHint");
 const phoneticTyping = element("phoneticTyping");
 const bengaliInput = element("bengaliInput");
 const quickBengaliLayout = element("quickBengaliLayout");
+const autoLayoutEnabled = element("autoLayoutEnabled");
+const autoLayoutBadge = element("autoLayoutBadge");
 const assistEnabled = element("assistEnabled");
 const assistAi = element("assistAi");
 const assistAiSource = element("assistAiSource");
@@ -391,6 +393,7 @@ let desktopSettings = {
     layoutShortcut: DEFAULT_LAYOUT_SHORTCUT,
     phoneticTyping: true,
     bengaliInput: "phonetic",
+    autoLayout: false,
     assistEnabled: false,
     assistAi: false,
     assistAiSource: "remote",
@@ -1207,6 +1210,19 @@ function renderDesktopSettings(settings) {
         : "phonetic";
     bengaliInput.value = scheme;
     quickBengaliLayout.value = scheme;
+    autoLayoutEnabled.checked = Boolean(settings.autoLayout);
+    if (!settings.autoLayout) {
+        autoSession = null;
+        autoLastBoard = null;
+        autoPendingVersion = 0;
+        autoAppliedVersion = 0;
+        resetAltGrState();
+        clearAutoBadge();
+    }
+    else if (!autoSession) {
+        resetAltGrState();
+        showAutoIdleBadge();
+    }
     assistEnabled.checked = settings.assistEnabled;
     assistAi.checked = settings.assistAi;
     assistAiSource.value = settings.assistAiSource || "remote";
@@ -1347,6 +1363,7 @@ function collectDesktopSettings(commitSetup = false) {
         startMinimized: startMinimized.checked,
         phoneticTyping: phoneticTyping.checked,
         bengaliInput: bengaliInput.value,
+        autoLayout: autoLayoutEnabled.checked,
         assistEnabled: assistEnabled.checked,
         assistAi: assistAi.checked,
         assistAiSource: assistAiSource.value,
@@ -3978,6 +3995,271 @@ let applyingBijoy = false;
 /// True while the physical right Alt key is held in the editor so UniBijoy
 /// Old can use it as AltGr without swallowing Ctrl+Alt shortcuts.
 let altRightDown = false;
+const AUTO_MAX_STROKES = 256;
+let autoSession = null;
+let autoLastBoard = null;
+let autoPending = Promise.resolve();
+let autoPendingVersion = 0;
+let autoAppliedVersion = 0;
+let altRightLatched = false;
+let altRightUsed = false;
+function autoLayoutActive() {
+    return Boolean(desktopSettings.autoLayout);
+}
+function autoBoardLabel(code) {
+    switch (code) {
+        case "english":
+            return "English";
+        case "avro":
+            return "Avro";
+        case "unibijoy":
+            return "UniBijoy";
+        case "unibijoy_old":
+            return "UniBijoy Old";
+        default:
+            return "Auto layout";
+    }
+}
+function setAutoBadge(text) {
+    autoLayoutBadge.textContent = text;
+    autoLayoutBadge.hidden = !text;
+}
+function clearAutoBadge() {
+    setAutoBadge("");
+}
+function showAutoIdleBadge() {
+    if (!autoLayoutActive()) {
+        clearAutoBadge();
+        return;
+    }
+    setAutoBadge(autoLastBoard
+        ? `Auto · ${autoBoardLabel(autoLastBoard)}`
+        : "Auto layout");
+}
+function resetAltGrState() {
+    altRightDown = false;
+    altRightLatched = false;
+    altRightUsed = false;
+}
+function altGrFor(event) {
+    const altGraphState = typeof event.getModifierState === "function" &&
+        event.getModifierState("AltGraph");
+    const held = altRightDown && event.altKey;
+    const latched = altRightLatched && !event.ctrlKey && !event.altKey && !event.metaKey;
+    const ctrlAltGraph = event.ctrlKey && event.altKey && altGraphState;
+    return held || latched || ctrlAltGraph;
+}
+function consumeAltGr(altgr) {
+    if (!altgr)
+        return;
+    if (altRightLatched)
+        altRightLatched = false;
+    if (altRightDown)
+        altRightUsed = true;
+}
+async function applyAutoSession(session, version) {
+    let result;
+    try {
+        result = await invoke("desktop_auto_layout", {
+            keys: session.keys,
+            session: autoLastBoard,
+        });
+    }
+    catch {
+        return;
+    }
+    if (autoSession !== session || session.version !== version)
+        return;
+    applyingBijoy = true;
+    editor.setRangeText(result.preview, session.start, session.end, "end");
+    applyingBijoy = false;
+    session.end = session.start + result.preview.length;
+    session.lastBoard = result.board;
+    session.badge = result.badge;
+    autoAppliedVersion = version;
+    setAutoBadge(result.badge || `Auto layout · ${result.boardLabel}`);
+    renderGhost();
+    scheduleRefresh(true);
+}
+function queueAutoPreview(session) {
+    const version = ++session.version;
+    autoPendingVersion = version;
+    autoPending = applyAutoSession(session, version).catch(() => undefined);
+}
+async function flushAutoPreview(session) {
+    if (autoPendingVersion === session.version) {
+        if (autoAppliedVersion !== session.version)
+            await autoPending;
+        return;
+    }
+    const version = ++session.version;
+    autoPendingVersion = version;
+    autoPending = applyAutoSession(session, version).catch(() => undefined);
+    await autoPending;
+}
+function commitAutoSessionState(session) {
+    if (session.lastBoard)
+        autoLastBoard = session.lastBoard;
+}
+function insertEditorText(text) {
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    editor.setRangeText(text, start, end, "end");
+    editor.dispatchEvent(new InputEvent("input", {
+        inputType: "insertText",
+        data: text,
+        bubbles: true,
+    }));
+}
+function focusAdjacentToEditor(backwards) {
+    const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const focusable = Array.from(document.querySelectorAll(selector)).filter((element) => !element.hidden &&
+        element.getAttribute("aria-hidden") !== "true" &&
+        element.offsetParent !== null);
+    const index = focusable.indexOf(editor);
+    if (index < 0 || focusable.length < 2)
+        return;
+    const step = backwards ? -1 : 1;
+    focusable[(index + step + focusable.length) % focusable.length]?.focus();
+}
+async function finishAutoBoundary(boundary, shiftKey, session) {
+    await flushAutoPreview(session);
+    if (autoSession !== session)
+        return;
+    commitAutoSessionState(session);
+    autoSession = null;
+    showAutoIdleBadge();
+    if (boundary === "Space")
+        insertEditorText(" ");
+    else if (boundary === "Enter")
+        insertEditorText("\n");
+    else
+        focusAdjacentToEditor(shiftKey);
+}
+function tryAutoLayoutKey(event) {
+    if (!autoLayoutActive() || event.isComposing)
+        return false;
+    const altgr = altGrFor(event);
+    if (event.metaKey || ((event.ctrlKey || event.altKey) && !altgr)) {
+        if (event.ctrlKey || event.metaKey || event.altKey)
+            altRightLatched = false;
+        return false;
+    }
+    if (event.code === "AltRight")
+        return false;
+    if (event.key === "Backspace") {
+        altRightLatched = false;
+        if (!autoSession)
+            return false;
+        const session = autoSession;
+        if (editor.selectionStart !== session.end ||
+            editor.selectionEnd !== session.end) {
+            autoSession = null;
+            showAutoIdleBadge();
+            return false;
+        }
+        event.preventDefault();
+        altRightLatched = false;
+        session.keys.pop();
+        if (session.keys.length === 0) {
+            applyingBijoy = true;
+            editor.setRangeText("", session.start, session.end, "end");
+            applyingBijoy = false;
+            autoSession = null;
+            autoPendingVersion = 0;
+            autoAppliedVersion = 0;
+            showAutoIdleBadge();
+            renderGhost();
+            scheduleRefresh(true);
+        }
+        else {
+            queueAutoPreview(session);
+        }
+        return true;
+    }
+    const isSpaceKey = event.key === " " || event.key === "Space" || event.code === "Space";
+    if (isSpaceKey || event.key === "Enter" || event.key === "Tab") {
+        altRightLatched = false;
+        if (!autoSession)
+            return false;
+        const session = autoSession;
+        if (autoPendingVersion === session.version &&
+            autoAppliedVersion === session.version) {
+            commitAutoSessionState(session);
+            autoSession = null;
+            showAutoIdleBadge();
+            return false;
+        }
+        event.preventDefault();
+        const boundary = isSpaceKey ? "Space" : event.key;
+        void finishAutoBoundary(boundary, event.shiftKey, session);
+        return true;
+    }
+    if (event.key === "Escape") {
+        altRightLatched = false;
+        if (!autoSession)
+            return false;
+        event.preventDefault();
+        const session = autoSession;
+        applyingBijoy = true;
+        editor.setRangeText("", session.start, session.end, "end");
+        applyingBijoy = false;
+        autoSession = null;
+        autoPendingVersion = 0;
+        autoAppliedVersion = 0;
+        showAutoIdleBadge();
+        renderGhost();
+        scheduleRefresh(true);
+        return true;
+    }
+    if ([
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+    ].includes(event.key)) {
+        altRightLatched = false;
+        if (autoSession) {
+            commitAutoSessionState(autoSession);
+            autoSession = null;
+            showAutoIdleBadge();
+        }
+        return false;
+    }
+    const id = unibijoyKeyId(event);
+    if (id === null) {
+        altRightLatched = false;
+        return false;
+    }
+    event.preventDefault();
+    const caret = editor.selectionStart;
+    if (!autoSession ||
+        editor.selectionEnd !== caret ||
+        caret !== autoSession.end ||
+        autoSession.keys.length >= AUTO_MAX_STROKES) {
+        if (autoSession)
+            commitAutoSessionState(autoSession);
+        autoSession = {
+            start: caret,
+            end: caret,
+            keys: [],
+            version: 0,
+            lastBoard: "",
+            badge: "",
+        };
+        autoPendingVersion = 0;
+        autoAppliedVersion = 0;
+    }
+    const session = autoSession;
+    consumeAltGr(altgr);
+    session.keys.push([id, event.shiftKey, altgr]);
+    queueAutoPreview(session);
+    return true;
+}
 /** Keep the settings pickers, the floating-bar picker and live sessions in sync. */
 function setBengaliScheme(scheme) {
     desktopSettings.bengaliInput = scheme;
@@ -3990,6 +4272,12 @@ function setBengaliScheme(scheme) {
     }
     phoneticSession = null;
     bijoySession = null;
+    autoSession = null;
+    autoLastBoard = null;
+    autoPendingVersion = 0;
+    autoAppliedVersion = 0;
+    resetAltGrState();
+    clearAutoBadge();
 }
 async function applyBijoySession(session) {
     let converted;
@@ -4019,17 +4307,18 @@ async function applyBijoySession(session) {
 function tryUnibijoyKey(event) {
     if (!unibijoyActive() || event.isComposing)
         return false;
-    // UniBijoy Old uses AltGr for independent vowels: right Alt (hold or
-    // Ctrl+Alt on AltGraph layouts) is AltGr; plain Ctrl/Alt or Ctrl+Alt with
-    // left Alt stays an application shortcut.
-    const altGraphState = typeof event.getModifierState === "function" &&
-        event.getModifierState("AltGraph");
-    const altgr = (altRightDown && event.altKey) ||
-        (event.ctrlKey && event.altKey && altGraphState);
+    // UniBijoy Old uses AltGr for independent vowels: right Alt (hold, tap latch
+    // or Ctrl+Alt on AltGraph layouts) is AltGr; plain Ctrl/Alt stays a shortcut.
+    const altgr = altGrFor(event);
     if (event.metaKey || ((event.ctrlKey || event.altKey) && !altgr)) {
+        if (event.ctrlKey || event.metaKey || event.altKey)
+            altRightLatched = false;
         return false;
     }
-    if (event.key === "Backspace" && bijoySession) {
+    if (event.key === "Backspace") {
+        altRightLatched = false;
+        if (!bijoySession)
+            return false;
         const session = bijoySession;
         if (editor.selectionStart !== session.end ||
             editor.selectionEnd !== session.end) {
@@ -4050,13 +4339,18 @@ function tryUnibijoyKey(event) {
         }
         return true;
     }
-    if (["Space", "Enter", "Tab", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+    const isSpaceKey = event.key === " " || event.key === "Space" || event.code === "Space";
+    if (isSpaceKey ||
+        ["Space", "Enter", "Tab", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+        altRightLatched = false;
         bijoySession = null;
         return false;
     }
     const id = unibijoyKeyId(event);
-    if (id === null || !unibijoyKeys?.has(id))
+    if (id === null || !unibijoyKeys?.has(id)) {
+        altRightLatched = false;
         return false;
+    }
     if (altgr &&
         (desktopSettings.bengaliInput !== "unibijoy_old" ||
             !unibijoyAltGrKeys.has(id))) {
@@ -4072,6 +4366,7 @@ function tryUnibijoyKey(event) {
         bijoySession = { start: caret, end: caret, keys: [], version: 0 };
     }
     const session = bijoySession;
+    consumeAltGr(altgr);
     session.keys.push([id, event.shiftKey, altgr]);
     session.version += 1;
     void applyBijoySession(session);
@@ -6222,11 +6517,26 @@ function wireEvents() {
     editor.addEventListener("click", () => {
         phoneticSession = null;
         bijoySession = null;
+        resetAltGrState();
+        if (autoSession)
+            commitAutoSessionState(autoSession);
+        autoSession = null;
+        autoLastBoard = null;
+        autoPendingVersion = 0;
+        autoAppliedVersion = 0;
+        showAutoIdleBadge();
         dismissSuggestionImmediately();
         scheduleRefresh();
     });
     editor.addEventListener("blur", () => {
-        altRightDown = false;
+        resetAltGrState();
+        if (autoSession)
+            commitAutoSessionState(autoSession);
+        autoSession = null;
+        autoLastBoard = null;
+        autoPendingVersion = 0;
+        autoAppliedVersion = 0;
+        showAutoIdleBadge();
     });
     editor.addEventListener("keydown", (event) => {
         keydownValue = editor.value;
@@ -6234,11 +6544,21 @@ function wireEvents() {
             beginPaintMeasurement();
         }
         if (event.code === "AltRight") {
+            const altgrMode = unibijoyActive() || autoLayoutActive();
+            if (event.repeat) {
+                if (altgrMode)
+                    event.preventDefault();
+                return;
+            }
+            if (!altRightDown)
+                altRightUsed = false;
             altRightDown = true;
-            if (unibijoyActive())
+            if (altgrMode)
                 event.preventDefault();
             return;
         }
+        if (tryAutoLayoutKey(event))
+            return;
         if (tryUnibijoyKey(event))
             return;
         if (event.key === "Backspace" &&
@@ -6338,9 +6658,15 @@ function wireEvents() {
     });
     editor.addEventListener("keyup", (event) => {
         if (event.code === "AltRight") {
+            const altgrMode = unibijoyActive() || autoLayoutActive();
+            const wasDown = altRightDown;
+            const used = altRightUsed;
             altRightDown = false;
-            if (unibijoyActive())
+            altRightUsed = false;
+            if (altgrMode)
                 event.preventDefault();
+            if (altgrMode && wasDown && !used)
+                altRightLatched = !altRightLatched;
             return;
         }
         if (![
@@ -6789,11 +7115,48 @@ function wireEvents() {
         assistOpacityValue.textContent = `${assistOpacity.value}%`;
         applyGhostPreviewAppearance();
     });
+    autoLayoutEnabled.addEventListener("change", () => {
+        const enabled = autoLayoutEnabled.checked;
+        desktopSettings.autoLayout = enabled;
+        autoSession = null;
+        autoLastBoard = null;
+        autoPendingVersion = 0;
+        autoAppliedVersion = 0;
+        resetAltGrState();
+        if (enabled) {
+            desktopSettings.suggestionLanguage = "auto";
+            const autoRadio = document.querySelector('input[name="language"][value="auto"]');
+            if (autoRadio)
+                autoRadio.checked = true;
+            showAutoIdleBadge();
+        }
+        else {
+            clearAutoBadge();
+        }
+    });
+    document
+        .querySelectorAll('input[name="language"]')
+        .forEach((input) => {
+        input.addEventListener("change", () => {
+            if (!input.checked)
+                return;
+            autoLayoutEnabled.checked = false;
+            desktopSettings.autoLayout = false;
+            autoSession = null;
+            autoLastBoard = null;
+            autoPendingVersion = 0;
+            autoAppliedVersion = 0;
+            resetAltGrState();
+            clearAutoBadge();
+        });
+    });
     phoneticTyping.addEventListener("change", () => {
         if (!phoneticTyping.checked)
             return;
         // Phonetic typing is only meaningful in Bengali mode and with the Avro
         // board. Selecting the checkbox without both would silently do nothing.
+        autoLayoutEnabled.checked = false;
+        desktopSettings.autoLayout = false;
         setBengaliScheme("phonetic");
         desktopSettings.suggestionLanguage = "bengali";
         const bengaliRadio = document.querySelector('input[name="language"][value="bengali"]');
@@ -6804,6 +7167,10 @@ function wireEvents() {
     quickBengaliLayout.addEventListener("change", () => {
         // Every choice is a Bengali input method; keep the writing language on
         // বাংলা so the picked board actually applies.
+        autoLayoutEnabled.checked = false;
+        desktopSettings.autoLayout = false;
+        autoSession = null;
+        clearAutoBadge();
         const scheme = quickBengaliLayout.value;
         setBengaliScheme(scheme);
         desktopSettings.suggestionLanguage = "bengali";
@@ -7618,14 +7985,43 @@ async function removeLocalPack(id, version) {
         catalogStatus.textContent = String(error);
     }
 }
+function applyAutoLayoutEvent(enabled) {
+    desktopSettings = { ...desktopSettings, autoLayout: enabled };
+    autoLayoutEnabled.checked = enabled;
+    autoSession = null;
+    autoLastBoard = null;
+    autoPendingVersion = 0;
+    autoAppliedVersion = 0;
+    resetAltGrState();
+    if (enabled)
+        showAutoIdleBadge();
+    else
+        clearAutoBadge();
+}
 function applyLanguageEvent(language) {
     const next = language === "english" || language === "bengali" ? language : "auto";
     phoneticSession = null;
     bijoySession = null;
-    desktopSettings = {
-        ...desktopSettings,
-        suggestionLanguage: next,
-    };
+    if (next !== "auto") {
+        autoLayoutEnabled.checked = false;
+        desktopSettings = {
+            ...desktopSettings,
+            autoLayout: false,
+            suggestionLanguage: next,
+        };
+        autoSession = null;
+        autoLastBoard = null;
+        autoPendingVersion = 0;
+        autoAppliedVersion = 0;
+        resetAltGrState();
+        clearAutoBadge();
+    }
+    else {
+        desktopSettings = {
+            ...desktopSettings,
+            suggestionLanguage: next,
+        };
+    }
     const radio = document.querySelector(`input[name="language"][value="${next}"]`);
     if (radio)
         radio.checked = true;
@@ -7639,6 +8035,7 @@ function applyBengaliLayoutEvent(scheme) {
     }
     desktopSettings = {
         ...desktopSettings,
+        autoLayout: false,
         suggestionLanguage: "bengali",
         phoneticTyping: scheme === "phonetic" ? true : desktopSettings.phoneticTyping,
     };
@@ -8032,6 +8429,9 @@ async function wireTauriEvents() {
         });
         await event.listen("lekhok-bengali-layout", (message) => {
             applyBengaliLayoutEvent(message.payload);
+        });
+        await event.listen("lekhok-auto-layout", (message) => {
+            applyAutoLayoutEvent(Boolean(message.payload));
         });
         await event.listen("lekhok-model-download", (message) => handleCatalogDownload(message.payload));
         await event.listen("lekhok-dictionary-download", (message) => handleDictionaryDownload(message.payload));

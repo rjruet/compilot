@@ -831,17 +831,30 @@ and `layout::old` modules. Both positional boards replay through the shared
 sign-first `Composer`, so pre-base signs bind to the following consonant
 mid-word (`d` `j` and trailing `j` `d` both render কি); `layout::old` keeps the
 original four-layer UniBijoy chart (`q` = ং/ঙ, `\` = ৱ/ৰ, `x` = ো/ৌ,
-AltGr independent vowels). The keyboard layout follows the app-wide writing
-language/Bengali board instead of a stale `localStorage` value: on init/show it
-reads `desktop_get_settings` (`layoutFromSettings`), listens to
-`lekhok-language` and `lekhok-bengali-layout`, and its layout buttons persist
-through `desktop_set_bar_language` so the bar/main Settings update live too.
+AltGr independent vowels). The shared pure `core::auto_layout` detector powers
+the explicit **Auto layout** mode: it replays the same physical strokes through
+all four boards, scores local word/marker/session evidence without network or
+model calls, and returns the visible preview, board badge and ambiguity flag to
+the editor (`desktop_auto_layout` command), floating bar and on-screen keyboard;
+the hook uses the same core state under policy B.3. Auto layout commits only
+the previewed text and never rewrites committed text; its stroke buffers are
+bounded to 256 strokes, and the editor and on-screen keyboard show a persistent
+Auto layout / last board badge while the bar and caret overlay show `Auto ·
+Board` / `Auto? Board` during the active preview. The keyboard layout follows
+the app-wide writing language/Bengali board instead of a stale `localStorage`
+value: on init/show it reads `desktop_get_settings` (`layoutFromSettings`),
+listens to `lekhok-language`, `lekhok-bengali-layout` and `lekhok-auto-layout`,
+and its layout buttons (including Auto layout) persist through
+`desktop_set_bar_language` so the bar/main Settings update live too.
 English sends each key immediately; Avro accumulates a Latin word (letters,
 digits, `+`, apostrophe, backtick controls, `:` visarga, `^` chandrabindu and
-`$` taka) and UniBijoy/Old accumulate physical `(key, shift, altgr)` strokes; on
-space, punctuation or Enter/Tab the rendered Bengali text plus delimiter is sent
-to the focused app through explicit `SendInput` calls. Preview and commit share
-one renderer. On UniBijoy Old the AltGr layer is checked against the selected
+`$` taka), UniBijoy/Old accumulate physical `(key, shift, altgr)` strokes, and
+Auto layout accumulates the same physical strokes for local four-board
+detection. On space, punctuation or Enter/Tab the explicit boards send the
+rendered Bengali text plus delimiter to the focused app through explicit
+`SendInput` calls; Auto layout commits exactly its visible preview on
+Space/Enter/Tab while punctuation stays literal in the preview. Preview and
+commit share one renderer. On UniBijoy Old the AltGr layer is checked against the selected
 shift layer (`a` has no AltGr+Shift layer), so undefined layers return a status
 error instead of silently producing nothing. The window never activates, never
 walks under Lekhok's own windows, and returns a clear status message instead of
@@ -851,23 +864,28 @@ buffer until empty, then sends a real Backspace.
 Physical keyboard typing while a Bengali layout is active and a Lekhok surface
 (floating bar, main editor/Settings or Lekhok Keyboard) is visible is handled by
 `desktop/src-tauri/src/keyboard_input.rs` (temporary `WH_KEYBOARD_LL` hook,
-policy exception B.2). `sync_keyboard_input_layout` maps settings to the layout
-and `window_is_visible` state, then `keyboard_input::sync` starts the hook when
-Bengali is active with a visible surface and stops/clears it when English/Auto
-is chosen, all surfaces are hidden to tray, or `desktop_quit`/tray quit runs;
+policy exceptions B.2 and B.3). `sync_keyboard_input_layout` maps settings to
+the layout (or `Auto` when `autoLayout` is explicitly enabled) and
+`window_is_visible` state, then `keyboard_input::sync` starts the hook when
+Bengali or Auto layout is active with a visible surface and stops/clears it when
+English/plain Auto is chosen, all surfaces are hidden to tray, or
+`desktop_quit`/tray quit runs;
 `show_bar_window`/`hide_bar_window`, window-mode changes, main close, startup
 and `keyboard_open`/`keyboard_close` all call that sync. The hook ignores
 `LLKHF_INJECTED`/lower-IL events, maps printable keys from US Set-1 scan-code
 positions (independent of the host OS keyboard layout), passes pure modifiers,
 shortcuts, CapsLock and own-app keys through, and keeps the same memory-only
 compose state (Latin word for Avro, raw `(key, shift, altgr)` strokes for
-UniBijoy/Old) using the shared Rust functions. Right Alt on UniBijoy Old acts as
+UniBijoy/Old, and shared `auto_layout::AutoLayoutState` for Auto layout) using
+the shared Rust functions. Right Alt on UniBijoy Old or Auto layout acts as
 AltGr: a tap toggles the one-shot layer on release, holding applies AltGr while
-held without latching, and auto-repeat is ignored; undefined layers report an
-error and keep a tapped latch (matching the on-screen key rules). Ctrl/Alt/Win
-shortcuts pass through; Shift+Tab and navigation drop an unfinished word without
-committing. Space/punctuation commits through a worker thread that re-checks the
-external target, `assist::keyboard_target_allowed` and `SendInput`; Enter/Tab
+held without latching, and auto-repeat is ignored; undefined explicit-board
+layers report an error and keep a tapped latch (matching the on-screen key
+rules). Ctrl/Alt/Win shortcuts pass through and clear the auto session;
+Shift+Tab and navigation drop an unfinished word/session without committing.
+Space/punctuation commits through a worker thread that re-checks the external
+target, `assist::keyboard_target_allowed` and `SendInput`; Auto layout keeps
+punctuation in the exact preview and commits on Space/Enter/Tab; Enter/Tab
 commit then send the key; Backspace pops the compose stroke then passes through
 when empty. A background gate poller stores the
 allowed foreground/focus token; the hook reads only that token and emits
@@ -917,10 +935,13 @@ with visible focus rings and theme tokens for all six themes.
 No TSF component, Windows system keyboard layout, `regsvr32`, HKLM/HKCU TSF
 registration, language-list edit, permanent global keyboard hook or
 administrator privilege is involved; the only key hook is the temporary
-active-Bengali `WH_KEYBOARD_LL` described above and recorded in policy B.2. The
-`lekhok-compose` overlay reads caret/font geometry metadata only, never field
-text, stores no text, and hides on clear, gate denial, target/caret change,
-layout change, tray hide or quit.
+active-Bengali/Auto-layout `WH_KEYBOARD_LL` described above and recorded in
+policy B.2/B.3. The `lekhok-compose` overlay reads caret/font geometry metadata
+only, never field text, stores no text, and hides on clear, gate denial,
+target/caret change, layout change, tray hide or quit. Visible board badges are
+rendered by the editor (`autoLayoutBadge`), floating bar (`barContext`), compose
+overlay (`composeBoard`) and on-screen keyboard (`keyboardBoard`) without
+displaying or persisting hidden key content.
 `windows-ime/` stays as optional legacy developer tooling only and is not
 staged or bundled: `scripts/verify-tsf-bundle.ps1` fails a build that contains
 any `tsf-payload`, `lekhok_ime.dll`, `ime-hooks.nsh`, NSIS hook or `regsvr32`

@@ -1,11 +1,13 @@
-//! Physical-keyboard Bengali input for the explicit Lekhok Keyboard window.
+//! Physical-keyboard Bengali/English input for the visible Lekhok surfaces.
 //!
-//! A temporary low-level keyboard hook exists only while `lekhok-keyboard` is
-//! visible. It converts physical keys through the same shared Rust layout and
-//! transliteration tables as the editor and on-screen keyboard, sends only
-//! committed words/delimiters with explicit `SendInput`, ignores injected
-//! events, passes shortcuts and own-window keys through, and removes itself on
-//! close/hide/quit. It never logs, learns, or persists key content.
+//! A temporary low-level keyboard hook exists only while a Bengali layout or
+//! explicit Auto layout is selected and a Lekhok surface is visible (policy
+//! exceptions B.2/B.3). It converts or detects physical keys through the same
+//! shared Rust layout, transliteration and auto-layout tables as the editor and
+//! on-screen keyboard, sends only committed words/delimiters with explicit
+//! `SendInput`, ignores injected events, passes shortcuts and own-window keys
+//! through, and removes itself on selection change/hide/quit. It never logs,
+//! learns, or persists key content.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -13,12 +15,15 @@ use std::sync::Mutex;
 
 use tauri::Emitter;
 
+use lekhok_core::auto_layout::{AutoLayoutState, AutoSnapshot, MAX_AUTO_STROKES};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum KeyboardLayout {
     English,
     Avro,
     UniBijoy,
     UniBijoyOld,
+    Auto,
 }
 
 impl KeyboardLayout {
@@ -40,6 +45,7 @@ impl KeyboardLayout {
             Self::Avro => 1,
             Self::UniBijoy => 2,
             Self::UniBijoyOld => 3,
+            Self::Auto => 4,
         }
     }
 
@@ -48,8 +54,13 @@ impl KeyboardLayout {
             1 => Self::Avro,
             2 => Self::UniBijoy,
             3 => Self::UniBijoyOld,
+            4 => Self::Auto,
             _ => Self::English,
         }
+    }
+
+    fn uses_altgr(self) -> bool {
+        matches!(self, Self::UniBijoyOld | Self::Auto)
     }
 }
 
@@ -57,6 +68,7 @@ impl KeyboardLayout {
 enum HookOutput {
     Preview {
         preview: String,
+        board: Option<String>,
         message: Option<String>,
         error: bool,
     },
@@ -98,6 +110,7 @@ enum ComposeKey {
 struct ComposeState {
     latin: String,
     strokes: Vec<(char, bool, bool)>,
+    auto: Option<AutoLayoutState>,
     altgr: bool,
     right_alt_down: bool,
     right_alt_used: bool,
@@ -111,6 +124,7 @@ impl ComposeState {
         Self {
             latin: String::new(),
             strokes: Vec::new(),
+            auto: None,
             altgr: false,
             right_alt_down: false,
             right_alt_used: false,
@@ -121,21 +135,34 @@ impl ComposeState {
     }
 
     fn clear_word(&mut self) -> bool {
+        let auto_had_word = self.auto.as_ref().is_some_and(|auto| !auto.is_empty());
         let had = !self.latin.is_empty()
             || !self.strokes.is_empty()
+            || auto_had_word
             || self.altgr
             || self.right_alt_down
             || self.right_alt_used;
         self.latin.clear();
         self.strokes.clear();
+        if let Some(auto) = self.auto.as_mut() {
+            auto.clear_word();
+        }
         self.altgr = false;
         self.right_alt_down = false;
         self.right_alt_used = false;
         had
     }
 
+    fn clear_auto_session(&mut self) {
+        if let Some(auto) = self.auto.as_mut() {
+            auto.clear_all();
+        }
+    }
+
     fn word_is_empty(&self) -> bool {
-        self.latin.is_empty() && self.strokes.is_empty()
+        self.latin.is_empty()
+            && self.strokes.is_empty()
+            && self.auto.as_ref().is_none_or(AutoLayoutState::is_empty)
     }
 
     fn swallow(&mut self, key_id: u32) {
@@ -189,6 +216,25 @@ fn enqueue(output: HookOutput) {
 fn preview_update(preview: String, message: Option<String>, error: bool) -> HookOutput {
     HookOutput::Preview {
         preview,
+        board: None,
+        message,
+        error,
+    }
+}
+
+fn preview_update_auto(
+    snapshot: &AutoSnapshot,
+    message: Option<String>,
+    error: bool,
+) -> HookOutput {
+    let board = if snapshot.preview.is_empty() {
+        String::new()
+    } else {
+        snapshot.badge()
+    };
+    HookOutput::Preview {
+        preview: snapshot.preview.clone(),
+        board: (!board.is_empty()).then_some(board),
         message,
         error,
     }
@@ -232,6 +278,20 @@ fn render_strokes(layout: KeyboardLayout, strokes: &[(char, bool, bool)]) -> Str
 
 /// Single renderer shared by preview and commit so the shown text can never
 /// drift from the text sent on Space/punctuation/Enter/Tab.
+fn auto_snapshot(state: &ComposeState) -> AutoSnapshot {
+    state
+        .auto
+        .as_ref()
+        .map(AutoLayoutState::snapshot)
+        .unwrap_or_else(AutoSnapshot::empty)
+}
+
+fn auto_state(state: &mut ComposeState) -> &mut AutoLayoutState {
+    state
+        .auto
+        .get_or_insert_with(|| AutoLayoutState::new(None, None))
+}
+
 fn render_word(layout: KeyboardLayout, state: &ComposeState) -> String {
     match layout {
         KeyboardLayout::English => String::new(),
@@ -239,6 +299,7 @@ fn render_word(layout: KeyboardLayout, state: &ComposeState) -> String {
         KeyboardLayout::UniBijoy | KeyboardLayout::UniBijoyOld => {
             render_strokes(layout, &state.strokes)
         }
+        KeyboardLayout::Auto => auto_snapshot(state).preview,
     }
 }
 
@@ -248,6 +309,14 @@ fn preview_for(layout: KeyboardLayout, state: &ComposeState) -> String {
     } else {
         render_word(layout, state)
     }
+}
+
+fn commit_auto_word(state: &mut ComposeState) -> String {
+    let snapshot = auto_snapshot(state);
+    if let Some(auto) = state.auto.as_mut() {
+        auto.set_session(Some(snapshot.board));
+    }
+    snapshot.preview
 }
 
 /// US Set-1 scan codes for the 47 printable keys shared by every Lekhok board.
@@ -418,7 +487,7 @@ fn process_keydown(
         state.release_swallow(key_id);
         return (false, actions);
     }
-    if key == ComposeKey::RightAlt && layout != KeyboardLayout::UniBijoyOld {
+    if key == ComposeKey::RightAlt && !layout.uses_altgr() {
         state.release_swallow(key_id);
         return (false, actions);
     }
@@ -427,12 +496,16 @@ fn process_keydown(
     if state.target_fg != target_fg || state.target_focus != target_focus {
         state.target_fg = target_fg;
         state.target_focus = target_focus;
-        if state.clear_word() {
+        let had = state.clear_word();
+        state.clear_auto_session();
+        if had {
             actions.push(preview_clear());
         }
     }
     if !allowed {
-        if state.clear_word() {
+        let had = state.clear_word();
+        state.clear_auto_session();
+        if had {
             actions.push(preview_clear());
         }
         state.release_swallow(key_id);
@@ -459,13 +532,12 @@ fn process_keydown(
     if state.right_alt_down {
         state.right_alt_used = true;
     }
-    let altgr_held = layout == KeyboardLayout::UniBijoyOld
-        && state.right_alt_down
-        && !mods.ctrl
-        && !mods.left_alt
-        && !mods.win;
+    let altgr_held =
+        layout.uses_altgr() && state.right_alt_down && !mods.ctrl && !mods.left_alt && !mods.win;
     if mods.ctrl || mods.win || mods.left_alt || (mods.alt && !altgr_held) {
-        if state.clear_word() {
+        let had = state.clear_word();
+        state.clear_auto_session();
+        if had {
             actions.push(preview_clear());
         }
         state.release_swallow(key_id);
@@ -485,6 +557,16 @@ fn process_keydown(
                 state.release_swallow(key_id);
                 return (false, actions);
             }
+            if layout == KeyboardLayout::Auto {
+                let snapshot = auto_state(state).backspace();
+                state.altgr = false;
+                if snapshot.preview.is_empty() {
+                    actions.push(preview_clear());
+                } else {
+                    actions.push(preview_update_auto(&snapshot, None, false));
+                }
+                return (swallow(state, key_id), actions);
+            }
             if !state.latin.is_empty() {
                 state.latin.pop();
             } else {
@@ -502,7 +584,11 @@ fn process_keydown(
                 state.release_swallow(key_id);
                 return (false, actions);
             }
-            let rendered = render_word(layout, state);
+            let rendered = if layout == KeyboardLayout::Auto {
+                commit_auto_word(state)
+            } else {
+                render_word(layout, state)
+            };
             state.clear_word();
             actions.push(preview_clear());
             actions.push(HookOutput::SendText {
@@ -516,7 +602,11 @@ fn process_keydown(
                 state.release_swallow(key_id);
                 return (false, actions);
             }
-            let rendered = render_word(layout, state);
+            let rendered = if layout == KeyboardLayout::Auto {
+                commit_auto_word(state)
+            } else {
+                render_word(layout, state)
+            };
             state.clear_word();
             actions.push(preview_clear());
             actions.push(HookOutput::SendTextKey {
@@ -531,7 +621,11 @@ fn process_keydown(
                 state.release_swallow(key_id);
                 return (false, actions);
             }
-            let rendered = render_word(layout, state);
+            let rendered = if layout == KeyboardLayout::Auto {
+                commit_auto_word(state)
+            } else {
+                render_word(layout, state)
+            };
             state.clear_word();
             actions.push(preview_clear());
             actions.push(HookOutput::SendTextKey {
@@ -542,8 +636,10 @@ fn process_keydown(
         }
         ComposeKey::Tab | ComposeKey::Escape | ComposeKey::Other => {
             // Shift+Tab (back-tab) and navigation/function keys pass through
-            // and drop an unfinished word instead of committing it.
-            if state.clear_word() {
+            // and drop an unfinished word/session instead of committing it.
+            let had = state.clear_word();
+            state.clear_auto_session();
+            if had {
                 actions.push(preview_clear());
             }
             state.release_swallow(key_id);
@@ -555,6 +651,27 @@ fn process_keydown(
         }
         ComposeKey::Char(base) => {
             let key_char = if mods.shift { shifted_key(base) } else { base };
+            if layout == KeyboardLayout::Auto {
+                let altgr_active = state.altgr || altgr_held;
+                // Bound the in-memory word. At the cap the already visible
+                // preview is committed verbatim before the next segment starts.
+                if auto_snapshot(state).word_len >= MAX_AUTO_STROKES {
+                    let rendered = commit_auto_word(state);
+                    state.clear_word();
+                    actions.push(preview_clear());
+                    if !rendered.is_empty() {
+                        actions.push(HookOutput::SendText { text: rendered });
+                    }
+                }
+                let snapshot = auto_state(state).push(base, mods.shift, altgr_active);
+                state.altgr = false;
+                if snapshot.preview.is_empty() {
+                    actions.push(preview_clear());
+                } else {
+                    actions.push(preview_update_auto(&snapshot, None, false));
+                }
+                return (swallow(state, key_id), actions);
+            }
             if layout == KeyboardLayout::Avro {
                 if is_avro_word_char(key_char) {
                     state.latin.push(key_char);
@@ -620,8 +737,7 @@ fn process_keyup(
     layout: KeyboardLayout,
     key: ComposeKey,
 ) -> Option<HookOutput> {
-    if layout != KeyboardLayout::UniBijoyOld || key != ComposeKey::RightAlt || !state.right_alt_down
-    {
+    if !layout.uses_altgr() || key != ComposeKey::RightAlt || !state.right_alt_down {
         return None;
     }
     state.right_alt_down = false;
@@ -630,20 +746,42 @@ fn process_keyup(
         return None;
     }
     state.altgr = !state.altgr;
-    let preview = preview_for(layout, state);
     let message = if state.altgr {
         "AltGr on: independent vowels on a, s, d, f, x, c."
     } else {
         "AltGr off."
     };
-    Some(preview_update(preview, Some(message.to_string()), false))
+    let (preview, board) = if layout == KeyboardLayout::Auto {
+        let snapshot = auto_snapshot(state);
+        let board = if snapshot.preview.is_empty() {
+            None
+        } else {
+            Some(snapshot.badge())
+        };
+        (snapshot.preview, board)
+    } else {
+        (preview_for(layout, state), None)
+    };
+    Some(HookOutput::Preview {
+        preview,
+        board,
+        message: Some(message.to_string()),
+        error: false,
+    })
 }
 
-fn emit_preview(app: &tauri::AppHandle, preview: &str, message: Option<&str>, error: bool) {
+fn emit_preview(
+    app: &tauri::AppHandle,
+    preview: &str,
+    board: Option<&str>,
+    message: Option<&str>,
+    error: bool,
+) {
     let _ = app.emit(
         "lekhok-keyboard-physical",
         serde_json::json!({
             "preview": preview,
+            "board": board.unwrap_or(""),
             "message": message.unwrap_or(""),
             "error": error,
         }),
@@ -658,11 +796,12 @@ fn worker_loop(app: tauri::AppHandle, receiver: mpsc::Receiver<HookOutput>, gene
         match output {
             HookOutput::Preview {
                 preview,
+                board,
                 message,
                 error,
             } => {
-                emit_preview(&app, &preview, message.as_deref(), error);
-                crate::compose_overlay::preview(&app, &preview);
+                emit_preview(&app, &preview, board.as_deref(), message.as_deref(), error);
+                crate::compose_overlay::preview(&app, &preview, board.as_deref());
             }
             HookOutput::SendText { text } => {
                 if text.is_empty() {
@@ -670,20 +809,20 @@ fn worker_loop(app: tauri::AppHandle, receiver: mpsc::Receiver<HookOutput>, gene
                 }
                 if let Err(message) = crate::insert_keyboard_text_to_target(&app, &text) {
                     crate::compose_overlay::hide(&app);
-                    emit_preview(&app, "", Some(&message), true);
+                    emit_preview(&app, "", None, Some(&message), true);
                 }
             }
             HookOutput::SendTextKey { text, key } => {
                 if !text.is_empty() {
                     if let Err(message) = crate::insert_keyboard_text_to_target(&app, &text) {
                         crate::compose_overlay::hide(&app);
-                        emit_preview(&app, "", Some(&message), true);
+                        emit_preview(&app, "", None, Some(&message), true);
                         continue;
                     }
                 }
                 if let Err(message) = crate::insert_keyboard_key_to_target(&app, key) {
                     crate::compose_overlay::hide(&app);
-                    emit_preview(&app, "", Some(&message), true);
+                    emit_preview(&app, "", None, Some(&message), true);
                 }
             }
         }
@@ -701,9 +840,12 @@ pub(crate) fn gate_snapshot() -> Option<(isize, isize)> {
 
 /// Clear the in-memory word when the overlay sees the target/caret/gate change.
 pub(crate) fn discard_for_overlay(app: &tauri::AppHandle) {
-    let had = lock_compose().clear_word();
+    let mut state = lock_compose();
+    let had = state.clear_word();
+    state.clear_auto_session();
+    drop(state);
     if had {
-        emit_preview(app, "", None, false);
+        emit_preview(app, "", None, None, false);
     }
 }
 
@@ -715,12 +857,13 @@ pub(crate) fn sync(app: &tauri::AppHandle, layout: KeyboardLayout, surface_visib
     if !should_run {
         if ACTIVE.load(Ordering::SeqCst) {
             crate::compose_overlay::hide(app);
-            emit_preview(app, "", None, false);
+            emit_preview(app, "", None, None, false);
             stop();
         } else {
             LAYOUT.store(layout.code(), Ordering::SeqCst);
             let mut state = lock_compose();
             state.clear_word();
+            state.clear_auto_session();
             state.swallowed.clear();
             state.target_fg = 0;
             state.target_focus = 0;
@@ -730,7 +873,10 @@ pub(crate) fn sync(app: &tauri::AppHandle, layout: KeyboardLayout, surface_visib
     if ACTIVE.load(Ordering::SeqCst) {
         let previous = KeyboardLayout::from_code(LAYOUT.swap(layout.code(), Ordering::SeqCst));
         if previous != layout {
-            let had = lock_compose().clear_word();
+            let mut state = lock_compose();
+            let had = state.clear_word();
+            state.clear_auto_session();
+            drop(state);
             if had {
                 crate::compose_overlay::hide(app);
                 enqueue(preview_clear());
@@ -742,14 +888,16 @@ pub(crate) fn sync(app: &tauri::AppHandle, layout: KeyboardLayout, surface_visib
 }
 
 pub(crate) fn reset_compose() {
-    lock_compose().clear_word();
+    let mut state = lock_compose();
+    state.clear_word();
+    state.clear_auto_session();
 }
 
 pub(crate) fn cancel(app: &tauri::AppHandle) {
     reset_compose();
     crate::compose_overlay::hide(app);
     if ACTIVE.load(Ordering::SeqCst) {
-        emit_preview(app, "", None, false);
+        emit_preview(app, "", None, None, false);
     }
 }
 
@@ -775,6 +923,7 @@ pub(crate) fn start(app: tauri::AppHandle, layout: KeyboardLayout) {
     {
         let mut state = lock_compose();
         state.clear_word();
+        state.clear_auto_session();
         state.swallowed.clear();
         state.target_fg = 0;
         state.target_focus = 0;
@@ -823,6 +972,7 @@ pub(crate) fn stop() {
     {
         let mut state = lock_compose();
         state.clear_word();
+        state.clear_auto_session();
         state.swallowed.clear();
         state.target_fg = 0;
         state.target_focus = 0;
@@ -1833,6 +1983,191 @@ mod tests {
         assert!(!state.right_alt_down);
         assert!(!state.altgr);
         assert_eq!(preview_of(&actions), Some("ক"));
+    }
+
+    #[test]
+    fn auto_layout_detects_and_commits_all_four_boards() {
+        let cases = [
+            ("hello", "hello ", "English"),
+            ("ami", "আমি ", "Avro"),
+            ("dj", "কি ", "UniBijoy"),
+            ("xj", "কো ", "UniBijoy Old"),
+        ];
+        for (text, expected, board) in cases {
+            let mut state = ComposeState::new();
+            let mut last_board = String::new();
+            for ch in text.chars() {
+                let (swallow, actions) = press_char(&mut state, KeyboardLayout::Auto, ch);
+                assert!(swallow);
+                if let Some(label) = preview_board(&actions) {
+                    last_board = label;
+                }
+            }
+            assert!(
+                last_board.contains(board),
+                "text {text} board {last_board:?}"
+            );
+            assert_eq!(
+                preview_for(KeyboardLayout::Auto, &state),
+                expected.trim_end()
+            );
+            let (swallow, actions) =
+                press_special(&mut state, KeyboardLayout::Auto, ComposeKey::Space, false);
+            assert!(swallow);
+            assert_eq!(sent_text(&actions), expected);
+            assert!(state.word_is_empty());
+        }
+
+        // Right Alt AltGr selects the Old layer in Auto mode.
+        let mut state = ComposeState::new();
+        let (swallow, _) = press_special(
+            &mut state,
+            KeyboardLayout::Auto,
+            ComposeKey::RightAlt,
+            false,
+        );
+        assert!(swallow);
+        let toggled = process_keyup(&mut state, KeyboardLayout::Auto, ComposeKey::RightAlt)
+            .expect("AltGr tap toggles in Auto layout");
+        assert!(matches!(toggled, HookOutput::Preview { error: false, .. }));
+        state.release_swallow(RIGHT_ALT_ID);
+        let (_, actions) = press_base(&mut state, KeyboardLayout::Auto, 's', false);
+        assert_eq!(preview_of(&actions), Some("উ"));
+        assert!(preview_board(&actions).is_some_and(|board| board.contains("UniBijoy Old")));
+
+        // Backspace edits the auto word buffer.
+        let mut state = ComposeState::new();
+        type_text(&mut state, KeyboardLayout::Auto, "hello");
+        let (swallow, actions) = press_special(
+            &mut state,
+            KeyboardLayout::Auto,
+            ComposeKey::Backspace,
+            false,
+        );
+        assert!(swallow);
+        assert_eq!(preview_of(&actions), Some("hell"));
+        assert_eq!(state.word_is_empty(), false);
+    }
+
+    fn preview_board(actions: &[HookOutput]) -> Option<String> {
+        actions.iter().rev().find_map(|action| match action {
+            HookOutput::Preview { board, .. } => board.clone(),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn auto_layout_punctuation_altgr_cap_and_session_lifecycle() {
+        // Punctuation stays in the exact preview and commit contract.
+        let mut state = ComposeState::new();
+        let previews = type_text(&mut state, KeyboardLayout::Auto, "dj,");
+        let preview = previews.last().expect("punctuation preview").clone();
+        assert!(preview.contains(','), "preview {preview:?}");
+        let (swallow, actions) =
+            press_special(&mut state, KeyboardLayout::Auto, ComposeKey::Space, false);
+        assert!(swallow);
+        assert_eq!(sent_text(&actions), format!("{preview} "));
+        assert_eq!(
+            state.auto.as_ref().and_then(AutoLayoutState::session_board),
+            Some(lekhok_core::auto_layout::Board::UniBijoy)
+        );
+
+        // Releasing right Alt after a held Auto AltGr stroke must not toggle
+        // a second one-shot layer, and the held layer selects Old.
+        let mut state = ComposeState::new();
+        let (swallow, _) = press_special(
+            &mut state,
+            KeyboardLayout::Auto,
+            ComposeKey::RightAlt,
+            false,
+        );
+        assert!(swallow);
+        let (swallow, actions) = press_base(&mut state, KeyboardLayout::Auto, 's', false);
+        assert!(swallow);
+        assert_eq!(preview_of(&actions), Some("\u{0989}"));
+        assert!(preview_board(&actions).is_some_and(|board| board.contains("UniBijoy Old")));
+        state.release_swallow(RIGHT_ALT_ID);
+        assert!(release_right_alt(&mut state, KeyboardLayout::Auto).is_none());
+        assert!(!state.altgr);
+
+        // Blocked/sensitive targets and target changes clear the word and
+        // session board without ever sending text.
+        type_text(&mut state, KeyboardLayout::Auto, "hello");
+        let (swallow, actions) = process_keydown(
+            &mut state,
+            KeyboardLayout::Auto,
+            ComposeKey::Char('x'),
+            0x12D,
+            TARGET_FG,
+            TARGET_FOCUS,
+            false,
+            Modifiers::default(),
+        );
+        assert!(!swallow);
+        assert!(sent_text(&actions).is_empty());
+        assert!(preview_of(&actions).is_some_and(str::is_empty));
+        assert!(state.word_is_empty());
+        assert_eq!(
+            state.auto.as_ref().and_then(AutoLayoutState::session_board),
+            None
+        );
+
+        type_text(&mut state, KeyboardLayout::Auto, "hello");
+        let (_, actions) =
+            press_special(&mut state, KeyboardLayout::Auto, ComposeKey::Space, false);
+        assert!(!sent_text(&actions).is_empty());
+        assert_eq!(
+            state.auto.as_ref().and_then(AutoLayoutState::session_board),
+            Some(lekhok_core::auto_layout::Board::English)
+        );
+        let (swallow, actions) = process_keydown(
+            &mut state,
+            KeyboardLayout::Auto,
+            ComposeKey::Char('w'),
+            0x11D,
+            TARGET_FG + 1,
+            TARGET_FOCUS + 1,
+            true,
+            Modifiers::default(),
+        );
+        assert!(swallow);
+        assert!(preview_of(&actions).is_some_and(|preview| preview.starts_with('w')));
+        assert_eq!(
+            state.auto.as_ref().and_then(AutoLayoutState::session_board),
+            None,
+            "target change must clear session memory before composing"
+        );
+
+        // The bounded word cap commits the visible preview verbatim and starts
+        // a fresh bounded segment instead of dropping the next key.
+        let mut state = ComposeState::new();
+        for _ in 0..MAX_AUTO_STROKES {
+            let (swallow, _) = press_char(&mut state, KeyboardLayout::Auto, 'a');
+            assert!(swallow);
+        }
+        let before_cap = preview_for(KeyboardLayout::Auto, &state);
+        assert_eq!(auto_snapshot(&state).word_len, MAX_AUTO_STROKES);
+        let (swallow, actions) = press_char(&mut state, KeyboardLayout::Auto, 'b');
+        assert!(swallow);
+        let sent = sent_text(&actions);
+        assert_eq!(sent, before_cap);
+        assert_eq!(auto_snapshot(&state).word_len, 1);
+        assert!(preview_of(&actions).is_some());
+    }
+
+    #[test]
+    fn auto_layout_code_and_altgr_map_round_trip() {
+        assert_eq!(
+            KeyboardLayout::from_code(KeyboardLayout::Auto.code()),
+            KeyboardLayout::Auto
+        );
+        assert!(KeyboardLayout::Auto.uses_altgr());
+        assert!(!KeyboardLayout::Avro.uses_altgr());
+        assert_eq!(
+            KeyboardLayout::from_settings("auto", "unibijoy"),
+            KeyboardLayout::English,
+            "plain Auto stays English input, not Auto layout"
+        );
     }
 
     #[test]

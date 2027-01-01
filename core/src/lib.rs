@@ -10,6 +10,7 @@
 pub mod adaptive;
 #[cfg(feature = "ai")]
 pub mod ai;
+pub mod auto_layout;
 pub mod digest;
 #[cfg(feature = "ai")]
 pub mod download;
