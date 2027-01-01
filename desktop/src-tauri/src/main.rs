@@ -3,6 +3,7 @@
 mod ai_profiles;
 mod assist;
 mod backup;
+mod compose_overlay;
 mod dictionary;
 mod drive_sync;
 mod google_translate;
@@ -5654,7 +5655,7 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                 let _ = app.emit("lekhok-refresh", ());
             }
             "quit" => {
-                keyboard_input::stop();
+                keyboard_input::shutdown(app);
                 QUITTING.store(true, Ordering::SeqCst);
                 app.exit(0);
             }
@@ -6799,7 +6800,7 @@ fn desktop_open_settings(app: tauri::AppHandle, section: String) -> Result<(), S
 
 #[tauri::command]
 fn desktop_quit(app: tauri::AppHandle) {
-    keyboard_input::stop();
+    keyboard_input::shutdown(&app);
     QUITTING.store(true, Ordering::SeqCst);
     app.exit(0);
 }
@@ -7163,7 +7164,7 @@ pub(crate) fn insert_keyboard_text_to_target(
 
 #[tauri::command]
 fn keyboard_insert_text(app: tauri::AppHandle, text: String) -> Result<(), String> {
-    keyboard_input::reset_compose();
+    keyboard_input::cancel(&app);
     insert_keyboard_text_to_target(&app, &text)
 }
 
@@ -7225,13 +7226,13 @@ pub(crate) fn insert_keyboard_key_to_target(
 
 #[tauri::command]
 fn keyboard_insert_key(app: tauri::AppHandle, key: String) -> Result<(), String> {
-    keyboard_input::reset_compose();
+    keyboard_input::cancel(&app);
     insert_keyboard_key_to_target(&app, &key)
 }
 
 #[tauri::command]
-fn keyboard_physical_reset() {
-    keyboard_input::reset_compose();
+fn keyboard_physical_reset(app: tauri::AppHandle) {
+    keyboard_input::cancel(&app);
 }
 
 #[tauri::command]
@@ -7871,6 +7872,9 @@ fn main() {
             if let Err(error) = create_meaning_popup(app.handle()) {
                 eprintln!("meaning popup unavailable: {error}");
             }
+            if let Err(error) = compose_overlay::create_window(app.handle()) {
+                eprintln!("compose overlay unavailable: {error}");
+            }
             assist::start(app.handle());
             assist::start_caret_icon(app.handle());
             updater::start_auto_update_loop(app.handle().clone());
@@ -8053,6 +8057,7 @@ fn main() {
             keyboard_insert_key,
             keyboard_physical_reset,
             keyboard_physical_active,
+            compose_overlay::compose_overlay_payload,
             voice::desktop_voice_start,
             voice::desktop_voice_stop
         ])

@@ -174,8 +174,8 @@ test("physical keyboard hook is temporary, explicit-window scoped and privacy-ga
   assert.match(mainRs, /mod keyboard_input;/);
   assert.match(mainRs, /fn keyboard_open\([\s\S]*sync_keyboard_input_layout\(&app\)/);
   assert.match(mainRs, /fn keyboard_close\([\s\S]*keyboard_input::cancel\(&app\)/);
-  assert.match(mainRs, /fn desktop_quit\([\s\S]*keyboard_input::stop\(\)/);
-  assert.match(mainRs, /"quit" => \{\s*keyboard_input::stop\(\)/);
+  assert.match(mainRs, /fn desktop_quit\([\s\S]*keyboard_input::shutdown\(&app\)/);
+  assert.match(mainRs, /"quit" => \{\s*keyboard_input::shutdown\(app\)/);
   assert.match(mainRs, /fn sync_keyboard_input_layout\(/);
   assert.match(mainRs, /fn window_is_visible\(/);
   assert.match(mainRs, /fn keyboard_physical_active\(/);

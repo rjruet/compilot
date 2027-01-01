@@ -866,6 +866,28 @@ The keyboard layout changes live via `desktop_set_bar_language` and clears any
 pending compose word; the bar itself uses `WS_EX_NOACTIVATE` so clicking its
 keyboard button leaves the external app focused.
 
+Live per-keystroke composition is rendered by `compose_overlay.rs` in the
+`lekhok-compose` window (`desktop/web/compose.html`, `desktop/src/compose.ts`,
+generated `compose.js`, capability `lekhok-compose`). The window is created
+hidden at startup, frameless/transparent/topmost/skip-taskbar, and uses
+`WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` plus `set_ignore_cursor_events(true)` so
+it is click-through and never steals focus. `keyboard_input.rs` forwards every
+`HookOutput::Preview` to `compose_overlay::preview`: non-empty text shows the
+overlay on first use at the focused caret and updates the text/theme/font on
+subsequent keys, Backspace and AltGr toggles; empty preview (commit, cleared
+buffer, stop/cancel/English/tray/quit) hides and clears it. `assist.rs` exposes
+`compose_caret_geometry` / `compose_work_area` to read only UIA/GetGUIThreadInfo
+caret geometry and host font metadata under the existing UIA lock (no field
+text; sensitive/disabled/blocked targets return None). A 100 ms watchdog
+compares the `keyboard_input::gate_snapshot()` foreground/focus token and the
+caret rect; on mismatch it clears the in-memory compose word and hides the
+overlay without committing. Placement clamps/flips within the current monitor
+work area using DPI scale. The overlay page listens to
+`lekhok-compose-update`, `lekhok-compose-hide` and `lekhok-theme`, pulls
+`compose_overlay_payload` on init, and has no focusable controls, no storage,
+no network and reduced-motion styling. The compose overlay only displays the
+in-memory word visually; the target field still changes only on commit.
+
 Before every insertion the backend runs the same privacy gates as Write
 anywhere: policy-blocked app names, per-app opt-outs in Settings,
 password/payment/secret/blocked UIA fields, blocked site roles and confirmed
@@ -879,7 +901,10 @@ with visible focus rings and theme tokens for all six themes.
 No TSF component, Windows system keyboard layout, `regsvr32`, HKLM/HKCU TSF
 registration, language-list edit, permanent global keyboard hook or
 administrator privilege is involved; the only key hook is the temporary
-active-Bengali `WH_KEYBOARD_LL` described above and recorded in policy B.2.
+active-Bengali `WH_KEYBOARD_LL` described above and recorded in policy B.2. The
+`lekhok-compose` overlay reads caret/font geometry metadata only, never field
+text, stores no text, and hides on clear, gate denial, target/caret change,
+layout change, tray hide or quit.
 `windows-ime/` stays as optional legacy developer tooling only and is not
 staged or bundled: `scripts/verify-tsf-bundle.ps1` fails a build that contains
 any `tsf-payload`, `lekhok_ime.dll`, `ime-hooks.nsh`, NSIS hook or `regsvr32`

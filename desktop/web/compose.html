@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lekhok compose</title>
+    <link rel="stylesheet" href="styles.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent !important;
+      }
+      body.compose-window {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        padding: 2px 3px;
+        box-sizing: border-box;
+        font-family: var(--compose-family, "Segoe UI Variable", "Segoe UI", "Noto Sans Bengali", system-ui, sans-serif);
+      }
+      body.compose-window.align-right {
+        justify-content: flex-end;
+      }
+      .compose-card {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        max-width: 100%;
+        min-height: 34px;
+        padding: 4px 9px 4px 10px;
+        box-sizing: border-box;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--card);
+        color: var(--text);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+        font-size: var(--compose-font-size, 16px);
+        font-weight: var(--compose-weight, 400);
+        font-style: normal;
+        line-height: 1.25;
+        white-space: pre;
+        overflow: hidden;
+      }
+      .compose-card.italic {
+        font-style: italic;
+      }
+      .compose-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: pre;
+      }
+      .compose-caret {
+        flex: 0 0 auto;
+        width: 2px;
+        height: 1.1em;
+        margin-left: 1px;
+        border-radius: 1px;
+        background: var(--accent);
+        animation: compose-blink 1.1s steps(1, end) infinite;
+      }
+      @keyframes compose-blink {
+        0%,
+        48% {
+          opacity: 1;
+        }
+        49%,
+        100% {
+          opacity: 0.25;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .compose-caret {
+          animation: none;
+          opacity: 1;
+        }
+      }
+    </style>
+  </head>
+  <body class="compose-window">
+    <main class="compose-card" id="composeCard" aria-hidden="true">
+      <span class="compose-text" id="composeText"></span>
+      <span class="compose-caret" id="composeCaret" aria-hidden="true"></span>
+    </main>
+    <script type="module" src="compose.js"></script>
+  </body>
+</html>
