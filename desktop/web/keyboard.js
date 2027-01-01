@@ -310,52 +310,57 @@ async function onKey(key) {
         return;
     }
     if (key === "Backspace") {
-        await onBackspace();
         resetModifiers();
+        await onBackspace();
         return;
     }
     if (key === "Space") {
-        await commitDelimiter(" ");
         resetModifiers();
+        await commitDelimiter(" ");
         return;
     }
     if (key === "Enter" || key === "Tab") {
+        resetModifiers();
         if (await commitBuffer())
             await sendKey(key);
-        resetModifiers();
         return;
     }
     if (layout === "english") {
-        if (await sendText(shift ? shiftedKey(key) : key))
-            resetModifiers();
+        const char = shift ? shiftedKey(key) : key;
+        resetModifiers();
+        await sendText(char);
         return;
     }
     if (layout === "avro") {
-        if (/^[a-z]$/i.test(key)) {
-            latin += shift ? key.toUpperCase() : key;
-            await updatePreview();
+        const char = shift ? shiftedKey(key) : key;
+        // Match the editor's Avro word grammar: letters, digits, the + hasant
+        // and apostrophe stay in the word; other punctuation commits it.
+        if (/^[A-Za-z0-9+']$/.test(char)) {
+            latin += char;
             resetModifiers();
+            await updatePreview();
         }
         else {
-            await commitDelimiter(shift ? shiftedKey(key) : key);
             resetModifiers();
+            await commitDelimiter(char);
         }
         return;
     }
     const mapped = layoutRows.get(key);
     const altgrActive = altgr && isOldLayout();
+    const char = shift ? shiftedKey(key) : key;
     if (mapped) {
         if (altgrActive && !mapped.altgr && !mapped.altgrShift) {
             setStatus("AltGr layer is only on a, s, d, f, x and c.", true);
             return;
         }
         bijoyKeys.push([key, shift, altgrActive]);
-        await updatePreview();
         resetModifiers();
+        await updatePreview();
     }
     else {
-        await commitDelimiter(shift ? shiftedKey(key) : key);
         resetModifiers();
+        await commitDelimiter(char);
     }
 }
 function buildKeys() {

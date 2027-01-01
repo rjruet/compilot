@@ -622,7 +622,7 @@ repository:
   Settings → Writing language have a **Bengali keyboard** choice. `Ctrl+Alt+B`
   switches to বাংলা and cycles the three boards.
   - **Avro phonetic** — Latin keys become Bengali as each word ends
-    (`ami bhalo achhi` → আমি ভালো আছি, `k+sh` → ক্শ, `kk` → ক্ক). Rules live in
+    (`ami bhalo achhi` → আমি ভালো আছি, `k+sh` → ক্শ, `kk` → ক্ক, `2026` → ২০২৬). Rules live in
     `core/src/translit.rs`; a small exception table covers words phonetics cannot
     reach (`kemon`, `school`).
   - **UniBijoy** — the sign-first positional board: `d` `j` → কি, `c` `j` `f` →
